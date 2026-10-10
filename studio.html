@@ -10856,7 +10856,7 @@
       });
 
       // ── Dockview Initialization & Tab Switching ──
-      const DOCKVIEW_LAYOUT_STORAGE_KEY = 'esenho_dockview_layout_v16';
+      const DOCKVIEW_LAYOUT_STORAGE_KEY = 'esenho_dockview_layout_v17';
       const REQUIRED_PANEL_IDS = ['canvas', 'fill', 'stroke', 'color', 'materials', 'inspect', 'scene', 'tracer', 'projects', 'export', 'animation', 'curves'];
       let dockviewApi = null;
       let saveDockviewLayoutTimeout = null;
@@ -10868,6 +10868,36 @@
         const el = document.getElementById('dock-panel-' + id);
         if (el) panelElementMap.set(id, el);
         return el;
+      }
+
+      let appearancePanelsComposed = false;
+      function composeAppearancePanels() {
+        if (appearancePanelsComposed) return;
+        const fillPanel = getPanelElement('fill');
+        const strokePanel = getPanelElement('stroke');
+        const materialsPanel = getPanelElement('color');
+        const inspector = getPanelElement('inspect');
+        const geometry = inspector?.querySelector('#card-geometry');
+        if (!fillPanel || !strokePanel || !materialsPanel || !inspector || !geometry) return;
+        appearancePanelsComposed = true;
+
+        const brushCards = [...strokePanel.querySelectorAll(':scope > .section-card')].slice(1);
+        [...fillPanel.querySelectorAll(':scope > .section-card')].forEach(card => inspector.insertBefore(card, geometry));
+        const strokeCard = strokePanel.querySelector(':scope > .section-card');
+        const strokeRows = strokeCard ? [...strokeCard.querySelectorAll(':scope > .form-row')] : [];
+        const quickStroke = document.createElement('div');
+        quickStroke.className = 'section-card';
+        quickStroke.innerHTML = '<div class="section-header"><span>Stroke</span></div>';
+        [strokeRows[0], strokeRows[1], strokeRows[5]].filter(Boolean).forEach(row => quickStroke.appendChild(row));
+        inspector.insertBefore(quickStroke, geometry);
+
+        const strokeStyle = document.createElement('div');
+        strokeStyle.className = 'section-card';
+        strokeStyle.innerHTML = '<div class="section-header"><span>Stroke Style</span></div>';
+        [strokeRows[2], strokeRows[3], strokeRows[4]].filter(Boolean).forEach(row => strokeStyle.appendChild(row));
+        if (strokeStyle.children.length > 1) materialsPanel.appendChild(strokeStyle);
+        brushCards.forEach(card => materialsPanel.appendChild(card));
+        strokeCard?.remove();
       }
 
       function scheduleSaveDockviewLayout() {
@@ -10890,6 +10920,8 @@
         if (!dockviewApi) return;
         if (id === 'document') id = 'projects';
         if (id === 'materials' || id === 'material') id = 'color';
+        if (id === 'fill') id = 'inspect';
+        if (id === 'stroke') id = 'color';
         const existing = dockviewApi.getPanel(id);
         if (existing) {
           existing.api.setActive();
@@ -10910,11 +10942,11 @@
           return existing;
         }
         const titleMap = {
-          fill: 'Fill',
-          stroke: 'Stroke',
-          color: 'Material',
-          materials: 'Material',
-          material: 'Material',
+          fill: 'Transform',
+          stroke: 'Materials',
+          color: 'Materials',
+          materials: 'Materials',
+          material: 'Materials',
           inspect: 'Transform',
           scene: 'Scene',
           animation: 'Timeline',
@@ -10926,8 +10958,8 @@
         const title = titleMap[id] || (id.charAt(0).toUpperCase() + id.slice(1));
 
         try {
-          if (id === 'fill' || id === 'stroke' || id === 'color') {
-            const leftGroup = ['fill', 'stroke', 'color'];
+          if (id === 'color') {
+            const leftGroup = ['color'];
             const ref = leftGroup.find(l => l !== id && !!dockviewApi.getPanel(l));
             if (ref) {
               dockviewApi.addPanel({ id, component: id, title, position: { referencePanel: ref } });
@@ -11035,16 +11067,11 @@
 
       function toggleLeftSidebar() {
         if (!dockviewApi) return;
-        const hasLeft = !!dockviewApi.getPanel('fill') || !!dockviewApi.getPanel('stroke') || !!dockviewApi.getPanel('color');
+        const hasLeft = !!dockviewApi.getPanel('color');
         if (hasLeft) {
-          closeDockPanel('fill');
-          closeDockPanel('stroke');
           closeDockPanel('color');
         } else {
-          openDockPanel('fill');
-          openDockPanel('stroke');
           openDockPanel('color');
-          dockviewApi.getPanel('fill')?.api?.setActive();
         }
       }
       window.toggleLeftSidebar = toggleLeftSidebar;
@@ -11063,7 +11090,7 @@
       window.toggleRightSidebar = toggleRightSidebar;
 
       function updateTitlebarLayoutButtons() {
-        const hasLeft = !!dockviewApi?.getPanel('fill') || !!dockviewApi?.getPanel('stroke') || !!dockviewApi?.getPanel('color');
+        const hasLeft = !!dockviewApi?.getPanel('color');
         const hasRight = ['inspect', 'scene', 'tracer', 'projects', 'export'].some(id => !!dockviewApi?.getPanel(id));
         const btnLeft = document.getElementById('btn-toggle-left-dock');
         const btnRight = document.getElementById('btn-toggle-right-dock');
@@ -11086,29 +11113,13 @@
             title: 'Canvas'
           });
 
-          // 2. Left Fill panel
-          dockviewApi.addPanel({
-            id: 'fill',
-            component: 'fill',
-            title: 'Fill',
-            position: { direction: 'left', referencePanel: 'canvas' },
-            initialWidth: 260
-          });
-
-          // 3. Left Stroke panel (tabbed with Fill)
-          dockviewApi.addPanel({
-            id: 'stroke',
-            component: 'stroke',
-            title: 'Stroke',
-            position: { referencePanel: 'fill' }
-          });
-
-          // 4. Left Material panel (tabbed with Fill)
+          // 2. Materials & Stroke panel
           dockviewApi.addPanel({
             id: 'color',
             component: 'color',
-            title: 'Material',
-            position: { referencePanel: 'fill' }
+            title: 'Materials',
+            position: { direction: 'left', referencePanel: 'canvas' },
+            initialWidth: 280
           });
 
           // 5. Right Transform panel
@@ -11171,7 +11182,7 @@
 
           // Activate default panels
           dockviewApi.getPanel('canvas')?.api?.setActive();
-          dockviewApi.getPanel('fill')?.api?.setActive();
+          dockviewApi.getPanel('color')?.api?.setActive();
           dockviewApi.getPanel('inspect')?.api?.setActive();
         } catch (err) {
           console.error('Error creating default dock panels:', err);
@@ -11197,6 +11208,7 @@
       window.resetDockviewLayout = resetDockviewLayout;
 
       function initDockview() {
+        composeAppearancePanels();
         const container = document.getElementById('dockview-container');
         if (!container || typeof window['dockview-core'] === 'undefined') return;
 
@@ -11550,8 +11562,6 @@
       }
 
       function getViewMenuActions() {
-        const isFillOpen = !!dockviewApi?.getPanel('fill');
-        const isStrokeOpen = !!dockviewApi?.getPanel('stroke');
         const isMaterialOpen = !!dockviewApi?.getPanel('color');
         const isInspectOpen = !!dockviewApi?.getPanel('inspect');
         const isSceneOpen = !!dockviewApi?.getPanel('scene');
@@ -11562,10 +11572,8 @@
         const isCurvesOpen = !!dockviewApi?.getPanel('curves');
 
         return [
-          { type: 'header', title: 'Dock Panels & Views' },
-          { type: 'item', label: (isFillOpen ? '✓ ' : '') + 'Fill & Dynamics Dock', hotkey: 'Shift+F', action: () => toggleDockPanel('fill') },
-          { type: 'item', label: (isStrokeOpen ? '✓ ' : '') + 'Stroke & Brush Dock', action: () => toggleDockPanel('stroke') },
-          { type: 'item', label: (isMaterialOpen ? '✓ ' : '') + 'Material Studio Dock', action: () => toggleDockPanel('color') },
+          { type: 'header', title: 'Panels & Views' },
+          { type: 'item', label: (isMaterialOpen ? '✓ ' : '') + 'Materials & Stroke Settings', action: () => toggleDockPanel('color') },
           { type: 'item', label: (isInspectOpen ? '✓ ' : '') + 'Transform & Geometry Dock', action: () => toggleDockPanel('inspect') },
           { type: 'item', label: (isSceneOpen ? '✓ ' : '') + 'Scene Hierarchy Dock', action: () => toggleDockPanel('scene') },
           { type: 'item', label: (isTracerOpen ? '✓ ' : '') + 'Vectorizer Dock', action: () => toggleDockPanel('tracer') },
