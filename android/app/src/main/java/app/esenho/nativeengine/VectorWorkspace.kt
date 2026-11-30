@@ -392,6 +392,7 @@ class VectorWorkspace(private val engine: EsenhoEngine) {
     val layers = linkedMapOf<Int, MutableList<VectorObject>>()
     val groups = linkedMapOf<String, VectorGroup>()
     var skeleton: VectorSkeleton? = null
+    var activeBoneId: String? = null
     val selection = VectorSelection(engine, this)
     val animation = VectorAnimation(this)
     var selectedId: String?
@@ -656,9 +657,57 @@ class VectorWorkspace(private val engine: EsenhoEngine) {
                 localAngle = angle,
             )
         rig.bones += bone
+        activeBoneId = bone.id
         rig.updateFk()
         render()
         return bone
+    }
+
+    fun setSkeletonOrigin(x: Float, y: Float, rotation: Float? = null) {
+        val rig = skeleton ?: return
+        rig.rootX = x
+        rig.rootY = y
+        if (rotation != null) rig.rotation = rotation
+        engine.beginVectorEdit()
+        rig.updateFk()
+        render()
+    }
+
+    fun updateBone(id: String, name: String? = null, length: Float? = null, attachTo: String? = null) {
+        val rig = skeleton ?: return
+        val bone = rig.bone(id) ?: return
+        if (name != null && name.isNotBlank()) bone.name = name.trim()
+        if (length != null && length.isFinite()) bone.length = length.coerceIn(1f, 2000f)
+        if (attachTo == "tip" || attachTo == "base") bone.attachTo = attachTo
+        engine.beginVectorEdit()
+        rig.updateFk()
+        render()
+    }
+
+    fun deleteBone(id: String) {
+        val rig = skeleton ?: return
+        val bone = rig.bone(id) ?: return
+        engine.beginVectorEdit()
+        rig.bones.forEach { child ->
+            if (child.parentId == id) child.parentId = bone.parentId
+        }
+        rig.bones.removeAll { it.id == id }
+        rig.bindings.removeAll { it.boneId == id }
+        if (rig.bones.isEmpty()) {
+            skeleton = null
+            activeBoneId = null
+        } else {
+            if (activeBoneId == id) activeBoneId = rig.bones.firstOrNull()?.id
+            rig.updateFk()
+        }
+        render()
+    }
+
+    fun unbindObject(targetId: String) {
+        val rig = skeleton ?: return
+        engine.beginVectorEdit()
+        rig.bindings.removeAll { it.targetId == targetId }
+        render()
     }
 
     fun poseBone(id: String, angle: Float) {
@@ -752,6 +801,7 @@ class VectorWorkspace(private val engine: EsenhoEngine) {
 
     fun clearSkeleton() {
         skeleton = null
+        activeBoneId = null
         render()
     }
 
@@ -2208,16 +2258,23 @@ class VectorWorkspace(private val engine: EsenhoEngine) {
                     style = Paint.Style.STROKE
                     strokeWidth = HandleMetrics.dp(2.5f, scale)
                 }
+            val activeBonePaint =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xff4ba3ff.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = HandleMetrics.dp(3.2f, scale)
+                }
             val jointPaint =
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xffffffff.toInt()
                     style = Paint.Style.FILL
                 }
             rig.bones.forEach { bone ->
-                canvas.drawLine(bone.worldX0, bone.worldY0, bone.worldX1, bone.worldY1, bonePaint)
+                val strokePaint = if (bone.id == activeBoneId) activeBonePaint else bonePaint
+                canvas.drawLine(bone.worldX0, bone.worldY0, bone.worldX1, bone.worldY1, strokePaint)
                 canvas.drawCircle(bone.worldX0, bone.worldY0, HandleMetrics.dp(4f, scale), jointPaint)
-                canvas.drawCircle(bone.worldX0, bone.worldY0, HandleMetrics.dp(4f, scale), bonePaint)
-                canvas.drawCircle(bone.worldX1, bone.worldY1, HandleMetrics.dp(3f, scale), bonePaint)
+                canvas.drawCircle(bone.worldX0, bone.worldY0, HandleMetrics.dp(4f, scale), strokePaint)
+                canvas.drawCircle(bone.worldX1, bone.worldY1, HandleMetrics.dp(3f, scale), strokePaint)
             }
         }
         drawInteractivePreview(canvas)

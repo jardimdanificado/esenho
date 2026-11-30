@@ -69,7 +69,15 @@ bin/test_symmetry_dirty: tests/test_symmetry_dirty.c src/quadro.c $(wildcard src
 	mkdir -p bin
 	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ $< src/quadro.c -lm
 
-test-native: bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty
+bin/libesenho_brush.so: src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c $(wildcard src/include/*.h)
+	mkdir -p bin
+	$(NATIVE_CC) -fPIC -shared $(NATIVE_CFLAGS) -o $@ src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c -lm
+
+bin/test_portable_brush_abi: tests/test_portable_brush_abi.c android/app/src/main/cpp/gen/brushes/brush_bristle_oil.c src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c $(wildcard src/include/*.h)
+	mkdir -p bin
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -Isrc/plugins/brushes -o $@ tests/test_portable_brush_abi.c android/app/src/main/cpp/gen/brushes/brush_bristle_oil.c src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c -lm
+
+test-native: bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi
 	./bin/test_viewport_filter
 	./bin/test_tip_footprint
 	./bin/test_dynamic_dirty
@@ -78,6 +86,7 @@ test-native: bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_cover
 	./bin/test_brush_coverage
 	./bin/test_brush_realism
 	./bin/test_native_svg
+	./bin/test_portable_brush_abi
 
 test-brush-curves:
 	bash scripts/test-brush-curves.sh
