@@ -212,5 +212,15 @@ fun VectorObjectsCompactBar(
                 }
             }
         }
+        IconButton(
+            enabled = vector.selected?.let { !it.locked } == true,
+            onClick = {
+                vector.deleteSelected()
+                refresh()
+            },
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(Icons.Default.Delete, "Excluir objeto selecionado", Modifier.size(17.dp))
+        }
     }
 }
