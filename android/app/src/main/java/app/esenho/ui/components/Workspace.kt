@@ -38,7 +38,6 @@ import app.esenho.nativeengine.ToolMode
 enum class WorkspacePanel(val title: String, val icon: ImageVector) {
     BRUSHES("Pincéis", Icons.Default.Brush),
     COLOR("Cores", Icons.Default.Palette),
-    VECTOR("Objetos vetoriais", Icons.Default.Polyline),
     LAYERS("Camadas", Icons.Default.Layers),
     EFFECTS("Efeitos", Icons.Default.AutoAwesome),
     SCRIPTS("Scripts", Icons.Default.Code),
@@ -264,7 +263,6 @@ fun WorkspaceProperties(
     quickScripts: List<app.esenho.scripting.NativeScriptPreset> = emptyList(),
     onRunQuickScript: (app.esenho.scripting.NativeScriptPreset) -> Unit = {},
     onOpenScripts: () -> Unit = onScripts,
-    vectorMode: Boolean = false,
     toolsVisible: Boolean = true,
     onToggleTools: () -> Unit = {},
     animationBarVisible: Boolean = false,
@@ -324,13 +322,6 @@ fun WorkspaceProperties(
                         }
                     }
                 }
-                if (vectorMode)
-                    CompactPanelButton(
-                        Icons.Default.Tune,
-                        "Propriedades do objeto",
-                        activePanel == WorkspacePanel.VECTOR,
-                        onToolOptions,
-                    )
         }
     }
 }
@@ -338,7 +329,6 @@ fun WorkspaceProperties(
 @Composable
 fun WorkspaceOverflowMenu(
     toolName: String,
-    vectorMode: Boolean,
     toolsVisible: Boolean,
     onToggleTools: () -> Unit,
     animationBarVisible: Boolean,
@@ -375,12 +365,11 @@ fun WorkspaceOverflowMenu(
             onClick = { more = false; onBrush() },
             leadingIcon = { Icon(Icons.Default.Brush, null) },
         )
-        if (!vectorMode)
-            DropdownMenuItem(
-                text = { Text("Efeitos") },
-                onClick = { more = false; onEffects() },
-                leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
-            )
+        DropdownMenuItem(
+            text = { Text("Efeitos") },
+            onClick = { more = false; onEffects() },
+            leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
+        )
         HorizontalDivider()
         listOf(
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
@@ -618,6 +607,86 @@ fun WorkspaceActionButton(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+private class ToolbarTool(
+    val label: String,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorToolButton(
+    checked: Boolean,
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        FilledIconToggleButton(
+            checked = checked,
+            onCheckedChange = { onClick() },
+            modifier = Modifier.size(36.dp),
+            shape = CircleShape,
+            colors =
+                IconButtonDefaults.filledIconToggleButtonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+        ) {
+            Icon(icon, label, Modifier.size(19.dp))
+        }
+    }
+}
+
+/** Tools occupy the existing bottom dock; visibility is toggled from the overflow menu. */
+@Composable
+fun EditorToolStrip(
+    engine: EsenhoEngine,
+    revision: Int,
+    onTool: (ToolMode) -> Unit,
+    onChanged: () -> Unit,
+) {
+    @Suppress("UNUSED_EXPRESSION")
+    revision
+    @Suppress("UNUSED_EXPRESSION")
+    onChanged
+    val rasterTool = { tool: ToolMode ->
+        ToolbarTool(tool.displayName, workspaceToolIcon(tool), engine.currentTool == tool) {
+            onTool(tool)
+        }
+    }
+    val groups: List<List<ToolbarTool>> =
+        listOf(
+            listOf(ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND, ToolMode.FILL, ToolMode.LASSO_FILL).map(rasterTool),
+            listOf(ToolMode.SELECT_RECT, ToolMode.SELECT_ELLIPSE, ToolMode.SELECT_LASSO, ToolMode.SELECT_BRUSH_MASK, ToolMode.SELECT_WAND).map(rasterTool),
+            listOf(ToolMode.LINE, ToolMode.RECTANGLE, ToolMode.ELLIPSE, ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE).map(rasterTool),
+            listOf(ToolMode.EYEDROPPER, ToolMode.TRANSFORM, ToolMode.PAN).map(rasterTool),
+        )
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CompactBarSurface(Modifier.weight(1f), scrollable = true) {
+                groups.forEachIndexed { index, group ->
+                    if (index > 0)
+                        VerticalDivider(
+                            Modifier.height(20.dp).padding(horizontal = 2.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    group.forEach { tool ->
+                        EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
+                    }
+                }
+            }
         }
     }
 }

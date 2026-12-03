@@ -7,7 +7,7 @@ out = root / 'desktop/build/generated/editor'
 if out.exists(): shutil.rmtree(out)
 base = root / 'android/app/src/main/java'
 for src in base.rglob('*'):
-    if src.suffix not in ('.kt', '.java') or src.name in ('WebmWriter.kt', 'VectorFont.kt', 'CanvasHost.kt'): continue
+    if src.suffix not in ('.kt', '.java') or src.name in ('WebmWriter.kt', 'CanvasHost.kt'): continue
     text = src.read_text()
     if src.name == 'NativePainterActivity.kt':
         start = text.index('@Composable\nfun EsenhoNativeTheme')
@@ -33,21 +33,8 @@ for src in base.rglob('*'):
             "export" -> showExportDialog = true
             "undo" -> { engine.undo(); refreshState() }
             "redo" -> { engine.redo(); refreshState() }
-            "vector" -> { activePanel = null; engine.vectors.switchMode(true); refreshState(false) }
-            "raster" -> { activePanel = null; engine.vectors.switchMode(false); refreshState(false) }
             "toggleTools" -> { toggleTools() }
-            "vectorObjects" -> { vectorTabRequest = null; activePanel = WorkspacePanel.VECTOR; refreshState(false) }
-            "vectorColor" -> { activePanel = WorkspacePanel.COLOR; refreshState(false) }
-            "vectorSelect" -> { engine.cancelActiveStroke(); engine.vectors.tool = app.esenho.nativeengine.VectorTool.SELECT; engine.currentTool = ToolMode.BRUSH; refreshState(false) }
-            "vectorAll" -> { engine.vectors.selection.all(); refreshState(false) }
-            "vectorClear" -> { engine.cancelActiveStroke(); engine.vectors.selection.clear(); refreshState(false) }
-            "vectorCopy" -> { engine.vectors.selection.copy(); refreshState(false) }
-            "vectorPaste" -> { engine.vectors.selection.paste(); refreshState(false) }
-            "vectorDuplicate" -> { engine.vectors.selection.duplicate(); refreshState(false) }
-            "vectorGroup" -> { engine.vectors.selection.group(); refreshState(false) }
-            "vectorUngroup" -> { engine.vectors.selection.ungroup(); refreshState(false) }
-            "vectorDelete" -> { engine.vectors.selection.delete(); refreshState(false) }
-            "vectorNodes" -> { engine.vectors.tool = app.esenho.nativeengine.VectorTool.NODES; refreshState(false) }
+            "color" -> { activePanel = WorkspacePanel.COLOR; refreshState(false) }
             "layers" -> activePanel = WorkspacePanel.LAYERS
             "layersBar" -> {
                 activePanel = null
@@ -101,7 +88,7 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "layersSelfTest" -> {
-                val raster = engine.layers.lastOrNull { it.id !in engine.vectors.layers }
+                val raster = engine.layers.lastOrNull()
                 check(raster != null) { "no raster layer" }
                 engine.selectLayer(raster.id)
                 val startCount = engine.layers.size
@@ -144,8 +131,8 @@ for src in base.rglob('*'):
             "dismissDialogs" -> { showNewProjectDialog = false; showExportDialog = false; refreshState(false) }
             "scripts" -> activePanel = WorkspacePanel.SCRIPTS
             "filters" -> activePanel = WorkspacePanel.EFFECTS
-            "brush" -> { engine.vectors.tool = app.esenho.nativeengine.VectorTool.DRAW; chooseTool(ToolMode.BRUSH) }
-            "eraser" -> if (engine.vectors.enabled) { engine.vectors.deleteSelected(); refreshState(false) } else chooseTool(ToolMode.ERASER)
+            "brush" -> chooseTool(ToolMode.BRUSH)
+            "eraser" -> chooseTool(ToolMode.ERASER)
             "eyedropper" -> chooseTool(ToolMode.EYEDROPPER)
             "pan" -> chooseTool(ToolMode.PAN)
             "resetView" -> canvasViewRef?.resetView()
@@ -191,7 +178,6 @@ for src in base.rglob('*'):
     }
 
     fun markScriptPivot(""")
-    text = text.replace('VectorFont.', 'app.esenho.desktop.graphics.VectorFont.')
     text = text.replace('android.graphics', 'app.esenho.desktop.graphics')
     text = text.replace('android.content', 'app.esenho.desktop.platform')
     text = text.replace('android.net', 'app.esenho.desktop.platform')
