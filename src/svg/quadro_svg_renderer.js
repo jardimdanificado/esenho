@@ -1014,16 +1014,20 @@
         this._currentWidth = w;
         this._currentHeight = h;
         this._brushParamCache = {};
+        this._brushStateInitialized = false;
         this._interactiveUnderKey = null;
       }
 
-      // Reset brush defaults and force clean DRAW mode and BUILDUP=1 to prevent stale tool state or tag reuse
-      this._brushParamCache = {};
-      if (typeof this.actor.exports.w_brush_reset === 'function') {
-        this.actor.exports.w_brush_reset();
+      // Initialize brush defaults once per context/resize instead of resetting 45+ WASM params every frame
+      if (!this._brushStateInitialized) {
+        this._brushParamCache = {};
+        if (typeof this.actor.exports.w_brush_reset === 'function') {
+          this.actor.exports.w_brush_reset();
+        }
+        this._brushStateInitialized = true;
       }
       this.setBrushParamFast(15 /* MODE */, 0 /* DRAW */);
-      this.setBrushParamFast(18 /* BUILDUP */, 1);
+      this.setBrushParamFast(42 /* BUILDUP */, 1);
       this.setBrushParamFast(1 /* SIZE */, 2);
       this.setBrushParamFast(2 /* OPACITY */, 100);
       this.setBrushParamFast(3 /* HARDNESS */, 100);
@@ -1502,7 +1506,16 @@
             (obj.brushConfig.texture_mode && obj.brushConfig.texture_mode > 0) ||
             (obj.brushConfig.size_jitter && obj.brushConfig.size_jitter > 0) ||
             (obj.brushConfig.angle_jitter && obj.brushConfig.angle_jitter > 0) ||
-            (obj.brushConfig.opacity_jitter && obj.brushConfig.opacity_jitter > 0)
+            (obj.brushConfig.opacity_jitter && obj.brushConfig.opacity_jitter > 0) ||
+            (obj.brushConfig.color_jitter && obj.brushConfig.color_jitter > 0) ||
+            (obj.brushConfig.wetness && obj.brushConfig.wetness > 0) ||
+            (obj.brushConfig.water && obj.brushConfig.water > 0) ||
+            (obj.brushConfig.bleed && obj.brushConfig.bleed > 0) ||
+            (obj.brushConfig.granulation && obj.brushConfig.granulation > 0) ||
+            (obj.brushConfig.fringe && obj.brushConfig.fringe > 0) ||
+            (obj.brushConfig.impasto && obj.brushConfig.impasto > 0) ||
+            (obj.brushConfig.fade && obj.brushConfig.fade > 0) ||
+            (obj.brushConfig.realism_bristle_count && obj.brushConfig.realism_bristle_count > 0)
           ));
         const hasTexture = (obj.fillTexture && obj.fillTexture.enabled) ||
           (obj.strokeTexture && obj.strokeTexture.enabled);
@@ -2577,36 +2590,81 @@
         else if (s === 'chisel' || s === 'flat') safeShape = 2;
       }
 
+      const numOr = (v1, v2, def) => (v1 !== undefined ? v1 : (v2 !== undefined ? v2 : def));
+      const boolOr = (v1, v2, def) => {
+        const raw = v1 !== undefined ? v1 : (v2 !== undefined ? v2 : def);
+        return raw ? 1 : 0;
+      };
+
       this.setBrushParamFast(15 /* MODE */, 0 /* DRAW */);
-      this.setBrushParamFast(18 /* BUILDUP */, 1);
       this.setBrushParamFast(1 /* SIZE */, Math.max(1, strokeWidth));
       this.setBrushParamFast(2 /* OPACITY */, 100);
-      this.setBrushParamFast(3 /* HARDNESS */, bConfig?.hardness !== undefined ? bConfig.hardness : 95);
-      this.setBrushParamFast(4 /* FLOW */, bConfig?.flow !== undefined ? bConfig.flow : 100);
-      this.setBrushParamFast(5 /* SPACING */, Math.max(1, bConfig?.spacing !== undefined ? bConfig.spacing : 5));
-      this.setBrushParamFast(6 /* ANGLE */, bConfig?.angle !== undefined ? bConfig.angle : 0);
-      this.setBrushParamFast(7 /* ROUNDNESS */, bConfig?.roundness !== undefined ? bConfig.roundness : 100);
-      this.setBrushParamFast(8 /* SCATTER */, bConfig?.scatter !== undefined ? bConfig.scatter : 0);
-      this.setBrushParamFast(10 /* SMUDGE */, bConfig?.smudge !== undefined ? bConfig.smudge : 0);
-      this.setBrushParamFast(11 /* WETNESS */, bConfig?.wetness !== undefined ? bConfig.wetness : 0);
-      this.setBrushParamFast(12 /* GRAIN */, strokeTex?.grain !== undefined ? strokeTex.grain : (bConfig?.grain !== undefined ? bConfig.grain : 0));
-      this.setBrushParamFast(13 /* TEX_MODE */, strokeTex?.mode !== undefined ? strokeTex.mode : (bConfig?.texture_mode !== undefined ? bConfig.texture_mode : 0));
+      this.setBrushParamFast(3 /* HARDNESS */, numOr(bConfig?.hardness, undefined, 95));
+      this.setBrushParamFast(4 /* FLOW */, numOr(bConfig?.flow, undefined, 100));
+      this.setBrushParamFast(5 /* SPACING */, Math.max(1, numOr(bConfig?.spacing, undefined, 5)));
+      this.setBrushParamFast(6 /* ANGLE */, numOr(bConfig?.angle, undefined, 0));
+      this.setBrushParamFast(7 /* ROUNDNESS */, numOr(bConfig?.roundness, undefined, 100));
+      this.setBrushParamFast(8 /* SCATTER */, numOr(bConfig?.scatter, undefined, 0));
+      this.setBrushParamFast(10 /* SMUDGE */, numOr(bConfig?.smudge, undefined, 0));
+      this.setBrushParamFast(11 /* WETNESS */, numOr(bConfig?.wetness, undefined, 0));
+      this.setBrushParamFast(12 /* GRAIN */, numOr(strokeTex?.grain, bConfig?.grain, 0));
+      this.setBrushParamFast(13 /* TEX_MODE */, numOr(strokeTex?.mode, bConfig?.texture_mode, 0));
       this.setBrushParamFast(14 /* SHAPE */, safeShape);
-      this.setBrushParamFast(16 /* TEX_ANGLE */, strokeTex?.angle !== undefined ? strokeTex.angle : 0);
-      const texScale = Math.round((strokeTex?.scale !== undefined ? strokeTex.scale : (bConfig?.texture_scale !== undefined ? bConfig.texture_scale : 100)) * scale);
+      this.setBrushParamFast(16 /* TEX_ANGLE */, numOr(strokeTex?.angle, bConfig?.texture_angle, 0));
+      const texScale = Math.round(numOr(strokeTex?.scale, bConfig?.texture_scale, 100) * scale);
       this.setBrushParamFast(17 /* TEX_SCALE */, texScale);
-      this.setBrushParamFast(21 /* TEX_CONTRAST */, strokeTex?.contrast !== undefined ? strokeTex.contrast : 100);
-      this.setBrushParamFast(22 /* AUTO_ROTATE */, bConfig?.auto_rotate !== undefined ? bConfig.auto_rotate : (bConfig?.autoRotate ? 1 : 0));
-      this.setBrushParamFast(23 /* VELOCITY */, bConfig?.velocity !== undefined ? bConfig.velocity : 0);
-      this.setBrushParamFast(24 /* TAPER_IN */, bConfig?.taper_in !== undefined ? bConfig.taper_in : (bConfig?.taperIn !== undefined ? bConfig.taperIn : 0));
-      this.setBrushParamFast(25 /* TAPER_OUT */, bConfig?.taper_out !== undefined ? bConfig.taper_out : (bConfig?.taperOut !== undefined ? bConfig.taperOut : 0));
-      this.setBrushParamFast(27 /* SIZE_JITTER */, bConfig?.size_jitter !== undefined ? bConfig.size_jitter : (bConfig?.sizeJitter !== undefined ? bConfig.sizeJitter : 0));
-      this.setBrushParamFast(28 /* ANGLE_JITTER */, bConfig?.angle_jitter !== undefined ? bConfig.angle_jitter : (bConfig?.angleJitter !== undefined ? bConfig.angleJitter : 0));
-      this.setBrushParamFast(29 /* OPACITY_JITTER */, bConfig?.opacity_jitter !== undefined ? bConfig.opacity_jitter : (bConfig?.opacityJitter !== undefined ? bConfig.opacityJitter : 0));
-      this.setBrushParamFast(31 /* DAB_BLEND */, bConfig?.dabBlend !== undefined ? bConfig.dabBlend : (bConfig?.dab_blend !== undefined ? bConfig.dab_blend : 0));
-      this.setBrushParamFast(33 /* DEPLETION */, bConfig?.depletion !== undefined ? bConfig.depletion : 0);
-      this.setBrushParamFast(34 /* COLOR_PICKUP */, bConfig?.color_pickup !== undefined ? bConfig.color_pickup : (bConfig?.colorPickup !== undefined ? bConfig.colorPickup : 0));
-      this.setBrushParamFast(35 /* DUAL_SHAPE */, -1);
+      this.setBrushParamFast(18 /* TEX_LAYER */, numOr(bConfig?.tex_layer, bConfig?.texLayer, -1));
+      this.setBrushParamFast(19 /* SMOOTH */, numOr(bConfig?.smooth, bConfig?.smoothing, 0));
+      this.setBrushParamFast(20 /* MIDPOINT */, numOr(bConfig?.midpoint, undefined, 50));
+      this.setBrushParamFast(21 /* TEX_CONTRAST */, numOr(strokeTex?.contrast, bConfig?.texture_contrast, 100));
+      this.setBrushParamFast(22 /* AUTO_ROTATE */, boolOr(bConfig?.auto_rotate, bConfig?.autoRotate, 0));
+      this.setBrushParamFast(23 /* VELOCITY */, numOr(bConfig?.velocity, undefined, 0));
+      this.setBrushParamFast(24 /* TAPER_IN */, numOr(bConfig?.taper_in, bConfig?.taperIn, 0));
+      this.setBrushParamFast(25 /* TAPER_OUT */, numOr(bConfig?.taper_out, bConfig?.taperOut, 0));
+      this.setBrushParamFast(26 /* FADE */, numOr(bConfig?.fade, undefined, 0));
+      this.setBrushParamFast(27 /* SIZE_JITTER */, numOr(bConfig?.size_jitter, bConfig?.sizeJitter, 0));
+      this.setBrushParamFast(28 /* ANGLE_JITTER */, numOr(bConfig?.angle_jitter, bConfig?.angleJitter, 0));
+      this.setBrushParamFast(29 /* OPACITY_JITTER */, numOr(bConfig?.opacity_jitter, bConfig?.opacityJitter, 0));
+      this.setBrushParamFast(30 /* COLOR_JITTER */, numOr(bConfig?.color_jitter, bConfig?.colorJitter, 0));
+      this.setBrushParamFast(31 /* DAB_BLEND */, numOr(bConfig?.dabBlend, bConfig?.dab_blend, 0));
+      this.setBrushParamFast(32 /* SUBPIXEL */, boolOr(bConfig?.subpixel, undefined, 0));
+      this.setBrushParamFast(33 /* DEPLETION */, numOr(bConfig?.depletion, undefined, 0));
+      this.setBrushParamFast(34 /* COLOR_PICKUP */, numOr(bConfig?.color_pickup, bConfig?.colorPickup, 0));
+      this.setBrushParamFast(35 /* DUAL_SHAPE */, numOr(bConfig?.dual_shape, bConfig?.dualShape, -1));
+      this.setBrushParamFast(36 /* DUAL_SIZE */, numOr(bConfig?.dual_size, bConfig?.dualSize, 100));
+      this.setBrushParamFast(37 /* DUAL_SPACING */, numOr(bConfig?.dual_spacing, bConfig?.dualSpacing, 100));
+      this.setBrushParamFast(39 /* PRESSURE_SIZE */, boolOr(bConfig?.pressure_size, bConfig?.pressureSize, 0));
+      this.setBrushParamFast(40 /* PRESSURE_FLOW */, boolOr(bConfig?.pressure_flow, bConfig?.pressureFlow, 0));
+      this.setBrushParamFast(41 /* TILT_ANGLE */, boolOr(bConfig?.tilt_angle, bConfig?.tiltAngle, 0));
+      this.setBrushParamFast(42 /* BUILDUP */, boolOr(bConfig?.buildup, undefined, 1));
+      this.setBrushParamFast(50 /* WATER */, numOr(bConfig?.water, undefined, 0));
+      this.setBrushParamFast(51 /* BLEED */, numOr(bConfig?.bleed, undefined, 0));
+      this.setBrushParamFast(52 /* GRANULATION */, numOr(bConfig?.granulation, undefined, 0));
+      this.setBrushParamFast(53 /* FRINGE */, numOr(bConfig?.fringe, undefined, 0));
+      this.setBrushParamFast(54 /* PIGMENT_MODE */, numOr(bConfig?.pigment_mode, bConfig?.pigmentMode, 0));
+      this.setBrushParamFast(55 /* IMPASTO */, numOr(bConfig?.impasto, undefined, 0));
+      this.setBrushParamFast(56 /* DRYING_RATE */, numOr(bConfig?.drying_rate, bConfig?.dryingRate, 0));
+      this.setBrushParamFast(57 /* TEX_SCALE_WITH_SIZE */, boolOr(bConfig?.tex_scale_with_size, bConfig?.texScaleWithSize, 0));
+      this.setBrushParamFast(58 /* REALISM_FLEXIBILITY */, numOr(bConfig?.realism_flexibility, undefined, 0));
+      this.setBrushParamFast(59 /* REALISM_RECOVERY */, numOr(bConfig?.realism_recovery, undefined, 0));
+      this.setBrushParamFast(60 /* REALISM_BRISTLE_COUNT */, numOr(bConfig?.realism_bristle_count, undefined, 0));
+      this.setBrushParamFast(61 /* REALISM_BRISTLE_SPREAD */, numOr(bConfig?.realism_bristle_spread, undefined, 0));
+      this.setBrushParamFast(62 /* REALISM_BRISTLE_IRREGULARITY */, numOr(bConfig?.realism_bristle_irregularity, undefined, 0));
+      this.setBrushParamFast(63 /* REALISM_SIZE_VARIATION */, numOr(bConfig?.realism_size_variation, undefined, 0));
+      this.setBrushParamFast(64 /* REALISM_FLOW_VARIATION */, numOr(bConfig?.realism_flow_variation, undefined, 0));
+      this.setBrushParamFast(65 /* REALISM_PIGMENT_VARIATION */, numOr(bConfig?.realism_pigment_variation, undefined, 0));
+      this.setBrushParamFast(66 /* REALISM_VARIATION_LENGTH */, numOr(bConfig?.realism_variation_length, undefined, 40));
+      this.setBrushParamFast(67 /* REALISM_PAPER_RESPONSE */, numOr(bConfig?.realism_paper_response, undefined, 0));
+      this.setBrushParamFast(68 /* REALISM_PAPER_DEPTH */, numOr(bConfig?.realism_paper_depth, undefined, 0));
+      this.setBrushParamFast(69 /* REALISM_FRICTION */, numOr(bConfig?.realism_friction, undefined, 0));
+      this.setBrushParamFast(70 /* REALISM_DEPOSITION_PROFILE */, numOr(bConfig?.realism_deposition_profile, undefined, 0));
+      this.setBrushParamFast(71 /* REALISM_DEPOSITION_STRENGTH */, numOr(bConfig?.realism_deposition_strength, undefined, 0));
+      this.setBrushParamFast(72 /* REALISM_TIP_WEAR */, numOr(bConfig?.realism_tip_wear, undefined, 0));
+      this.setBrushParamFast(73 /* REALISM_PRESSURE_SIZE */, numOr(bConfig?.realism_pressure_size, undefined, 100));
+      this.setBrushParamFast(74 /* REALISM_PRESSURE_FLOW */, numOr(bConfig?.realism_pressure_flow, undefined, 100));
+      this.setBrushParamFast(75 /* REALISM_PRESSURE_OPACITY */, numOr(bConfig?.realism_pressure_opacity, undefined, 100));
+      this.setBrushParamFast(76 /* REALISM_PRESSURE_DEFORMATION */, numOr(bConfig?.realism_pressure_deformation, undefined, 100));
+      this.setBrushParamFast(77 /* REALISM_PRESSURE_OPACITY_ENABLED */, boolOr(bConfig?.realism_pressure_opacity_enabled, undefined, 0));
     }
 
     /**
@@ -2755,45 +2813,7 @@
      */
     strokePolyline(poly, argbColor, strokeWidth = 2, closed = false, brushConfig = null, strokeTexture = null, scale = 1.0) {
       const exp = this.actor.exports;
-      const rawShape = brushConfig?.shape;
-      let safeShape = 0;
-      if (rawShape === 1 || rawShape === 2) safeShape = rawShape;
-      else if (typeof rawShape === 'string') {
-        const s = rawShape.toLowerCase();
-        if (s === 'square' || s === 'rect') safeShape = 1;
-        else if (s === 'chisel' || s === 'flat') safeShape = 2;
-      }
-
-      this.setBrushParamFast(15 /* MODE */, 0 /* DRAW */);
-      this.setBrushParamFast(18 /* BUILDUP */, 1);
-      this.setBrushParamFast(1 /* SIZE */, Math.max(1, strokeWidth));
-      this.setBrushParamFast(2 /* OPACITY */, 100);
-      this.setBrushParamFast(3 /* HARDNESS */, brushConfig?.hardness !== undefined ? brushConfig.hardness : 95);
-      this.setBrushParamFast(4 /* FLOW */, brushConfig?.flow !== undefined ? brushConfig.flow : 100);
-      this.setBrushParamFast(5 /* SPACING */, Math.max(1, brushConfig?.spacing !== undefined ? brushConfig.spacing : 5));
-      this.setBrushParamFast(6 /* ANGLE */, brushConfig?.angle !== undefined ? brushConfig.angle : 0);
-      this.setBrushParamFast(7 /* ROUNDNESS */, brushConfig?.roundness !== undefined ? brushConfig.roundness : 100);
-      this.setBrushParamFast(8 /* SCATTER */, brushConfig?.scatter !== undefined ? brushConfig.scatter : 0);
-      this.setBrushParamFast(10 /* SMUDGE */, brushConfig?.smudge !== undefined ? brushConfig.smudge : 0);
-      this.setBrushParamFast(11 /* WETNESS */, brushConfig?.wetness !== undefined ? brushConfig.wetness : 0);
-      this.setBrushParamFast(12 /* GRAIN */, strokeTexture?.grain !== undefined ? strokeTexture.grain : (brushConfig?.grain !== undefined ? brushConfig.grain : 0));
-      this.setBrushParamFast(13 /* TEX_MODE */, strokeTexture?.mode !== undefined ? strokeTexture.mode : (brushConfig?.texture_mode !== undefined ? brushConfig.texture_mode : 0));
-      this.setBrushParamFast(14 /* SHAPE */, safeShape);
-      this.setBrushParamFast(16 /* TEX_ANGLE */, strokeTexture?.angle !== undefined ? strokeTexture.angle : 0);
-      const texScale = Math.round((strokeTexture?.scale !== undefined ? strokeTexture.scale : (brushConfig?.texture_scale !== undefined ? brushConfig.texture_scale : 100)) * scale);
-      this.setBrushParamFast(17 /* TEX_SCALE */, texScale);
-      this.setBrushParamFast(21 /* TEX_CONTRAST */, strokeTexture?.contrast !== undefined ? strokeTexture.contrast : 100);
-      this.setBrushParamFast(22 /* AUTO_ROTATE */, brushConfig?.auto_rotate !== undefined ? brushConfig.auto_rotate : (brushConfig?.autoRotate ? 1 : 0));
-      this.setBrushParamFast(23 /* VELOCITY */, brushConfig?.velocity !== undefined ? brushConfig.velocity : 0);
-      this.setBrushParamFast(24 /* TAPER_IN */, brushConfig?.taper_in !== undefined ? brushConfig.taper_in : (brushConfig?.taperIn !== undefined ? brushConfig.taperIn : 0));
-      this.setBrushParamFast(25 /* TAPER_OUT */, brushConfig?.taper_out !== undefined ? brushConfig.taper_out : (brushConfig?.taperOut !== undefined ? brushConfig.taperOut : 0));
-      this.setBrushParamFast(27 /* SIZE_JITTER */, brushConfig?.size_jitter !== undefined ? brushConfig.size_jitter : (brushConfig?.sizeJitter !== undefined ? brushConfig.sizeJitter : 0));
-      this.setBrushParamFast(28 /* ANGLE_JITTER */, brushConfig?.angle_jitter !== undefined ? brushConfig.angle_jitter : (brushConfig?.angleJitter !== undefined ? brushConfig.angleJitter : 0));
-      this.setBrushParamFast(29 /* OPACITY_JITTER */, brushConfig?.opacity_jitter !== undefined ? brushConfig.opacity_jitter : (brushConfig?.opacityJitter !== undefined ? brushConfig.opacityJitter : 0));
-      this.setBrushParamFast(31 /* DAB_BLEND */, brushConfig?.dabBlend !== undefined ? brushConfig.dabBlend : (brushConfig?.dab_blend !== undefined ? brushConfig.dab_blend : 0));
-      this.setBrushParamFast(33 /* DEPLETION */, brushConfig?.depletion !== undefined ? brushConfig.depletion : 0);
-      this.setBrushParamFast(34 /* COLOR_PICKUP */, brushConfig?.color_pickup !== undefined ? brushConfig.color_pickup : (brushConfig?.colorPickup !== undefined ? brushConfig.colorPickup : 0));
-      this.setBrushParamFast(35 /* DUAL_SHAPE */, -1);
+      this._applyBrushConfigFast(brushConfig, strokeWidth, strokeTexture, scale);
 
       const baseSize = Math.max(1, strokeWidth);
       const pts = scale === 1.0 ? poly : poly.map(p => ({
