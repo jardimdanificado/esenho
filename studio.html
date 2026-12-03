@@ -4604,6 +4604,57 @@
             <option value="1">Follow Stroke Direction</option>
           </select>
         </div>
+        <div class="form-row">
+          <label>Stabilizer %</label>
+          <input type="number" id="prop-brush-smooth" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Midpoint %</label>
+          <input type="number" id="prop-brush-midpoint" min="0" max="100" step="any" value="50">
+        </div>
+        <div class="form-row">
+          <label>Velocity %</label>
+          <input type="number" id="prop-brush-velocity" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Fade (px)</label>
+          <input type="number" id="prop-brush-fade" min="0" max="5000" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Subpixel AA</label>
+          <select id="prop-brush-subpixel">
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Buildup</label>
+          <select id="prop-brush-buildup">
+            <option value="1">On (Accumulate)</option>
+            <option value="0">Off (Ceiling)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Pressure Size</label>
+          <select id="prop-brush-pressure-size">
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Pressure Flow</label>
+          <select id="prop-brush-pressure-flow">
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label>Tilt Angle</label>
+          <select id="prop-brush-tilt-angle">
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        </div>
       </div>
 
       <!-- 3. Taper & Jitters -->
@@ -4629,6 +4680,10 @@
         <div class="form-row">
           <label>Opacity Jitter</label>
           <input type="number" id="prop-brush-opacity-jitter" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Color Jitter %</label>
+          <input type="number" id="prop-brush-color-jitter" min="0" max="100" step="any" value="0">
         </div>
       </div>
 
@@ -4674,10 +4729,104 @@
           <input type="number" id="prop-brush-impasto" min="0" max="100" step="any" value="0">
         </div>
         <div class="form-row">
+          <label>Drying Rate %</label>
+          <input type="number" id="prop-brush-drying-rate" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
           <label>Pigment Mode</label>
           <select id="prop-brush-pigment-mode">
             <option value="0">Digital RGB</option>
             <option value="1">Subtractive CMY</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 5. Natural & Realism Bristles -->
+      <div class="section-card">
+        <div class="section-header">
+          <span>Realism &amp; Bristles</span>
+        </div>
+        <div class="form-row">
+          <label>Bristle Count</label>
+          <input type="number" id="prop-brush-realism-bristle-count" min="0" max="128" step="1" value="0">
+        </div>
+        <div class="form-row">
+          <label>Bristle Spread</label>
+          <input type="number" id="prop-brush-realism-bristle-spread" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Irregularity</label>
+          <input type="number" id="prop-brush-realism-bristle-irregularity" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Flexibility</label>
+          <input type="number" id="prop-brush-realism-flexibility" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Recovery</label>
+          <input type="number" id="prop-brush-realism-recovery" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Size Var %</label>
+          <input type="number" id="prop-brush-realism-size-variation" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Flow Var %</label>
+          <input type="number" id="prop-brush-realism-flow-variation" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Pigment Var %</label>
+          <input type="number" id="prop-brush-realism-pigment-variation" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Var Length</label>
+          <input type="number" id="prop-brush-realism-variation-length" min="1" max="500" step="any" value="40">
+        </div>
+        <div class="form-row">
+          <label>Paper Resp</label>
+          <input type="number" id="prop-brush-realism-paper-response" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Paper Depth</label>
+          <input type="number" id="prop-brush-realism-paper-depth" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Friction</label>
+          <input type="number" id="prop-brush-realism-friction" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Deposition Prof</label>
+          <input type="number" id="prop-brush-realism-deposition-profile" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Deposition Str</label>
+          <input type="number" id="prop-brush-realism-deposition-strength" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Tip Wear</label>
+          <input type="number" id="prop-brush-realism-tip-wear" min="0" max="100" step="any" value="0">
+        </div>
+        <div class="form-row">
+          <label>Press Size %</label>
+          <input type="number" id="prop-brush-realism-pressure-size" min="25" max="300" step="any" value="100">
+        </div>
+        <div class="form-row">
+          <label>Press Flow %</label>
+          <input type="number" id="prop-brush-realism-pressure-flow" min="25" max="300" step="any" value="100">
+        </div>
+        <div class="form-row">
+          <label>Press Opacity %</label>
+          <input type="number" id="prop-brush-realism-pressure-opacity" min="25" max="300" step="any" value="100">
+        </div>
+        <div class="form-row">
+          <label>Press Deform %</label>
+          <input type="number" id="prop-brush-realism-pressure-deformation" min="25" max="300" step="any" value="100">
+        </div>
+        <div class="form-row">
+          <label>Press Opacity</label>
+          <select id="prop-brush-realism-pressure-opacity-enabled">
+            <option value="0">Off</option>
+            <option value="1">On</option>
           </select>
         </div>
       </div>
@@ -5509,40 +5658,77 @@
       let hoveredObj = null;
       let groupSelectMode = initialStudioSettings.groupSelectMode !== undefined ? Boolean(initialStudioSettings.groupSelectMode) : true;
 
+      const BRUSH_PARAM_DEFS = [
+        ['flow', 'flow', 100],
+        ['hardness', 'hardness', 100],
+        ['spacing', 'spacing', 5],
+        ['scatter', 'scatter', 0],
+        ['roundness', 'roundness', 100],
+        ['angle', 'angle', 0],
+        ['shape', 'shape', 0],
+        ['dab-blend', 'dabBlend', 0],
+        ['autorotate', 'auto_rotate', 0],
+        ['smooth', 'smooth', 0],
+        ['midpoint', 'midpoint', 50],
+        ['velocity', 'velocity', 0],
+        ['fade', 'fade', 0],
+        ['subpixel', 'subpixel', 0],
+        ['buildup', 'buildup', 1],
+        ['pressure-size', 'pressure_size', 0],
+        ['pressure-flow', 'pressure_flow', 0],
+        ['tilt-angle', 'tilt_angle', 0],
+        ['taper-in', 'taper_in', 0],
+        ['taper-out', 'taper_out', 0],
+        ['size-jitter', 'size_jitter', 0],
+        ['angle-jitter', 'angle_jitter', 0],
+        ['opacity-jitter', 'opacity_jitter', 0],
+        ['color-jitter', 'color_jitter', 0],
+        ['wetness', 'wetness', 0],
+        ['color-pickup', 'color_pickup', 0],
+        ['depletion', 'depletion', 0],
+        ['smudge', 'smudge', 0],
+        ['water', 'water', 0],
+        ['bleed', 'bleed', 0],
+        ['granulation', 'granulation', 0],
+        ['fringe', 'fringe', 0],
+        ['impasto', 'impasto', 0],
+        ['drying-rate', 'drying_rate', 0],
+        ['pigment-mode', 'pigment_mode', 0],
+        ['realism-bristle-count', 'realism_bristle_count', 0],
+        ['realism-bristle-spread', 'realism_bristle_spread', 0],
+        ['realism-bristle-irregularity', 'realism_bristle_irregularity', 0],
+        ['realism-flexibility', 'realism_flexibility', 0],
+        ['realism-recovery', 'realism_recovery', 0],
+        ['realism-size-variation', 'realism_size_variation', 0],
+        ['realism-flow-variation', 'realism_flow_variation', 0],
+        ['realism-pigment-variation', 'realism_pigment_variation', 0],
+        ['realism-variation-length', 'realism_variation_length', 40],
+        ['realism-paper-response', 'realism_paper_response', 0],
+        ['realism-paper-depth', 'realism_paper_depth', 0],
+        ['realism-friction', 'realism_friction', 0],
+        ['realism-deposition-profile', 'realism_deposition_profile', 0],
+        ['realism-deposition-strength', 'realism_deposition_strength', 0],
+        ['realism-tip-wear', 'realism_tip_wear', 0],
+        ['realism-pressure-size', 'realism_pressure_size', 100],
+        ['realism-pressure-flow', 'realism_pressure_flow', 100],
+        ['realism-pressure-opacity', 'realism_pressure_opacity', 100],
+        ['realism-pressure-deformation', 'realism_pressure_deformation', 100],
+        ['realism-pressure-opacity-enabled', 'realism_pressure_opacity_enabled', 0]
+      ];
+
       function getNewVectorPaintObjectAttrs(baseAttrs = {}) {
         const presetKey = document.getElementById('prop-brush-preset')?.value || 'default';
         const presetCfg = (typeof BRUSH_PRESETS !== 'undefined' && BRUSH_PRESETS[presetKey]) ? BRUSH_PRESETS[presetKey] : {};
         const readNum = (id, fallback) => {
           const el = document.getElementById(id);
-          return (el && el.value !== '') ? Number(el.value) : fallback;
+          return (el && el.value !== '') ? (isNaN(Number(el.value)) ? el.value : Number(el.value)) : fallback;
         };
-        const brushConfig = {
-          preset: presetKey,
-          flow: readNum('prop-brush-flow', presetCfg.flow !== undefined ? presetCfg.flow : 100),
-          hardness: readNum('prop-brush-hardness', presetCfg.hardness !== undefined ? presetCfg.hardness : 95),
-          spacing: readNum('prop-brush-spacing', presetCfg.spacing !== undefined ? presetCfg.spacing : 8),
-          scatter: readNum('prop-brush-scatter', presetCfg.scatter !== undefined ? presetCfg.scatter : 0),
-          roundness: readNum('prop-brush-roundness', presetCfg.roundness !== undefined ? presetCfg.roundness : 100),
-          angle: readNum('prop-brush-angle', presetCfg.angle !== undefined ? presetCfg.angle : 0),
-          shape: readNum('prop-brush-shape', presetCfg.shape !== undefined ? presetCfg.shape : 0),
-          dabBlend: readNum('prop-brush-dab-blend', presetCfg.dabBlend !== undefined ? presetCfg.dabBlend : 0),
-          auto_rotate: document.getElementById('prop-brush-autorotate')?.value === '1' || Boolean(presetCfg.auto_rotate),
-          taper_in: readNum('prop-brush-taper-in', presetCfg.taper_in !== undefined ? presetCfg.taper_in : 0),
-          taper_out: readNum('prop-brush-taper-out', presetCfg.taper_out !== undefined ? presetCfg.taper_out : 0),
-          size_jitter: readNum('prop-brush-size-jitter', presetCfg.size_jitter !== undefined ? presetCfg.size_jitter : 0),
-          angle_jitter: readNum('prop-brush-angle-jitter', presetCfg.angle_jitter !== undefined ? presetCfg.angle_jitter : 0),
-          opacity_jitter: readNum('prop-brush-opacity-jitter', presetCfg.opacity_jitter !== undefined ? presetCfg.opacity_jitter : 0),
-          wetness: readNum('prop-brush-wetness', presetCfg.wetness !== undefined ? presetCfg.wetness : 0),
-          color_pickup: readNum('prop-brush-color-pickup', presetCfg.color_pickup !== undefined ? presetCfg.color_pickup : 0),
-          depletion: readNum('prop-brush-depletion', presetCfg.depletion !== undefined ? presetCfg.depletion : 0),
-          smudge: readNum('prop-brush-smudge', presetCfg.smudge !== undefined ? presetCfg.smudge : 0),
-          water: readNum('prop-brush-water', presetCfg.water !== undefined ? presetCfg.water : 0),
-          bleed: readNum('prop-brush-bleed', presetCfg.bleed !== undefined ? presetCfg.bleed : 0),
-          granulation: readNum('prop-brush-granulation', presetCfg.granulation !== undefined ? presetCfg.granulation : 0),
-          fringe: readNum('prop-brush-fringe', presetCfg.fringe !== undefined ? presetCfg.fringe : 0),
-          pigment_mode: readNum('prop-brush-pigment-mode', presetCfg.pigment_mode !== undefined ? presetCfg.pigment_mode : 0),
-          impasto: readNum('prop-brush-impasto', presetCfg.impasto !== undefined ? presetCfg.impasto : 0)
-        };
+        const brushConfig = { preset: presetKey };
+        for (const [elSuffix, configKey, defVal] of BRUSH_PARAM_DEFS) {
+          const fb = presetCfg[configKey] !== undefined ? presetCfg[configKey] : defVal;
+          brushConfig[configKey] = readNum(`prop-brush-${elSuffix}`, fb);
+        }
+        brushConfig.auto_rotate = Boolean(Number(brushConfig.auto_rotate));
         const texMode = readNum('prop-stroke-tex-mode', presetCfg.tex_mode !== undefined ? presetCfg.tex_mode : 0);
         const strokeTexture = {
           mode: texMode,
@@ -7863,7 +8049,7 @@
           group.appendChild(option);
         }
         const select = document.getElementById('prop-brush-preset');
-        if (select && prevVal && Array.from(group.options).some(option => option.value === prevVal)) select.value = prevVal;
+        if (select && prevVal && Array.from(select.options).some(option => option.value === prevVal)) select.value = prevVal;
       }
       refreshStudioWasmBrushPresets();
 
@@ -7887,8 +8073,362 @@
       }
       window.refreshStudioCustomBrushPresets = refreshStudioCustomBrushPresets;
 
+      // ── 2D Rigging Panel Sync ──
+      window.__activeBoneId = null;
+      let rigBindType = 'cutout';
+      function getRigBoneDepth(rig, bone) {
+        let d = 0, cur = bone;
+        const seen = new Set();
+        while (cur && cur.parentId && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          d++;
+          cur = rig.getBone(cur.parentId);
+        }
+        return Math.min(d, 6);
+      }
+      let lastRigUiKey = '';
+      function syncRigUI(force = false) {
+        const mount = document.getElementById('rig-panel-mount');
+        if (!mount) return;
+        if (!force && mount.offsetParent === null) return;
+        const rig = doc.skeleton;
+        const selected = doc.getSelectedObjects();
+        const selObj = selected[0] || null;
+        const uiKey = rig
+          ? `${rig.bones.length}|${Math.round(rig.x)}|${Math.round(rig.y)}|${Math.round(rig.rotation || 0)}|${window.__activeBoneId}|${rig.bindings.length}|${rig.constraints.length}|${selObj ? selObj.id : ''}|${rigBindType}`
+          : `none|${doc.width}|${doc.height}`;
+        if (!force && uiKey === lastRigUiKey) return;
+        lastRigUiKey = uiKey;
+        const SvgRig = window.SvgRigging || (typeof SvgEngine !== 'undefined' ? SvgEngine.SvgRigging : null);
+        if (!SvgRig || !SvgRig.SvgSkeleton) {
+          mount.innerHTML = '<div class="section-card"><div class="section-header"><span>Rigging 2D</span></div><div style="font-size:11px;color:var(--text-muted);">SvgRigging module not loaded.</div></div>';
+          return;
+        }
+        if (!rig) {
+          const cx = Math.round((doc.width || 800) / 2);
+          const cy = Math.round((doc.height || 600) / 2);
+          mount.innerHTML = `
+            <div class="section-card">
+              <div class="section-header"><span>Rigging 2D</span></div>
+              <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Create a skeleton at the canvas center or desired origin.</div>
+              <div class="form-row"><label>Root Name</label><input type="text" id="rig-root-name" value="Root"></div>
+              <div class="form-row"><label>Origin X / Y</label><div class="grid-2" style="width:100%;"><input type="number" id="rig-root-x" value="${cx}"><input type="number" id="rig-root-y" value="${cy}"></div></div>
+              <div class="form-row"><label>Length</label><input type="number" id="rig-root-len" min="1" value="80"></div>
+              <button type="button" id="btn-rig-create" class="ip-mini-btn" style="width:100%;margin-top:4px;">Create Skeleton</button>
+            </div>`;
+          document.getElementById('btn-rig-create')?.addEventListener('click', () => {
+            const name = (document.getElementById('rig-root-name')?.value || '').trim() || 'Root';
+            const rx = Number(document.getElementById('rig-root-x')?.value || cx);
+            const ry = Number(document.getElementById('rig-root-y')?.value || cy);
+            const rl = Math.max(1, Number(document.getElementById('rig-root-len')?.value || 80));
+            const skel = new SvgRig.SvgSkeleton('skeleton_root', 'Rig', { x: rx, y: ry });
+            const rootBone = skel.addBone({ name, length: rl, localAngle: 0 });
+            doc.skeleton = skel;
+            window.__activeBoneId = rootBone.id;
+            render();
+            syncRigUI();
+          });
+          return;
+        }
+
+        rig.updateWorldTransforms();
+        let activeBone = (window.__activeBoneId && rig.getBone(window.__activeBoneId)) || rig.bones[0] || null;
+        window.__activeBoneId = activeBone ? activeBone.id : null;
+
+        const hierarchyHtml = rig.bones.map(b => {
+          const isSel = activeBone && b.id === activeBone.id;
+          const depth = getRigBoneDepth(rig, b);
+          return `<div class="rig-bone-row" data-bone-id="${b.id}" style="display:flex;align-items:center;gap:4px;padding:3px 6px;margin-left:${depth * 10}px;border-radius:3px;cursor:pointer;font-size:11px;background:${isSel ? 'var(--accent-soft, rgba(75,163,255,0.2))' : 'var(--bg-panel-sub)'};border:1px solid ${isSel ? '#4ba3ff' : 'var(--border)'};">
+            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${b.name}</span>
+            <span style="color:var(--text-muted);">${Math.round(b.localAngle)}°</span>
+            <button type="button" class="btn-rig-del-bone" data-bone-id="${b.id}" title="Delete bone" style="background:none;border:none;color:#fb4934;cursor:pointer;font-size:11px;padding:0 2px;">✕</button>
+          </div>`;
+        }).join('');
+
+        const boneOptionsHtml = rig.bones.map(b => `<option value="${b.id}" ${activeBone && b.id === activeBone.id ? 'selected' : ''}>${b.name}</option>`).join('');
+        const boundList = activeBone ? rig.bindings.filter(b => b.boneId === activeBone.id) : [];
+        const boundHtml = boundList.map(b => {
+          const tObj = (typeof doc.findObjectById === 'function' ? doc.findObjectById(b.targetId) : doc.objects.find(o => o.id === b.targetId));
+          const tName = (tObj && tObj.name) ? tObj.name : b.targetId;
+          return `<div style="display:flex;align-items:center;gap:4px;padding:2px 6px;background:var(--bg-panel-sub);border:1px solid var(--border);border-radius:3px;font-size:11px;">
+            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${tName} · ${b.type}</span>
+            <button type="button" class="btn-rig-unbind" data-target-id="${b.targetId}" style="background:none;border:none;color:#fb4934;cursor:pointer;font-size:11px;">Unbind</button>
+          </div>`;
+        }).join('');
+
+        const aimConstraint = activeBone ? rig.constraints.find(c => c.boneId === activeBone.id && c.type === 'aim') : null;
+        const phys = activeBone ? (activeBone.physics || {}) : {};
+
+        mount.innerHTML = `
+          <div class="section-card">
+            <div class="section-header"><span>Skeleton Origin</span></div>
+            <div class="form-row"><label>X / Y / Rot°</label><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;width:100%;">
+              <input type="number" id="rig-orig-x" value="${Math.round(rig.x)}">
+              <input type="number" id="rig-orig-y" value="${Math.round(rig.y)}">
+              <input type="number" id="rig-orig-rot" value="${Math.round(rig.rotation || 0)}">
+            </div></div>
+            <div class="grid-2" style="gap:4px;">
+              <button type="button" id="btn-rig-move-orig" class="ip-mini-btn">Move Origin</button>
+              <button type="button" id="btn-rig-center-orig" class="ip-mini-btn">Center</button>
+            </div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-header"><span>Hierarchy (${rig.bones.length} bones)</span></div>
+            <div style="display:flex;flex-direction:column;gap:3px;max-height:140px;overflow-y:auto;">${hierarchyHtml}</div>
+            <div class="form-row" style="margin-top:4px;"><label>New Child</label><div style="display:flex;gap:4px;width:100%;">
+              <input type="text" id="rig-child-name" placeholder="Bone name" style="flex:1;">
+              <input type="number" id="rig-child-len" value="60" min="1" style="width:52px;">
+              <button type="button" id="btn-rig-add-child" class="ip-mini-btn">+ Child</button>
+            </div></div>
+          </div>
+
+          ${activeBone ? `
+          <div class="section-card">
+            <div class="section-header"><span>Active Bone</span></div>
+            <div class="form-row"><label>Bone</label><select id="rig-active-bone-sel">${boneOptionsHtml}</select></div>
+            <div class="form-row"><label>Name / Len</label><div style="display:flex;gap:4px;width:100%;">
+              <input type="text" id="rig-bone-name" value="${activeBone.name}" style="flex:1;">
+              <input type="number" id="rig-bone-len" value="${Math.round(activeBone.length)}" min="1" style="width:52px;">
+              <button type="button" id="btn-rig-update-bone" class="ip-mini-btn">Ok</button>
+            </div></div>
+            ${activeBone.parentId ? `<div class="form-row"><label>Attach To</label><select id="rig-bone-attach">
+              <option value="tip" ${activeBone.attachTo === 'tip' ? 'selected' : ''}>Tip</option>
+              <option value="base" ${activeBone.attachTo === 'base' ? 'selected' : ''}>Base</option>
+            </select></div>` : ''}
+            <div class="form-row"><label>Angle <span id="rig-bone-angle-val">${Math.round(activeBone.localAngle)}°</span></label>
+              <input type="range" id="rig-bone-angle" min="-180" max="180" step="1" value="${activeBone.localAngle}">
+            </div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-header"><span>Object Binding</span></div>
+            <div class="form-row"><label>Mode</label><select id="rig-bind-type">
+              <option value="cutout" ${rigBindType === 'cutout' ? 'selected' : ''}>Cutout (Rigid)</option>
+              <option value="path" ${rigBindType === 'path' ? 'selected' : ''}>Path</option>
+              <option value="smooth_path" ${rigBindType === 'smooth_path' ? 'selected' : ''}>Smooth Path</option>
+            </select></div>
+            <button type="button" id="btn-rig-bind-sel" class="ip-mini-btn" style="width:100%;" ${selObj ? '' : 'disabled'}>${selObj ? `Bind: ${selObj.name || selObj.type}` : 'Select an object to bind'}</button>
+            <div style="display:flex;flex-direction:column;gap:3px;margin-top:4px;">${boundHtml}</div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-header"><span>IK &amp; Aim</span></div>
+            <div class="form-row"><label>IK X / Y</label><div style="display:flex;gap:4px;width:100%;">
+              <input type="number" id="rig-ik-x" value="${Math.round(activeBone.worldX1)}" style="flex:1;">
+              <input type="number" id="rig-ik-y" value="${Math.round(activeBone.worldY1)}" style="flex:1;">
+              <button type="button" id="btn-rig-solve-ik" class="ip-mini-btn">IK</button>
+            </div></div>
+            <div class="form-row"><label>Aim X / Y</label><div style="display:flex;gap:4px;width:100%;">
+              <input type="number" id="rig-aim-x" value="${Math.round(aimConstraint ? aimConstraint.targetX : activeBone.worldX1)}" style="flex:1;">
+              <input type="number" id="rig-aim-y" value="${Math.round(aimConstraint ? aimConstraint.targetY : activeBone.worldY1)}" style="flex:1;">
+              <button type="button" id="btn-rig-set-aim" class="ip-mini-btn">Aim</button>
+              <button type="button" id="btn-rig-clear-aim" class="ip-mini-btn" ${aimConstraint ? '' : 'disabled'}>Free</button>
+            </div></div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-header"><span>Bone Physics</span></div>
+            <div class="form-row"><label>Mode</label><select id="rig-phys-mode">
+              <option value="kinematic" ${phys.mode === 'kinematic' ? 'selected' : ''}>Kinematic</option>
+              <option value="ragdoll" ${phys.mode === 'ragdoll' ? 'selected' : ''}>Ragdoll</option>
+              <option value="secondary" ${phys.mode === 'secondary' ? 'selected' : ''}>Secondary</option>
+            </select></div>
+            <div class="form-row"><label>Rest / Stiff / Mass</label><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;width:100%;">
+              <input type="number" id="rig-phys-rest" value="${Math.round(activeBone.restAngle || 0)}" title="Rest Angle">
+              <input type="number" id="rig-phys-stiff" step="0.05" value="${phys.stiffness !== undefined ? phys.stiffness : 0.2}" title="Stiffness">
+              <input type="number" id="rig-phys-mass" step="0.1" value="${phys.mass !== undefined ? phys.mass : 1.0}" title="Mass">
+            </div></div>
+            <div class="form-row"><label>Min° / Max°</label><div class="grid-2" style="width:100%;">
+              <input type="number" id="rig-phys-min" value="${Math.round(phys.minAngle !== undefined ? phys.minAngle : -135)}">
+              <input type="number" id="rig-phys-max" value="${Math.round(phys.maxAngle !== undefined ? phys.maxAngle : 135)}">
+            </div></div>
+            <button type="button" id="btn-rig-apply-phys" class="ip-mini-btn" style="width:100%;">Apply Physics</button>
+          </div>
+          ` : ''}
+
+          <div class="section-card">
+            <div class="section-header"><span>Simulation &amp; Bake</span></div>
+            <div class="form-row"><label>Gravity / Steps</label><div style="display:flex;gap:4px;width:100%;">
+              <input type="number" id="rig-sim-gravity" step="0.1" value="1.0" style="flex:1;">
+              <input type="number" id="rig-sim-steps" value="12" min="1" max="120" style="width:52px;">
+              <button type="button" id="btn-rig-simulate" class="ip-mini-btn">Simulate</button>
+            </div></div>
+            <div class="form-row"><label>Bake Frames</label><div style="display:flex;gap:4px;width:100%;">
+              <input type="number" id="rig-bake-frames" value="60" min="1" max="600" style="flex:1;">
+              <button type="button" id="btn-rig-bake" class="ip-mini-btn">Bake</button>
+            </div></div>
+            <button type="button" id="btn-rig-clear" class="ip-mini-btn" style="width:100%;color:#fb4934;margin-top:4px;">Remove Skeleton</button>
+          </div>
+        `;
+
+        // Wire events
+        mount.querySelectorAll('.rig-bone-row').forEach(el => {
+          el.addEventListener('click', (e) => {
+            if (e.target.closest('.btn-rig-del-bone')) return;
+            window.__activeBoneId = el.getAttribute('data-bone-id');
+            drawOverlay();
+            syncRigUI();
+          });
+        });
+        mount.querySelectorAll('.btn-rig-del-bone').forEach(el => {
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const bid = el.getAttribute('data-bone-id');
+            const bone = rig.getBone(bid);
+            if (!bone) return;
+            rig.bones.forEach(c => { if (c.parentId === bid) c.parentId = bone.parentId; });
+            rig.removeBone(bid);
+            rig.bindings = rig.bindings.filter(b => b.boneId !== bid);
+            if (rig.bones.length === 0) {
+              doc.skeleton = null;
+              window.__activeBoneId = null;
+            } else if (window.__activeBoneId === bid) {
+              window.__activeBoneId = rig.bones[0].id;
+            }
+            render();
+            syncRigUI();
+          });
+        });
+        document.getElementById('btn-rig-move-orig')?.addEventListener('click', () => {
+          rig.x = Number(document.getElementById('rig-orig-x')?.value || rig.x);
+          rig.y = Number(document.getElementById('rig-orig-y')?.value || rig.y);
+          rig.rotation = Number(document.getElementById('rig-orig-rot')?.value || 0);
+          render();
+          syncRigUI();
+        });
+        document.getElementById('btn-rig-center-orig')?.addEventListener('click', () => {
+          rig.x = (doc.width || 800) / 2;
+          rig.y = (doc.height || 600) / 2;
+          render();
+          syncRigUI();
+        });
+        document.getElementById('btn-rig-add-child')?.addEventListener('click', () => {
+          const name = (document.getElementById('rig-child-name')?.value || '').trim() || `Bone ${rig.bones.length + 1}`;
+          const len = Math.max(1, Number(document.getElementById('rig-child-len')?.value || 60));
+          const nb = rig.addBone({ name, parentId: activeBone ? activeBone.id : null, length: len, localAngle: 0 });
+          window.__activeBoneId = nb.id;
+          render();
+          syncRigUI();
+        });
+        document.getElementById('rig-active-bone-sel')?.addEventListener('change', (e) => {
+          window.__activeBoneId = e.target.value;
+          drawOverlay();
+          syncRigUI();
+        });
+        document.getElementById('btn-rig-update-bone')?.addEventListener('click', () => {
+          if (!activeBone) return;
+          const n = (document.getElementById('rig-bone-name')?.value || '').trim();
+          const l = Number(document.getElementById('rig-bone-len')?.value);
+          if (n) activeBone.name = n;
+          if (Number.isFinite(l) && l >= 1) activeBone.length = l;
+          render();
+          syncRigUI();
+        });
+        document.getElementById('rig-bone-attach')?.addEventListener('change', (e) => {
+          if (!activeBone) return;
+          activeBone.attachTo = e.target.value === 'base' ? 'base' : 'tip';
+          render();
+          syncRigUI();
+        });
+        document.getElementById('rig-bone-angle')?.addEventListener('input', (e) => {
+          if (!activeBone) return;
+          activeBone.localAngle = Number(e.target.value);
+          const lbl = document.getElementById('rig-bone-angle-val');
+          if (lbl) lbl.textContent = `${Math.round(activeBone.localAngle)}°`;
+          renderFast(false, true);
+        });
+        document.getElementById('rig-bind-type')?.addEventListener('change', (e) => {
+          rigBindType = e.target.value;
+        });
+        document.getElementById('btn-rig-bind-sel')?.addEventListener('click', () => {
+          if (!activeBone || !selObj) return;
+          if (rigBindType === 'path') rig.bindPath(selObj, [activeBone.id]);
+          else if (rigBindType === 'smooth_path') rig.bindPathSmooth(selObj, [activeBone.id]);
+          else rig.bindCutout(selObj, activeBone.id);
+          render();
+          syncRigUI();
+          showNotification(`Bound ${selObj.name || selObj.type} to ${activeBone.name}`);
+        });
+        mount.querySelectorAll('.btn-rig-unbind').forEach(el => {
+          el.addEventListener('click', () => {
+            const tid = el.getAttribute('data-target-id');
+            rig.bindings = rig.bindings.filter(b => b.targetId !== tid);
+            render();
+            syncRigUI();
+          });
+        });
+        document.getElementById('btn-rig-solve-ik')?.addEventListener('click', () => {
+          if (!activeBone) return;
+          const tx = Number(document.getElementById('rig-ik-x')?.value);
+          const ty = Number(document.getElementById('rig-ik-y')?.value);
+          if (Number.isFinite(tx) && Number.isFinite(ty)) {
+            rig.solveIK(activeBone.id, tx, ty);
+            render();
+            syncRigUI();
+          }
+        });
+        document.getElementById('btn-rig-set-aim')?.addEventListener('click', () => {
+          if (!activeBone) return;
+          const ax = Number(document.getElementById('rig-aim-x')?.value);
+          const ay = Number(document.getElementById('rig-aim-y')?.value);
+          if (Number.isFinite(ax) && Number.isFinite(ay)) {
+            rig.constraints = rig.constraints.filter(c => !(c.boneId === activeBone.id && c.type === 'aim'));
+            rig.addConstraint({ type: 'aim', boneId: activeBone.id, targetX: ax, targetY: ay });
+            render();
+            syncRigUI();
+          }
+        });
+        document.getElementById('btn-rig-clear-aim')?.addEventListener('click', () => {
+          if (!activeBone) return;
+          rig.constraints = rig.constraints.filter(c => !(c.boneId === activeBone.id && c.type === 'aim'));
+          render();
+          syncRigUI();
+        });
+        document.getElementById('btn-rig-apply-phys')?.addEventListener('click', () => {
+          if (!activeBone) return;
+          const mode = document.getElementById('rig-phys-mode')?.value || 'kinematic';
+          activeBone.restAngle = Number(document.getElementById('rig-phys-rest')?.value || 0);
+          activeBone.physics = {
+            ...(activeBone.physics || {}),
+            enabled: mode !== 'kinematic',
+            mode,
+            stiffness: Number(document.getElementById('rig-phys-stiff')?.value || 0.2),
+            mass: Number(document.getElementById('rig-phys-mass')?.value || 1.0),
+            minAngle: Number(document.getElementById('rig-phys-min')?.value || -135),
+            maxAngle: Number(document.getElementById('rig-phys-max')?.value || 135)
+          };
+          showNotification(`Applied ${mode} physics to ${activeBone.name}`);
+        });
+        document.getElementById('btn-rig-simulate')?.addEventListener('click', () => {
+          const grav = Number(document.getElementById('rig-sim-gravity')?.value || 1.0);
+          const steps = Math.max(1, Math.min(120, Number(document.getElementById('rig-sim-steps')?.value || 12)));
+          const sim = new SvgRig.RagdollSimulation(rig, { gravityY: grav * 980 });
+          for (let i = 0; i < steps; i++) sim.step(1 / 60);
+          render();
+          syncRigUI();
+        });
+        document.getElementById('btn-rig-bake')?.addEventListener('click', () => {
+          if (!window.dopeSheet) { showNotification('DopeSheet not available'); return; }
+          const frames = Math.max(1, Math.min(600, Number(document.getElementById('rig-bake-frames')?.value || 60)));
+          const grav = Number(document.getElementById('rig-sim-gravity')?.value || 1.0);
+          const sim = new SvgRig.RagdollSimulation(rig, { gravityY: grav * 980 });
+          SvgRig.bakeRagdollToDopeSheet(rig, sim, window.dopeSheet, { totalFrames: frames });
+          if (window.dopeSheetUI && typeof window.dopeSheetUI.updateGrid === 'function') window.dopeSheetUI.updateGrid();
+          showNotification(`Baked ${frames} rig frames to DopeSheet`);
+        });
+        document.getElementById('btn-rig-clear')?.addEventListener('click', () => {
+          doc.skeleton = null;
+          window.__activeBoneId = null;
+          render();
+          syncRigUI();
+        });
+      }
+      window.syncRigUI = syncRigUI;
+
       // ── Inspector UI Sync ──
       function updateInspector() {
+        syncRigUI();
         const selected = doc.getSelectedObjects();
         syncMaterialsStrokeOptions(selected);
         refreshStudioCustomBrushPresets();
@@ -8254,30 +8794,11 @@
           btnDelPreset.style.display = (curPresetVal && customPresets[curPresetVal]) ? 'inline-block' : 'none';
         }
         setVal('prop-stroke-hardness', bc.hardness !== undefined ? bc.hardness : (obj.strokeHardness !== undefined ? obj.strokeHardness : 95));
-        setVal('prop-brush-flow', bc.flow !== undefined ? bc.flow : 100);
-        setVal('prop-brush-hardness', bc.hardness !== undefined ? bc.hardness : 100);
-        setVal('prop-brush-spacing', bc.spacing !== undefined ? bc.spacing : 5);
-        setVal('prop-brush-scatter', bc.scatter !== undefined ? bc.scatter : 0);
-        setVal('prop-brush-roundness', bc.roundness !== undefined ? bc.roundness : 100);
-        setVal('prop-brush-angle', bc.angle !== undefined ? bc.angle : 0);
-        setVal('prop-brush-shape', bc.shape !== undefined ? bc.shape : 0);
-        setVal('prop-brush-dab-blend', bc.dabBlend !== undefined ? bc.dabBlend : 0);
-        setVal('prop-brush-autorotate', bc.auto_rotate ? 1 : 0);
-        setVal('prop-brush-taper-in', bc.taper_in !== undefined ? bc.taper_in : 0);
-        setVal('prop-brush-taper-out', bc.taper_out !== undefined ? bc.taper_out : 0);
-        setVal('prop-brush-size-jitter', bc.size_jitter !== undefined ? bc.size_jitter : 0);
-        setVal('prop-brush-angle-jitter', bc.angle_jitter !== undefined ? bc.angle_jitter : 0);
-        setVal('prop-brush-opacity-jitter', bc.opacity_jitter !== undefined ? bc.opacity_jitter : 0);
-        setVal('prop-brush-wetness', bc.wetness !== undefined ? bc.wetness : 0);
-        setVal('prop-brush-color-pickup', bc.color_pickup !== undefined ? bc.color_pickup : 0);
-        setVal('prop-brush-depletion', bc.depletion !== undefined ? bc.depletion : 0);
-        setVal('prop-brush-smudge', bc.smudge !== undefined ? bc.smudge : 0);
-        setVal('prop-brush-water', bc.water !== undefined ? bc.water : 0);
-        setVal('prop-brush-bleed', bc.bleed !== undefined ? bc.bleed : 0);
-        setVal('prop-brush-granulation', bc.granulation !== undefined ? bc.granulation : 0);
-        setVal('prop-brush-fringe', bc.fringe !== undefined ? bc.fringe : 0);
-        setVal('prop-brush-impasto', bc.impasto !== undefined ? bc.impasto : 0);
-        setVal('prop-brush-pigment-mode', bc.pigment_mode !== undefined ? bc.pigment_mode : 0);
+        for (const [elSuffix, configKey, defVal] of BRUSH_PARAM_DEFS) {
+          let val = bc[configKey] !== undefined ? bc[configKey] : defVal;
+          if (configKey === 'auto_rotate') val = bc.auto_rotate ? 1 : 0;
+          setVal(`prop-brush-${elSuffix}`, val);
+        }
 
         // Stroke WASM Plugin Sync
         const swf = obj.strokeFilter || (bc.wasmFilter) || (obj.wasmFilter && obj.wasmFilter.target === 'stroke' ? obj.wasmFilter : { enabled: false, target: 'stroke' });
@@ -12828,30 +13349,6 @@
             name: trimmedName,
             category: 'custom',
             desc: 'Custom brush preset',
-            flow: bc.flow !== undefined ? bc.flow : Number(document.getElementById('prop-brush-flow')?.value || 100),
-            hardness: bc.hardness !== undefined ? bc.hardness : Number(document.getElementById('prop-brush-hardness')?.value || 100),
-            spacing: bc.spacing !== undefined ? bc.spacing : Number(document.getElementById('prop-brush-spacing')?.value || 5),
-            scatter: bc.scatter !== undefined ? bc.scatter : Number(document.getElementById('prop-brush-scatter')?.value || 0),
-            roundness: bc.roundness !== undefined ? bc.roundness : Number(document.getElementById('prop-brush-roundness')?.value || 100),
-            angle: bc.angle !== undefined ? bc.angle : Number(document.getElementById('prop-brush-angle')?.value || 0),
-            shape: bc.shape !== undefined ? bc.shape : Number(document.getElementById('prop-brush-shape')?.value || 0),
-            dabBlend: bc.dabBlend !== undefined ? bc.dabBlend : Number(document.getElementById('prop-brush-dab-blend')?.value || 0),
-            auto_rotate: bc.auto_rotate !== undefined ? bc.auto_rotate : Number(document.getElementById('prop-brush-autorotate')?.value || 0),
-            taper_in: bc.taper_in !== undefined ? bc.taper_in : Number(document.getElementById('prop-brush-taper-in')?.value || 0),
-            taper_out: bc.taper_out !== undefined ? bc.taper_out : Number(document.getElementById('prop-brush-taper-out')?.value || 0),
-            size_jitter: bc.size_jitter !== undefined ? bc.size_jitter : Number(document.getElementById('prop-brush-size-jitter')?.value || 0),
-            angle_jitter: bc.angle_jitter !== undefined ? bc.angle_jitter : Number(document.getElementById('prop-brush-angle-jitter')?.value || 0),
-            opacity_jitter: bc.opacity_jitter !== undefined ? bc.opacity_jitter : Number(document.getElementById('prop-brush-opacity-jitter')?.value || 0),
-            wetness: bc.wetness !== undefined ? bc.wetness : Number(document.getElementById('prop-brush-wetness')?.value || 0),
-            color_pickup: bc.color_pickup !== undefined ? bc.color_pickup : Number(document.getElementById('prop-brush-color-pickup')?.value || 0),
-            depletion: bc.depletion !== undefined ? bc.depletion : Number(document.getElementById('prop-brush-depletion')?.value || 0),
-            smudge: bc.smudge !== undefined ? bc.smudge : Number(document.getElementById('prop-brush-smudge')?.value || 0),
-            water: bc.water !== undefined ? bc.water : Number(document.getElementById('prop-brush-water')?.value || 0),
-            bleed: bc.bleed !== undefined ? bc.bleed : Number(document.getElementById('prop-brush-bleed')?.value || 0),
-            granulation: bc.granulation !== undefined ? bc.granulation : Number(document.getElementById('prop-brush-granulation')?.value || 0),
-            fringe: bc.fringe !== undefined ? bc.fringe : Number(document.getElementById('prop-brush-fringe')?.value || 0),
-            impasto: bc.impasto !== undefined ? bc.impasto : Number(document.getElementById('prop-brush-impasto')?.value || 0),
-            pigment_mode: bc.pigment_mode !== undefined ? bc.pigment_mode : Number(document.getElementById('prop-brush-pigment-mode')?.value || 0),
             texture: st.name || bc.texture || 'none',
             texture_mode: st.mode !== undefined ? st.mode : (bc.texture_mode !== undefined ? bc.texture_mode : 0),
             texture_scale: st.scale !== undefined ? st.scale : (bc.texture_scale !== undefined ? bc.texture_scale : 100),
@@ -12860,6 +13357,11 @@
             grain: st.grain !== undefined ? st.grain : (bc.grain !== undefined ? bc.grain : 0),
             wasmFilter: strokeFilt ? { ...strokeFilt } : undefined
           };
+          for (const [elSuffix, configKey, defVal] of BRUSH_PARAM_DEFS) {
+            const rawElVal = document.getElementById(`prop-brush-${elSuffix}`)?.value;
+            const parsedElVal = (rawElVal !== undefined && rawElVal !== '') ? (isNaN(Number(rawElVal)) ? rawElVal : Number(rawElVal)) : defVal;
+            configToSave[configKey] = bc[configKey] !== undefined ? bc[configKey] : parsedElVal;
+          }
           if (typeof EsenhoStore !== 'undefined' && EsenhoStore.saveCustomBrushPreset) {
             EsenhoStore.saveCustomBrushPreset(trimmedName, configToSave);
             refreshStudioCustomBrushPresets();
@@ -12899,28 +13401,7 @@
       });
 
       // Brush Dynamics Sliders & Controls
-      const brushParamMap = {
-        flow: 'flow',
-        hardness: 'hardness',
-        spacing: 'spacing',
-        scatter: 'scatter',
-        roundness: 'roundness',
-        angle: 'angle',
-        shape: 'shape',
-        'dab-blend': 'dabBlend',
-        autorotate: 'auto_rotate',
-        'taper-in': 'taper_in',
-        'taper-out': 'taper_out',
-        'size-jitter': 'size_jitter',
-        'angle-jitter': 'angle_jitter',
-        'opacity-jitter': 'opacity_jitter',
-        wetness: 'wetness',
-        'color-pickup': 'color_pickup',
-        depletion: 'depletion',
-        smudge: 'smudge'
-      };
-
-      Object.entries(brushParamMap).forEach(([elSuffix, configKey]) => {
+      BRUSH_PARAM_DEFS.forEach(([elSuffix, configKey]) => {
         const id = `prop-brush-${elSuffix}`;
         const el = document.getElementById(id);
         if (!el) return;
@@ -12930,9 +13411,10 @@
           const selected = doc.getSelectedObjects();
           for (const obj of selected) {
             if (!obj.brushConfig) obj.brushConfig = {};
-            obj.brushConfig[configKey] = val;
+            obj.brushConfig[configKey] = (configKey === 'auto_rotate') ? Boolean(val) : val;
           }
-          document.getElementById('prop-brush-preset').value = 'custom';
+          const presetEl = document.getElementById('prop-brush-preset');
+          if (presetEl) presetEl.value = 'custom';
           render();
         });
       });
@@ -13310,8 +13792,8 @@
       });
 
       // ── Dockview Initialization & Tab Switching ──
-      const DOCKVIEW_LAYOUT_STORAGE_KEY = 'esenho_dockview_layout_v18';
-      const REQUIRED_PANEL_IDS = ['canvas', 'tools', 'fill', 'stroke', 'color', 'materials', 'inspect', 'scene', 'tracer', 'projects', 'export', 'animation', 'curves'];
+      const DOCKVIEW_LAYOUT_STORAGE_KEY = 'esenho_dockview_layout_v19';
+      const REQUIRED_PANEL_IDS = ['canvas', 'tools', 'fill', 'stroke', 'color', 'materials', 'inspect', 'scene', 'tracer', 'projects', 'export', 'animation', 'curves', 'rig'];
       const PANEL_TITLES = {
         canvas: 'Canvas',
         scene: 'Scene',
@@ -13324,6 +13806,7 @@
         stroke: 'Materials',
         animation: 'Timeline',
         curves: 'Curves',
+        rig: 'Rig',
         projects: 'Projects',
         export: 'Projects'
       };
@@ -13740,7 +14223,7 @@
 
         try {
           if (isPortrait) {
-            const portraitDockIds = ['scene', 'tools', 'inspect', 'color', 'animation', 'curves', 'projects'];
+            const portraitDockIds = ['scene', 'tools', 'inspect', 'color', 'rig', 'animation', 'curves', 'projects'];
             const ref = portraitDockIds.find(pid => pid !== id && !!dockviewApi.getPanel(pid));
             if (ref) {
               dockviewApi.addPanel({ id, component: id, title, position: { referencePanel: ref } });
@@ -13755,8 +14238,8 @@
             } else {
               dockviewApi.addPanel({ id, component: id, title, position: { direction: 'below', referencePanel: 'canvas' }, initialHeight: 155, minimumHeight: 48, minimumWidth: 64 });
             }
-          } else if (['scene', 'tools', 'inspect', 'color', 'projects'].includes(id)) {
-            const rightGroup = ['scene', 'tools', 'inspect', 'color', 'projects'];
+          } else if (['scene', 'tools', 'inspect', 'color', 'rig', 'projects'].includes(id)) {
+            const rightGroup = ['scene', 'tools', 'inspect', 'color', 'rig', 'projects'];
             const otherRight = rightGroup.find(r => r !== id && !!dockviewApi.getPanel(r));
             if (otherRight) {
               dockviewApi.addPanel({ id, component: id, title, position: { referencePanel: otherRight } });
@@ -13923,7 +14406,7 @@
               minimumWidth: 64,
               minimumHeight: 48
             });
-            ['tools', 'inspect', 'color', 'animation', 'curves', 'projects'].forEach((pid) => {
+            ['tools', 'inspect', 'color', 'rig', 'animation', 'curves', 'projects'].forEach((pid) => {
               dockviewApi.addPanel({
                 id: pid,
                 component: pid,
@@ -13967,7 +14450,7 @@
               minimumHeight: 48
             });
 
-            ['tools', 'inspect', 'color', 'projects'].forEach((pid) => {
+            ['tools', 'inspect', 'color', 'rig', 'projects'].forEach((pid) => {
               dockviewApi.addPanel({
                 id: pid,
                 component: pid,
@@ -14414,12 +14897,14 @@
         const isProjectsOpen = !!dockviewApi?.getPanel('projects');
         const isAnimOpen = !!dockviewApi?.getPanel('animation');
         const isCurvesOpen = !!dockviewApi?.getPanel('curves');
+        const isRigOpen = !!dockviewApi?.getPanel('rig');
 
         return [
           { type: 'header', title: 'Panels & Views' },
           { type: 'item', label: (isMaterialOpen ? '✓ ' : '') + 'Materials & Stroke Settings', action: () => toggleDockPanel('color') },
           { type: 'item', label: (isInspectOpen ? '✓ ' : '') + 'Transform & Geometry Dock', action: () => toggleDockPanel('inspect') },
           { type: 'item', label: (isSceneOpen ? '✓ ' : '') + 'Scene Hierarchy Dock', action: () => toggleDockPanel('scene') },
+          { type: 'item', label: (isRigOpen ? '✓ ' : '') + 'Rigging 2D Dock', action: () => toggleDockPanel('rig') },
           { type: 'item', label: (isProjectsOpen ? '✓ ' : '') + 'Projects & Document Dock', hotkey: 'Shift+P', action: () => toggleDockPanel('projects') },
           { type: 'item', label: (isAnimOpen ? '✓ ' : '') + 'Animation Timeline Dock', hotkey: 'Shift+T', action: () => toggleDockPanel('animation') },
           { type: 'item', label: (isCurvesOpen ? '✓ ' : '') + 'Curves & Easing Dock', action: () => toggleDockPanel('curves') },
