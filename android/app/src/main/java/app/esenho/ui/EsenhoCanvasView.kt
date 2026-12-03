@@ -81,14 +81,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var guideDragStart = GuidePoint(0f, 0f)
     private var guideDragOriginal: List<List<GuidePoint>> = emptyList()
 
-    private val rulerBackgroundPaint = Paint().apply { color = 0xE6221F1B.toInt(); style = Paint.Style.FILL }
-    private val rulerLinePaint = Paint().apply {
-        color = 0xFFB8AFA0.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-    }
-    private val rulerTextPaint = Paint().apply { color = 0xFFE8DCC8.toInt(); textSize = 11f }
-
     private fun restoreStylusEraserTool() {
         val previous = stylusEraserPreviousTool ?: return
         engine?.currentTool = previous
@@ -365,50 +357,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return -1
     }
 
-    private fun drawVectorRulers(canvas: Canvas, eng: EsenhoEngine) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val ruler = 22f
-        canvas.drawRect(0f, 0f, w, ruler, rulerBackgroundPaint)
-        canvas.drawRect(0f, 0f, ruler, h, rulerBackgroundPaint)
-        transformMatrix.getValues(matrixValues)
-        val scaleX = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
-        val scaleY = hypot(matrixValues[Matrix.MSKEW_X], matrixValues[Matrix.MSCALE_Y])
-        val scale = min(scaleX, scaleY).coerceAtLeast(.001f)
-        val target = 90f / scale
-        val step =
-            when {
-                target >= 1000f -> 1000f
-                target >= 500f -> 500f
-                target >= 200f -> 200f
-                target >= 100f -> 100f
-                target >= 50f -> 50f
-                target >= 20f -> 20f
-                target >= 10f -> 10f
-                else -> 5f
-            }
-        var tick = 0f
-        while (tick <= eng.width) {
-            val (sx, _) = mapToScreen(tick, 0f)
-            if (sx in ruler..w) {
-                canvas.drawLine(sx, ruler - 6f, sx, ruler, rulerLinePaint)
-                canvas.drawText(tick.toInt().toString(), sx + 2f, ruler - 8f, rulerTextPaint)
-            }
-            tick += step
-        }
-        tick = 0f
-        while (tick <= eng.height) {
-            val (_, sy) = mapToScreen(0f, tick)
-            if (sy in ruler..h) {
-                canvas.drawLine(ruler - 6f, sy, ruler, sy, rulerLinePaint)
-                canvas.drawText(tick.toInt().toString(), 2f, sy - 2f, rulerTextPaint)
-            }
-            tick += step
-        }
-        canvas.drawLine(ruler, 0f, ruler, h, rulerLinePaint)
-        canvas.drawLine(0f, ruler, w, ruler, rulerLinePaint)
-    }
-
     internal fun strokePressure(toolType: Int, value: Float): Float {
         val stylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
         return if (stylus) {
@@ -562,7 +510,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                engine?.vectors?.selection?.pointerAdditive = (event.metaState and android.view.KeyEvent.META_SHIFT_ON) != 0
                 maxPointersInGesture = 1
                 historyGestureHandled = false
                 initialPointerPositions.clear()
@@ -582,20 +529,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
 
                 if (beginGuideGesture(event.x, event.y)) return true
-
-                if (engine?.vectors?.enabled == true && engine?.guideCreationType == null) {
-                    val index = hitTestGuide(event.x, event.y)
-                    if (index >= 0) {
-                        draggingGuideIndex = index
-                        val (gx, gy) = mapToCanvas(event.x, event.y)
-                        guideDragStart = GuidePoint(gx, gy)
-                        guideDragOriginal = engine?.canvasGuides?.getOrNull(index)?.paths
-                            ?.map { path -> path.map { GuidePoint(it.x, it.y) } }
-                            ?: emptyList()
-                        invalidate()
-                        return true
-                    }
-                }
 
                 val tState = engine?.transformState
                 if (tState != null) {
@@ -1021,9 +954,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
             canvas.drawBitmap(bmp, null, displayBounds, displayPaint)
         }
 
-        eng.vectorViewScale = gridScale.coerceAtLeast(.01f)
-        if (eng.vectors.enabled) eng.vectors.drawOverlay(canvas)
-
         // 3. Onion skin must be drawn over the flattened composite: that
         // bitmap includes the opaque background layer and would hide ghosts
         // drawn underneath it.
@@ -1226,8 +1156,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
 
         canvas.restore()
-
-        if (eng.vectors.enabled && eng.vectors.rulersVisible) drawVectorRulers(canvas, eng)
 
         // 4. Eyedropper Magnifying Loupe
         scripting.draw(canvas)

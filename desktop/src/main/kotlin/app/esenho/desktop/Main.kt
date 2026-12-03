@@ -11,7 +11,6 @@ import javax.swing.JOptionPane
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
-    if (args.contains("--vector-benchmark")) { vectorBenchmark(); return }
     if (args.contains("--smoke-test")) {
         smokeTest()
         return
@@ -62,15 +61,12 @@ fun main(args: Array<String>) {
                             checkNotNull(desktopUiTestCommand)("compact")
                             kotlinx.coroutines.delay(300)
                         }
-                        exerciseDesktopVectors(window)
-                        checkNotNull(desktopUiTestCommand)("raster")
-                        kotlinx.coroutines.delay(300)
                         for ((command, name) in
                             listOf(
                                 "quickParams" to "ui-quick-params",
                                 "brushes" to "ui-brushes",
                                 "brushProperties" to "ui-brush-properties",
-                                "vectorColor" to "ui-color",
+                                "color" to "ui-color",
                             )) {
                             checkNotNull(desktopUiTestCommand)(command)
                             kotlinx.coroutines.delay(500)

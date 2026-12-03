@@ -311,11 +311,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     val scriptKeyboard = LocalSoftwareKeyboardController.current
     var canvasViewRef by remember { mutableStateOf<EsenhoCanvasView?>(null) }
     val engine = remember { EsenhoEngine(context, 1080, 1920) }
-    DisposableEffect(engine) {
-        // Slider drags repaint the canvas only; they must not recompose the editor.
-        engine.vectors.previewInvalidate = { canvasViewRef?.invalidate() }
-        onDispose { engine.vectors.previewInvalidate = null }
-    }
     val storageManager = remember { EsenhoStorageManager(context) }
     var sideSliderSettings by remember { mutableStateOf(storageManager.loadSideSliders()) }
     var favoriteBrushIds by remember { mutableStateOf(storageManager.loadFavoriteBrushes()) }
@@ -342,14 +337,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         context.getSharedPreferences("esenho_workspace", android.content.Context.MODE_PRIVATE)
     }
     var rasterToolsVisible by remember { mutableStateOf(workspacePreferences.getBoolean("raster_tools_visible",true)) }
-    var vectorToolsVisible by remember { mutableStateOf(workspacePreferences.getBoolean("vector_tools_visible",true)) }
     fun toggleTools() {
-        when {
-            engine.vectors.enabled -> vectorToolsVisible = !vectorToolsVisible
-            else -> rasterToolsVisible = !rasterToolsVisible
-        }
-        workspacePreferences.edit().putBoolean("raster_tools_visible",rasterToolsVisible)
-            .putBoolean("vector_tools_visible",vectorToolsVisible).apply()
+        rasterToolsVisible = !rasterToolsVisible
+        workspacePreferences.edit().putBoolean("raster_tools_visible",rasterToolsVisible).apply()
     }
     // Default to the compact layout: the canvas keeps the space, the bars open on demand.
     var animationBarVisible by remember {
@@ -396,7 +386,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var quickSlidersOpen by remember { mutableStateOf(false) }
     var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
-    var vectorTabRequest by remember { mutableStateOf<VectorPanelTab?>(null) }
     var brushPresetRequest by remember { mutableIntStateOf(0) }
     var brushPropertiesRequest by remember { mutableIntStateOf(0) }
     var documentTab by remember { mutableIntStateOf(0) }
@@ -588,7 +577,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 if (args.has("quickParameters")) quickSlidersOpen = args.getBoolean("quickParameters")
                 persistShelfVisibility()
             } else {
-                vectorTabRequest = null
                 if (args.optString("name").equals("animation", ignoreCase = true)) {
                     animationBarVisible = true
                     workspacePreferences.edit().putBoolean("animation_bar_visible", true).apply()
@@ -648,24 +636,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         }
     }
 
-    val openSvgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            val svg = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                ?: error("Não foi possível abrir o SVG")
-            engine.vectors.importSvg(svg)
-            refreshState(false)
-        }.onFailure { Toast.makeText(context, "Falha ao abrir SVG: ${it.message}", Toast.LENGTH_LONG).show() }
-    }
-
-    var svgAppearance by remember { mutableStateOf(false) }
-    val saveSvgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/svg+xml")) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.write(engine.vectors.exportSvg(svgAppearance).toByteArray(Charsets.UTF_8))
-            } ?: error("Não foi possível criar o SVG")
-        }.onFailure { Toast.makeText(context, "Falha ao exportar SVG: ${it.message}", Toast.LENGTH_LONG).show() }
-    }
-
     val saveProjectLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/x-esenho")
@@ -714,14 +684,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     // Playback belongs to the editor, independently of the visible dock.
     LaunchedEffect(engine) {
         while (true) {
-            val vectorPlaying = engine.vectors.enabled && engine.vectors.animation.playing
-            delay(if (engine.isAnimationPlaying || vectorPlaying) (1000L / engine.animationFps.coerceIn(1, 60)).coerceAtLeast(16) else 100L)
+            delay(if (engine.isAnimationPlaying) (1000L / engine.animationFps.coerceIn(1, 60)).coerceAtLeast(16) else 100L)
             if (engine.isAnimationPlaying) {
                 engine.advanceAnimationTick()
-                refreshState(persistFavoriteTool = false)
-            } else if (vectorPlaying) {
-                engine.vectors.animation.advance()
-                engine.vectors.render()
                 refreshState(persistFavoriteTool = false)
             }
         }
@@ -843,23 +808,11 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             storageManager.saveFavoriteBrushes(updated)
                         },
                         onBrushUpdated = {
-                            if (engine.vectors.enabled) engine.vectors.applyStyleEdit()
                             refreshState()
                         },
                         onDismiss = { activePanel = null },
                     )
                 }
-            WorkspacePanel.VECTOR -> VectorObjectPanel(engine, engineRevision,
-                onChanged = { refreshState(false) },
-                onColor = { fill ->
-                    engine.vectors.editFillColor = fill
-                    val obj = engine.vectors.selected
-                    engine.currentColor = if (fill) obj?.fill ?: engine.currentColor else obj?.style?.optInt("color", engine.currentColor) ?: engine.currentColor
-                    refreshState(false)
-                    activePanel = WorkspacePanel.COLOR
-                },
-                onDismiss = { activePanel = null },
-                tabRequest = vectorTabRequest)
             WorkspacePanel.COLOR ->
                 ColorStudioModal(
                     engine = engine,
@@ -870,7 +823,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     onColorChanged = { c ->
                         currentColor = c
                         engine.currentColor = c
-                        if (engine.vectors.enabled) engine.vectors.setObjectColor(c)
                         refreshState()
                     },
                     onDismiss = { activePanel = null },
@@ -895,7 +847,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
     BackHandler(enabled = activePanel != null && scriptSession == null && !markingScriptPivot) { activePanel = null }
     LaunchedEffect(activePanel, showSelectMenu, showWorkspaceActions, brushPropertiesRequest) {
-        engine.vectors.finishAppearanceEdit()
         quickSlidersOpen = false
         canvasViewRef?.previewBrushSize = 0f
     }
@@ -918,7 +869,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         topBar = {
             Box(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
                 WorkspaceHeader(
-                    dimensions = "${if (engine.vectors.enabled) "Vetor · " else ""}${engine.width} × ${engine.height} px",
+                    dimensions = "${engine.width} × ${engine.height} px",
                     canUndo = canUndo,
                     canRedo = canRedo,
                     onUndo = {
@@ -954,9 +905,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             )
                         }
                         WorkspaceOverflowMenu(
-                            toolName = if (engine.vectors.enabled) engine.vectors.tool.label else currentTool.displayName,
-                            vectorMode = engine.vectors.enabled,
-                            toolsVisible = if (engine.vectors.enabled) vectorToolsVisible else rasterToolsVisible,
+                            toolName = currentTool.displayName,
+                            toolsVisible = rasterToolsVisible,
                             onToggleTools = { toggleTools() },
                             animationBarVisible = animationBarVisible,
                             onToggleAnimationBar = {
@@ -979,10 +929,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 persistShelfVisibility()
                             },
                             onToolOptions = {
-                                if (engine.vectors.enabled) {
-                                    vectorTabRequest = VectorPanelTab.APARENCIA
-                                    activePanel = WorkspacePanel.VECTOR
-                                } else selectionBarVisible = !selectionBarVisible
+                                selectionBarVisible = !selectionBarVisible
                             },
                             onColor = { activePanel = if (activePanel == WorkspacePanel.COLOR) null else WorkspacePanel.COLOR },
                             onBrush = {
@@ -1003,7 +950,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             // of limiting the panel height.
             if (!bottomPanelCoversBars) {
                 Column(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
-                    val vectorMode = engine.vectors.enabled
                     if (isTransformActive) {
                         TransformCompactBar(
                             mode = activeTransformMode,
@@ -1139,37 +1085,21 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         )
                     }
                     if (animationBarVisible) {
-                        when {
-                            vectorMode -> VectorAnimationCompactBar(
-                                engine,
-                                engineRevision,
-                                onChanged = { refreshState(false) },
-                            )
-                            else -> AnimationCompactBar(
-                                engine,
-                                engineRevision,
-                                onChanged = { refreshState(false) },
-                            )
-                        }
+                        AnimationCompactBar(
+                            engine,
+                            engineRevision,
+                            onChanged = { refreshState(false) },
+                        )
                     }
                     if (layersBarVisible) {
-                        when {
-                            vectorMode -> VectorObjectsCompactBar(
-                                engine,
-                                engineRevision,
-                                onChanged = { refreshState(false) },
-                            )
-                            else -> LayersCompactBar(
-                                engine,
-                                engineRevision,
-                                onChanged = { refreshState(false) },
-                            )
-                        }
+                        LayersCompactBar(
+                            engine,
+                            engineRevision,
+                            onChanged = { refreshState(false) },
+                        )
                     }
-                    val toolsVisible = if (vectorMode) vectorToolsVisible else rasterToolsVisible
                     WorkspaceProperties(
-                        vectorMode = engine.vectors.enabled,
-                        toolsVisible = toolsVisible,
+                        toolsVisible = rasterToolsVisible,
                         onToggleTools = { toggleTools() },
                         animationBarVisible = animationBarVisible,
                         onToggleAnimationBar = {
@@ -1183,12 +1113,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             workspacePreferences.edit()
                                 .putBoolean("layers_bar_visible", layersBarVisible).apply()
                         },
-                        toolName = if (engine.vectors.enabled) engine.vectors.tool.label else currentTool.displayName,
+                        toolName = currentTool.displayName,
                         onToolOptions = {
-                            if (engine.vectors.enabled) {
-                                vectorTabRequest = VectorPanelTab.APARENCIA
-                                activePanel = WorkspacePanel.VECTOR
-                            } else if (currentTool == ToolMode.BRUSH) {
+                            if (currentTool == ToolMode.BRUSH) {
                                 brushPropertiesRequest++
                                 activePanel = WorkspacePanel.BRUSHES
                             } else if (isTransformActive) Unit
@@ -1217,14 +1144,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             if (paramId == 1)
                                 canvasViewRef?.previewBrushSize =
                                     if (active) engine.brushSize else 0f
-                            if (engine.vectors.enabled) {
-                                if (active) engine.vectors.beginInteractiveEdit()
-                                engine.vectors.applyStyleEdit()
-                                if (!active) {
-                                    engine.vectors.endInteractiveEdit()
-                                    engine.vectors.finishAppearanceEdit()
-                                }
-                            }
                             if (!active) {
                                 brushSize = engine.brushSize
                                 brushOpacity = engine.brushOpacity
@@ -1256,7 +1175,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 else WorkspacePanel.BRUSHES
                         },
                         onColor = {
-                            engine.vectors.editFillColor = false
                             activePanel =
                                 if (activePanel == WorkspacePanel.COLOR) null
                                 else WorkspacePanel.COLOR
@@ -1288,16 +1206,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 else WorkspacePanel.EFFECTS
                         },
                     )
-                    if (toolsVisible) EditorToolStrip(engine, engineRevision, onTool = { chooseTool(it) }) { refreshState(false) }
+                    if (rasterToolsVisible) EditorToolStrip(engine, engineRevision, onTool = { chooseTool(it) }) { refreshState(false) }
                     if (swatchesBarVisible || brushesBarVisible) WorkspaceQuickShelf(
                             engine = engine,
                             favoriteBrushIds = favoriteBrushIds,
                             revision = engineRevision,
                             onChanged = {
-                                if (engine.vectors.enabled) {
-                                    engine.vectors.applyStyleEdit()
-                                    engine.vectors.finishAppearanceEdit()
-                                }
                                 refreshState()
                             },
                             onOpenCurrentBrush = {
@@ -1376,10 +1290,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     this.onColorPicked = { c ->
                                         currentColor = c
                                         engine.currentColor = c
-                                        if (engine.vectors.enabled) {
-                                            engine.vectors.setObjectColor(c)
-                                            engine.vectors.finishAppearanceEdit()
-                                        }
                                     }
                                     canvasViewRef = this
                                 }
@@ -1483,38 +1393,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     )
                     when (documentTab) {
                         0 -> {
-                            Text(
-                                "Espaço de trabalho",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                listOf(false to "Raster", true to "Vetor").forEach { (vector, label) ->
-                                    WorkspaceChoiceChip(selected = engine.vectors.enabled == vector, onClick = {
-                                        activePanel = null
-                                        showWorkspaceActions = false
-                                        engine.vectors.switchMode(vector)
-                                        refreshState(false)
-                                    }, label = { Text(label) })
-                                }
-                            }
-                            if (engine.vectors.enabled) {
-                                DropdownMenuItem(text = { Text("Importar SVG…") }, onClick = {
-                                    showWorkspaceActions = false
-                                    openSvgLauncher.launch(arrayOf("image/svg+xml"))
-                                })
-                                listOf(false to "Exportar curvas SVG…", true to "Exportar SVG com aparência…").forEach { (appearance, label) ->
-                                    DropdownMenuItem(text = { Text(label) }, onClick = {
-                                        showWorkspaceActions = false
-                                        svgAppearance = appearance
-                                        saveSvgLauncher.launch(if (appearance) "esenho-aparencia.svg" else "esenho.svg")
-                                    })
-                                }
-                                HorizontalDivider()
-                            }
                             DropdownMenuItem(
                                 text = { Text("Nova tela") },
                                 leadingIcon = { Icon(Icons.Default.AddBox, null) },

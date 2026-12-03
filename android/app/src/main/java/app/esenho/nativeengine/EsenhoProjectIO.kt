@@ -66,8 +66,7 @@ object EsenhoProjectIO {
         val wandContiguous: Boolean,
         val transformMode: TransformState.Mode,
         val transformInterpolation: TransformState.Interpolation,
-        val transformLockAspect: Boolean,
-        val vectorWorkspace: String = "{}"
+        val transformLockAspect: Boolean
     )
 
     fun capture(engine: EsenhoEngine): Snapshot {
@@ -144,8 +143,7 @@ object EsenhoProjectIO {
                 engine.wandContiguous,
                 activeTransform?.mode ?: engine.transformModePreference,
                 engine.transformInterpolation,
-                engine.transformLockAspect,
-                engine.vectors.projectJson().toString()
+                engine.transformLockAspect
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
@@ -223,7 +221,6 @@ object EsenhoProjectIO {
             .put("transformMode", snapshot.transformMode.name)
             .put("transformInterpolation", snapshot.transformInterpolation.name)
             .put("transformLockAspect", snapshot.transformLockAspect)
-            .put("vectorWorkspace", org.json.JSONObject(snapshot.vectorWorkspace))
         zip.putNextEntry(ZipEntry("project.json"))
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
@@ -457,7 +454,6 @@ object EsenhoProjectIO {
         engine.currentFrameIndex = json.optInt("currentFrame", 0).coerceIn(engine.animationFrames.indices)
         engine.currentAnimationTick = json.optInt("currentTick", 0).coerceIn(0, engine.totalAnimationTicks() - 1)
         engine.applyAnimationTick(engine.currentAnimationTick, captureActive = false)
-        engine.vectors.loadProject(json.optJSONObject("vectorWorkspace"))
         engine.getRenderBitmap()
     }
 }
