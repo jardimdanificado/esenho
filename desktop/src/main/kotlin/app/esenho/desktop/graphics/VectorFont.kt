@@ -1,18 +1,29 @@
 package app.esenho.desktop.graphics
 
 import java.awt.Font
+import java.awt.GraphicsEnvironment
 import java.awt.font.FontRenderContext
 import java.awt.geom.PathIterator
 
 /** JVM side of the shared vector text API used by generated nativeengine sources. */
 object VectorFont {
+    private val systemFamilies: List<String> by lazy {
+        runCatching {
+            GraphicsEnvironment.getLocalGraphicsEnvironment().availableFontFamilyNames.toList()
+        }.getOrDefault(emptyList())
+    }
+
+    fun availableFamilies(): List<String> =
+        listOf("sans", "serif", "monospace") + systemFamilies
+
     private fun context() = FontRenderContext(null, true, true)
 
     private fun familyName(family: String) =
         when (family.lowercase()) {
+            "sans", "sans-serif", "" -> "SansSerif"
             "serif" -> "Serif"
-            "monospace" -> "Monospaced"
-            else -> "SansSerif"
+            "monospace", "mono" -> "Monospaced"
+            else -> family
         }
 
     private fun awt(family: String, size: Float, weight: String, style: String): Font {

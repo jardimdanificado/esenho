@@ -177,4 +177,19 @@ export class RasterDomain {
   applyFilter(name, params = {}) {
     return this.sdk.commands.dispatch('raster.applyFilter', { name, params });
   }
+
+  /* ── Custom JS Procedural Brush API (WASM-equivalent) ── */
+  registerBrush(definition, options = {}) {
+    const host = this.sdk.context?.host;
+    if (!host || typeof host.registerJsBrush !== 'function') {
+      throw new Error('Host does not support registerJsBrush');
+    }
+    return host.registerJsBrush(definition, options);
+  }
+
+  selectBrush(name) {
+    const host = this.sdk.context?.host;
+    if (!host || typeof host.selectBrush !== 'function') return false;
+    return host.selectBrush(name);
+  }
 }

@@ -3,25 +3,53 @@ package app.esenho.nativeengine
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
+import java.io.File
 
-/** Android side of the shared vector text API; desktop supplies the same signatures. */
+/** Android side of the shared vector text API; discovers built-in and system fonts. */
 object VectorFont {
-    fun apply(paint: Paint, family: String, weight: String = "normal", style: String = "normal") {
-        val face =
-            when (family.lowercase()) {
-                "serif" -> Typeface.SERIF
-                "monospace" -> Typeface.MONOSPACE
-                else -> Typeface.SANS_SERIF
+    private val systemFontFiles: Map<String, File> by lazy {
+        val dirs = listOf(File("/system/fonts"), File("/product/fonts"), File("/system/product/fonts"))
+        val map = sortedMapOf<String, File>(String.CASE_INSENSITIVE_ORDER)
+        for (dir in dirs) {
+            val files = dir.listFiles() ?: continue
+            for (file in files) {
+                if (!file.isFile) continue
+                val ext = file.extension.lowercase()
+                if (ext != "ttf" && ext != "otf") continue
+                val baseName = file.nameWithoutExtension
+                    .replace(Regex("[-_](Regular|Bold|Italic|Medium|Light|Thin|Black|Condensed)$", RegexOption.IGNORE_CASE), "")
+                if (baseName.isNotBlank() && !map.containsKey(baseName)) {
+                    map[baseName] = file
+                }
             }
+        }
+        map
+    }
+
+    private val typefaceCache = mutableMapOf<String, Typeface>()
+
+    fun availableFamilies(): List<String> =
+        listOf("sans", "serif", "monospace") + systemFontFiles.keys.toList()
+
+    fun apply(paint: Paint, family: String, weight: String = "normal", style: String = "normal") {
         val faceStyle =
             when {
-                weight.equals("bold", true) && style.equals("italic", true) ->
-                    Typeface.BOLD_ITALIC
+                weight.equals("bold", true) && style.equals("italic", true) -> Typeface.BOLD_ITALIC
                 weight.equals("bold", true) -> Typeface.BOLD
                 style.equals("italic", true) -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
-        paint.typeface = Typeface.create(face, faceStyle)
+        val baseFace = when (family.lowercase()) {
+            "sans", "sans-serif", "" -> Typeface.SANS_SERIF
+            "serif" -> Typeface.SERIF
+            "monospace", "mono" -> Typeface.MONOSPACE
+            else -> typefaceCache.getOrPut(family) {
+                val f = systemFontFiles[family]
+                if (f != null) runCatching { Typeface.createFromFile(f) }.getOrDefault(Typeface.SANS_SERIF)
+                else Typeface.create(family, Typeface.NORMAL)
+            }
+        }
+        paint.typeface = Typeface.create(baseFace, faceStyle)
     }
 
     fun measure(text: String, size: Float, family: String, weight: String = "normal", style: String = "normal"): Float {

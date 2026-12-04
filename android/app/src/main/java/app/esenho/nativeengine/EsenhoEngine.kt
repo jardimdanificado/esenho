@@ -535,6 +535,8 @@ class EsenhoEngine(
     fun selectedVectorGuide(): VectorGuideObject? =
         vectorGuides.firstOrNull { it.id == selectedVectorGuideId }
 
+    fun availableTextFonts(): List<String> = VectorFont.availableFamilies()
+
     fun addTextVectorGuide(
         text: String,
         size: Float = 48f,
