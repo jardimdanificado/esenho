@@ -51,9 +51,16 @@ internal fun curveTarget(engine: EsenhoEngine, config: SliderParamConfig): Brush
 internal fun BrushCurveLinkButton(engine: EsenhoEngine, config: SliderParamConfig, onChanged: () -> Unit) {
     val target = curveTarget(engine, config)
     if (!engine.supportsCurveTarget(target)) return
+    val tracking = LocalBrushTracking.current
     var open by remember(engine.selectedPreset?.id, engine.selectedBrush?.id, config.paramId) { mutableStateOf(false) }
     val bound = engine.brushCurves.bindings.any { it.target.id == config.paramId && it.enabled && engine.supportsCurveTarget(it.target) }
-    IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
+    IconButton(
+        onClick = {
+            val openInTab = tracking?.onOpenCurve
+            if (openInTab != null) openInTab(config.paramId) else open = true
+        },
+        modifier = Modifier.size(32.dp),
+    ) {
         Icon(Icons.AutoMirrored.Filled.ShowChart, "Curva de ${config.name}", Modifier.size(18.dp),
             tint = if (bound) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }

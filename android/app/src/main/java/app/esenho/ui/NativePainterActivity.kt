@@ -393,6 +393,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
 
     var quickSlidersOpen by remember { mutableStateOf(false) }
     var quickSlidersTab by remember { mutableIntStateOf(1) }
+    var quickSlidersCurveParamId by remember { mutableStateOf<Int?>(null) }
     var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var brushPresetRequest by remember { mutableIntStateOf(0) }
@@ -1098,7 +1099,16 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onChanged = { refreshState(false) },
                         )
                     }
-                    CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(engine, sideSliderSettings, onBrushUpdated = { refreshState() }) { settings ->
+                    CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
+                        engine = engine,
+                        settings = sideSliderSettings,
+                        onBrushUpdated = { refreshState() },
+                        onOpenCurve = { paramId ->
+                            quickSlidersCurveParamId = paramId
+                            quickSlidersTab = 3
+                            quickSlidersOpen = true
+                        },
+                    ) { settings ->
                         sideSliderSettings = settings
                         storageManager.saveSideSliders(settings)
                         engineRevision++
@@ -1211,6 +1221,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         onRunQuickScript = { preset -> quickSlidersOpen = false; runScript(preset.source) },
                         quickSlidersTab = quickSlidersTab,
                         onQuickSlidersTabChange = { quickSlidersTab = it },
+                        quickSlidersCurveParamId = quickSlidersCurveParamId,
                         favoriteBrushIds = favoriteBrushIds,
                         onToggleFavorite = { id ->
                             val updated = favoriteBrushIds.toMutableSet().apply { if (!add(id)) remove(id) }
