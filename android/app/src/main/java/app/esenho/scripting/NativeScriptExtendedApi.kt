@@ -184,7 +184,7 @@ class NativeScriptExtendedApi(private val e: EsenhoEngine, private val canvas: E
             e.setDynamicCurve(setting,input,points); null
         }
         "curves.list" -> JSONArray(e.brushCurves.curves.map { it.toJson().put("builtin",it.builtin) })
-        "curves.inputs" -> JSONArray(listOf("pressure","speed","distance","time","tilt","direction","noise"))
+        "curves.inputs" -> JSONArray(app.esenho.nativeengine.BRUSH_CURVE_INPUT_IDS)
         "curves.targets" -> JSONArray(availableSliderParameters(e).map { curveTarget(e,it) }.filter { e.supportsCurveTarget(it) }.map { it.toJson() })
         "curves.bindings" -> JSONArray(e.brushCurves.bindings.map { it.toJson() })
         "curves.save" -> {
