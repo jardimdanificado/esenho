@@ -135,6 +135,141 @@ object VectorGuideApplicator {
                     hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 60f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
                     hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 120f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
             }
+            BrushFillPattern.DIAMOND_HATCH -> {
+                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 30f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
+                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg - 30f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+            }
+            BrushFillPattern.CONTOUR_OUTLINE -> {
+                val out = mutableListOf<List<StrokePoint>>()
+                for (poly in polygons) {
+                    if (poly.size >= 2) out += poly.map { StrokePoint(it.first, it.second, 1f) }
+                }
+                val scale = (1f - (cfg.spacing / max(bounds.width(), bounds.height()).coerceAtLeast(10f)) * 2f).coerceIn(0.4f, 0.96f)
+                for (poly in polygons) {
+                    if (poly.size >= 2) out += poly.map { (px, py) -> StrokePoint(cx + (px - cx) * scale, cy + (py - cy) * scale, 1f) }
+                }
+                out
+            }
+            BrushFillPattern.CONCENTRIC_CIRCLES -> {
+                val out = mutableListOf<List<StrokePoint>>()
+                val stepR = cfg.spacing.coerceAtLeast(3f)
+                var r = stepR
+                while (r <= radius) {
+                    val segs = ceil((2f * PI.toFloat() * r) / 5f).toInt().coerceIn(12, 180)
+                    var cur = mutableListOf<StrokePoint>()
+                    for (i in 0..segs) {
+                        val a = (2f * PI.toFloat() * i) / segs
+                        val px = cx + r * cos(a)
+                        val py = cy + r * sin(a)
+                        if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                            cur += StrokePoint(px, py, 1f)
+                        } else if (cur.size >= 2) {
+                            out += cur; cur = mutableListOf()
+                        } else {
+                            cur.clear()
+                        }
+                    }
+                    if (cur.size >= 2) out += cur
+                    r += stepR
+                }
+                out
+            }
+            BrushFillPattern.RADIAL_RAYS -> {
+                val out = mutableListOf<List<StrokePoint>>()
+                val rayCount = ((2f * PI.toFloat() * radius) / cfg.spacing.coerceAtLeast(4f)).toInt().coerceIn(8, 120)
+                val baseRad = Math.toRadians(cfg.angleDeg.toDouble()).toFloat()
+                for (i in 0 until rayCount) {
+                    val a = baseRad + (2f * PI.toFloat() * i) / rayCount
+                    val ca = cos(a); val sa = sin(a)
+                    var cur = mutableListOf<StrokePoint>()
+                    var t = 0f
+                    while (t <= radius) {
+                        val px = cx + ca * t
+                        val py = cy + sa * t
+                        if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                            cur += StrokePoint(px, py, 1f)
+                        } else if (cur.size >= 2) {
+                            out += cur; cur = mutableListOf()
+                        } else {
+                            cur.clear()
+                        }
+                        t += 3f
+                    }
+                    if (cur.size >= 2) out += cur
+                }
+                out
+            }
+            BrushFillPattern.BRICK_GRID -> {
+                val out = mutableListOf<List<StrokePoint>>()
+                val step = cfg.spacing.coerceAtLeast(4f)
+                val horiz = hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, step, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+                out.addAll(horiz)
+                val rad = Math.toRadians((cfg.angleDeg + 90f).toDouble()).toFloat()
+                val cosA = cos(rad); val sinA = sin(rad)
+                val nx = -sinA; val ny = cosA
+                val brickW = step * 1.8f
+                var rowIdx = 0
+                var yOff = -radius
+                while (yOff <= radius) {
+                    val stagger = if (rowIdx % 2 == 1) brickW * 0.5f else 0f
+                    var xOff = -radius + stagger
+                    while (xOff <= radius) {
+                        val p0x = cx + nx * xOff + cosA * yOff
+                        val p0y = cy + ny * xOff + sinA * yOff
+                        val p1x = p0x + cosA * step
+                        val p1y = p0y + sinA * step
+                        if (containsPoint(polygons, (p0x + p1x) * 0.5f, (p0y + p1y) * 0.5f, guide.evenOdd)) {
+                            out += listOf(StrokePoint(p0x, p0y, 1f), StrokePoint(p1x, p1y, 1f))
+                        }
+                        xOff += brickW
+                    }
+                    rowIdx++
+                    yOff += step
+                }
+                out
+            }
+            BrushFillPattern.DOT_GRID -> {
+                val out = mutableListOf<List<StrokePoint>>()
+                val step = cfg.spacing.coerceAtLeast(3f)
+                val rad = Math.toRadians(cfg.angleDeg.toDouble()).toFloat()
+                val ca = cos(rad); val sa = sin(rad)
+                var u = -radius
+                while (u <= radius) {
+                    var v = -radius
+                    while (v <= radius) {
+                        val px = cx + ca * u - sa * v
+                        val py = cy + sa * u + ca * v
+                        if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                            out += listOf(StrokePoint(px, py, 1f))
+                        }
+                        v += step
+                    }
+                    u += step
+                }
+                out
+            }
+            BrushFillPattern.CROSS_STIPPLE -> {
+                val out = mutableListOf<List<StrokePoint>>()
+                val step = cfg.spacing.coerceAtLeast(5f)
+                val arm = step * 0.28f
+                val area = bounds.width() * bounds.height()
+                val count = (area / (step * step)).toInt().coerceIn(8, 900)
+                repeat(count) {
+                    val px = bounds.left + rng.nextFloat() * bounds.width()
+                    val py = bounds.top + rng.nextFloat() * bounds.height()
+                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        val a = rng.nextFloat() * PI.toFloat()
+                        val ca = cos(a) * arm; val sa = sin(a) * arm
+                        out += listOf(StrokePoint(px - ca, py - sa, 0.9f), StrokePoint(px + ca, py + sa, 0.9f))
+                        out += listOf(StrokePoint(px + sa, py - ca, 0.9f), StrokePoint(px - sa, py + ca, 0.9f))
+                    }
+                }
+                out
+            }
+            BrushFillPattern.ORGANIC_WEAVE -> {
+                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, guide.evenOdd, wavy = true) +
+                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, guide.evenOdd, wavy = true)
+            }
             BrushFillPattern.WAVY_FLOW -> hatchLinesAtAngle(
                 polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd, wavy = true
             )

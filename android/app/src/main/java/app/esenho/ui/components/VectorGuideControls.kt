@@ -2,14 +2,17 @@ package app.esenho.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.CropSquare
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.OpenWith
-import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,9 +47,32 @@ internal val NodeEditIcon: ImageVector by lazy {
     }.build()
 }
 
+@Composable
+private fun CompactPillSelector(
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Row(
+            Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Icon(Icons.Default.ExpandMore, contentDescription, Modifier.size(14.dp))
+        }
+    }
+}
+
 /**
- * Full-featured Vector Guide compact bar shown above LayersCompactBar whenever a guide
- * is selected or a vector guide tool (Pen, Nodes, Transform, Draw, Shapes) is active.
+ * Dense single-row bar for the active Vector Guide, matching SelectionCompactBar
+ * visually, organizationally, and behaviorally.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,24 +83,66 @@ fun VectorGuideCompactBar(
     modifier: Modifier = Modifier,
 ) {
     val ctrl = engine.vectorGuideController
-    var nodeTypeMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     var subMenu by remember { mutableStateOf(false) }
-    var boolMenu by remember { mutableStateOf(false) }
+    var optionsPopup by remember { mutableStateOf(false) }
+    var nodeMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
     var keepGuide by remember { mutableStateOf(true) }
 
+    @Composable
+    fun BarIconButton(
+        icon: ImageVector,
+        desc: String,
+        enabled: Boolean = true,
+        tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick: () -> Unit,
+    ) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(desc) } },
+            state = rememberTooltipState(),
+        ) {
+            IconButton(
+                enabled = enabled,
+                onClick = onClick,
+                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+            ) {
+                Icon(icon, desc, Modifier.size(17.dp), tint = tint)
+            }
+        }
+    }
+
     CompactBarSurface(modifier, scrollable = true) {
-        @Composable
-        fun ToolIconBtn(active: Boolean, icon: ImageVector, desc: String, onClick: () -> Unit) {
+        Text(
+            "Guia",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 2.dp),
+            maxLines = 1,
+        )
+
+        // Pen active path controls
+        if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
+            CompactPillSelector("Fechar", "Fechar caminho da caneta") {
+                ctrl.closePen(); onChanged()
+            }
+            CompactPillSelector("Concluir", "Finalizar caminho aberto") {
+                ctrl.finishPen(); onChanged()
+            }
+        }
+
+        // Node tool multi-select & node actions
+        if (ctrl.tool == VectorGuideTool.NODES) {
             TooltipBox(
                 positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(desc) } },
+                tooltip = { PlainTooltip { Text("Somar/Alternar múltiplos nós na seleção") } },
                 state = rememberTooltipState(),
             ) {
                 FilledIconToggleButton(
-                    checked = active,
-                    onCheckedChange = { onClick() },
-                    modifier = Modifier.size(34.dp),
+                    checked = ctrl.nodeAdditiveSelect,
+                    onCheckedChange = { ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect; onChanged() },
+                    modifier = Modifier.size(WorkspaceStyle.ButtonSize),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconToggleButtonColors(
                         containerColor = Color.Transparent,
@@ -83,94 +151,55 @@ fun VectorGuideCompactBar(
                         checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ),
                 ) {
-                    Icon(icon, desc, Modifier.size(18.dp))
+                    Icon(SelectRectIcon, "Somar nós", Modifier.size(17.dp))
                 }
             }
-        }
-
-        @Composable
-        fun ActionIconBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
-            TooltipBox(
-                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(desc) } },
-                state = rememberTooltipState(),
-            ) {
-                IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) {
-                    Icon(icon, desc, Modifier.size(17.dp))
-                }
-            }
-        }
-
-        // 1. Pen / Node contextual actions
-        if (ctrl.tool == VectorGuideTool.NODES) {
-            ToolIconBtn(ctrl.nodeAdditiveSelect, SelectRectIcon, "Somar/Alternar múltiplos nós na seleção") {
-                ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect
-                onChanged()
-            }
-        }
-        if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
-            OutlinedButton(
-                onClick = { ctrl.closePen(); onChanged() },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-            ) { Text("Fechar", style = MaterialTheme.typography.labelSmall) }
-            OutlinedButton(
-                onClick = { ctrl.finishPen(); onChanged() },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-            ) { Text("Concluir", style = MaterialTheme.typography.labelSmall) }
-        }
-
-        if (ctrl.tool == VectorGuideTool.NODES && guide != null) {
-            Box {
-                val selCount = ctrl.selectedNodeIndices.size
-                val label = if (selCount > 1) "Nós ($selCount) ▾" else "Nó ▾"
-                OutlinedButton(
-                    onClick = { nodeTypeMenu = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                ) { Text(label, style = MaterialTheme.typography.labelSmall) }
-                DropdownMenu(expanded = nodeTypeMenu, onDismissRequest = { nodeTypeMenu = false }) {
-                    VectorGuideNodeType.entries.forEach { nt ->
+            if (guide != null) {
+                Box {
+                    val selCount = ctrl.selectedNodeIndices.size
+                    val nodeLabel = if (selCount > 1) "Nós ($selCount)" else "Nós"
+                    CompactPillSelector(nodeLabel, "Opções dos nós") { nodeMenu = true }
+                    DropdownMenu(nodeMenu, { nodeMenu = false }) {
+                        VectorGuideNodeType.entries.forEach { nt ->
+                            DropdownMenuItem(
+                                text = { Text(nt.label) },
+                                onClick = { nodeMenu = false; ctrl.setSelectedNodeType(nt); onChanged() },
+                            )
+                        }
+                        HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text(nt.label) },
-                            onClick = { nodeTypeMenu = false; ctrl.setSelectedNodeType(nt); onChanged() },
+                            text = { Text("Selecionar todos os nós") },
+                            onClick = { nodeMenu = false; ctrl.selectAllNodes(); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Limpar seleção de nós") },
+                            onClick = { nodeMenu = false; ctrl.clearNodeSelection(); onChanged() },
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Inserir nó no meio") },
+                            onClick = { nodeMenu = false; ctrl.insertMidpointNode(); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remover nó(s)") },
+                            onClick = { nodeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
                         )
                     }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Selecionar todos os nós") },
-                        onClick = { nodeTypeMenu = false; ctrl.selectAllNodes(); onChanged() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Limpar seleção de nós") },
-                        onClick = { nodeTypeMenu = false; ctrl.clearNodeSelection(); onChanged() },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("+ Inserir nó no meio") },
-                        onClick = { nodeTypeMenu = false; ctrl.insertMidpointNode(); onChanged() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("- Remover nó(s) selecionado(s)") },
-                        onClick = { nodeTypeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
-                    )
                 }
             }
         }
 
-        // 3. Apply controls when a guide is selected (text dropdowns for Mode/Pattern/Filter/Boolean/Apply)
         if (guide != null) {
+            // Apply mode selector pill (matching SelectionOp pill)
             Box {
-                OutlinedButton(
-                    onClick = { modeMenu = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                ) { Text("${guide.applyMode.label} ▾", style = MaterialTheme.typography.labelSmall) }
-                DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
+                DropdownMenu(modeMenu, { modeMenu = false }) {
                     VectorGuideApplyMode.entries.forEach { mode ->
                         DropdownMenuItem(
                             text = { Text(mode.label) },
+                            trailingIcon = if (guide.applyMode == mode) {
+                                { Icon(Icons.Default.Check, null) }
+                            } else null,
                             onClick = {
                                 modeMenu = false
                                 engine.updateVectorGuide(guide.id) { it.applyMode = mode }
@@ -181,17 +210,17 @@ fun VectorGuideCompactBar(
                 }
             }
 
+            // Secondary selector pill (Pattern for Fill, Filter for Lens)
             if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
                 Box {
-                    OutlinedButton(
-                        onClick = { subMenu = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                    ) { Text("${guide.fillConfig.pattern.label} ▾", style = MaterialTheme.typography.labelSmall) }
-                    DropdownMenu(expanded = subMenu, onDismissRequest = { subMenu = false }) {
+                    CompactPillSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") { subMenu = true }
+                    DropdownMenu(subMenu, { subMenu = false }) {
                         BrushFillPattern.entries.forEach { pat ->
                             DropdownMenuItem(
                                 text = { Text(pat.label) },
+                                trailingIcon = if (guide.fillConfig.pattern == pat) {
+                                    { Icon(Icons.Default.Check, null) }
+                                } else null,
                                 onClick = {
                                     subMenu = false
                                     engine.updateVectorGuide(guide.id) {
@@ -203,28 +232,18 @@ fun VectorGuideCompactBar(
                         }
                     }
                 }
-                FilterChip(
-                    selected = guide.previewEnabled,
-                    onClick = {
-                        engine.updateVectorGuide(guide.id) { it.previewEnabled = !it.previewEnabled }
-                        onChanged()
-                    },
-                    label = { Text("Preview", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                )
             } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
                 val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
                     ?: engine.filterCatalog.firstOrNull()
                 Box {
-                    OutlinedButton(
-                        onClick = { subMenu = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                    ) { Text("${activeFilter?.title ?: guide.lensConfig.filterId} ▾", style = MaterialTheme.typography.labelSmall) }
-                    DropdownMenu(expanded = subMenu, onDismissRequest = { subMenu = false }) {
+                    CompactPillSelector(activeFilter?.title ?: guide.lensConfig.filterId, "Filtro da lente") { subMenu = true }
+                    DropdownMenu(subMenu, { subMenu = false }) {
                         engine.filterCatalog.take(30).forEach { f ->
                             DropdownMenuItem(
                                 text = { Text(f.title) },
+                                trailingIcon = if (guide.lensConfig.filterId == f.id) {
+                                    { Icon(Icons.Default.Check, null) }
+                                } else null,
                                 onClick = {
                                     subMenu = false
                                     engine.updateVectorGuide(guide.id) {
@@ -238,19 +257,108 @@ fun VectorGuideCompactBar(
                 }
             }
 
+            // Options popup (matching wandPopup in SelectionCompactBar)
+            Box {
+                BarIconButton(Icons.Default.Tune, "Ajustes da guia") { optionsPopup = true }
+                AnchoredWorkspacePopup(
+                    optionsPopup,
+                    { optionsPopup = false },
+                    modifier = Modifier.width(250.dp),
+                ) {
+                    if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                        Text("Espaçamento: ${guide.fillConfig.spacing.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
+                        WorkspaceSlider(
+                            value = guide.fillConfig.spacing,
+                            onValueChange = { v ->
+                                engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(spacing = v) }
+                                onChanged()
+                            },
+                            valueRange = 4f..60f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Ângulo: ${guide.fillConfig.angleDeg.roundToInt()}°", style = MaterialTheme.typography.labelSmall)
+                        WorkspaceSlider(
+                            value = guide.fillConfig.angleDeg,
+                            onValueChange = { v ->
+                                engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(angleDeg = v) }
+                                onChanged()
+                            },
+                            valueRange = 0f..180f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Jitter: ${(guide.fillConfig.jitter * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
+                        WorkspaceSlider(
+                            value = guide.fillConfig.jitter,
+                            onValueChange = { v ->
+                                engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(jitter = v) }
+                                onChanged()
+                            },
+                            valueRange = 0f..1f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+                        Text("Intensidade: ${guide.lensConfig.param1}", style = MaterialTheme.typography.labelSmall)
+                        WorkspaceSlider(
+                            value = guide.lensConfig.param1.toFloat(),
+                            onValueChange = { v ->
+                                engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }
+                                onChanged()
+                            },
+                            valueRange = 0f..100f,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Switch(checked = keepGuide, onCheckedChange = { keepGuide = it })
+                        Text("Manter guia após aplicar", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
+            if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                BarIconButton(
+                    if (guide.previewEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    if (guide.previewEnabled) "Ocultar preview" else "Mostrar preview",
+                    tint = if (guide.previewEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    engine.updateVectorGuide(guide.id) { it.previewEnabled = !it.previewEnabled }
+                    onChanged()
+                }
+            }
+
+            BarIconButton(
+                Icons.Default.Check,
+                "Aplicar na camada ativa",
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
+                engine.applyVectorGuide(guide.id, keepGuide = keepGuide)
+                if (!keepGuide) ctrl.tool = VectorGuideTool.NONE
+                onChanged()
+            }
+        }
+
+        Box(Modifier.weight(1f))
+
+        if (guide != null) {
+            BarIconButton(Icons.Default.ContentCopy, "Duplicar guia") {
+                engine.duplicateVectorGuide(guide.id); onChanged()
+            }
+            BarIconButton(Icons.Default.DeleteOutline, "Excluir guia") {
+                engine.removeVectorGuide(guide.id); onChanged()
+            }
             if (engine.vectorGuides.count { it.visible && it.closed } >= 2) {
                 Box {
-                    OutlinedButton(
-                        onClick = { boolMenu = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                    ) { Text("Booleana ▾", style = MaterialTheme.typography.labelSmall) }
-                    DropdownMenu(expanded = boolMenu, onDismissRequest = { boolMenu = false }) {
+                    BarIconButton(Icons.Default.MoreVert, "Booleanas entre guias") { moreMenu = true }
+                    DropdownMenu(moreMenu, { moreMenu = false }) {
                         VectorGuideBooleanOp.entries.forEach { op ->
                             DropdownMenuItem(
-                                text = { Text(op.label) },
+                                text = { Text("Booleana: ${op.label}") },
                                 onClick = {
-                                    boolMenu = false
+                                    moreMenu = false
                                     val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
                                     val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
                                     engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
@@ -261,26 +369,9 @@ fun VectorGuideCompactBar(
                     }
                 }
             }
-
-            Button(
-                onClick = {
-                    engine.applyVectorGuide(guide.id, keepGuide = keepGuide)
-                    if (!keepGuide) ctrl.tool = VectorGuideTool.NONE
-                    onChanged()
-                },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-            ) { Text("Aplicar", style = MaterialTheme.typography.labelSmall) }
-
-            ActionIconBtn(Icons.Default.ContentCopy, "Duplicar guia") {
-                engine.duplicateVectorGuide(guide.id); onChanged()
-            }
-            ActionIconBtn(Icons.Default.Delete, "Excluir guia") {
-                engine.removeVectorGuide(guide.id); onChanged()
-            }
         }
 
-        ActionIconBtn(Icons.Default.Close, "Sair do modo guia") {
+        BarIconButton(Icons.Default.Close, "Fechar barra da guia") {
             ctrl.tool = VectorGuideTool.NONE
             ctrl.penGuideId = null
             engine.selectVectorGuide(null)
@@ -289,9 +380,6 @@ fun VectorGuideCompactBar(
     }
 }
 
-/**
- * Full inspector inside LayerDrawer for fine-tuning fill spacing/angle/lens intensity.
- */
 @Composable
 fun VectorGuideInspector(
     engine: EsenhoEngine,
@@ -312,23 +400,15 @@ fun VectorGuideInspector(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VectorGuideApplyMode.entries.forEach { mode ->
                 FilterChip(
                     selected = guide.applyMode == mode,
-                    onClick = {
-                        engine.updateVectorGuide(guide.id) { it.applyMode = mode }
-                        onChanged()
-                    },
+                    onClick = { engine.updateVectorGuide(guide.id) { it.applyMode = mode }; onChanged() },
                     label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
                 )
             }
         }
-
         when (guide.applyMode) {
             VectorGuideApplyMode.STROKE -> {
                 Text(
@@ -349,9 +429,7 @@ fun VectorGuideInspector(
                                     text = { Text(pat.label) },
                                     onClick = {
                                         patternMenu = false
-                                        engine.updateVectorGuide(guide.id) {
-                                            it.fillConfig = it.fillConfig.copy(pattern = pat)
-                                        }
+                                        engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(pattern = pat) }
                                         onChanged()
                                     },
                                 )
@@ -373,12 +451,7 @@ fun VectorGuideInspector(
                     Text("Espaço ${guide.fillConfig.spacing.roundToInt()}px", Modifier.width(86.dp), style = MaterialTheme.typography.labelSmall)
                     Slider(
                         value = guide.fillConfig.spacing,
-                        onValueChange = { v ->
-                            engine.updateVectorGuide(guide.id) {
-                                it.fillConfig = it.fillConfig.copy(spacing = v)
-                            }
-                            onChanged()
-                        },
+                        onValueChange = { v -> engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(spacing = v) }; onChanged() },
                         valueRange = 4f..60f,
                         modifier = Modifier.weight(1f),
                     )
@@ -387,20 +460,14 @@ fun VectorGuideInspector(
                     Text("Ângulo ${guide.fillConfig.angleDeg.roundToInt()}°", Modifier.width(86.dp), style = MaterialTheme.typography.labelSmall)
                     Slider(
                         value = guide.fillConfig.angleDeg,
-                        onValueChange = { v ->
-                            engine.updateVectorGuide(guide.id) {
-                                it.fillConfig = it.fillConfig.copy(angleDeg = v)
-                            }
-                            onChanged()
-                        },
+                        onValueChange = { v -> engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(angleDeg = v) }; onChanged() },
                         valueRange = 0f..180f,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
             VectorGuideApplyMode.LENS_FILTER -> {
-                val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
-                    ?: engine.filterCatalog.firstOrNull()
+                val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId } ?: engine.filterCatalog.firstOrNull()
                 Box {
                     OutlinedButton(onClick = { filterMenu = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                         Text(activeFilter?.title ?: guide.lensConfig.filterId, style = MaterialTheme.typography.labelSmall)
@@ -411,9 +478,7 @@ fun VectorGuideInspector(
                                 text = { Text(f.title) },
                                 onClick = {
                                     filterMenu = false
-                                    engine.updateVectorGuide(guide.id) {
-                                        it.lensConfig = it.lensConfig.copy(filterId = f.id)
-                                    }
+                                    engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(filterId = f.id) }
                                     onChanged()
                                 },
                             )
@@ -424,33 +489,18 @@ fun VectorGuideInspector(
                     Text("Intens. ${guide.lensConfig.param1}", Modifier.width(78.dp), style = MaterialTheme.typography.labelSmall)
                     Slider(
                         value = guide.lensConfig.param1.toFloat(),
-                        onValueChange = { v ->
-                            engine.updateVectorGuide(guide.id) {
-                                it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt())
-                            }
-                            onChanged()
-                        },
+                        onValueChange = { v -> engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }; onChanged() },
                         valueRange = 0f..100f,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
-                onClick = {
-                    engine.applyVectorGuide(guide.id, keepGuide = keepGuide)
-                    onChanged()
-                },
+                onClick = { engine.applyVectorGuide(guide.id, keepGuide = keepGuide); onChanged() },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Text("Aplicar na Camada", style = MaterialTheme.typography.labelSmall)
-            }
+            ) { Text("Aplicar na Camada", style = MaterialTheme.typography.labelSmall) }
             if (engine.vectorGuides.count { it.visible && it.closed } >= 2) {
                 Box {
                     OutlinedButton(onClick = { booleanMenu = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
