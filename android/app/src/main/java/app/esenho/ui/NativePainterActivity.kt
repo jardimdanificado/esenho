@@ -1091,6 +1091,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onChanged = { refreshState(false) },
                         )
                     }
+                    val selectedGuide = engine.selectedVectorGuide()
+                    if (selectedGuide != null || engine.vectorGuideController.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                        VectorGuideCompactBar(
+                            engine,
+                            selectedGuide,
+                            onChanged = { refreshState(false) },
+                        )
+                    }
                     if (layersBarVisible) {
                         LayersCompactBar(
                             engine,

@@ -520,6 +520,136 @@ class EsenhoEngine(
     private var nextRasterGroupId = 1
     var activeLayerIndex: Int = 3
 
+    // Vector Guides (stored in project & object list, applied on demand to active raster layer)
+    val vectorGuides = mutableListOf<VectorGuideObject>()
+    var selectedVectorGuideId: String? = null
+    var vectorGuidesRevision: Int = 0
+        private set
+    val vectorGuideController = VectorGuideController(this)
+
+    fun notifyVectorGuidesChanged() {
+        vectorGuidesRevision++
+    }
+
+    fun selectedVectorGuide(): VectorGuideObject? =
+        vectorGuides.firstOrNull { it.id == selectedVectorGuideId }
+
+    fun addTextVectorGuide(
+        text: String,
+        size: Float = 48f,
+        family: String = "sans",
+        weight: String = "normal",
+        style: String = "normal",
+        x: Float = width * 0.25f,
+        y: Float = height * 0.5f,
+    ): VectorGuideObject? {
+        val rawContours = VectorFont.outline(text, size, family, weight, style)
+        if (rawContours.isEmpty()) return null
+        val contours = rawContours.mapNotNull { pts ->
+            if (pts.size < 3) null
+            else VectorGuideContour(
+                pts.map { (px, py) -> VectorGuideNode(x + px, y + py) }.toMutableList(),
+                closed = true,
+            )
+        }
+        if (contours.isEmpty()) return null
+        val guide = VectorGuideObject(
+            name = "Texto: ${text.take(16)}",
+            closed = true,
+            evenOdd = true,
+            nodes = contours.first().nodes,
+            subPaths = contours.drop(1).toMutableList(),
+        )
+        return addVectorGuide(guide)
+    }
+
+    fun traceActiveLayerToVectorGuides(options: VectorTraceOptions = VectorTraceOptions()): Int {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            if (!EsenhoNativeBridge.nativeLayerGetBitmap(activeLayerIndex, bitmap)) return 0
+            val shapes = VectorTracer.trace(bitmap, options)
+            var added = 0
+            shapes.forEachIndexed { idx, shape ->
+                if (shape.contours.isEmpty()) return@forEachIndexed
+                val guide = VectorGuideObject(
+                    name = "Trace ${vectorGuides.size + 1}",
+                    closed = true,
+                    evenOdd = true,
+                    nodes = shape.contours.first().nodes,
+                    subPaths = shape.contours.drop(1).toMutableList(),
+                )
+                addVectorGuide(guide)
+                added++
+            }
+            added
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    fun addVectorGuide(guide: VectorGuideObject): VectorGuideObject {
+        vectorGuides.add(guide)
+        selectedVectorGuideId = guide.id
+        vectorGuidesRevision++
+        return guide
+    }
+
+    fun selectVectorGuide(id: String?) {
+        selectedVectorGuideId = id
+        vectorGuidesRevision++
+    }
+
+    fun removeVectorGuide(id: String): Boolean {
+        val removed = vectorGuides.removeAll { it.id == id }
+        if (removed) {
+            if (selectedVectorGuideId == id) selectedVectorGuideId = vectorGuides.lastOrNull()?.id
+            vectorGuidesRevision++
+        }
+        return removed
+    }
+
+    fun duplicateVectorGuide(id: String): VectorGuideObject? {
+        val src = vectorGuides.firstOrNull { it.id == id } ?: return null
+        val copy = VectorGuideObject.fromJson(src.toJson()).copy(
+            id = java.util.UUID.randomUUID().toString(),
+            name = "${src.name} Cópia",
+        )
+        return addVectorGuide(copy)
+    }
+
+    fun toggleVectorGuideVisible(id: String) {
+        val g = vectorGuides.firstOrNull { it.id == id } ?: return
+        g.visible = !g.visible
+        vectorGuidesRevision++
+    }
+
+    fun toggleVectorGuideLocked(id: String) {
+        val g = vectorGuides.firstOrNull { it.id == id } ?: return
+        g.locked = !g.locked
+        vectorGuidesRevision++
+    }
+
+    fun updateVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit) {
+        val g = vectorGuides.firstOrNull { it.id == id } ?: return
+        mutate(g)
+        vectorGuidesRevision++
+    }
+
+    fun combineVectorGuides(ids: List<String>, op: VectorGuideBooleanOp): VectorGuideObject? {
+        val targets = ids.mapNotNull { id -> vectorGuides.firstOrNull { it.id == id } }
+        val combined = VectorGuideObject.combineBoolean(targets, op) ?: return null
+        return addVectorGuide(combined)
+    }
+
+    fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
+        val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
+        val ok = VectorGuideApplicator.applyToActiveLayer(this, guide)
+        if (ok && !keepGuide) {
+            removeVectorGuide(id)
+        }
+        return ok
+    }
+
     // History / Undo / Redo
     private val undoStack = ArrayDeque<Bitmap>()
     private val redoStack = ArrayDeque<Bitmap>()
@@ -1221,6 +1351,9 @@ class EsenhoEngine(
         groupEdits.clear()
         rasterGroupOrder.clear()
         canvasGuides.clear()
+        vectorGuides.clear()
+        selectedVectorGuideId = null
+        vectorGuidesRevision++
         snapGuideIndices.clear()
         snapToAllVisibleGuides = false
         activeCanvasGuideIndex = -1
@@ -3981,7 +4114,7 @@ class EsenhoEngine(
         }
     }
 
-    private fun pushUndoSnapshot(): Long {
+    internal fun pushUndoSnapshot(): Long {
         if (transformState != null) cancelTransform()
         pendingLayerOpacityEdit?.second?.let { finishRasterLayerEdit(it) }
         pendingCelDurationEdit?.second?.let { finishCelTimelineEdit(it, closeDurationEdit = true) }

@@ -1580,6 +1580,10 @@
       font-variant-numeric: tabular-nums;
     }
 
+    html, body {
+      overscroll-behavior: none;
+    }
+
     body {
       background-color: var(--bg-dark);
       color: var(--text);
@@ -1614,14 +1618,14 @@
     /* ── Top Header Bar (Single Button Menu) ── */
     #ip-top-bar {
       position: relative;
-      height: 38px;
+      height: calc(38px + env(safe-area-inset-top, 0px));
       flex-shrink: 0;
       background: var(--bg-dark);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 8px;
+      padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
       z-index: 2000;
       user-select: none;
       -webkit-user-select: none;
@@ -1890,19 +1894,19 @@
       min-height: 0;
       width: 100vw;
       height: calc(100vh - 38px);
-      height: calc(100dvh - 38px);
+      height: calc(100dvh - 38px - env(safe-area-inset-top, 0px));
     }
 
     /* VS Code Footer / Statusbar */
     .vscode-statusbar {
-      height: 22px;
-      min-height: 22px;
+      height: calc(22px + env(safe-area-inset-bottom, 0px));
+      min-height: calc(22px + env(safe-area-inset-bottom, 0px));
       background: var(--bg-dark, #141617);
       border-top: 1px solid var(--border, #3c3836);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 10px;
+      padding: 0 max(10px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(10px, env(safe-area-inset-left, 0px));
       font-size: 11px;
       color: var(--text-muted, #928374);
       user-select: none;
@@ -2872,16 +2876,21 @@
     @media (pointer: coarse) {
       .dockview-theme-dark,
       #dockview-container {
-        --dv-tabs-and-actions-container-height: 30px;
+        --dv-tabs-and-actions-container-height: 38px;
       }
       #dockview-container .dv-tabs-and-actions-container {
-        height: 30px !important;
+        height: 38px !important;
       }
       #dockview-container .dv-tab {
-        height: 30px;
-        line-height: 30px;
-        padding: 0 10px !important;
-        font-size: 11px;
+        height: 38px;
+        line-height: 38px;
+        min-width: 44px;
+        padding: 0 12px !important;
+        font-size: 11.5px;
+      }
+      .recent-card-hover-overlay {
+        backdrop-filter: none;
+        background: rgba(0, 0, 0, 0.6);
       }
     }
 
@@ -3105,6 +3114,8 @@
     #stage-wrapper {
       position: absolute;
       transform-origin: 0 0;
+      will-change: transform;
+      backface-visibility: hidden;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
       background-color: var(--bg-dark);
       border-radius: 2px;
@@ -3937,9 +3948,52 @@
       }
 
       button {
-        padding: 4px 6px;
-        font-size: 10px;
+        padding: 6px 10px;
+        min-height: 36px;
+        font-size: 11px;
       }
+
+      #ip-top-bar .brand-btn,
+      #btn-mobile-dock-toggle {
+        min-height: 36px;
+        min-width: 36px;
+      }
+    }
+
+    @media (pointer: coarse) {
+      #ip-top-bar .brand-btn,
+      #btn-mobile-dock-toggle {
+        min-height: 40px;
+        min-width: 40px;
+      }
+    }
+
+    #btn-mobile-dock-toggle {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: var(--bg-panel-sub);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 860px), (pointer: coarse) {
+      #btn-mobile-dock-toggle {
+        display: inline-flex;
+      }
+    }
+
+    #btn-mobile-dock-toggle.active {
+      background: var(--primary-dim);
+      color: var(--primary);
+      border-color: var(--primary);
     }
 
     /* ── Modals & Dialogs ── */
@@ -3949,12 +4003,13 @@
       left: 0;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       background: rgba(0, 0, 0, 0.6);
       z-index: 10000;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: max(16px, env(safe-area-inset-top, 16px)) max(16px, env(safe-area-inset-right, 16px)) max(16px, env(safe-area-inset-bottom, 16px)) max(16px, env(safe-area-inset-left, 16px));
     }
 
     .modal-card {
@@ -4344,7 +4399,8 @@
     </div>
 
     <!-- Status Information on Top Bar -->
-    <span id="wstatus" class="ip-top-status-text">esenho studio (v0.18.1)</span>
+    <span id="wstatus" class="ip-top-status-text">esenho studio (v0.18.2)</span>
+    <button type="button" id="btn-mobile-dock-toggle" title="Expand / Restore Canvas" aria-label="Expand Canvas">⤢ Canvas</button>
   </header>
 
   <!-- VS Code Custom Titlebar & Menu System (Hidden fallback) -->
@@ -4852,7 +4908,7 @@
         <canvas id="overlay-canvas"></canvas>
 
         <!-- Embedded Raster Painter (Fullscreen overlay concealing Studio UI) -->
-        <iframe id="painter-iframe" src="about:blank" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; border: none; z-index: 99999; background: var(--bg-dark);"></iframe>
+        <iframe id="painter-iframe" src="about:blank" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100dvh; border: none; z-index: 99999; background: var(--bg-dark);"></iframe>
       </div>
     </div>
 
@@ -6148,7 +6204,7 @@
         const topCanvas = document.getElementById('ruler-top');
         const leftCanvas = document.getElementById('ruler-left');
         if (!topCanvas || !leftCanvas || !showRulers) return;
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const topW = topCanvas.clientWidth || 800;
         const topH = rulerThickness;
         const leftW = rulerThickness;
@@ -6490,26 +6546,44 @@
         }
       }
 
-      function applyViewportTransform() {
-        stageWrapper.style.transform = `translate(${panX}px, ${panY}px) rotate(${viewportRotation}deg) scale(${zoom})`;
-        statusZoom.textContent = `${Math.round(zoom * 100)}%`;
-        if (statusRotation) {
-          statusRotation.textContent = `${Math.round(viewportRotation)}°`;
+      let cachedViewportRect = null;
+      function getViewportRect() {
+        if (!cachedViewportRect && viewportContainer) {
+          cachedViewportRect = viewportContainer.getBoundingClientRect();
         }
-        if (!syncViewportInputsRaf) {
-          syncViewportInputsRaf = requestAnimationFrame(() => {
-            syncViewportInputsRaf = null;
+        return cachedViewportRect || { left: 0, top: 0, width: 0, height: 0 };
+      }
+      function invalidateViewportRect() {
+        cachedViewportRect = null;
+      }
+      if (typeof ResizeObserver !== 'undefined' && viewportContainer) {
+        new ResizeObserver(invalidateViewportRect).observe(viewportContainer);
+      }
+      window.addEventListener('resize', invalidateViewportRect, { passive: true });
+      window.addEventListener('scroll', invalidateViewportRect, { capture: true, passive: true });
+
+      let viewportTransformRaf = null;
+      function applyViewportTransform() {
+        stageWrapper.style.transform = `translate3d(${panX}px, ${panY}px, 0) rotate(${viewportRotation}deg) scale(${zoom})`;
+        if (!viewportTransformRaf) {
+          viewportTransformRaf = requestAnimationFrame(() => {
+            viewportTransformRaf = null;
+            statusZoom.textContent = `${Math.round(zoom * 100)}%`;
+            if (statusRotation) {
+              statusRotation.textContent = `${Math.round(viewportRotation)}°`;
+            }
             syncViewportInputs();
+            drawOverlay();
           });
         }
-        drawOverlay();
       }
 
       function zoomToFit() {
         const vw = viewportContainer.clientWidth;
         const vh = viewportContainer.clientHeight;
-        const scaleX = (vw - 80) / doc.width;
-        const scaleY = (vh - 80) / doc.height;
+        const margin = vw < 700 ? 24 : 80;
+        const scaleX = (vw - margin) / doc.width;
+        const scaleY = (vh - margin) / doc.height;
         zoom = Math.max(0.2, Math.min(2.5, Math.min(scaleX, scaleY)));
         panX = Math.round((vw - doc.width * zoom) / 2);
         panY = Math.round((vh - doc.height * zoom) / 2);
@@ -6518,7 +6592,7 @@
       }
 
       function screenToDoc(clientX, clientY) {
-        const rect = viewportContainer.getBoundingClientRect();
+        const rect = getViewportRect();
         let sx = clientX - rect.left - panX;
         let sy = clientY - rect.top - panY;
         if (viewportRotation !== 0) {
@@ -6833,7 +6907,7 @@
 
       function drawOverlay() {
         if (window.__isExportingAnimation) return;
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const vw = viewportContainer.clientWidth || 800;
         const vh = viewportContainer.clientHeight || 600;
         const targetW = Math.round(vw * dpr);
@@ -8512,6 +8586,15 @@
       function clearTouchLongPress() {}
       window._clearStudioTouchLongPress = clearTouchLongPress;
 
+      let lastPenActiveAt = 0;
+      let activeViewportPointerId = null;
+      function releaseViewportPointerCapture() {
+        if (activeViewportPointerId !== null) {
+          try { viewportContainer.releasePointerCapture(activeViewportPointerId); } catch (_) {}
+          activeViewportPointerId = null;
+        }
+      }
+
       viewportContainer.addEventListener('pointerdown', async (e) => {
         if (window.contextMenuService && (window.contextMenuService.activeMenu || window.contextMenuService.isDismissing?.())) {
           window.contextMenuService.hideContextMenu();
@@ -8520,6 +8603,18 @@
           return;
         }
         if (isTouchPinching) return;
+
+        if (e.pointerType === 'pen') {
+          lastPenActiveAt = performance.now();
+        } else if (e.pointerType === 'touch' && activeTool !== 'hand' && !isPanning && (performance.now() - lastPenActiveAt < 1200)) {
+          // Palm rejection: ignore accidental single-finger touch right after stylus activity
+          return;
+        }
+
+        try {
+          viewportContainer.setPointerCapture(e.pointerId);
+          activeViewportPointerId = e.pointerId;
+        } catch (_) {}
 
         const touchHitMult = e.pointerType === 'touch' ? 2.2 : 1.0;
 
@@ -8961,6 +9056,9 @@
       });
 
       window.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'pen') {
+          lastPenActiveAt = performance.now();
+        }
         if (isTouchPinching) {
           clearTouchLongPress();
           return;
@@ -9534,10 +9632,19 @@
 
       window.addEventListener('pointercancel', () => {
         clearTouchLongPress();
+        releaseViewportPointerCapture();
+        isDragging = false;
+        isPanning = false;
+        isMarqueeSelecting = false;
+        marqueeBox = null;
+        activeTransformMode = null;
+        activeResizeHandle = null;
+        viewportContainer.classList.remove('panning');
       });
 
       window.addEventListener('pointerup', (e) => {
         clearTouchLongPress();
+        releaseViewportPointerCapture();
         if (isTouchPinching) return;
 
         if (activeGuideDrag) {
@@ -14015,6 +14122,46 @@
       }
       window.updateTitlebarLayoutButtons = updateTitlebarLayoutButtons;
 
+      let savedDockLayoutBeforeMobileMax = null;
+      function toggleMobileCanvasMaximize() {
+        if (!dockviewApi) return;
+        const canvasPanel = dockviewApi.getPanel('canvas');
+        const btn = document.getElementById('btn-mobile-dock-toggle');
+        if (!canvasPanel) return;
+
+        if (typeof canvasPanel.api?.isMaximized === 'function' && typeof canvasPanel.api?.maximize === 'function') {
+          const isMax = canvasPanel.api.isMaximized();
+          if (isMax) {
+            canvasPanel.api.exitMaximized?.();
+          } else {
+            canvasPanel.api.maximize();
+          }
+          if (btn) btn.classList.toggle('active', !isMax);
+        } else {
+          if (savedDockLayoutBeforeMobileMax) {
+            try {
+              dockviewApi.fromJSON(savedDockLayoutBeforeMobileMax);
+            } catch (_) {
+              createDefaultDockPanels('auto');
+            }
+            savedDockLayoutBeforeMobileMax = null;
+            if (btn) btn.classList.remove('active');
+          } else {
+            try { savedDockLayoutBeforeMobileMax = dockviewApi.toJSON(); } catch (_) { savedDockLayoutBeforeMobileMax = null; }
+            const nonCanvasIds = dockviewApi.panels.map(p => p.id).filter(id => id !== 'canvas');
+            nonCanvasIds.forEach(id => closeDockPanel(id));
+            if (btn) btn.classList.add('active');
+          }
+        }
+        requestAnimationFrame(() => {
+          invalidateViewportRect();
+          if (typeof drawOverlay === 'function') drawOverlay();
+          if (typeof drawRulers === 'function') drawRulers();
+        });
+      }
+      window.toggleMobileCanvasMaximize = toggleMobileCanvasMaximize;
+      document.getElementById('btn-mobile-dock-toggle')?.addEventListener('click', toggleMobileCanvasMaximize);
+
       function createDefaultDockPanels(orientationMode = 'auto') {
         if (!dockviewApi) return;
         try {
@@ -17146,7 +17293,7 @@
             deltaAngleRad = (newRotation - touchStartRotation) * Math.PI / 180;
           }
 
-          const rect = viewportContainer.getBoundingClientRect();
+          const rect = getViewportRect();
           const ox0 = touchStartMidX - rect.left;
           const oy0 = touchStartMidY - rect.top;
           const ox = currentMidX - rect.left;

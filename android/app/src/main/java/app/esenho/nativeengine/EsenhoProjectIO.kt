@@ -66,7 +66,9 @@ object EsenhoProjectIO {
         val wandContiguous: Boolean,
         val transformMode: TransformState.Mode,
         val transformInterpolation: TransformState.Interpolation,
-        val transformLockAspect: Boolean
+        val transformLockAspect: Boolean,
+        val vectorGuides: List<org.json.JSONObject> = emptyList(),
+        val selectedVectorGuideId: String? = null,
     )
 
     fun capture(engine: EsenhoEngine): Snapshot {
@@ -143,7 +145,9 @@ object EsenhoProjectIO {
                 engine.wandContiguous,
                 activeTransform?.mode ?: engine.transformModePreference,
                 engine.transformInterpolation,
-                engine.transformLockAspect
+                engine.transformLockAspect,
+                engine.vectorGuides.map { it.toJson() },
+                engine.selectedVectorGuideId,
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
@@ -221,6 +225,8 @@ object EsenhoProjectIO {
             .put("transformMode", snapshot.transformMode.name)
             .put("transformInterpolation", snapshot.transformInterpolation.name)
             .put("transformLockAspect", snapshot.transformLockAspect)
+            .put("vectorGuides", org.json.JSONArray().also { arr -> snapshot.vectorGuides.forEach { arr.put(it) } })
+            .apply { if (snapshot.selectedVectorGuideId != null) put("selectedVectorGuideId", snapshot.selectedVectorGuideId) }
         zip.putNextEntry(ZipEntry("project.json"))
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
@@ -268,6 +274,19 @@ object EsenhoProjectIO {
 
         engine.initEngine(width, height)
         engine.canvasGuides.clear()
+        val vectorGuidesArr = json.optJSONArray("vectorGuides")
+        if (vectorGuidesArr != null) {
+            repeat(vectorGuidesArr.length()) { idx ->
+                val obj = vectorGuidesArr.optJSONObject(idx) ?: return@repeat
+                runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { engine.vectorGuides.add(it) }
+            }
+            val selId = json.optString("selectedVectorGuideId", "")
+            if (selId.isNotEmpty() && engine.vectorGuides.any { it.id == selId }) {
+                engine.selectVectorGuide(selId)
+            } else {
+                engine.selectVectorGuide(engine.vectorGuides.lastOrNull()?.id)
+            }
+        }
         if (format >= 5) {
             val guides = json.optJSONArray("guides") ?: org.json.JSONArray()
             repeat(guides.length()) guideLoop@ { index ->
