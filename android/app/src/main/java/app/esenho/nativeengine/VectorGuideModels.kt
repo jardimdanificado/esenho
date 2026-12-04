@@ -18,6 +18,7 @@ enum class VectorGuideTool(val label: String) {
     TRANSFORM("Mover/Escalar"),
     PEN("Caneta Bézier"),
     NODES("Editar Nós"),
+    ADD_NODE("Adicionar Pontos"),
     DRAW("Traço Vetorial"),
     LINE("Linha"),
     RECT("Retângulo"),

@@ -377,8 +377,8 @@ fun WorkspaceOverflowMenu(
         HorizontalDivider()
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
-            Triple(if (animationBarVisible) "Ocultar barra de animação" else "Mostrar barra de animação", animationBarVisible, onToggleAnimationBar),
             Triple(if (vectorGuideBarVisible) "Ocultar barra de guias" else "Mostrar barra de guias", vectorGuideBarVisible, onToggleVectorGuideBar),
+            Triple(if (animationBarVisible) "Ocultar barra de animação" else "Mostrar barra de animação", animationBarVisible, onToggleAnimationBar),
             Triple(if (layersBarVisible) "Ocultar barra de objetos" else "Mostrar barra de objetos", layersBarVisible, onToggleLayersBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
@@ -661,6 +661,7 @@ fun EditorToolStrip(
     engine: EsenhoEngine,
     revision: Int,
     onTool: (ToolMode) -> Unit,
+    onGuideToolActivated: () -> Unit = {},
     onChanged: () -> Unit,
 ) {
     @Suppress("UNUSED_EXPRESSION")
@@ -683,6 +684,7 @@ fun EditorToolStrip(
     fun toggleGuideTool(t: app.esenho.nativeengine.VectorGuideTool) {
         vgCtrl.tool = if (vgCtrl.tool == t) app.esenho.nativeengine.VectorGuideTool.NONE else t
         if (vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.PEN) vgCtrl.penGuideId = null
+        if (vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) onGuideToolActivated()
         onChanged()
     }
     val groups: List<List<ToolbarTool>> =
@@ -709,6 +711,7 @@ fun EditorToolStrip(
                     if (textValue.isNotBlank()) {
                         engine.addTextVectorGuide(textValue, sz)
                         vgCtrl.tool = app.esenho.nativeengine.VectorGuideTool.TRANSFORM
+                        onGuideToolActivated()
                         onChanged()
                     }
                 }) { Text("Criar Guia") }
@@ -739,6 +742,9 @@ fun EditorToolStrip(
                 EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES, "Guia: Editar Nós", NodeEditIcon) {
                     toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.NODES)
                 }
+                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.ADD_NODE, "Guia: Adicionar Pontos no Path", Icons.Default.Add) {
+                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.ADD_NODE)
+                }
                 EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM, "Guia: Mover/Escalar/Rotacionar", Icons.Default.OpenWith) {
                     toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.TRANSFORM)
                 }
@@ -764,7 +770,7 @@ fun EditorToolStrip(
                         ).forEach { st ->
                             DropdownMenuItem(
                                 text = { Text(st.label) },
-                                onClick = { shapesMenu = false; vgCtrl.tool = st; onChanged() },
+                                onClick = { shapesMenu = false; vgCtrl.tool = st; onGuideToolActivated(); onChanged() },
                             )
                         }
                     }

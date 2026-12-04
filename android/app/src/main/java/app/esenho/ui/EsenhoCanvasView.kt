@@ -573,7 +573,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
             if (isSelected) {
                 if (ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM && guide.nodes.isNotEmpty()) {
-                    val b = guide.bounds()
+                    val b = ctrl.transformTargetBounds(guide)
                     canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorGuideHandleLinePaint)
                     val rotY = b.top - 28f * invScale
                     canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
