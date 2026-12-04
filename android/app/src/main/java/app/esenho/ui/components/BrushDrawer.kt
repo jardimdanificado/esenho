@@ -888,6 +888,7 @@ fun BrushPropertiesPanel(
     onBack: () -> Unit,
     onClose: () -> Unit,
     requestedSection: BrushSection? = null,
+    showHeader: Boolean = true,
 ) {
     val brush = engine.selectedBrush
     val brushKey = preset?.let { "preset:${it.id}" } ?: brush?.let { "brush:${it.id}" } ?: "classic"
@@ -903,11 +904,11 @@ fun BrushPropertiesPanel(
             preset != null ->
                 listOf(
                     BrushSection.BASIC,
+                    BrushSection.CURVES,
                     BrushSection.SHAPE,
                     BrushSection.DYNAMICS,
                     BrushSection.TEXTURE,
                     BrushSection.PAINT,
-                    BrushSection.CURVES,
                 )
             else -> listOf(BrushSection.BASIC, BrushSection.CURVES)
         }
@@ -934,8 +935,13 @@ fun BrushPropertiesPanel(
         onBrushUpdated()
     }
 
-    Column(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-        EditorPanelHeader(
+    Column(
+        modifier =
+            if (showHeader) Modifier.fillMaxWidth().fillMaxHeight()
+            else Modifier.fillMaxWidth().heightIn(max = 380.dp)
+    ) {
+        if (showHeader) {
+            EditorPanelHeader(
             title = engine.activeBrushDisplayName,
             onClose = onClose,
             onBack = onBack,
@@ -981,6 +987,7 @@ fun BrushPropertiesPanel(
                 }
             },
         )
+        }
 
         if (preset != null && showSavePresetDialog) {
             AlertDialog(

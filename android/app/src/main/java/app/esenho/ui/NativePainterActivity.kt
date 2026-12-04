@@ -1119,6 +1119,11 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onChanged = { refreshState(false) },
                         )
                     }
+                    CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(engine, sideSliderSettings, onBrushUpdated = { refreshState() }) { settings ->
+                        sideSliderSettings = settings
+                        storageManager.saveSideSliders(settings)
+                        engineRevision++
+                    }) {
                     WorkspaceProperties(
                         toolsVisible = rasterToolsVisible,
                         onToggleTools = { toggleTools() },
@@ -1227,6 +1232,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 else WorkspacePanel.EFFECTS
                         },
                     )
+                    }
                     if (rasterToolsVisible) EditorToolStrip(
                         engine,
                         engineRevision,

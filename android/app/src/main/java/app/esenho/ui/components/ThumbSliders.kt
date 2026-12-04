@@ -251,13 +251,22 @@ fun QuickParameterSliders(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
-        WorkspaceSectionTabs(listOf("Parâmetros", "Scripts"),quickTab,{quickTab=it})
-        if(quickTab == 1) {
-            TextButton(onClick=onOpenScripts) { Text("Abrir editor de scripts") }
-            if(quickScripts.isEmpty()) Text("Salve presets no dock de scripts para executá-los aqui.",style=MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max=320.dp)) {
-                items(quickScripts,key={it.id}) { script ->
-                    TextButton(onClick={onRunScript(script)},modifier=Modifier.fillMaxWidth()) { Text("▶ ${script.name}") }
+        WorkspaceSectionTabs(listOf("Rápidos", "Completo", "Scripts"), quickTab, { quickTab = it })
+        if (quickTab == 1) {
+            BrushPropertiesPanel(
+                engine = engine,
+                preset = engine.selectedPreset,
+                onBrushUpdated = { onParameterChanged(-1, false) },
+                onBack = {},
+                onClose = {},
+                showHeader = false,
+            )
+        } else if (quickTab == 2) {
+            TextButton(onClick = onOpenScripts) { Text("Abrir editor de scripts") }
+            if (quickScripts.isEmpty()) Text("Salve presets no dock de scripts para executá-los aqui.", style = MaterialTheme.typography.bodySmall)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                items(quickScripts, key = { it.id }) { script ->
+                    TextButton(onClick = { onRunScript(script) }, modifier = Modifier.fillMaxWidth()) { Text("▶ ${script.name}") }
                 }
             }
         } else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = listState) {
@@ -287,6 +296,9 @@ fun QuickParameterSliders(
                             tint = if (setting.pinned) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    BrushCurveLinkButton(engine, resolvedQuickParameter(setting, engine)) {
+                        onParameterChanged(setting.paramId, false)
                     }
                     Box(Modifier.weight(1f)) {
                         QuickParameterRow(engine, setting, revision, onParameterChanged)
