@@ -676,3 +676,44 @@ esenho.filters.apply("cmyk_print",7,1);
   use uma camada com fundo opaco. Prisma e gotas preservam o alfa do destino.
 - Pixel sorting deixa pixels escuros ou transparentes como separadores e limita
   a ordenação a trechos curtos para controlar o custo em dispositivos móveis.
+
+## Guias Vetoriais (`esenho.guides`)
+
+As guias vetoriais vivem na lista de objetos e no arquivo `.esenho`, funcionando
+como formas, contornos Bézier e máscaras editáveis aplicadas sob demanda na
+camada raster ativa.
+
+### Criação e gerenciamento
+
+- `esenho.guides.list()` — lista todas as guias do documento.
+- `esenho.guides.get(id?)` — retorna a guia pelo id (ou a selecionada).
+- `esenho.guides.select(id?)` — seleciona uma guia (ou `null` para limpar).
+- `esenho.guides.create(options)` — cria guia por nós `{ name, closed, evenOdd, nodes: [{x,y,inX,inY,outX,outY,type}] }`.
+- `esenho.guides.rect({ cx, cy, width, height, name })` — cria retângulo.
+- `esenho.guides.ellipse({ cx, cy, rx, ry, name })` — cria elipse.
+- `esenho.guides.polygon({ cx, cy, radius, sides, name })` — cria polígono.
+- `esenho.guides.star({ cx, cy, outerRadius, innerRadius, points, name })` — cria estrela.
+- `esenho.guides.text(text, { size, family, weight, style, x, y })` — cria contornos de texto usando fontes embutidas ou do sistema (`esenho.guides.fonts()`).
+- `esenho.guides.duplicate(id?)`, `esenho.guides.remove(id?)`, `esenho.guides.clear()`.
+
+### Configuração, booleanas, seleção, snap e aplicação
+
+- `esenho.guides.set(id, { name, visible, locked, closed, evenOdd, preview, applyMode, fill, lens })`:
+  - `applyMode`: `"STROKE"`, `"BRUSH_FILL"`, `"ERASER_STROKE"`, `"SMUDGE_STROKE"`, `"LENS_FILTER"`.
+  - `fill`: `{ pattern, spacing, angleDeg, overshoot, jitter, seed, customScript, autoClip }`.
+  - `lens`: `{ filterId, param1, param2 }`.
+- `esenho.guides.boolean([g1, g2], op)` — `"UNION"`, `"SUBTRACT"`, `"INTERSECT"`, `"EXCLUDE"`.
+- `esenho.guides.apply(id?)` — aplica o modo atual da guia na camada raster ativa.
+- `esenho.guides.toSelection(id?, op)` — converte área fechada em seleção (`"REPLACE"`, `"ADD"`, `"SUB"`, `"INTERSECT"`).
+- `esenho.guides.snap(enabled?)` — consulta ou ativa/desativa o snap nas guias vetoriais.
+
+```js
+const star = esenho.guides.star({ cx: 400, cy: 300, outerRadius: 140, innerRadius: 65, points: 6 });
+esenho.guides.set(star, {
+  applyMode: "BRUSH_FILL",
+  preview: true,
+  fill: { pattern: "CROSSHATCH", spacing: 10, angleDeg: 35 }
+});
+esenho.guides.apply(star);
+esenho.guides.toSelection(star, "REPLACE");
+```

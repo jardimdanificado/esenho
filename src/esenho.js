@@ -31,6 +31,9 @@ if (!IS_BROWSER) {
   try {
     _brushCurves = require('./brush_curves.js');
   } catch (_) {}
+  try {
+    Object.assign(globalThis, require('./js_procedural_brush.js'));
+  } catch (_) {}
 } else {
   EsenhoStore = typeof window !== 'undefined' ? window.EsenhoStore : null;
   _svgEngine = typeof window !== 'undefined' ? window.SvgEngine : null;
@@ -11132,6 +11135,25 @@ class EsenhoScreenHost {
       const defaults = (this.brushCurves.proceduralDefaults && this.brushCurves.proceduralDefaults[key]) || [];
       this.brushCurves.activate(`wasm:${key}`, defaults);
     }
+    return brush;
+  }
+
+  /**
+   * Registers a user-defined JavaScript procedural brush with the exact same
+   * lifecycle and parameter interface as a WASM procedural brush.
+   */
+  registerJsBrush(definition, options = {}) {
+    const Cls = globalThis.EsenhoJsBrush;
+    if (!Cls) throw new Error('EsenhoJsBrush not loaded');
+    const brush = new Cls(definition, {
+      ...options,
+      canvasActor: this.canvasActor,
+      memory: this.canvasActor ? this.canvasActor.memory : null
+    });
+    if (this.canvasActor && typeof this.canvasActor.exports.get_canvas_width === 'function') {
+      brush.init(this.canvasActor.exports.get_canvas_width(), this.canvasActor.exports.get_canvas_height());
+    }
+    this.wasmBrushes.set(brush.name, brush);
     return brush;
   }
 

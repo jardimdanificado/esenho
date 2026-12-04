@@ -277,6 +277,26 @@
     end: (point=lastStrokePoint) => { call("stroke.end",{point}); lastStrokePoint=undefined; },
     cancel: () => { call("stroke.cancel");lastStrokePoint=undefined; }
   });
+  esenho.guides = {
+    list: () => call("guides.list"),
+    get: id => call("guides.get", { id: id == null ? "" : idOf(id) }),
+    select: id => call("guides.select", { id: id == null ? "" : idOf(id) }),
+    create: options => call("guides.create", options || {}),
+    rect: options => call("guides.rect", options || {}),
+    ellipse: options => call("guides.ellipse", options || {}),
+    polygon: options => call("guides.polygon", options || {}),
+    star: options => call("guides.star", options || {}),
+    text: (text, options={}) => call("guides.text", { ...options, text }),
+    fonts: () => call("guides.fonts"),
+    duplicate: id => call("guides.duplicate", { id: id == null ? "" : idOf(id) }),
+    remove: id => call("guides.remove", { id: id == null ? "" : idOf(id) }),
+    clear: () => call("guides.clear"),
+    set: (id, options={}) => call("guides.set", { ...options, id: idOf(id) }),
+    boolean: (guides, op="UNION") => call("guides.boolean", { ids: guides.map(idOf), op }),
+    apply: id => call("guides.apply", { id: id == null ? "" : idOf(id) }),
+    toSelection: (id, op="REPLACE") => call("guides.toSelection", { id: id == null ? "" : idOf(id), op }),
+    snap: enabled => call("guides.snap", enabled === undefined ? {} : { enabled: !!enabled })
+  };
   esenho.scripts = {list: () => call("scripts.list"),save: options => call("scripts.save",options),remove: script => call("scripts.remove",{id:idOf(script)})};
   esenho.help = () => Object.fromEntries(Object.entries(esenho).filter(([,v]) => v && typeof v === "object").map(([k,v]) => [k,Object.getOwnPropertyNames(v)]));
   const print = (...args) => call("log", { message: args.map(value =>

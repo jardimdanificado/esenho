@@ -329,6 +329,138 @@ class NativeScriptExtendedApi(private val e: EsenhoEngine, private val canvas: E
         "storage.get" -> e.context.getSharedPreferences("esenho_script_data",0).getString(a.getString("key"),null)
         "storage.set" -> { e.context.getSharedPreferences("esenho_script_data",0).edit().putString(a.getString("key"),a.getString("value")).apply(); null }
         "storage.remove" -> { e.context.getSharedPreferences("esenho_script_data",0).edit().remove(a.getString("key")).apply(); null }
+        "guides.list" -> JSONArray(e.vectorGuides.map { it.toJson() })
+        "guides.get" -> {
+            val id = a.optString("id").ifBlank { e.selectedVectorGuideId ?: "" }
+            e.vectorGuides.firstOrNull { it.id == id }?.toJson()
+        }
+        "guides.select" -> {
+            val id = a.optString("id").takeIf { it.isNotBlank() }
+            require(id == null || e.vectorGuides.any { it.id == id }) { "Guia inexistente" }
+            e.selectVectorGuide(id)
+            e.selectedVectorGuide()?.toJson()
+        }
+        "guides.create" -> {
+            val g = VectorGuideObject.fromJson(a)
+            e.addVectorGuide(g).toJson()
+        }
+        "guides.rect" -> e.addVectorGuide(
+            VectorGuideObject.rectangle(
+                a.f("cx", e.width / 2.0),
+                a.f("cy", e.height / 2.0),
+                a.f("width", 120.0),
+                a.f("height", 80.0),
+                a.optString("name", "Retângulo"),
+            )
+        ).toJson()
+        "guides.ellipse" -> e.addVectorGuide(
+            VectorGuideObject.ellipse(
+                a.f("cx", e.width / 2.0),
+                a.f("cy", e.height / 2.0),
+                a.f("rx", 60.0),
+                a.f("ry", 45.0),
+                a.optString("name", "Elipse"),
+            )
+        ).toJson()
+        "guides.polygon" -> e.addVectorGuide(
+            VectorGuideObject.polygon(
+                a.f("cx", e.width / 2.0),
+                a.f("cy", e.height / 2.0),
+                a.f("radius", 60.0),
+                a.optInt("sides", 6),
+                a.optString("name", "Polígono"),
+            )
+        ).toJson()
+        "guides.star" -> e.addVectorGuide(
+            VectorGuideObject.star(
+                a.f("cx", e.width / 2.0),
+                a.f("cy", e.height / 2.0),
+                a.f("outerRadius", 70.0),
+                a.f("innerRadius", 32.0),
+                a.optInt("points", 5),
+                a.optString("name", "Estrela"),
+            )
+        ).toJson()
+        "guides.text" -> e.addTextVectorGuide(
+            text = a.getString("text"),
+            size = a.f("size", 64.0),
+            family = a.optString("family", "sans"),
+            weight = a.optString("weight", "normal"),
+            style = a.optString("style", "normal"),
+            x = a.f("x", e.width * 0.25),
+            y = a.f("y", e.height * 0.5),
+        )?.toJson()
+        "guides.fonts" -> JSONArray(e.availableTextFonts())
+        "guides.duplicate" -> {
+            val id = a.optString("id").ifBlank { e.selectedVectorGuideId ?: "" }
+            e.duplicateVectorGuide(id)?.toJson()
+        }
+        "guides.remove" -> {
+            val id = a.optString("id").ifBlank { e.selectedVectorGuideId ?: "" }
+            e.removeVectorGuide(id)
+        }
+        "guides.clear" -> {
+            val before = e.beginVectorGuideUndoSnapshot()
+            e.vectorGuides.clear()
+            e.selectVectorGuide(null)
+            e.recordVectorGuideEdit(before)
+            null
+        }
+        "guides.set" -> {
+            val id = a.optString("id").ifBlank { e.selectedVectorGuideId ?: "" }
+            require(e.vectorGuides.any { it.id == id }) { "Guia inexistente" }
+            val before = e.beginVectorGuideUndoSnapshot()
+            e.updateVectorGuide(id) { g ->
+                if (a.has("name")) g.name = a.getString("name")
+                if (a.has("visible")) g.visible = a.getBoolean("visible")
+                if (a.has("locked")) g.locked = a.getBoolean("locked")
+                if (a.has("closed")) g.closed = a.getBoolean("closed")
+                if (a.has("evenOdd")) g.evenOdd = a.getBoolean("evenOdd")
+                if (a.has("preview")) g.previewEnabled = a.getBoolean("preview")
+                if (a.has("applyMode")) {
+                    g.applyMode = VectorGuideApplyMode.valueOf(a.getString("applyMode").uppercase())
+                }
+                a.optJSONObject("fill")?.let { f ->
+                    val merged = JSONObject(g.fillConfig.toJson().toString())
+                    val keys = f.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        merged.put(k, f.get(k))
+                    }
+                    g.fillConfig = VectorGuideFillConfig.fromJson(merged)
+                }
+                a.optJSONObject("lens")?.let { l ->
+                    val merged = JSONObject(g.lensConfig.toJson().toString())
+                    val keys = l.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        merged.put(k, l.get(k))
+                    }
+                    g.lensConfig = VectorGuideLensConfig.fromJson(merged)
+                }
+            }
+            e.recordVectorGuideEdit(before)
+            e.vectorGuides.first { it.id == id }.toJson()
+        }
+        "guides.boolean" -> {
+            val idsArr = a.getJSONArray("ids")
+            val ids = List(idsArr.length()) { idsArr.getString(it) }
+            val opEnum = VectorGuideBooleanOp.valueOf(a.optString("op", "UNION").uppercase())
+            e.combineVectorGuides(ids, opEnum)?.toJson()
+        }
+        "guides.apply" -> {
+            val id = a.optString("id").ifBlank { e.selectedVectorGuideId ?: "" }
+            e.applyVectorGuide(id, keepGuide = true)
+        }
+        "guides.toSelection" -> {
+            val id = a.optString("id").ifBlank { e.selectedVectorGuideId ?: "" }
+            val opEnum = SelectionOp.valueOf(a.optString("op", "REPLACE").uppercase())
+            e.selectVectorGuideArea(id, opEnum)
+        }
+        "guides.snap" -> {
+            if (a.has("enabled")) e.vectorGuideSnapEnabled = a.getBoolean("enabled")
+            e.vectorGuideSnapEnabled
+        }
         else -> error("Comando desconhecido: $op")
     }
 

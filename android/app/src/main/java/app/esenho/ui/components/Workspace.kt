@@ -670,6 +670,11 @@ fun EditorToolStrip(
     var showTextDialog by remember { mutableStateOf(false) }
     var textValue by remember { mutableStateOf("Texto") }
     var textSize by remember { mutableStateOf("64") }
+    var textFamily by remember { mutableStateOf("sans") }
+    var textBold by remember { mutableStateOf(false) }
+    var textItalic by remember { mutableStateOf(false) }
+    var fontMenu by remember { mutableStateOf(false) }
+    val fontFamilies = remember { engine.availableTextFonts() }
 
     val vgCtrl = engine.vectorGuideController
     val vgActive = vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE
@@ -702,6 +707,23 @@ fun EditorToolStrip(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = textValue, onValueChange = { textValue = it }, label = { Text("Texto") }, singleLine = true)
                     OutlinedTextField(value = textSize, onValueChange = { textSize = it }, label = { Text("Tamanho (px)") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { fontMenu = true }) {
+                            Text("Fonte: $textFamily ▾", style = MaterialTheme.typography.labelSmall)
+                        }
+                        DropdownMenu(expanded = fontMenu, onDismissRequest = { fontMenu = false }, modifier = Modifier.heightIn(max = 280.dp)) {
+                            fontFamilies.forEach { fam ->
+                                DropdownMenuItem(
+                                    text = { Text(fam) },
+                                    onClick = { textFamily = fam; fontMenu = false },
+                                )
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = textBold, onClick = { textBold = !textBold }, label = { Text("Negrito") })
+                        FilterChip(selected = textItalic, onClick = { textItalic = !textItalic }, label = { Text("Itálico") })
+                    }
                 }
             },
             confirmButton = {
@@ -709,7 +731,13 @@ fun EditorToolStrip(
                     showTextDialog = false
                     val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
                     if (textValue.isNotBlank()) {
-                        engine.addTextVectorGuide(textValue, sz)
+                        engine.addTextVectorGuide(
+                            textValue,
+                            sz,
+                            family = textFamily,
+                            weight = if (textBold) "bold" else "normal",
+                            style = if (textItalic) "italic" else "normal",
+                        )
                         vgCtrl.tool = app.esenho.nativeengine.VectorGuideTool.TRANSFORM
                         onGuideToolActivated()
                         onChanged()
