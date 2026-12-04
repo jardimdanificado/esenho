@@ -302,36 +302,65 @@ object VectorGuideApplicator {
 
     private fun applyLensFilter(engine: EsenhoEngine, guide: VectorGuideObject): Boolean {
         if (!guide.closed || guide.nodes.size < 3) return false
-        val mask = rasterizeMask(guide, engine.width, engine.height)
+        val layer = engine.layers.firstOrNull { it.id == engine.activeLayerIndex } ?: return false
+        val w = engine.width
+        val h = engine.height
+        val mask = rasterizeMask(guide, w, h)
         val filter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
             ?: engine.filterCatalog.firstOrNull()
             ?: return false
 
-        // Preserve any user selection so the lens mask is temporary.
-        val hadSelection = engine.selectionActive
-        val prevWords = IntArray(6)
-        var prevMask: ByteArray? = null
-        if (hadSelection && EsenhoNativeBridge.nativeSelectGetInfo(prevWords)) {
-            val mw = prevWords[3]
-            val mh = prevWords[4]
-            if (mw > 0 && mh > 0) {
-                prevMask = ByteArray(mw * mh)
-                if (!EsenhoNativeBridge.nativeSelectGetMask(prevMask)) prevMask = null
+        // Optional user selection mask to intersect with
+        var userSelMask: ByteArray? = null
+        var selX = 0; var selY = 0; var selW = 0; var selH = 0
+        if (engine.selectionActive) {
+            val info = IntArray(6)
+            if (EsenhoNativeBridge.nativeSelectGetInfo(info) && info[3] > 0 && info[4] > 0) {
+                selX = info[1]; selY = info[2]; selW = info[3]; selH = info[4]
+                userSelMask = ByteArray(selW * selH)
+                if (!EsenhoNativeBridge.nativeSelectGetMask(userSelMask)) userSelMask = null
             }
         }
 
-        val opMode = if (hadSelection) SelectionOp.INTERSECT.id else SelectionOp.REPLACE.id
-        EsenhoNativeBridge.nativeSelectApplyMask(mask, 0, 0, engine.width, engine.height, opMode)
-        val applied = engine.applyFilter(filter, guide.lensConfig.param1, guide.lensConfig.param2)
+        val beforeBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val afterBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, beforeBmp)) return false
+            // applyFilter pushes 1 Undo snapshot and writes filtered pixels to the active layer
+            if (!engine.applyFilter(filter, guide.lensConfig.param1, guide.lensConfig.param2)) return false
+            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, afterBmp)) return false
 
-        EsenhoNativeBridge.nativeSelectClear()
-        if (hadSelection && prevMask != null) {
-            EsenhoNativeBridge.nativeSelectApplyMask(
-                prevMask, prevWords[1], prevWords[2], prevWords[3], prevWords[4], SelectionOp.REPLACE.id
-            )
+            val beforePx = IntArray(w * h)
+            val afterPx = IntArray(w * h)
+            beforeBmp.getPixels(beforePx, 0, w, 0, 0, w, h)
+            afterBmp.getPixels(afterPx, 0, w, 0, 0, w, h)
+
+            for (y in 0 until h) {
+                val row = y * w
+                for (x in 0 until w) {
+                    val idx = row + x
+                    var inside = mask[idx].toInt() != 0
+                    if (inside && userSelMask != null) {
+                        inside = x in selX until (selX + selW) &&
+                            y in selY until (selY + selH) &&
+                            userSelMask[(y - selY) * selW + (x - selX)].toInt() != 0
+                    }
+                    if (!inside) {
+                        afterPx[idx] = beforePx[idx]
+                    } else if (layer.alphaLock) {
+                        afterPx[idx] = (beforePx[idx] and 0xFF000000.toInt()) or (afterPx[idx] and 0x00FFFFFF)
+                    }
+                }
+            }
+            afterBmp.setPixels(afterPx, 0, w, 0, 0, w, h)
+            EsenhoNativeBridge.nativeLayerClear(layer.id)
+            EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, afterBmp, 0, 0, w, h)
+            engine.captureCurrentFrame()
+            engine.getRenderBitmap()
+            return true
+        } finally {
+            beforeBmp.recycle()
+            afterBmp.recycle()
         }
-        engine.updateSelectionInfo()
-        engine.getRenderBitmap()
-        return applied
     }
 }

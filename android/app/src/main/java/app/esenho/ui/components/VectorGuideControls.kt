@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.*
 import kotlin.math.roundToInt
 
-private val NodeEditIcon: ImageVector by lazy {
+internal val NodeEditIcon: ImageVector by lazy {
     ImageVector.Builder("NodeEdit", 24.dp, 24.dp, 24f, 24f).apply {
         val stroke = SolidColor(Color.White)
         listOf(
@@ -57,52 +57,11 @@ fun VectorGuideCompactBar(
     modifier: Modifier = Modifier,
 ) {
     val ctrl = engine.vectorGuideController
-    var shapesMenu by remember { mutableStateOf(false) }
     var nodeTypeMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     var subMenu by remember { mutableStateOf(false) }
     var boolMenu by remember { mutableStateOf(false) }
-    var showTextDialog by remember { mutableStateOf(false) }
-    var textValue by remember { mutableStateOf("Texto") }
-    var textSize by remember { mutableStateOf("64") }
     var keepGuide by remember { mutableStateOf(true) }
-
-    if (showTextDialog) {
-        AlertDialog(
-            onDismissRequest = { showTextDialog = false },
-            title = { Text("Texto → Guia Vetorial") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = textValue,
-                        onValueChange = { textValue = it },
-                        label = { Text("Texto") },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = textSize,
-                        onValueChange = { textSize = it },
-                        label = { Text("Tamanho (px)") },
-                        singleLine = true,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showTextDialog = false
-                    val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
-                    if (textValue.isNotBlank()) {
-                        engine.addTextVectorGuide(textValue, sz)
-                        ctrl.tool = VectorGuideTool.TRANSFORM
-                        onChanged()
-                    }
-                }) { Text("Criar Guia") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTextDialog = false }) { Text("Cancelar") }
-            },
-        )
-    }
 
     CompactBarSurface(modifier, scrollable = true) {
         @Composable
@@ -142,51 +101,13 @@ fun VectorGuideCompactBar(
             }
         }
 
-        fun toggleTool(t: VectorGuideTool) {
-            ctrl.tool = if (ctrl.tool == t) VectorGuideTool.NONE else t
-            if (ctrl.tool != VectorGuideTool.PEN) ctrl.penGuideId = null
-            onChanged()
-        }
-
-        // 1. Vector Guide Tools (circular pill + tooltips matching Workspace.kt)
-        ToolIconBtn(ctrl.tool == VectorGuideTool.PEN, PenToolIcon, "Caneta Bézier") { toggleTool(VectorGuideTool.PEN) }
-        ToolIconBtn(ctrl.tool == VectorGuideTool.NODES, NodeEditIcon, "Editar Nós (arraste no vazio para caixa de seleção)") { toggleTool(VectorGuideTool.NODES) }
+        // 1. Pen / Node contextual actions
         if (ctrl.tool == VectorGuideTool.NODES) {
             ToolIconBtn(ctrl.nodeAdditiveSelect, SelectRectIcon, "Somar/Alternar múltiplos nós na seleção") {
                 ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect
                 onChanged()
             }
         }
-        ToolIconBtn(ctrl.tool == VectorGuideTool.TRANSFORM, Icons.Default.OpenWith, "Mover / Escalar / Rotacionar") { toggleTool(VectorGuideTool.TRANSFORM) }
-        ToolIconBtn(ctrl.tool == VectorGuideTool.DRAW, Icons.Default.Brush, "Desenhar Traço Vetorial") { toggleTool(VectorGuideTool.DRAW) }
-
-        Box {
-            val isShape = ctrl.tool in listOf(
-                VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
-                VectorGuideTool.POLYGON, VectorGuideTool.STAR,
-            )
-            ToolIconBtn(isShape, Icons.Default.CropSquare, "Formas Geométricas") { shapesMenu = true }
-            DropdownMenu(expanded = shapesMenu, onDismissRequest = { shapesMenu = false }) {
-                listOf(
-                    VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
-                    VectorGuideTool.POLYGON, VectorGuideTool.STAR,
-                ).forEach { st ->
-                    DropdownMenuItem(
-                        text = { Text(st.label) },
-                        onClick = { shapesMenu = false; ctrl.tool = st; onChanged() },
-                    )
-                }
-            }
-        }
-
-        ActionIconBtn(Icons.Default.Title, "Texto → Guia Vetorial") { showTextDialog = true }
-        ActionIconBtn(SelectWandIcon, "Vetorizar Camada (Trace)") {
-            engine.traceActiveLayerToVectorGuides()
-            ctrl.tool = VectorGuideTool.NODES
-            onChanged()
-        }
-
-        // 2. Pen / Node contextual text actions
         if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
             OutlinedButton(
                 onClick = { ctrl.closePen(); onChanged() },
