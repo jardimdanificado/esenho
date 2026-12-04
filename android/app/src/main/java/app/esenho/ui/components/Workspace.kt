@@ -302,7 +302,7 @@ fun WorkspaceProperties(
                             if (index == 0) AnchoredWorkspacePopup(
                                 quickSlidersOpen,
                                 {},
-                                modifier = Modifier.width(264.dp),
+                                modifier = Modifier.width(300.dp),
                                 persistent = true,
                                 scrollContent = false,
                             ) {
