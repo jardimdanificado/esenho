@@ -632,6 +632,7 @@ class EsenhoEngine(
     fun updateVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit) {
         val g = vectorGuides.firstOrNull { it.id == id } ?: return
         mutate(g)
+        g.invalidateGeometry()
         vectorGuidesRevision++
     }
 
