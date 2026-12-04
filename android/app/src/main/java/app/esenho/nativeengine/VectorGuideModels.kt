@@ -127,6 +127,8 @@ data class VectorGuideContour(
 enum class VectorGuideApplyMode(val label: String) {
     STROKE("Traço (Pincel)"),
     BRUSH_FILL("Preenchimento (Fill/Hatch)"),
+    ERASER_STROKE("Borracha (Traço)"),
+    SMUDGE_STROKE("Smudge (Traço)"),
     LENS_FILTER("Lente (Filtro)"),
 }
 
@@ -248,12 +250,21 @@ data class VectorGuideObject(
     @Transient private var cachedBounds: RectF? = null
     @Transient private var cachedFillLines: List<List<VectorGuideApplicator.StrokePoint>>? = null
     @Transient private var cachedFillKey: String? = null
+    @Transient private var cachedSnapContours: List<List<Pair<Float, Float>>>? = null
 
     fun invalidateGeometry() {
         cachedPath = null
         cachedBounds = null
         cachedFillLines = null
         cachedFillKey = null
+        cachedSnapContours = null
+    }
+
+    fun snapContours(): List<List<Pair<Float, Float>>> {
+        cachedSnapContours?.let { return it }
+        val sampled = sampleContours(3f).map { poly -> poly.map { it.first to it.second } }
+        cachedSnapContours = sampled
+        return sampled
     }
 
     fun previewFillLines(): List<List<VectorGuideApplicator.StrokePoint>> {
