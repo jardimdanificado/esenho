@@ -487,6 +487,17 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeBrushSetParam(18, slot)
         EsenhoNativeBridge.nativeBrushSetParam(13, preset.texMode)
     }
+    internal fun setGuideCurveMetrics(
+        progress: Float,
+        lineIndexNorm: Float,
+        totalLength: Float,
+        curvature: Float,
+        boundsX: Float,
+        boundsY: Float,
+    ) = curveRuntime.setGuideMetrics(progress, lineIndexNorm, totalLength, curvature, boundsX, boundsY)
+
+    internal fun clearGuideCurveMetrics() = curveRuntime.clearGuideMetrics()
+
     internal fun beginCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) =
         curveRuntime.begin(x, y, pressure, tiltX, tiltY)
 
