@@ -2112,13 +2112,13 @@ async function main() {
         resize();
       }
     }
-    if (host.canvasActor.exports.w_render) host.canvasActor.exports.w_render();
+    const useGPU = Boolean(gpuRenderer && gpuRenderer.isSupported && host.renderMode !== 'cpu' && host.renderMode !== 'software');
+    const useGPULayerComp = Boolean(useGPU && gpuRenderer.useLayerCompositor && gpuRenderer.compositeProgram);
+    if (!useGPULayerComp && host.canvasActor.exports.w_render) host.canvasActor.exports.w_render();
     const cw = host.canvasActor.exports.get_canvas_width();
     const ch = host.canvasActor.exports.get_canvas_height();
-    const ptr = host.canvasActor.exports.get_composite_pixels();
+    const ptr = useGPULayerComp ? 0 : host.canvasActor.exports.get_composite_pixels();
     const dashOff = (Date.now() / 60) % 8;
-
-    const useGPU = Boolean(gpuRenderer && gpuRenderer.isSupported && host.renderMode !== 'cpu' && host.renderMode !== 'software');
 
     if (useGPU) {
       if (uiCtx && uiCanvasEl) {

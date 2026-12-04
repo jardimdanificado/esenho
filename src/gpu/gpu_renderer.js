@@ -11,6 +11,7 @@ class EsenhoGPURenderer {
     this.viewportProgram = null;
     this.compositeProgram = null;
     this.brushProgram = null;
+    this.mesh3DProgram = null;
 
     this.vao = null;
     this.vbo = null;
@@ -24,7 +25,7 @@ class EsenhoGPURenderer {
     this.texHeight = 0;
 
     // Multi-Layer GPU Compositor structures
-    this.layerTextures = new Map(); // layerId -> { texture, fbo, width, height }
+    this.layerTextures = new Map(); // layerId -> { texture, fbo, width, height, syncedEpoch }
     this.fboA = null;
     this.fboB = null;
     this.accumTexA = null;
@@ -32,11 +33,21 @@ class EsenhoGPURenderer {
     this.fboWidth = 0;
     this.fboHeight = 0;
 
+    // 3D Offscreen FBO + Depth Buffer
+    this.scene3DFBO = null;
+    this.scene3DTex = null;
+    this.scene3DDepthRB = null;
+    this.scene3DW = 0;
+    this.scene3DH = 0;
+
     this.viewportUniforms = {};
     this.compositeUniforms = {};
     this.brushUniforms = {};
+    this.mesh3DUniforms = {};
 
     this.filterMode = 0; // 0 = Nearest (Pixel Art), 1 = Linear
+    this._lastRenderTex = null;
+    this._lastRenderFilter = -1;
     this.isSupported = false;
     this.useLayerCompositor = false;
 
@@ -148,6 +159,34 @@ class EsenhoGPURenderer {
           this.brushUniforms = {
             u_doc_size: gl.getUniformLocation(this.brushProgram, 'u_doc_size'),
             u_is_eraser: gl.getUniformLocation(this.brushProgram, 'u_is_eraser')
+          };
+        }
+      }
+    }
+
+    // 3b. Compile Real-Time 3D Mesh Program
+    if (shaders.MESH_3D_VERT && shaders.MESH_3D_FRAG) {
+      const vs3D = this._createShader(gl.VERTEX_SHADER, shaders.MESH_3D_VERT);
+      const fs3D = this._createShader(gl.FRAGMENT_SHADER, shaders.MESH_3D_FRAG);
+      if (vs3D && fs3D) {
+        this.mesh3DProgram = gl.createProgram();
+        gl.attachShader(this.mesh3DProgram, vs3D);
+        gl.attachShader(this.mesh3DProgram, fs3D);
+        gl.linkProgram(this.mesh3DProgram);
+
+        if (gl.getProgramParameter(this.mesh3DProgram, gl.LINK_STATUS)) {
+          this.mesh3DUniforms = {
+            u_mvp: gl.getUniformLocation(this.mesh3DProgram, 'u_mvp'),
+            u_model: gl.getUniformLocation(this.mesh3DProgram, 'u_model'),
+            u_normal_mat: gl.getUniformLocation(this.mesh3DProgram, 'u_normal_mat'),
+            u_albedo_tex: gl.getUniformLocation(this.mesh3DProgram, 'u_albedo_tex'),
+            u_has_tex: gl.getUniformLocation(this.mesh3DProgram, 'u_has_tex'),
+            u_base_color: gl.getUniformLocation(this.mesh3DProgram, 'u_base_color'),
+            u_light_dir: gl.getUniformLocation(this.mesh3DProgram, 'u_light_dir'),
+            u_light_color: gl.getUniformLocation(this.mesh3DProgram, 'u_light_color'),
+            u_ambient_color: gl.getUniformLocation(this.mesh3DProgram, 'u_ambient_color'),
+            u_camera_pos: gl.getUniformLocation(this.mesh3DProgram, 'u_camera_pos'),
+            u_shading_mode: gl.getUniformLocation(this.mesh3DProgram, 'u_shading_mode')
           };
         }
       }
@@ -279,7 +318,7 @@ class EsenhoGPURenderer {
     const createFBOTexture = () => {
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       const fboFilter = this.filterMode ? gl.LINEAR : gl.NEAREST;
@@ -356,7 +395,7 @@ class EsenhoGPURenderer {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-      entry = { texture: tex, fbo: fbo, width: 0, height: 0 };
+      entry = { texture: tex, fbo: fbo, width: 0, height: 0, syncedEpoch: -1 };
       this.layerTextures.set(layerId, entry);
     }
     return entry;
@@ -367,23 +406,28 @@ class EsenhoGPURenderer {
     const gl = this.gl;
     const entry = this.getLayerTexture(layerId, width, height);
 
-    gl.bindTexture(gl.TEXTURE_2D, entry.texture);
-
     if (entry.width !== width || entry.height !== height) {
+      if (entry.width > 0 && entry.height > 0) {
+        gl.deleteTexture(entry.texture);
+        entry.texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, entry.texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const filter = this.filterMode ? gl.LINEAR : gl.NEAREST;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, entry.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, entry.texture, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, entry.texture);
+      }
       entry.width = width;
       entry.height = height;
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        width,
-        height,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        pixelsU8
-      );
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixelsU8);
     } else if (dw > 0 && dh > 0) {
+      gl.bindTexture(gl.TEXTURE_2D, entry.texture);
       if (dw === width && dh === height) {
         gl.texSubImage2D(
           gl.TEXTURE_2D,
@@ -424,23 +468,26 @@ class EsenhoGPURenderer {
     if (!this.gl || !this.compositeTex) return;
     const gl = this.gl;
 
-    gl.bindTexture(gl.TEXTURE_2D, this.compositeTex);
-
     if (this.texWidth !== width || this.texHeight !== height) {
+      if (this.texWidth > 0 && this.texHeight > 0) {
+        gl.deleteTexture(this.compositeTex);
+        this.compositeTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.compositeTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const filter = this.filterMode ? gl.LINEAR : gl.NEAREST;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        this._lastRenderTex = null;
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, this.compositeTex);
+      }
       this.texWidth = width;
       this.texHeight = height;
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        width,
-        height,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        pixelsU8
-      );
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixelsU8);
     } else if (dw > 0 && dh > 0) {
+      gl.bindTexture(gl.TEXTURE_2D, this.compositeTex);
       if (dw === width && dh === height) {
         gl.texSubImage2D(
           gl.TEXTURE_2D,
@@ -600,10 +647,14 @@ class EsenhoGPURenderer {
       const ptr = exports.w_layer_get_pixels(layerId);
       if (!ptr || lw <= 0 || lh <= 0) continue;
 
-      // Sync layer texture
-      const pixelsU8 = new Uint8Array(host.canvasActor.memory.buffer, ptr, lw * lh * 4);
-      this.syncLayerTexture(layerId, pixelsU8, lw, lh, 0, 0, lw, lh);
+      // Sync layer texture only when its per-layer epoch or size changed
       const layerEntry = this.getLayerTexture(layerId, lw, lh);
+      const layerEpoch = typeof exports.w_layer_get_epoch === 'function' ? exports.w_layer_get_epoch(layerId) : -1;
+      if (layerEpoch === -1 || layerEntry.syncedEpoch !== layerEpoch || layerEntry.width !== lw || layerEntry.height !== lh) {
+        const pixelsU8 = new Uint8Array(host.canvasActor.memory.buffer, ptr, lw * lh * 4);
+        this.syncLayerTexture(layerId, pixelsU8, lw, lh, 0, 0, lw, lh);
+        layerEntry.syncedEpoch = layerEpoch;
+      }
 
       // Resolve base layer if clipped
       let clipEntry = null;
@@ -700,9 +751,13 @@ class EsenhoGPURenderer {
     const texToRender = sourceTex || this.compositeTex;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texToRender);
-    const filter = this.filterMode ? gl.LINEAR : gl.NEAREST;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    if (this._lastRenderTex !== texToRender || this._lastRenderFilter !== this.filterMode) {
+      const filter = this.filterMode ? gl.LINEAR : gl.NEAREST;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      this._lastRenderTex = texToRender;
+      this._lastRenderFilter = this.filterMode;
+    }
     gl.uniform1i(this.viewportUniforms.u_texture, 0);
 
     // Set uniforms
@@ -714,12 +769,192 @@ class EsenhoGPURenderer {
     gl.uniform2f(this.viewportUniforms.u_flip, state.flipH ? -1.0 : 1.0, state.flipV ? -1.0 : 1.0);
     gl.uniform1i(this.viewportUniforms.u_filter_mode, this.filterMode);
     gl.uniform1i(this.viewportUniforms.u_symmetry_mode, state.symmetry || 0);
-    gl.uniform1f(this.viewportUniforms.u_time, (Date.now() % 100000) / 1000.0);
+    gl.uniform1f(this.viewportUniforms.u_time, (performance.now() * 0.001) % 100.0);
 
     // Draw
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.bindVertexArray(null);
+  }
+
+  /* =========================================================================
+   * Real-Time 3D Mesh & Scene Renderer (WebGL2 + Live 2D Layer Textures)
+   * ========================================================================= */
+
+  _ensure3DFBO(width, height) {
+    if (!this.gl || (this.scene3DW === width && this.scene3DH === height && this.scene3DFBO)) {
+      return;
+    }
+    const gl = this.gl;
+    this.scene3DW = width;
+    this.scene3DH = height;
+
+    if (this.scene3DFBO) gl.deleteFramebuffer(this.scene3DFBO);
+    if (this.scene3DTex) gl.deleteTexture(this.scene3DTex);
+    if (this.scene3DDepthRB) gl.deleteRenderbuffer(this.scene3DDepthRB);
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const filter = this.filterMode ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+
+    const depthRB = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthRB);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRB);
+
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    this.scene3DFBO = fbo;
+    this.scene3DTex = tex;
+    this.scene3DDepthRB = depthRB;
+  }
+
+  /**
+   * Create an indexed 3D mesh VAO from interleaved Float32Array [x,y,z, nx,ny,nz, u,v]
+   * and Uint16Array/Uint32Array indices.
+   */
+  createMesh3D(interleavedVerts, indices, dynamic = false) {
+    if (!this.gl) return null;
+    const gl = this.gl;
+    const usage = dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, interleavedVerts, usage);
+
+    const stride = 8 * 4; // 8 floats * 4 bytes
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 24);
+
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, usage);
+
+    gl.bindVertexArray(null);
+
+    const indexType = indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    return {
+      vao,
+      vbo,
+      ibo,
+      indexCount: indices.length,
+      indexType,
+      dispose: () => {
+        gl.deleteVertexArray(vao);
+        gl.deleteBuffer(vbo);
+        gl.deleteBuffer(ibo);
+      }
+    };
+  }
+
+  updateMesh3D(mesh, interleavedVerts, indices = null) {
+    if (!this.gl || !mesh) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, interleavedVerts, gl.DYNAMIC_DRAW);
+    if (indices) {
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+      mesh.indexCount = indices.length;
+      mesh.indexType = indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    }
+  }
+
+  begin3DPass(width, height, clearColor = [0.0, 0.0, 0.0, 0.0]) {
+    if (!this.gl || !this.mesh3DProgram) return false;
+    const gl = this.gl;
+    this._ensure3DFBO(width, height);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene3DFBO);
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.useProgram(this.mesh3DProgram);
+    return true;
+  }
+
+  drawMesh3D(mesh, opts = {}) {
+    if (!this.gl || !this.mesh3DProgram || !mesh) return;
+    const gl = this.gl;
+    const u = this.mesh3DUniforms;
+
+    gl.uniformMatrix4fv(u.u_mvp, false, opts.mvp);
+    gl.uniformMatrix4fv(u.u_model, false, opts.model);
+    gl.uniformMatrix3fv(u.u_normal_mat, false, opts.normalMat);
+
+    const baseColor = opts.baseColor || [1.0, 1.0, 1.0, 1.0];
+    gl.uniform4f(u.u_base_color, baseColor[0], baseColor[1], baseColor[2], baseColor[3]);
+
+    const lightDir = opts.lightDir || [0.4, 0.8, 0.5];
+    gl.uniform3f(u.u_light_dir, lightDir[0], lightDir[1], lightDir[2]);
+
+    const lightColor = opts.lightColor || [1.0, 0.98, 0.95];
+    gl.uniform3f(u.u_light_color, lightColor[0], lightColor[1], lightColor[2]);
+
+    const ambientColor = opts.ambientColor || [0.22, 0.24, 0.28];
+    gl.uniform3f(u.u_ambient_color, ambientColor[0], ambientColor[1], ambientColor[2]);
+
+    const camPos = opts.cameraPos || [0.0, 0.0, 4.0];
+    gl.uniform3f(u.u_camera_pos, camPos[0], camPos[1], camPos[2]);
+
+    gl.uniform1i(u.u_shading_mode, opts.shadingMode || 0);
+
+    // Live 2D layer texture binding (zero-copy GPU-to-GPU)
+    let tex = opts.texture || null;
+    if (!tex && typeof opts.layerId === 'number') {
+      const entry = this.layerTextures.get(opts.layerId);
+      if (entry && entry.texture) tex = entry.texture;
+    }
+
+    if (tex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(u.u_albedo_tex, 0);
+      gl.uniform1i(u.u_has_tex, 1);
+    } else {
+      gl.uniform1i(u.u_has_tex, 0);
+    }
+
+    if (opts.doubleSided) {
+      gl.disable(gl.CULL_FACE);
+    } else {
+      gl.enable(gl.CULL_FACE);
+    }
+
+    gl.bindVertexArray(mesh.vao);
+    gl.drawElements(gl.TRIANGLES, mesh.indexCount, mesh.indexType, 0);
+    gl.bindVertexArray(null);
+  }
+
+  end3DPass() {
+    if (!this.gl) return null;
+    const gl = this.gl;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return this.scene3DTex;
   }
 }
 
