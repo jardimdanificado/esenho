@@ -46,6 +46,7 @@ import app.esenho.R
 import app.esenho.nativeengine.BrushPresetModel
 import app.esenho.nativeengine.DYNAMIC_SETTING_KEYS
 import app.esenho.nativeengine.EsenhoEngine
+import app.esenho.nativeengine.JsProceduralBrushDef
 
 fun mapWasmCategory(cat: String): String {
     return when (cat.trim().lowercase()) {
@@ -183,6 +184,8 @@ fun BrushDrawer(
     var showTuner by remember { mutableStateOf(false) }
     var catalogVersion by remember { mutableIntStateOf(0) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var showJsBrushEditor by remember { mutableStateOf(false) }
+    var editingJsBrush by remember { mutableStateOf<JsProceduralBrushDef?>(null) }
 
     LaunchedEffect(presetRequest) {
         if (presetRequest > 0) {
@@ -197,8 +200,9 @@ fun BrushDrawer(
     LaunchedEffect(propertiesRequest) {
         if (propertiesRequest > 0) showTuner = true
     }
-    val selectedBrushId = remember(revision, catalogVersion) {
-        engine.selectedPreset?.let { "preset:${it.id}" }
+    val selectedBrushId = remember(revision, catalogVersion, engine.jsBrushesRevision) {
+        engine.selectedJsBrush?.let { "js:${it.id}" }
+            ?: engine.selectedPreset?.let { "preset:${it.id}" }
             ?: engine.selectedBrush?.let { "brush:${it.id}" }
     }
 
@@ -395,7 +399,8 @@ fun BrushDrawer(
                     if (
                         (activeTab == BrushDrawerTab.PRESETS && filteredPresets.isEmpty()) ||
                             (activeTab == BrushDrawerTab.WASM_PROCEDURAL &&
-                                filteredWasmBrushes.isEmpty())
+                                filteredWasmBrushes.isEmpty() &&
+                                engine.jsBrushCatalog.isEmpty())
                     ) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Text(
@@ -431,6 +436,91 @@ fun BrushDrawer(
                             )
                         }
                     } else {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Pincéis JS (${engine.jsBrushCatalog.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        editingJsBrush = null
+                                        showJsBrushEditor = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Novo Pincel JS", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                        items(engine.jsBrushCatalog, key = { "js:${it.id}" }) { jsBrush ->
+                            val selected = selectedBrushId == "js:${jsBrush.id}"
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+                                    .clickable {
+                                        engine.selectJsBrush(jsBrush.id)
+                                        catalogVersion++
+                                        onBrushUpdated()
+                                        if (!embedded) onDismiss()
+                                    },
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Code,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            jsBrush.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "JS Procedural",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            editingJsBrush = jsBrush
+                                            showJsBrushEditor = true
+                                        },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Editar", modifier = Modifier.size(15.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            engine.deleteJsBrush(jsBrush.id)
+                                            catalogVersion++
+                                            onBrushUpdated()
+                                        },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Excluir", modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
                         items(filteredWasmBrushes, key = { it.id }) { brush ->
                             val selected = selectedBrushId == "brush:${brush.id}"
                             BrushItemCard(
@@ -453,6 +543,18 @@ fun BrushDrawer(
                 }
             }
         }
+    }
+    if (showJsBrushEditor) {
+        JsProceduralBrushDialog(
+            engine = engine,
+            initial = editingJsBrush,
+            onSaved = {
+                catalogVersion++
+                onBrushUpdated()
+                showJsBrushEditor = false
+            },
+            onDismiss = { showJsBrushEditor = false },
+        )
     }
 }
 
@@ -975,39 +1077,12 @@ fun BrushPropertiesPanel(
             )
         }
 
-        FlowRow(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 4.dp)
-                    .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            sections.forEach { candidate ->
-                val selected = section == candidate
-                Surface(
-                    modifier =
-                        Modifier.height(26.dp)
-                            .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                            .selectable(selected = selected, role = Role.Tab) { section = candidate },
-                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                    color =
-                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    contentColor =
-                        if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Box(Modifier.padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            candidate.title,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    }
-                }
-            }
-        }
+        val sectionIndex = sections.indexOf(section).coerceAtLeast(0)
+        WorkspaceSectionTabs(
+            labels = sections.map { it.title },
+            active = sectionIndex,
+            onSelect = { idx -> section = sections[idx] },
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -1557,38 +1632,41 @@ fun TunerSliderCard(
 ) {
     var localValue by remember(value) { mutableFloatStateOf(value) }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                label,
-                Modifier.weight(1f),
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TrackParameterButton(trackingId)
-            Text(
-                "${localValue.toInt()} $unit".trim(),
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        TrackParameterButton(trackingId)
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    label,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${localValue.toInt()}$unit".trim(),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            WorkspaceSlider(
+                value = localValue.coerceIn(range.start, range.endInclusive),
+                onValueChange = {
+                    localValue = it
+                    onValueChange(it)
+                },
+                onValueChangeFinished = onValueChangeFinished,
+                valueRange = range,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        WorkspaceSlider(
-            value = localValue.coerceIn(range.start, range.endInclusive),
-            onValueChange = {
-                localValue = it
-                onValueChange(it)
-            },
-            onValueChangeFinished = onValueChangeFinished,
-            valueRange = range,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 
@@ -1833,30 +1911,31 @@ private fun DynamicBaseSlider(
     onValueChange: (Float) -> Unit,
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text("Valor base", Modifier.weight(1f), fontSize = 11.sp)
-            TrackParameterButton(trackingId)
-            Text(
-                "%.2f".format(local),
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        TrackParameterButton(trackingId)
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Valor base", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    "%.2f".format(local),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            WorkspaceSlider(
+                value = local.coerceIn(range.start, range.endInclusive),
+                valueRange = range,
+                onValueChange = {
+                    local = it
+                    onValueChange(it)
+                },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        WorkspaceSlider(
-            value = local.coerceIn(range.start, range.endInclusive),
-            valueRange = range,
-            onValueChange = {
-                local = it
-                onValueChange(it)
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

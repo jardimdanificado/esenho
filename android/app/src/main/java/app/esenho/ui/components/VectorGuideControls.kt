@@ -50,6 +50,28 @@ internal val NodeEditIcon: ImageVector by lazy {
 }
 
 @Composable
+private fun LabeledWorkspaceSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            Text(valueText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        }
+        WorkspaceSlider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
 private fun CompactPillSelector(
     label: String,
     contentDescription: String,
@@ -300,55 +322,85 @@ fun VectorGuideCompactBar(
                 }
             }
 
-            // Options popup (matching wandPopup in SelectionCompactBar)
+            // Options popup matching QuickParameterSliders ("Parâmetros rápidos")
             Box {
-                BarIconButton(Icons.Default.Tune, "Ajustes da guia") { optionsPopup = true }
+                BarIconButton(Icons.Default.Tune, "Parâmetros da guia") { optionsPopup = true }
                 AnchoredWorkspacePopup(
                     optionsPopup,
                     { optionsPopup = false },
-                    modifier = Modifier.width(250.dp),
+                    modifier = Modifier.width(264.dp),
                 ) {
+                    Text(
+                        "Parâmetros da guia",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                        Text("Espaçamento: ${guide.fillConfig.spacing.roundToInt()} px", style = MaterialTheme.typography.labelSmall)
-                        WorkspaceSlider(
+                        var popupTab by remember { mutableIntStateOf(0) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("Parâmetros", "Cálculo JS").forEachIndexed { idx, tabTitle ->
+                                val selected = popupTab == idx
+                                Surface(
+                                    onClick = {
+                                        if (idx == 1) {
+                                            optionsPopup = false
+                                            showJsDialog = true
+                                        } else {
+                                            popupTab = idx
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                                ) {
+                                    Text(
+                                        tabTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                        LabeledWorkspaceSlider(
+                            label = "Espaçamento",
+                            valueText = "${guide.fillConfig.spacing.roundToInt()}px",
                             value = guide.fillConfig.spacing,
+                            valueRange = 4f..60f,
                             onValueChange = { v ->
                                 engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(spacing = v) }
                                 onChanged()
                             },
-                            valueRange = 4f..60f,
-                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Text("Ângulo: ${guide.fillConfig.angleDeg.roundToInt()}°", style = MaterialTheme.typography.labelSmall)
-                        WorkspaceSlider(
+                        LabeledWorkspaceSlider(
+                            label = "Ângulo",
+                            valueText = "${guide.fillConfig.angleDeg.roundToInt()}°",
                             value = guide.fillConfig.angleDeg,
+                            valueRange = 0f..180f,
                             onValueChange = { v ->
                                 engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(angleDeg = v) }
                                 onChanged()
                             },
-                            valueRange = 0f..180f,
-                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Text("Jitter: ${(guide.fillConfig.jitter * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall)
-                        WorkspaceSlider(
+                        LabeledWorkspaceSlider(
+                            label = "Jitter",
+                            valueText = "${(guide.fillConfig.jitter * 100).roundToInt()}%",
                             value = guide.fillConfig.jitter,
+                            valueRange = 0f..1f,
                             onValueChange = { v ->
                                 engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(jitter = v) }
                                 onChanged()
                             },
-                            valueRange = 0f..1f,
-                            modifier = Modifier.fillMaxWidth(),
                         )
                     } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
-                        Text("Intensidade: ${guide.lensConfig.param1}", style = MaterialTheme.typography.labelSmall)
-                        WorkspaceSlider(
+                        LabeledWorkspaceSlider(
+                            label = "Intensidade",
+                            valueText = "${guide.lensConfig.param1}",
                             value = guide.lensConfig.param1.toFloat(),
+                            valueRange = 0f..100f,
                             onValueChange = { v ->
                                 engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }
                                 onChanged()
                             },
-                            valueRange = 0f..100f,
-                            modifier = Modifier.fillMaxWidth(),
                         )
                     } else {
                         Text(
@@ -414,29 +466,34 @@ fun VectorGuideCompactBar(
             BarIconButton(Icons.Default.DeleteOutline, "Excluir guia") {
                 engine.removeVectorGuide(guide.id); onChanged()
             }
-            if (engine.vectorGuides.count { it.visible && it.closed } >= 2) {
-                Box {
-                    BarIconButton(Icons.Default.MoreVert, "Booleanas entre guias") { moreMenu = true }
-                    DropdownMenu(moreMenu, { moreMenu = false }) {
-                        VectorGuideBooleanOp.entries.forEach { op ->
-                            DropdownMenuItem(
-                                text = { Text("Booleana: ${op.label}") },
-                                onClick = {
-                                    moreMenu = false
-                                    val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
-                                    val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
-                                    engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
-                                    onChanged()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
         }
 
-        BarIconButton(Icons.Default.Close, "Fechar barra da guia") {
-            onClose()
+        Box {
+            BarIconButton(Icons.Default.MoreVert, "Mais ações da guia") { moreMenu = true }
+            DropdownMenu(moreMenu, { moreMenu = false }) {
+                if (guide != null && engine.vectorGuides.count { it.visible && it.closed } >= 2) {
+                    VectorGuideBooleanOp.entries.forEach { op ->
+                        DropdownMenuItem(
+                            text = { Text("Booleana: ${op.label}") },
+                            onClick = {
+                                moreMenu = false
+                                val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
+                                val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
+                                engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
+                                onChanged()
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                }
+                DropdownMenuItem(
+                    text = { Text("Fechar barra de guias") },
+                    onClick = {
+                        moreMenu = false
+                        onClose()
+                    },
+                )
+            }
         }
     }
 }
