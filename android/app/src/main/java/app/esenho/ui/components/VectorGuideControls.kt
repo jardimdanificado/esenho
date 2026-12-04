@@ -80,6 +80,7 @@ fun VectorGuideCompactBar(
     engine: EsenhoEngine,
     guide: VectorGuideObject?,
     onChanged: () -> Unit,
+    onClose: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ctrl = engine.vectorGuideController
@@ -372,10 +373,7 @@ fun VectorGuideCompactBar(
         }
 
         BarIconButton(Icons.Default.Close, "Fechar barra da guia") {
-            ctrl.tool = VectorGuideTool.NONE
-            ctrl.penGuideId = null
-            engine.selectVectorGuide(null)
-            onChanged()
+            onClose()
         }
     }
 }

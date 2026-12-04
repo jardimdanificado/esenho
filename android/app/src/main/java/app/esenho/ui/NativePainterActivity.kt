@@ -346,6 +346,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         mutableStateOf(workspacePreferences.getBoolean("animation_bar_visible", false))
     }
     var selectionBarVisible by remember { mutableStateOf(false) }
+    var vectorGuideBarVisible by remember { mutableStateOf(false) }
+    val activeVgTool = engine.vectorGuideController.tool
+    val activeVgId = engine.selectedVectorGuideId
+    LaunchedEffect(activeVgTool, activeVgId) {
+        if (activeVgTool != app.esenho.nativeengine.VectorGuideTool.NONE || activeVgId != null) {
+            vectorGuideBarVisible = true
+        }
+    }
     var brushSectionRequest by remember { mutableStateOf<BrushSection?>(null) }
     var layersBarVisible by remember {
         mutableStateOf(workspacePreferences.getBoolean("layers_bar_visible", false))
@@ -940,6 +948,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onEffects = {
                                 activePanel = if (activePanel == WorkspacePanel.EFFECTS) null else WorkspacePanel.EFFECTS
                             },
+                            selectionBarVisible = selectionBarVisible,
+                            onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
+                            vectorGuideBarVisible = vectorGuideBarVisible,
+                            onToggleVectorGuideBar = { vectorGuideBarVisible = !vectorGuideBarVisible },
                         )
                     },
                 )
@@ -1092,11 +1104,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         )
                     }
                     val selectedGuide = engine.selectedVectorGuide()
-                    if (selectedGuide != null || engine.vectorGuideController.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    if (vectorGuideBarVisible) {
                         VectorGuideCompactBar(
                             engine,
                             selectedGuide,
                             onChanged = { refreshState(false) },
+                            onClose = { vectorGuideBarVisible = false },
                         )
                     }
                     if (layersBarVisible) {

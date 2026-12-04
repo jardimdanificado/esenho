@@ -343,6 +343,10 @@ fun WorkspaceOverflowMenu(
     onColor: () -> Unit,
     onBrush: () -> Unit,
     onEffects: () -> Unit,
+    selectionBarVisible: Boolean = false,
+    onToggleSelectionBar: () -> Unit = {},
+    vectorGuideBarVisible: Boolean = false,
+    onToggleVectorGuideBar: () -> Unit = {},
 ) {
     var more by remember { mutableStateOf(false) }
     Box {
@@ -372,9 +376,11 @@ fun WorkspaceOverflowMenu(
         )
         HorizontalDivider()
         listOf(
-            Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
+            Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
             Triple(if (animationBarVisible) "Ocultar barra de animação" else "Mostrar barra de animação", animationBarVisible, onToggleAnimationBar),
+            Triple(if (vectorGuideBarVisible) "Ocultar barra de guias" else "Mostrar barra de guias", vectorGuideBarVisible, onToggleVectorGuideBar),
             Triple(if (layersBarVisible) "Ocultar barra de objetos" else "Mostrar barra de objetos", layersBarVisible, onToggleLayersBar),
+            Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
             Triple(if (brushesBarVisible) "Ocultar barra de pincéis" else "Mostrar barra de pincéis", brushesBarVisible, onToggleBrushesBar),
         ).forEach { (label, visible, toggle) ->
