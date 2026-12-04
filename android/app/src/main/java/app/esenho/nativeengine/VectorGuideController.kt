@@ -35,6 +35,15 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     var draftGuide: VectorGuideObject? = null
         private set
 
+    // Vector Brush (DRAW) settings
+    var drawSpacingEnabled: Boolean = false
+    var drawNodeSpacing: Float = 24f
+    var drawStabilization: Float = 0.25f
+    var drawTension: Float = 1f / 6f
+    var drawAutoClose: Boolean = false
+    private var drawSmoothX: Float = 0f
+    private var drawSmoothY: Float = 0f
+
     fun activeGuide(): VectorGuideObject? = engine.selectedVectorGuide()
 
     fun finishPen() {
@@ -376,8 +385,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.DRAW -> {
                 rawPoints.clear()
+                drawSmoothX = x
+                drawSmoothY = y
                 rawPoints.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
-                draftGuide = VectorGuideObject(name = "Traço", closed = false, nodes = rawPoints.toMutableList())
+                draftGuide = VectorGuideObject(name = "Traço", closed = drawAutoClose, nodes = rawPoints.toMutableList())
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -485,10 +496,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
 
             VectorGuideTool.DRAW -> {
+                val alpha = (1f - drawStabilization).coerceIn(0.05f, 1f)
+                drawSmoothX += (x - drawSmoothX) * alpha
+                drawSmoothY += (y - drawSmoothY) * alpha
                 val prev = rawPoints.lastOrNull()
-                if (prev == null || hypot(x - prev.x, y - prev.y) >= 3f) {
-                    rawPoints.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
-                    draftGuide = VectorGuideObject(name = "Traço", closed = false, nodes = rawPoints.toMutableList())
+                if (prev == null || hypot(drawSmoothX - prev.x, drawSmoothY - prev.y) >= 3f) {
+                    rawPoints.add(VectorGuideNode(drawSmoothX, drawSmoothY, pressure.coerceIn(0.1f, 1f)))
+                    draftGuide = VectorGuideObject(name = "Traço", closed = drawAutoClose, nodes = rawPoints.toMutableList())
                 }
             }
 
@@ -512,7 +526,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     val fitted = fitSmoothBezierNodes(rawPoints)
                     val g = VectorGuideObject(
                         name = "Traço ${engine.vectorGuides.size + 1}",
-                        closed = false,
+                        closed = drawAutoClose,
                         nodes = fitted,
                     )
                     engine.addVectorGuide(g)
@@ -610,21 +624,37 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     private fun fitSmoothBezierNodes(raw: List<VectorGuideNode>): MutableList<VectorGuideNode> {
+        val spacing = if (drawSpacingEnabled) drawNodeSpacing.coerceIn(4f, 250f) else 8f
         val simplified = mutableListOf(raw.first().copy())
         raw.drop(1).forEachIndexed { i, n ->
             val last = simplified.last()
-            if (i == raw.size - 2 || hypot(n.x - last.x, n.y - last.y) >= 8f) {
+            if (i == raw.size - 2 || hypot(n.x - last.x, n.y - last.y) >= spacing) {
                 simplified.add(n.copy())
             }
         }
+        val tension = drawTension.coerceIn(0f, 0.35f)
         simplified.forEachIndexed { i, n ->
-            val a = simplified[max(0, i - 1)]
-            val b = simplified[min(simplified.lastIndex, i + 1)]
-            n.type = VectorGuideNodeType.SMOOTH
-            n.inX = n.x - (b.x - a.x) / 6f
-            n.inY = n.y - (b.y - a.y) / 6f
-            n.outX = n.x + (b.x - a.x) / 6f
-            n.outY = n.y + (b.y - a.y) / 6f
+            if (tension <= 0.01f) {
+                n.type = VectorGuideNodeType.CORNER
+                n.inX = n.x; n.inY = n.y
+                n.outX = n.x; n.outY = n.y
+            } else {
+                val a = if (drawAutoClose && simplified.size >= 3) {
+                    simplified[(i - 1 + simplified.size) % simplified.size]
+                } else {
+                    simplified[max(0, i - 1)]
+                }
+                val b = if (drawAutoClose && simplified.size >= 3) {
+                    simplified[(i + 1) % simplified.size]
+                } else {
+                    simplified[min(simplified.lastIndex, i + 1)]
+                }
+                n.type = VectorGuideNodeType.SMOOTH
+                n.inX = n.x - (b.x - a.x) * tension
+                n.inY = n.y - (b.y - a.y) * tension
+                n.outX = n.x + (b.x - a.x) * tension
+                n.outY = n.y + (b.y - a.y) * tension
+            }
         }
         return simplified
     }
