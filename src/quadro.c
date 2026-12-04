@@ -43,6 +43,7 @@ typedef struct {
     uint8_t  alpha_lock; /**< 1 = lock alpha channel */
     uint8_t  clipping;   /**< 1 = clipping mask to layer below */
     uint8_t  blend_mode; /**< 0=normal, 1=multiply, 2=screen, 3=overlay, 4=dodge, 5=add */
+    uint32_t epoch;      /**< per-layer dirty epoch for incremental GPU upload */
 } layer_t;
 
 static uint32_t doc_width = DEFAULT_WIDTH;
@@ -519,12 +520,28 @@ static uint32_t layer_epoch = 1;
 
 W_EXPORT uint32_t w_get_layer_epoch(void) { return layer_epoch; }
 
+W_EXPORT uint32_t w_layer_get_epoch(int32_t idx) {
+    if (idx < 0) idx = active_layer;
+    if (idx >= 0 && idx < layer_count && layers[idx].in_use) {
+        return layers[idx].epoch;
+    }
+    return 0;
+}
+
 /* Call after any direct write into layer pixel memory from JS
  * (undo/redo, image load, external buffer copy). */
-W_EXPORT void w_invalidate_layers(void) { layer_epoch++; }
+W_EXPORT void w_invalidate_layers(void) {
+    layer_epoch++;
+    for (int i = 0; i < layer_count; i++) {
+        if (layers[i].in_use) layers[i].epoch++;
+    }
+}
 
 static void mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     layer_epoch++;
+    if (active_layer >= 0 && active_layer < layer_count && layers[active_layer].in_use) {
+        layers[active_layer].epoch++;
+    }
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 >= (int32_t)doc_width) x1 = (int32_t)doc_width - 1;
@@ -2417,6 +2434,7 @@ W_EXPORT void w_layer_set_pixels(int32_t layer_idx, uint32_t *pixels, int32_t wi
         layers[layer_idx].pixels = pixels;
         layers[layer_idx].width = width;
         layers[layer_idx].height = height;
+        layers[layer_idx].epoch++;
         if (layer_idx >= layer_count) layer_count = layer_idx + 1;
         layer_order_add(layer_idx);
     }

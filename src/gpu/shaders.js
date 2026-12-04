@@ -358,8 +358,88 @@ void main() {
 }
 `;
 
+const MESH_3D_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec3 a_normal;
+layout(location = 2) in vec2 a_uv;
+
+uniform mat4 u_mvp;
+uniform mat4 u_model;
+uniform mat3 u_normal_mat;
+
+out vec3 v_world_pos;
+out vec3 v_normal;
+out vec2 v_uv;
+
+void main() {
+    vec4 world = u_model * vec4(a_position, 1.0);
+    v_world_pos = world.xyz;
+    v_normal = normalize(u_normal_mat * a_normal);
+    v_uv = a_uv;
+    gl_Position = u_mvp * vec4(a_position, 1.0);
+}
+`;
+
+const MESH_3D_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 v_world_pos;
+in vec3 v_normal;
+in vec2 v_uv;
+
+out vec4 fragColor;
+
+uniform sampler2D u_albedo_tex;
+uniform int u_has_tex;
+uniform vec4 u_base_color;
+uniform vec3 u_light_dir;
+uniform vec3 u_light_color;
+uniform vec3 u_ambient_color;
+uniform vec3 u_camera_pos;
+uniform int u_shading_mode; // 0 = Lit+Rim, 1 = NPR Toon, 2 = Unlit, 3 = Normals
+
+void main() {
+    vec4 albedo = u_base_color;
+    if (u_has_tex == 1) {
+        vec4 texel = texture(u_albedo_tex, v_uv);
+        albedo *= texel;
+    }
+    if (albedo.a <= 0.001) discard;
+
+    vec3 N = normalize(v_normal);
+    if (u_shading_mode == 3) {
+        fragColor = vec4(N * 0.5 + 0.5, albedo.a);
+        return;
+    }
+    if (u_shading_mode == 2) {
+        fragColor = albedo;
+        return;
+    }
+
+    vec3 L = normalize(u_light_dir);
+    vec3 V = normalize(u_camera_pos - v_world_pos);
+    float ndotl = max(dot(N, L), 0.0);
+
+    vec3 lit;
+    if (u_shading_mode == 1) {
+        // NPR 3-band cel-shading + crisp rim light
+        float band = ndotl > 0.65 ? 1.0 : (ndotl > 0.2 ? 0.55 : 0.15);
+        float rim = smoothstep(0.68, 0.78, 1.0 - max(dot(N, V), 0.0)) * 0.35;
+        lit = albedo.rgb * (u_ambient_color + u_light_color * band) + u_light_color * rim;
+    } else {
+        // Smooth Lambert + subtle rim highlight
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.25;
+        lit = albedo.rgb * (u_ambient_color + u_light_color * ndotl) + u_light_color * rim;
+    }
+
+    fragColor = vec4(lit, albedo.a);
+}
+`;
+
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { VIEWPORT_VERT, VIEWPORT_FRAG, LAYER_COMPOSITE_VERT, LAYER_COMPOSITE_FRAG, BRUSH_DAB_VERT, BRUSH_DAB_FRAG };
+    module.exports = { VIEWPORT_VERT, VIEWPORT_FRAG, LAYER_COMPOSITE_VERT, LAYER_COMPOSITE_FRAG, BRUSH_DAB_VERT, BRUSH_DAB_FRAG, MESH_3D_VERT, MESH_3D_FRAG };
 } else {
-    globalThis.EsenhoGPU_Shaders = { VIEWPORT_VERT, VIEWPORT_FRAG, LAYER_COMPOSITE_VERT, LAYER_COMPOSITE_FRAG, BRUSH_DAB_VERT, BRUSH_DAB_FRAG };
+    globalThis.EsenhoGPU_Shaders = { VIEWPORT_VERT, VIEWPORT_FRAG, LAYER_COMPOSITE_VERT, LAYER_COMPOSITE_FRAG, BRUSH_DAB_VERT, BRUSH_DAB_FRAG, MESH_3D_VERT, MESH_3D_FRAG };
 }
