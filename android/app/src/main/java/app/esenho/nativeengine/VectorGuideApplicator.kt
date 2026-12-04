@@ -270,6 +270,9 @@ object VectorGuideApplicator {
                 hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, guide.evenOdd, wavy = true) +
                     hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, guide.evenOdd, wavy = true)
             }
+            BrushFillPattern.CUSTOM_JS -> {
+                VectorGuideJsPattern.evaluate(guide).polylines
+            }
             BrushFillPattern.WAVY_FLOW -> hatchLinesAtAngle(
                 polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd, wavy = true
             )
@@ -354,6 +357,51 @@ object VectorGuideApplicator {
                 out
             }
         }
+    }
+
+    /** Clips arbitrary polylines (e.g. from JS formulas) against the guide's closed contour. */
+    fun clipPolylinesToGuide(
+        guide: VectorGuideObject,
+        polylines: List<List<StrokePoint>>,
+    ): List<List<StrokePoint>> {
+        val polygons = flattenPolygons(guide)
+        if (polygons.isEmpty()) return polylines
+        val out = mutableListOf<List<StrokePoint>>()
+        for (poly in polylines) {
+            if (poly.isEmpty()) continue
+            if (poly.size == 1) {
+                val p = poly[0]
+                if (containsPoint(polygons, p.x, p.y, guide.evenOdd)) out += poly
+                continue
+            }
+            var current = mutableListOf<StrokePoint>()
+            for (i in 0 until poly.size - 1) {
+                val a = poly[i]
+                val b = poly[i + 1]
+                val dist = hypot(b.x - a.x, b.y - a.y)
+                val steps = ceil(dist / 3f).toInt().coerceIn(1, 64)
+                for (s in 0 until steps) {
+                    val t = s.toFloat() / steps
+                    val px = a.x + (b.x - a.x) * t
+                    val py = a.y + (b.y - a.y) * t
+                    val pr = a.pressure + (b.pressure - a.pressure) * t
+                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        current += StrokePoint(px, py, pr)
+                    } else if (current.size >= 2) {
+                        out += current
+                        current = mutableListOf()
+                    } else {
+                        current.clear()
+                    }
+                }
+            }
+            val last = poly.last()
+            if (containsPoint(polygons, last.x, last.y, guide.evenOdd)) {
+                current += last
+            }
+            if (current.size >= 2) out += current
+        }
+        return out
     }
 
     /** Rasterizes a closed guide path into an 8-bit selection mask (0 or 255) for Lens Filters. */
