@@ -14,6 +14,8 @@ import { VectorDomain } from './domains/vector_domain.js';
 import { AnimDomain } from './domains/anim_domain.js';
 import { AudioDomain } from './domains/audio_domain.js';
 import { UIDomain } from './domains/ui_domain.js';
+import { CurvesDomain } from './domains/curves_domain.js';
+import { PivotsDomain } from './domains/pivots_domain.js';
 
 export class EsenhoSDK {
   constructor(options = {}) {
@@ -30,6 +32,9 @@ export class EsenhoSDK {
     this.anim = new AnimDomain(this);
     this.audio = new AudioDomain(this);
     this.ui = new UIDomain(this);
+    this.curves = new CurvesDomain(this);
+    this.pivots = new PivotsDomain(this);
+    this.pickPivot = (opts) => this.pivots.pick(opts);
 
     // 3. Register Core Commands
     this._registerDefaultCommands();
@@ -43,7 +48,7 @@ export class EsenhoSDK {
    * Execute arbitrary JavaScript script with 'esenho' in scope.
    */
   eval(scriptCode) {
-    const fn = new Function('esenho', 'commands', 'raster', 'vector', 'anim', 'audio', 'ui', 'memory', 'hooks', `
+    const fn = new Function('esenho', 'commands', 'raster', 'vector', 'anim', 'audio', 'ui', 'curves', 'pivots', 'memory', 'hooks', `
       ${scriptCode}
     `);
     return fn.call(
@@ -55,6 +60,8 @@ export class EsenhoSDK {
       this.anim,
       this.audio,
       this.ui,
+      this.curves,
+      this.pivots,
       this.memory,
       this.hooks
     );
