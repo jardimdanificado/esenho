@@ -3,9 +3,50 @@ package app.esenho.nativeengine;
 /** Input events determine velocity; render subdivisions only determine distance. */
 public final class BrushCurveInputs {
     private float x, y, dabX, dabY, pressure, tilt, direction, speed, distance;
+    private float canvasWidth = 1f, canvasHeight = 1f;
+    private float colorR = 0f, colorG = 0f, colorB = 0f, colorA = 1f;
+    private float guideProgress = 0f, guideIndex = 0f, guideLength = 0f, guideCurvature = 0f;
+    private float guideBoundsX = 0f, guideBoundsY = 0f;
+    private boolean hasGuide = false;
     private double startedAt, lastAt, elapsed;
     private int strokeSeed;
     private boolean hasDab;
+
+    public void setCanvasAndColor(float width, float height, int argb) {
+        this.canvasWidth = Math.max(1f, width);
+        this.canvasHeight = Math.max(1f, height);
+        this.colorA = ((argb >>> 24) & 0xFF) / 255f;
+        this.colorR = ((argb >>> 16) & 0xFF) / 255f;
+        this.colorG = ((argb >>> 8) & 0xFF) / 255f;
+        this.colorB = (argb & 0xFF) / 255f;
+    }
+
+    public void setGuideMetrics(
+        float progress,
+        float lineIndexNorm,
+        float totalLength,
+        float curvature,
+        float boundsX,
+        float boundsY
+    ) {
+        this.hasGuide = true;
+        this.guideProgress = clamp(progress);
+        this.guideIndex = clamp(lineIndexNorm);
+        this.guideLength = Math.max(0f, totalLength);
+        this.guideCurvature = clamp(curvature);
+        this.guideBoundsX = clamp(boundsX);
+        this.guideBoundsY = clamp(boundsY);
+    }
+
+    public void clearGuideMetrics() {
+        this.hasGuide = false;
+        this.guideProgress = 0f;
+        this.guideIndex = 0f;
+        this.guideLength = 0f;
+        this.guideCurvature = 0f;
+        this.guideBoundsX = 0f;
+        this.guideBoundsY = 0f;
+    }
 
     public void begin(float x, float y, float pressure, float tiltX, float tiltY, double seconds) {
         this.x=x; this.y=y; this.startedAt=seconds; this.lastAt=seconds;
@@ -38,6 +79,24 @@ public final class BrushCurveInputs {
             case "time": return phase((float)elapsed/scale,repeat);
             case "tilt": return tilt;
             case "direction": return direction;
+            case "pos_x": return phase(dabX / canvasWidth, repeat);
+            case "pos_y": return phase(dabY / canvasHeight, repeat);
+            case "radial_center": {
+                float nx = (dabX - canvasWidth * 0.5f) / (canvasWidth * 0.5f);
+                float ny = (dabY - canvasHeight * 0.5f) / (canvasHeight * 0.5f);
+                return clamp((float)(Math.hypot(nx, ny) / Math.sqrt(2.0)));
+            }
+            case "color_r": return colorR;
+            case "color_g": return colorG;
+            case "color_b": return colorB;
+            case "color_a": return colorA;
+            case "color_luma": return clamp(0.2126f * colorR + 0.7152f * colorG + 0.0722f * colorB);
+            case "guide_progress": return hasGuide ? guideProgress : phase(distance / scale, repeat);
+            case "guide_index": return hasGuide ? guideIndex : 0f;
+            case "guide_length": return hasGuide ? clamp(guideLength / scale) : clamp(distance / scale);
+            case "guide_curvature": return hasGuide ? guideCurvature : 0f;
+            case "guide_bounds_x": return hasGuide ? guideBoundsX : phase(dabX / canvasWidth, repeat);
+            case "guide_bounds_y": return hasGuide ? guideBoundsY : phase(dabY / canvasHeight, repeat);
             case "noise": {
                 float p=distance/scale;
                 int i=(int)Math.floor(p);

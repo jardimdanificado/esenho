@@ -487,10 +487,51 @@ object VectorGuideApplicator {
         engine.pushUndoSnapshot()
         EsenhoNativeBridge.nativeBeginLayerUpdate()
         EsenhoNativeBridge.nativeBrushSetType(brushType)
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (poly in polylines) {
+            for (pt in poly) {
+                if (pt.x < minX) minX = pt.x
+                if (pt.y < minY) minY = pt.y
+                if (pt.x > maxX) maxX = pt.x
+                if (pt.y > maxY) maxY = pt.y
+            }
+        }
+        val spanX = (maxX - minX).coerceAtLeast(1f)
+        val spanY = (maxY - minY).coerceAtLeast(1f)
         try {
-            for (poly in polylines) {
+            for (polyIdx in polylines.indices) {
+                val poly = polylines[polyIdx]
                 if (poly.isEmpty()) continue
+                val cumLen = FloatArray(poly.size)
+                for (i in 1 until poly.size) {
+                    cumLen[i] = cumLen[i - 1] + hypot(poly[i].x - poly[i - 1].x, poly[i].y - poly[i - 1].y)
+                }
+                val totalLen = cumLen.last()
+                val lineIndexNorm = if (polylines.size > 1) polyIdx.toFloat() / (polylines.size - 1) else 0f
+                fun pushMetrics(idx: Int) {
+                    val pt = poly[idx]
+                    val progress = if (totalLen > 0.001f) cumLen[idx] / totalLen else 0f
+                    val curvature = if (idx in 1 until poly.lastIndex) {
+                        val a1 = atan2(pt.y - poly[idx - 1].y, pt.x - poly[idx - 1].x)
+                        val a2 = atan2(poly[idx + 1].y - pt.y, poly[idx + 1].x - pt.x)
+                        var diff = abs(a2 - a1)
+                        if (diff > PI.toFloat()) diff = (2.0 * PI).toFloat() - diff
+                        (diff / PI.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    engine.setGuideCurveMetrics(
+                        progress = progress,
+                        lineIndexNorm = lineIndexNorm,
+                        totalLength = totalLen,
+                        curvature = curvature,
+                        boundsX = ((pt.x - minX) / spanX).coerceIn(0f, 1f),
+                        boundsY = ((pt.y - minY) / spanY).coerceIn(0f, 1f),
+                    )
+                }
                 val first = poly.first()
+                pushMetrics(0)
                 engine.beginCurveStroke(first.x, first.y, first.pressure)
                 engine.emitGuideCurveStroke(
                     0, first.x, first.y, first.x, first.y, eraser,
@@ -499,6 +540,7 @@ object VectorGuideApplicator {
                 var prev = first
                 for (i in 1 until poly.size) {
                     val cur = poly[i]
+                    pushMetrics(i)
                     engine.eventCurveStroke(cur.x, cur.y, cur.pressure)
                     engine.emitGuideCurveStroke(
                         1, cur.x, cur.y, prev.x, prev.y, eraser,
@@ -507,6 +549,7 @@ object VectorGuideApplicator {
                     prev = cur
                 }
                 val last = poly.last()
+                pushMetrics(poly.lastIndex)
                 engine.emitGuideCurveStroke(
                     2, last.x, last.y, last.x, last.y, eraser,
                     (last.pressure * 1000).roundToInt().coerceIn(1, 1000),
@@ -514,6 +557,7 @@ object VectorGuideApplicator {
                 engine.endCurveStroke()
             }
         } finally {
+            engine.clearGuideCurveMetrics()
             engine.endCurveStroke()
             EsenhoNativeBridge.nativeEndLayerUpdate()
             val restoreType = when (engine.currentTool) {

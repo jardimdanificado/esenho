@@ -34,8 +34,27 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 private val CURVE_INPUTS = listOf(
-    "pressure" to "Pressão", "speed" to "Velocidade", "distance" to "Distância do traço",
-    "time" to "Tempo do traço", "tilt" to "Inclinação da caneta", "direction" to "Direção do traço", "noise" to "Ruído contínuo",
+    "pressure" to "Pressão",
+    "speed" to "Velocidade",
+    "distance" to "Distância do traço",
+    "time" to "Tempo do traço",
+    "tilt" to "Inclinação da caneta",
+    "direction" to "Direção do traço",
+    "noise" to "Ruído contínuo",
+    "pos_x" to "Posição X no canvas",
+    "pos_y" to "Posição Y no canvas",
+    "radial_center" to "Distância do centro",
+    "color_r" to "Canal Vermelho (R)",
+    "color_g" to "Canal Verde (G)",
+    "color_b" to "Canal Azul (B)",
+    "color_a" to "Canal Alfa (A)",
+    "color_luma" to "Luminância da cor",
+    "guide_progress" to "Guia: Progresso na linha",
+    "guide_index" to "Guia: Índice da linha/hatch",
+    "guide_length" to "Guia: Tamanho total da linha",
+    "guide_curvature" to "Guia: Curvatura local",
+    "guide_bounds_x" to "Guia: Posição X na guia",
+    "guide_bounds_y" to "Guia: Posição Y na guia",
 )
 private val CURVE_INTERPOLATIONS = listOf("smooth" to "Suave", "linear" to "Linear", "steps" to "Patamares")
 

@@ -69,13 +69,26 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
             }
         }
         lastEventAt = System.nanoTime() / 1e9
+        inputs.setCanvasAndColor(engine.width.toFloat(), engine.height.toFloat(), engine.currentColor)
         inputs.begin(x, y, pressure, tiltX.toFloat(), tiltY.toFloat(), lastEventAt)
         lastPressure = pressure; lastTiltX = tiltX; lastTiltY = tiltY
     }
+    fun setGuideMetrics(
+        progress: Float,
+        lineIndexNorm: Float,
+        totalLength: Float,
+        curvature: Float,
+        boundsX: Float,
+        boundsY: Float,
+    ) = inputs.setGuideMetrics(progress, lineIndexNorm, totalLength, curvature, boundsX, boundsY)
+
+    fun clearGuideMetrics() = inputs.clearGuideMetrics()
+
     fun event(x: Float, y: Float, pressure: Float, tiltX: Int, tiltY: Int) {
         if (!active) return
         lastEventAt = System.nanoTime() / 1e9
         lastPressure = pressure; lastTiltX = tiltX; lastTiltY = tiltY
+        inputs.setCanvasAndColor(engine.width.toFloat(), engine.height.toFloat(), engine.currentColor)
         inputs.event(x, y, pressure, tiltX.toFloat(), tiltY.toFloat(), lastEventAt)
     }
     fun tick(x: Float, y: Float): Boolean {
@@ -88,6 +101,7 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
     }
     fun applyAt(x: Float, y: Float) {
         if (!active) return
+        inputs.setCanvasAndColor(engine.width.toFloat(), engine.height.toFloat(), engine.currentColor)
         inputs.dab(x, y)
         val changed = mutableListOf<BrushCurveTarget>()
         prepared.forEach { (binding, curve) ->
