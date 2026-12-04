@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -89,6 +90,7 @@ fun VectorGuideCompactBar(
     var subMenu by remember { mutableStateOf(false) }
     var optionsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
+    var selMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var showJsDialog by remember { mutableStateOf(false) }
 
@@ -132,6 +134,32 @@ fun VectorGuideCompactBar(
             modifier = Modifier.padding(end = 2.dp),
             maxLines = 1,
         )
+
+        // Manual Vector Guide Snap toggle (works with any tool)
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text("Snap nas guias vetoriais (qualquer ferramenta)") } },
+            state = rememberTooltipState(),
+        ) {
+            FilledIconToggleButton(
+                checked = engine.vectorGuideSnapEnabled,
+                onCheckedChange = {
+                    engine.vectorGuideSnapEnabled = !engine.vectorGuideSnapEnabled
+                    engine.notifyVectorGuidesChanged()
+                    onChanged()
+                },
+                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            ) {
+                Icon(Icons.Default.GridOn, "Snap nas guias", Modifier.size(17.dp))
+            }
+        }
 
         // Pen active path controls
         if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
@@ -351,6 +379,30 @@ fun VectorGuideCompactBar(
                 engine.applyVectorGuide(guide.id, keepGuide = true)
                 onChanged()
             }
+
+            if (guide.closed) {
+                Box {
+                    CompactPillSelector("Seleção", "Criar ou editar seleção a partir da área da guia") { selMenu = true }
+                    DropdownMenu(selMenu, { selMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Selecionar área (Substituir)") },
+                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.REPLACE); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Adicionar à seleção (+)") },
+                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.ADD); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Subtrair da seleção (−)") },
+                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.SUB); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Interseção com seleção") },
+                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.INTERSECT); onChanged() },
+                        )
+                    }
+                }
+            }
         }
 
         Box(Modifier.weight(1f))
@@ -418,9 +470,11 @@ fun VectorGuideInspector(
             }
         }
         when (guide.applyMode) {
-            VectorGuideApplyMode.STROKE -> {
+            VectorGuideApplyMode.STROKE,
+            VectorGuideApplyMode.ERASER_STROKE,
+            VectorGuideApplyMode.SMUDGE_STROKE -> {
                 Text(
-                    "Traça o contorno da guia usando o pincel e cor atuais na camada ativa.",
+                    "Traça o contorno da guia usando o pincel e modo atuais na camada ativa.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

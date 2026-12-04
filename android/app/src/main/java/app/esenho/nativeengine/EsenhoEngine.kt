@@ -525,6 +525,7 @@ class EsenhoEngine(
     var selectedVectorGuideId: String? = null
     var vectorGuidesRevision: Int = 0
         private set
+    var vectorGuideSnapEnabled: Boolean = false
     val vectorGuideController = VectorGuideController(this)
 
     fun notifyVectorGuidesChanged() {
@@ -668,6 +669,11 @@ class EsenhoEngine(
             removeVectorGuide(id)
         }
         return ok
+    }
+
+    fun selectVectorGuideArea(id: String, op: SelectionOp): Boolean {
+        val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
+        return VectorGuideApplicator.selectGuideArea(this, guide, op)
     }
 
     // History / Undo / Redo

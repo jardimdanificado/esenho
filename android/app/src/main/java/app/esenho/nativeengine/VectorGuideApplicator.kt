@@ -404,6 +404,16 @@ object VectorGuideApplicator {
         return out
     }
 
+    /** Applies the guide's closed area as a raster selection (Replace, Add, Subtract, or Intersect). */
+    fun selectGuideArea(engine: EsenhoEngine, guide: VectorGuideObject, op: SelectionOp): Boolean {
+        if (!guide.closed || guide.nodes.size < 3) return false
+        val mask = rasterizeMask(guide, engine.width, engine.height)
+        EsenhoNativeBridge.nativeSelectApplyMask(mask, 0, 0, engine.width, engine.height, op.id)
+        engine.updateSelectionInfo()
+        engine.getRenderBitmap()
+        return true
+    }
+
     /** Rasterizes a closed guide path into an 8-bit selection mask (0 or 255) for Lens Filters. */
     fun rasterizeMask(guide: VectorGuideObject, width: Int, height: Int): ByteArray {
         val polygons = flattenPolygons(guide, stepPx = 2f)
@@ -435,6 +445,18 @@ object VectorGuideApplicator {
                 }
                 strokePolylines(engine, polylines)
             }
+            VectorGuideApplyMode.ERASER_STROKE -> {
+                val polylines = guide.sampleContours(2f).map { pts ->
+                    pts.map { StrokePoint(it.first, it.second, it.third) }
+                }
+                strokePolylines(engine, polylines, forceBrushType = 0, forceEraser = true)
+            }
+            VectorGuideApplyMode.SMUDGE_STROKE -> {
+                val polylines = guide.sampleContours(2f).map { pts ->
+                    pts.map { StrokePoint(it.first, it.second, it.third) }
+                }
+                strokePolylines(engine, polylines, forceBrushType = 1, forceEraser = false)
+            }
             VectorGuideApplyMode.BRUSH_FILL -> {
                 val polylines = generateFillPolylines(guide)
                 strokePolylines(engine, polylines)
@@ -445,12 +467,27 @@ object VectorGuideApplicator {
         }
     }
 
-    private fun strokePolylines(engine: EsenhoEngine, polylines: List<List<StrokePoint>>): Boolean {
+    private fun strokePolylines(
+        engine: EsenhoEngine,
+        polylines: List<List<StrokePoint>>,
+        forceBrushType: Int? = null,
+        forceEraser: Boolean? = null,
+    ): Boolean {
         if (polylines.isEmpty()) return false
+        val brushType = forceBrushType ?: when (engine.currentTool) {
+            ToolMode.SMUDGE -> 1
+            ToolMode.BLEND -> 2
+            else -> 0
+        }
+        val eraser = if (forceEraser != null) {
+            if (forceEraser) 1 else 0
+        } else {
+            if (engine.currentTool == ToolMode.ERASER) 1 else 0
+        }
         engine.pushUndoSnapshot()
         EsenhoNativeBridge.nativeBeginLayerUpdate()
+        EsenhoNativeBridge.nativeBrushSetType(brushType)
         val color = engine.nativeCurveStrokeColor()
-        val eraser = if (engine.currentTool == ToolMode.ERASER) 1 else 0
         try {
             for (poly in polylines) {
                 if (poly.isEmpty()) continue
@@ -476,6 +513,12 @@ object VectorGuideApplicator {
             }
         } finally {
             EsenhoNativeBridge.nativeEndLayerUpdate()
+            val restoreType = when (engine.currentTool) {
+                ToolMode.SMUDGE -> 1
+                ToolMode.BLEND -> 2
+                else -> 0
+            }
+            EsenhoNativeBridge.nativeBrushSetType(restoreType)
         }
         engine.captureCurrentFrame()
         engine.updateSelectionInfo()

@@ -451,6 +451,44 @@ class EsenhoCanvasView @JvmOverloads constructor(
      */
     private fun constrainToGuideInPlace(point: FloatArray) {
         val eng = engine ?: return
+        val x = point[0]
+        val y = point[1]
+        var bestDistance = Float.POSITIVE_INFINITY
+        var bestX = x
+        var bestY = y
+        var snapped = false
+
+        if (eng.vectorGuideSnapEnabled && eng.vectorGuides.isNotEmpty()) {
+            val excludeId = eng.vectorGuideController.penGuideId
+            for (gIdx in eng.vectorGuides.indices) {
+                val vg = eng.vectorGuides[gIdx]
+                if (!vg.visible || vg.id == excludeId) continue
+                val contours = vg.snapContours()
+                for (cIdx in contours.indices) {
+                    val path = contours[cIdx]
+                    for (i in 0 until path.lastIndex) {
+                        val a = path[i]
+                        val b = path[i + 1]
+                        val dx = b.first - a.first
+                        val dy = b.second - a.second
+                        val length = dx * dx + dy * dy
+                        val t = if (length <= 0f) 0f else (((x - a.first) * dx + (y - a.second) * dy) / length).coerceIn(0f, 1f)
+                        val px = a.first + t * dx
+                        val py = a.second + t * dy
+                        val distance = (x - px) * (x - px) + (y - py) * (y - py)
+                        if (distance < bestDistance) {
+                            bestDistance = distance; bestX = px; bestY = py; snapped = true
+                        }
+                    }
+                }
+            }
+            if (snapped) {
+                point[0] = bestX
+                point[1] = bestY
+                return
+            }
+        }
+
         val tool = eng.currentTool
         if (!eng.guideSnapEnabled || eng.guideCreationType != null ||
             (tool != ToolMode.BRUSH && tool != ToolMode.ERASER && tool != ToolMode.SMUDGE && tool != ToolMode.BLEND)) return
@@ -466,11 +504,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         if (snapCandidates.isEmpty()) return
 
-        val x = point[0]
-        val y = point[1]
-        var bestDistance = Float.POSITIVE_INFINITY
-        var bestX = x
-        var bestY = y
         for (guide in snapCandidates) {
             val paths = guide.paths
             for (p in 0 until paths.size) {
