@@ -250,6 +250,72 @@ fun VectorGuideCompactBar(
             }
         }
 
+        if (ctrl.tool == VectorGuideTool.DRAW) {
+            var drawPropsPopup by remember { mutableStateOf(false) }
+            Box {
+                CompactPillSelector(
+                    if (ctrl.drawSpacingEnabled) "Traço (${ctrl.drawNodeSpacing.roundToInt()}px)" else "Traço",
+                    "Propriedades do pincel vetorial",
+                ) { drawPropsPopup = true }
+                AnchoredWorkspacePopup(
+                    drawPropsPopup,
+                    { drawPropsPopup = false },
+                    modifier = Modifier.width(264.dp),
+                ) {
+                    Text(
+                        "Pincel vetorial",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Espaçamento entre nós", style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = ctrl.drawSpacingEnabled,
+                            onCheckedChange = { ctrl.drawSpacingEnabled = it; onChanged() },
+                        )
+                    }
+                    if (ctrl.drawSpacingEnabled) {
+                        LabeledWorkspaceSlider(
+                            label = "Distância entre nós",
+                            valueText = "${ctrl.drawNodeSpacing.roundToInt()}px",
+                            value = ctrl.drawNodeSpacing,
+                            valueRange = 4f..250f,
+                            onValueChange = { ctrl.drawNodeSpacing = it; onChanged() },
+                        )
+                    }
+                    LabeledWorkspaceSlider(
+                        label = "Estabilizador",
+                        valueText = "${(ctrl.drawStabilization * 100).roundToInt()}%",
+                        value = ctrl.drawStabilization,
+                        valueRange = 0f..0.95f,
+                        onValueChange = { ctrl.drawStabilization = it; onChanged() },
+                    )
+                    LabeledWorkspaceSlider(
+                        label = "Curvatura / Tensão",
+                        valueText = "${((ctrl.drawTension / 0.35f) * 100).roundToInt().coerceIn(0, 100)}%",
+                        value = ctrl.drawTension,
+                        valueRange = 0f..0.35f,
+                        onValueChange = { ctrl.drawTension = it; onChanged() },
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Fechar caminho", style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = ctrl.drawAutoClose,
+                            onCheckedChange = { ctrl.drawAutoClose = it; onChanged() },
+                        )
+                    }
+                }
+            }
+        }
+
         if (guide != null) {
             // Apply mode selector pill (matching SelectionOp pill)
             Box {
