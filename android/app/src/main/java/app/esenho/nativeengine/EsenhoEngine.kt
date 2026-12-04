@@ -487,6 +487,30 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeBrushSetParam(18, slot)
         EsenhoNativeBridge.nativeBrushSetParam(13, preset.texMode)
     }
+    internal fun beginCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) =
+        curveRuntime.begin(x, y, pressure, tiltX, tiltY)
+
+    internal fun eventCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) =
+        curveRuntime.event(x, y, pressure, tiltX, tiltY)
+
+    internal fun emitGuideCurveStroke(
+        state: Int,
+        x: Float,
+        y: Float,
+        previousX: Float,
+        previousY: Float,
+        eraser: Int,
+        pressure: Int,
+        tiltX: Int = 0,
+        tiltY: Int = 0,
+    ) {
+        curveRuntime.applyAt(x, y)
+        EsenhoNativeBridge.nativeStrokeExt(
+            state, x, y, previousX, previousY,
+            nativeCurveStrokeColor(), eraser, pressure, tiltX, tiltY,
+        )
+    }
+
     private fun emitCurveStroke(state: Int, x: Float, y: Float, previousX: Float, previousY: Float,
         color: Int, eraser: Int, pressure: Int, tiltX: Int, tiltY: Int) {
         curveRuntime.applyAt(x, y)
