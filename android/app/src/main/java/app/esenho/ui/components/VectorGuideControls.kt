@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
@@ -89,7 +90,17 @@ fun VectorGuideCompactBar(
     var optionsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var showJsDialog by remember { mutableStateOf(false) }
     var keepGuide by remember { mutableStateOf(true) }
+
+    if (showJsDialog && guide != null) {
+        VectorGuideJsPatternDialog(
+            engine = engine,
+            guide = guide,
+            onApplied = onChanged,
+            onDismiss = { showJsDialog = false },
+        )
+    }
 
     @Composable
     fun BarIconButton(
@@ -227,11 +238,15 @@ fun VectorGuideCompactBar(
                                     engine.updateVectorGuide(guide.id) {
                                         it.fillConfig = it.fillConfig.copy(pattern = pat)
                                     }
+                                    if (pat == BrushFillPattern.CUSTOM_JS) showJsDialog = true
                                     onChanged()
                                 },
                             )
                         }
                     }
+                }
+                if (guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS) {
+                    BarIconButton(Icons.Default.Code, "Editar cálculo JS") { showJsDialog = true }
                 }
             } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
                 val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }

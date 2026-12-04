@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Keep
 object NativeScriptRuntime {
     init { System.loadLibrary("esenho_script") }
-    external fun execute(bootstrap: ByteArray, source: ByteArray, host: ScriptSession): ByteArray?
+    external fun execute(bootstrap: ByteArray, source: ByteArray, host: Any): ByteArray?
 }
 
 /** One isolated VM per execution; only the worker thread enters QuickJS. */

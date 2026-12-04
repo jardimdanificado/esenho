@@ -147,7 +147,19 @@ enum class BrushFillPattern(val label: String) {
     ZIGZAG("Zigue-zague"),
     WAVY_FLOW("Ondulado"),
     SPIRAL("Espiral"),
+    CUSTOM_JS("Cálculo JS"),
 }
+
+const val DEFAULT_CUSTOM_PATTERN_JS = """const lines = [];
+const step = Math.max(4, params.spacing);
+for (let y = bounds.top; y <= bounds.bottom; y += step) {
+  const pts = [];
+  for (let x = bounds.left; x <= bounds.right; x += 6) {
+    pts.push([x, y + Math.sin(x * 0.08) * (step * 0.4)]);
+  }
+  lines.push(pts);
+}
+return lines;"""
 
 data class VectorGuideFillConfig(
     val pattern: BrushFillPattern = BrushFillPattern.PARALLEL,
@@ -156,6 +168,8 @@ data class VectorGuideFillConfig(
     val overshoot: Float = 0f,
     val jitter: Float = 0f,
     val seed: Int = 1337,
+    val customScript: String = DEFAULT_CUSTOM_PATTERN_JS,
+    val autoClip: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("pattern", pattern.name)
@@ -164,6 +178,8 @@ data class VectorGuideFillConfig(
         .put("overshoot", overshoot.toDouble())
         .put("jitter", jitter.toDouble())
         .put("seed", seed)
+        .put("customScript", customScript)
+        .put("autoClip", autoClip)
 
     companion object {
         fun fromJson(json: JSONObject?): VectorGuideFillConfig {
@@ -177,6 +193,8 @@ data class VectorGuideFillConfig(
                 overshoot = json.optDouble("overshoot", 0.0).toFloat().coerceIn(-20f, 100f),
                 jitter = json.optDouble("jitter", 0.0).toFloat().coerceIn(0f, 1f),
                 seed = json.optInt("seed", 1337),
+                customScript = json.optString("customScript", DEFAULT_CUSTOM_PATTERN_JS),
+                autoClip = json.optBoolean("autoClip", true),
             )
         }
     }
@@ -238,7 +256,7 @@ data class VectorGuideObject(
     }
 
     fun previewFillLines(): List<List<VectorGuideApplicator.StrokePoint>> {
-        val key = "${fillConfig.pattern}:${fillConfig.spacing}:${fillConfig.angleDeg}:${fillConfig.overshoot}:${fillConfig.jitter}:${fillConfig.seed}:$evenOdd"
+        val key = "${fillConfig.pattern}:${fillConfig.spacing}:${fillConfig.angleDeg}:${fillConfig.overshoot}:${fillConfig.jitter}:${fillConfig.seed}:${fillConfig.autoClip}:${fillConfig.customScript.hashCode()}:$evenOdd"
         val existing = cachedFillLines
         if (existing != null && cachedFillKey == key) return existing
         val computed = VectorGuideApplicator.generateFillPolylines(this)
