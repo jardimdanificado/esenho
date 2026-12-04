@@ -528,6 +528,44 @@ class EsenhoEngine(
     var vectorGuideSnapEnabled: Boolean = false
     val vectorGuideController = VectorGuideController(this)
 
+    // JS Procedural Brushes (QuickJS runtime, works offline on Android & Desktop)
+    val jsBrushCatalog = mutableListOf<JsProceduralBrushDef>()
+    var selectedJsBrush: JsProceduralBrushDef? = null
+    var jsBrushesRevision: Int = 0
+        private set
+    val jsBrushRuntime = JsProceduralBrushRuntime(this)
+
+    fun saveJsBrush(def: JsProceduralBrushDef) {
+        val idx = jsBrushCatalog.indexOfFirst { it.id == def.id }
+        if (idx >= 0) {
+            jsBrushCatalog[idx] = def
+        } else {
+            jsBrushCatalog.add(def)
+        }
+        if (selectedJsBrush?.id == def.id) {
+            selectedJsBrush = def
+        }
+        jsBrushesRevision++
+    }
+
+    fun selectJsBrush(id: String) {
+        val def = jsBrushCatalog.firstOrNull { it.id == id } ?: return
+        endCurveStroke()
+        rememberProceduralToolState()
+        selectedPreset = null
+        selectedBrush = null
+        selectedJsBrush = def
+        jsBrushesRevision++
+    }
+
+    fun deleteJsBrush(id: String) {
+        jsBrushCatalog.removeAll { it.id == id }
+        if (selectedJsBrush?.id == id) {
+            selectedJsBrush = null
+        }
+        jsBrushesRevision++
+    }
+
     fun notifyVectorGuidesChanged() {
         vectorGuidesRevision++
     }
@@ -1599,6 +1637,7 @@ class EsenhoEngine(
         }
         selectedPreset = preset
         selectedBrush = null
+        selectedJsBrush = null
         EsenhoNativeBridge.nativeBrushReset()
         EsenhoNativeBridge.nativeSelectBrush("classic")
         EsenhoNativeBridge.nativeDynBrushReset()
@@ -2064,6 +2103,7 @@ class EsenhoEngine(
         }
         selectedPreset = null
         selectedBrush = selected
+        selectedJsBrush = null
         EsenhoNativeBridge.nativeDynBrushEnable(false)
         EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
         EsenhoNativeBridge.nativeBrushReset()
@@ -3420,8 +3460,13 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER -> {
-                EsenhoNativeBridge.nativeBrushSetType(0) // Draw mode
-                emitCurveStroke(0, x, y, x, y, nativeCol, isEraser, pInt, tiltX, tiltY)
+                val activeJs = selectedJsBrush
+                if (activeJs != null) {
+                    jsBrushRuntime.beginStroke(activeJs, x, y, pressure)
+                } else {
+                    EsenhoNativeBridge.nativeBrushSetType(0) // Draw mode
+                    emitCurveStroke(0, x, y, x, y, nativeCol, isEraser, pInt, tiltX, tiltY)
+                }
             }
             ToolMode.SMUDGE -> {
                 EsenhoNativeBridge.nativeBrushSetType(1) // W_MODE_SMUDGE
@@ -3485,6 +3530,10 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
+                val activeJs = selectedJsBrush
+                if (activeJs != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                    jsBrushRuntime.moveStroke(activeJs, x, y, pressure)
+                } else {
                 val p = selectedPreset
                 val smooth = curveRuntime.effective(19, p?.smoothing ?: brushSmooth)
                 val midpoint = curveRuntime.effective(20, p?.midpoint ?: getPresetParam(20))
@@ -3551,6 +3600,7 @@ class EsenhoEngine(
                 strokePrevTargetY = pPrevY
                 lastX = targetX
                 lastY = targetY
+                }
             }
             ToolMode.LASSO_FILL -> {
                 lassoPoints.add(Pair(x.toInt(), y.toInt()))
@@ -3588,6 +3638,9 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
+                if (selectedJsBrush != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                    jsBrushRuntime.endStroke()
+                } else {
                 val finalX = strokeSmoothX
                 val finalY = strokeSmoothY
                 val dEnd = hypot(finalX - strokeLastMidX, finalY - strokeLastMidY)
@@ -3607,6 +3660,7 @@ class EsenhoEngine(
                     }
                 }
                 emitCurveStroke(2, finalX, finalY, lastSubX, lastSubY, nativeCol, isEraser, pInt, tiltX, tiltY)
+                }
             }
             ToolMode.LASSO_FILL -> {
                 lassoPoints.add(Pair(x.toInt(), y.toInt()))
