@@ -191,6 +191,13 @@ fun VectorGuideCompactBar(
             CompactPillSelector("Concluir", "Finalizar caminho aberto") {
                 ctrl.finishPen(); onChanged()
             }
+        } else if (guide != null && !guide.closed && guide.nodes.isNotEmpty()) {
+            CompactPillSelector("Continuar", "Continuar desenhando path a partir do último nó") {
+                ctrl.penGuideId = guide.id
+                ctrl.tool = VectorGuideTool.PEN
+                ctrl.selectedNodeIndex = guide.nodes.lastIndex
+                onChanged()
+            }
         }
 
         // Node tool multi-select & node actions
