@@ -587,9 +587,50 @@ class EsenhoEngine(
         }
     }
 
+    private data class VectorGuideEdit(
+        val before: List<org.json.JSONObject>,
+        val beforeSelectedId: String?,
+        var after: List<org.json.JSONObject>,
+        var afterSelectedId: String?,
+    )
+    private val vectorGuideHistory = mutableMapOf<Long, VectorGuideEdit>()
+
+    private fun captureVectorGuideState(): Pair<List<org.json.JSONObject>, String?> =
+        vectorGuides.map { it.toJson() } to selectedVectorGuideId
+
+    internal fun recordVectorGuideEdit(
+        before: Pair<List<org.json.JSONObject>, String?>,
+    ) {
+        val (afterList, afterSel) = captureVectorGuideState()
+        val token = pushUndoSnapshot()
+        if (token != 0L) {
+            vectorGuideHistory[token] = VectorGuideEdit(before.first, before.second, afterList, afterSel)
+        }
+    }
+
+    internal fun beginVectorGuideUndoSnapshot(): Pair<List<org.json.JSONObject>, String?> =
+        captureVectorGuideState()
+
+    private fun restoreVectorGuideHistory(token: Long, redo: Boolean): Boolean {
+        val edit = vectorGuideHistory[token] ?: return false
+        val targetList = if (redo) edit.after else edit.before
+        val targetSel = if (redo) edit.afterSelectedId else edit.beforeSelectedId
+        vectorGuides.clear()
+        targetList.forEach { obj ->
+            runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { vectorGuides.add(it) }
+        }
+        selectedVectorGuideId = targetSel
+        vectorGuideController.penGuideId = null
+        vectorGuideController.selectedNodeIndex = -1
+        vectorGuidesRevision++
+        return true
+    }
+
     fun addVectorGuide(guide: VectorGuideObject): VectorGuideObject {
+        val before = captureVectorGuideState()
         vectorGuides.add(guide)
         selectedVectorGuideId = guide.id
+        recordVectorGuideEdit(before)
         vectorGuidesRevision++
         return guide
     }
@@ -600,9 +641,11 @@ class EsenhoEngine(
     }
 
     fun removeVectorGuide(id: String): Boolean {
+        val before = captureVectorGuideState()
         val removed = vectorGuides.removeAll { it.id == id }
         if (removed) {
             if (selectedVectorGuideId == id) selectedVectorGuideId = vectorGuides.lastOrNull()?.id
+            recordVectorGuideEdit(before)
             vectorGuidesRevision++
         }
         return removed
@@ -4452,7 +4495,8 @@ class EsenhoEngine(
             !restoreLayerDeleteUndoSlot(pendingDelete)) return false
         val token = EsenhoNativeBridge.nativeUndo()
         if (token != 0L) {
-            if (!restoreGroupEdit(token, redo = false) && !restoreLayerMergeHistory(token, redo = false) &&
+            if (!restoreVectorGuideHistory(token, redo = false) &&
+                !restoreGroupEdit(token, redo = false) && !restoreLayerMergeHistory(token, redo = false) &&
                 !restoreLayerDeleteHistory(token, redo = false) &&
                 !restoreLayerAddHistory(token, redo = false) &&
                 !restoreLayerResizeHistory(token, redo = false) &&
@@ -4483,7 +4527,8 @@ class EsenhoEngine(
             !restoreLayerAddRedoSlot(pendingAdd)) return false
         val token = EsenhoNativeBridge.nativeRedo()
         if (token != 0L) {
-            if (!restoreGroupEdit(token, redo = true) && !restoreLayerMergeHistory(token, redo = true) &&
+            if (!restoreVectorGuideHistory(token, redo = true) &&
+                !restoreGroupEdit(token, redo = true) && !restoreLayerMergeHistory(token, redo = true) &&
                 !restoreLayerDeleteHistory(token, redo = true) &&
                 !restoreLayerAddHistory(token, redo = true) &&
                 !restoreLayerResizeHistory(token, redo = true) &&
