@@ -238,21 +238,32 @@ fun QuickParameterSliders(
     quickScripts: List<app.esenho.scripting.NativeScriptPreset> = emptyList(),
     onRunScript: (app.esenho.scripting.NativeScriptPreset) -> Unit = {},
     onOpenScripts: () -> Unit = {},
+    quickTab: Int = 1,
+    onQuickTabChange: (Int) -> Unit = {},
+    favoriteBrushIds: Set<String> = emptySet(),
+    onToggleFavorite: (String) -> Unit = {},
 ) {
-    var quickTab by remember { mutableIntStateOf(0) }
     val visibleSettings = relevantQuickSliders(engine, settings)
     val listState = rememberLazyListState()
     var movingId by remember { mutableStateOf<String?>(null) }
     RevealMovingParameter(visibleSettings, movingId, listState)
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         Text(
-            "Parâmetros rápidos",
+            "Pincel & Parâmetros",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
-        WorkspaceSectionTabs(listOf("Rápidos", "Completo", "Scripts"), quickTab, { quickTab = it })
-        if (quickTab == 1) {
+        WorkspaceSectionTabs(listOf("Pincéis", "Rápidos", "Completo", "Scripts"), quickTab, onQuickTabChange)
+        if (quickTab == 0) {
+            CompactBrushPicker(
+                engine = engine,
+                favoriteBrushIds = favoriteBrushIds,
+                revision = revision,
+                onToggleFavorite = onToggleFavorite,
+                onBrushUpdated = { onParameterChanged(-1, false) },
+            )
+        } else if (quickTab == 2) {
             BrushPropertiesPanel(
                 engine = engine,
                 preset = engine.selectedPreset,
@@ -261,7 +272,7 @@ fun QuickParameterSliders(
                 onClose = {},
                 showHeader = false,
             )
-        } else if (quickTab == 2) {
+        } else if (quickTab == 3) {
             TextButton(onClick = onOpenScripts) { Text("Abrir editor de scripts") }
             if (quickScripts.isEmpty()) Text("Salve presets no dock de scripts para executá-los aqui.", style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {

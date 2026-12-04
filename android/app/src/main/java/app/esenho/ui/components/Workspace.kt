@@ -263,6 +263,10 @@ fun WorkspaceProperties(
     quickScripts: List<app.esenho.scripting.NativeScriptPreset> = emptyList(),
     onRunQuickScript: (app.esenho.scripting.NativeScriptPreset) -> Unit = {},
     onOpenScripts: () -> Unit = onScripts,
+    quickSlidersTab: Int = 1,
+    onQuickSlidersTabChange: (Int) -> Unit = {},
+    favoriteBrushIds: Set<String> = emptySet(),
+    onToggleFavorite: (String) -> Unit = {},
     toolsVisible: Boolean = true,
     onToggleTools: () -> Unit = {},
     animationBarVisible: Boolean = false,
@@ -317,6 +321,10 @@ fun WorkspaceProperties(
                                     quickScripts,
                                     onRunQuickScript,
                                     onOpenScripts,
+                                    quickSlidersTab,
+                                    onQuickSlidersTabChange,
+                                    favoriteBrushIds,
+                                    onToggleFavorite,
                                 )
                             }
                         }

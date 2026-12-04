@@ -392,6 +392,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
 
     var quickSlidersOpen by remember { mutableStateOf(false) }
+    var quickSlidersTab by remember { mutableIntStateOf(1) }
     var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var brushPresetRequest by remember { mutableIntStateOf(0) }
@@ -795,32 +796,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     onClearPivots = { canvasViewRef?.scripting?.pivots?.clear(); refreshState() },
                     onDismiss = { activePanel = null },
                 )
-            WorkspacePanel.BRUSHES ->
-                CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(engine, sideSliderSettings, onBrushUpdated = { refreshState() }) { settings ->
-                    sideSliderSettings = settings
-                    storageManager.saveSideSliders(settings)
-                    engineRevision++
-                }) {
-                    BrushDrawer(
-                        engine = engine,
-                        favoriteBrushIds = favoriteBrushIds,
-                        embedded = true,
-                        presetRequest = brushPresetRequest,
-                        propertiesRequest = brushPropertiesRequest,
-                        revision = engineRevision,
-                        requestedSection = brushSectionRequest,
-                        onToggleFavorite = { id ->
-                            val updated =
-                                favoriteBrushIds.toMutableSet().apply { if (!add(id)) remove(id) }
-                            favoriteBrushIds = updated
-                            storageManager.saveFavoriteBrushes(updated)
-                        },
-                        onBrushUpdated = {
-                            refreshState()
-                        },
-                        onDismiss = { activePanel = null },
-                    )
-                }
+            WorkspacePanel.BRUSHES -> Unit
             WorkspacePanel.COLOR ->
                 ColorStudioModal(
                     engine = engine,
@@ -941,9 +917,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             },
                             onColor = { activePanel = if (activePanel == WorkspacePanel.COLOR) null else WorkspacePanel.COLOR },
                             onBrush = {
-                                brushPropertiesRequest = 0
-                                brushPresetRequest = 0
-                                activePanel = if (activePanel == WorkspacePanel.BRUSHES) null else WorkspacePanel.BRUSHES
+                                if (quickSlidersOpen && quickSlidersTab == 0) {
+                                    quickSlidersOpen = false
+                                } else {
+                                    quickSlidersTab = 0
+                                    quickSlidersOpen = true
+                                }
                             },
                             onEffects = {
                                 activePanel = if (activePanel == WorkspacePanel.EFFECTS) null else WorkspacePanel.EFFECTS
@@ -1142,8 +1121,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         toolName = currentTool.displayName,
                         onToolOptions = {
                             if (currentTool == ToolMode.BRUSH) {
-                                brushPropertiesRequest++
-                                activePanel = WorkspacePanel.BRUSHES
+                                quickSlidersTab = 2
+                                quickSlidersOpen = true
                             } else if (isTransformActive) Unit
                             else if (selectionActive || currentTool.name.startsWith("SELECT_"))
                                 selectionBarVisible = !selectionBarVisible
@@ -1163,8 +1142,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             canvasViewRef?.previewBrushSize = 0f
                         },
                         onToggleQuickSliders = {
-                            quickSlidersOpen = !quickSlidersOpen
-                            if (!quickSlidersOpen) canvasViewRef?.previewBrushSize = 0f
+                            if (quickSlidersOpen && quickSlidersTab != 0) {
+                                quickSlidersOpen = false
+                                canvasViewRef?.previewBrushSize = 0f
+                            } else {
+                                if (!quickSlidersOpen) quickSlidersTab = 1
+                                quickSlidersOpen = true
+                            }
                         },
                         onParameterChanged = { paramId, active ->
                             if (paramId == 1)
@@ -1194,11 +1178,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             }
                         },
                         onBrush = {
-                            brushPropertiesRequest = 0
-                            brushPresetRequest = 0
-                            activePanel =
-                                if (activePanel == WorkspacePanel.BRUSHES) null
-                                else WorkspacePanel.BRUSHES
+                            if (quickSlidersOpen && quickSlidersTab == 0) {
+                                quickSlidersOpen = false
+                                canvasViewRef?.previewBrushSize = 0f
+                            } else {
+                                quickSlidersTab = 0
+                                quickSlidersOpen = true
+                            }
                         },
                         onColor = {
                             activePanel =
@@ -1206,8 +1192,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 else WorkspacePanel.COLOR
                         },
                         onBrushProperties = {
-                            brushPropertiesRequest++
-                            activePanel = WorkspacePanel.BRUSHES
+                            quickSlidersTab = 2
+                            quickSlidersOpen = true
                         },
                         activePanel = activePanel,
                         onLayers = {
@@ -1223,6 +1209,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         quickScripts = savedScriptPresets,
                         onOpenScripts = { quickSlidersOpen = false; activePanel = WorkspacePanel.SCRIPTS },
                         onRunQuickScript = { preset -> quickSlidersOpen = false; runScript(preset.source) },
+                        quickSlidersTab = quickSlidersTab,
+                        onQuickSlidersTabChange = { quickSlidersTab = it },
+                        favoriteBrushIds = favoriteBrushIds,
+                        onToggleFavorite = { id ->
+                            val updated = favoriteBrushIds.toMutableSet().apply { if (!add(id)) remove(id) }
+                            favoriteBrushIds = updated
+                            storageManager.saveFavoriteBrushes(updated)
+                        },
                         onScripts = {
                             activePanel = if (activePanel == WorkspacePanel.SCRIPTS) null else WorkspacePanel.SCRIPTS
                         },
@@ -1247,11 +1241,11 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 refreshState()
                             },
                             onOpenCurrentBrush = {
-                                if (activePanel == WorkspacePanel.BRUSHES) {
-                                    activePanel = null
+                                if (quickSlidersOpen && quickSlidersTab == 2) {
+                                    quickSlidersOpen = false
                                 } else {
-                                    brushPropertiesRequest++
-                                    activePanel = WorkspacePanel.BRUSHES
+                                    quickSlidersTab = 2
+                                    quickSlidersOpen = true
                                 }
                             },
                             onColor = {
@@ -1260,11 +1254,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     else WorkspacePanel.COLOR
                             },
                             onPresets = {
-                                brushPropertiesRequest = 0
-                                brushPresetRequest = 0
-                                activePanel =
-                                    if (activePanel == WorkspacePanel.BRUSHES) null
-                                    else WorkspacePanel.BRUSHES
+                                if (quickSlidersOpen && quickSlidersTab == 0) {
+                                    quickSlidersOpen = false
+                                } else {
+                                    quickSlidersTab = 0
+                                    quickSlidersOpen = true
+                                }
                             },
                             colorsRecent = colorShelfRecent,
                             onToggleColorsRecent = {

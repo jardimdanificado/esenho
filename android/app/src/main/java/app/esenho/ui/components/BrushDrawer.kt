@@ -559,6 +559,318 @@ fun BrushDrawer(
 }
 
 @Composable
+private fun JsBrushItemCard(
+    jsBrush: JsProceduralBrushDef,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+            .clickable(onClick = onSelect),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Default.Code,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    jsBrush.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "JS Procedural",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Editar", modifier = Modifier.size(15.dp))
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Delete, contentDescription = "Excluir", modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactBrushPicker(
+    engine: EsenhoEngine,
+    favoriteBrushIds: Set<String>,
+    revision: Int,
+    onToggleFavorite: (String) -> Unit,
+    onBrushUpdated: () -> Unit,
+) {
+    var activeTab by remember {
+        mutableStateOf(
+            if (engine.selectedBrush != null || engine.selectedJsBrush != null) BrushDrawerTab.WASM_PROCEDURAL
+            else BrushDrawerTab.PRESETS
+        )
+    }
+    var searchQuery by remember { mutableStateOf("") }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("Todos") }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var catalogVersion by remember { mutableIntStateOf(0) }
+    var showJsBrushEditor by remember { mutableStateOf(false) }
+    var editingJsBrush by remember { mutableStateOf<JsProceduralBrushDef?>(null) }
+
+    LaunchedEffect(activeTab) { selectedCategory = "Todos" }
+
+    val selectedBrushId = remember(revision, catalogVersion, engine.jsBrushesRevision) {
+        engine.selectedJsBrush?.let { "js:${it.id}" }
+            ?: engine.selectedPreset?.let { "preset:${it.id}" }
+            ?: engine.selectedBrush?.let { "brush:${it.id}" }
+    }
+
+    val filteredPresets = remember(selectedCategory, searchQuery, engine.presetCatalog.size, catalogVersion, favoritesOnly, favoriteBrushIds) {
+        engine.presetCatalog.filter { p ->
+            val matchCat = when (selectedCategory) {
+                "Todos" -> true
+                "Personalizados" -> p.isCustom || mapPresetCategory(p.category) == "Personalizados"
+                else -> mapPresetCategory(p.category) == selectedCategory
+            }
+            val matchSearch = searchQuery.isBlank() ||
+                p.name.contains(searchQuery, ignoreCase = true) ||
+                p.category.contains(searchQuery, ignoreCase = true)
+            matchCat && matchSearch && (!favoritesOnly || "preset:${p.id}" in favoriteBrushIds)
+        }
+    }
+
+    val filteredWasmBrushes = remember(selectedCategory, searchQuery, engine.brushCatalog.size, favoritesOnly, favoriteBrushIds) {
+        engine.brushCatalog.filter { b ->
+            val matchCat = selectedCategory == "Todos" || mapWasmCategory(b.category) == selectedCategory
+            val matchSearch = searchQuery.isBlank() ||
+                b.title.contains(searchQuery, ignoreCase = true) ||
+                b.category.contains(searchQuery, ignoreCase = true)
+            matchCat && matchSearch && (!favoritesOnly || "brush:${b.id}" in favoriteBrushIds)
+        }
+    }
+
+    val categories = remember(activeTab, engine.presetCatalog.size, catalogVersion) {
+        if (activeTab == BrushDrawerTab.PRESETS) {
+            buildList {
+                add("Todos")
+                if (engine.presetCatalog.any { it.isCustom }) add("Personalizados")
+                addAll(engine.presetCatalog.map { mapPresetCategory(it.category) }.filter { it != "Personalizados" }.distinct())
+            }
+        } else {
+            listOf("Todos", "Pintura & Traço", "Física & Fluídos", "Luz & FX", "Biológico & Orgânico", "Cosmos & Ciência")
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        WorkspaceSectionTabs(
+            labels = listOf("Clássicos", "Procedurais"),
+            active = if (activeTab == BrushDrawerTab.PRESETS) 0 else 1,
+            onSelect = { activeTab = if (it == 0) BrushDrawerTab.PRESETS else BrushDrawerTab.WASM_PROCEDURAL },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Surface(
+                modifier = Modifier.weight(1f).height(28.dp),
+                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            ) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Default.Search, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (searchQuery.isEmpty()) {
+                            Text("Buscar...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Icon(
+                            Icons.Default.Close,
+                            "Limpar",
+                            Modifier.size(13.dp).clickable { searchQuery = "" },
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Box {
+                Surface(
+                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.height(28.dp).clickable { categoryMenuExpanded = true },
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(selectedCategory, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(14.dp))
+                    }
+                }
+                DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
+                    categories.forEach { cat ->
+                        DropdownMenuItem(
+                            text = { Text(cat, style = MaterialTheme.typography.labelMedium) },
+                            onClick = {
+                                selectedCategory = cat
+                                categoryMenuExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = { favoritesOnly = !favoritesOnly }, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    if (favoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                    "Favoritos",
+                    Modifier.size(16.dp),
+                    tint = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            if (activeTab == BrushDrawerTab.PRESETS) {
+                if (filteredPresets.isEmpty()) {
+                    item {
+                        Text(
+                            "Nenhum pincel encontrado.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                } else {
+                    items(filteredPresets, key = { it.id }) { preset ->
+                        val selected = selectedBrushId == "preset:${preset.id}"
+                        PresetItemCard(
+                            preset = preset,
+                            isSelected = selected,
+                            isFavorite = "preset:${preset.id}" in favoriteBrushIds,
+                            onFavoriteClick = { onToggleFavorite("preset:${preset.id}") },
+                            onClick = {
+                                engine.selectPreset(preset)
+                                catalogVersion++
+                                onBrushUpdated()
+                            },
+                            onTuneClick = {
+                                if (!selected) {
+                                    engine.selectPreset(preset)
+                                    catalogVersion++
+                                    onBrushUpdated()
+                                }
+                            },
+                        )
+                    }
+                }
+            } else {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Pincéis JS (${engine.jsBrushCatalog.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                editingJsBrush = null
+                                showJsBrushEditor = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Novo Pincel JS", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                items(engine.jsBrushCatalog, key = { "js:${it.id}" }) { jsBrush ->
+                    JsBrushItemCard(
+                        jsBrush = jsBrush,
+                        isSelected = selectedBrushId == "js:${jsBrush.id}",
+                        onSelect = {
+                            engine.selectJsBrush(jsBrush.id)
+                            catalogVersion++
+                            onBrushUpdated()
+                        },
+                        onEdit = {
+                            editingJsBrush = jsBrush
+                            showJsBrushEditor = true
+                        },
+                        onDelete = {
+                            engine.deleteJsBrush(jsBrush.id)
+                            catalogVersion++
+                            onBrushUpdated()
+                        },
+                    )
+                }
+                items(filteredWasmBrushes, key = { it.id }) { brush ->
+                    BrushItemCard(
+                        title = brush.title,
+                        categoryTag = brush.category,
+                        paramCount = brush.params.size,
+                        icon = getWasmIcon(mapWasmCategory(brush.category)),
+                        isSelected = selectedBrushId == "brush:${brush.id}",
+                        isFavorite = "brush:${brush.id}" in favoriteBrushIds,
+                        onFavoriteClick = { onToggleFavorite("brush:${brush.id}") },
+                        onClick = {
+                            engine.selectBrush(brush)
+                            catalogVersion++
+                            onBrushUpdated()
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (showJsBrushEditor) {
+        JsProceduralBrushDialog(
+            engine = engine,
+            initial = editingJsBrush,
+            onSaved = {
+                catalogVersion++
+                onBrushUpdated()
+                showJsBrushEditor = false
+            },
+            onDismiss = { showJsBrushEditor = false },
+        )
+    }
+}
+
+@Composable
 fun PresetItemCard(
     preset: BrushPresetModel,
     isSelected: Boolean,
