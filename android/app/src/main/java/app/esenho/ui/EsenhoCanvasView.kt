@@ -506,37 +506,36 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private val vectorGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f
-        color = Color.argb(220, 0, 229, 255)
-        pathEffect = DashPathEffect(floatArrayOf(10f, 6f), 0f)
+        strokeWidth = 2.4f
+        color = Color.argb(235, 213, 0, 249) // Vivid electric magenta
+        pathEffect = DashPathEffect(floatArrayOf(12f, 6f), 0f)
     }
     private val vectorGuideSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f
-        color = Color.argb(245, 255, 209, 102)
+        strokeWidth = 3.0f
+        color = Color.argb(255, 255, 61, 0) // Vivid coral-red
     }
     private val vectorGuidePreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f
-        color = Color.argb(150, 255, 209, 102)
+        strokeWidth = 1.8f
+        color = Color.argb(200, 0, 145, 234) // Vivid azure
     }
     private val vectorGuideNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.WHITE
     }
-
     private val vectorGuideHandleLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f
-        color = Color.argb(200, 100, 220, 255)
+        strokeWidth = 1.6f
+        color = Color.argb(220, 61, 90, 254) // Vivid indigo
     }
     private val vectorGuideHandleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(240, 0, 229, 255)
+        color = Color.argb(255, 0, 176, 255)
     }
     private val vectorGuideSelectedNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(255, 255, 209, 102)
+        color = Color.argb(255, 0, 230, 118) // Vivid emerald
     }
 
     private fun currentViewScale(): Float {
@@ -551,18 +550,24 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val invScale = 1f / currentViewScale()
         val nodeR = 5.5f * invScale
         val handleR = 4.2f * invScale
+        vectorGuidePaint.strokeWidth = 2.4f * invScale
+        vectorGuideSelectedPaint.strokeWidth = 3.0f * invScale
+        vectorGuidePreviewPaint.strokeWidth = 1.8f * invScale
+        vectorGuideHandleLinePaint.strokeWidth = 1.6f * invScale
 
-        for (guide in eng.vectorGuides) {
+        for (i in eng.vectorGuides.indices) {
+            val guide = eng.vectorGuides[i]
             if (!guide.visible) continue
             val isSelected = guide.id == eng.selectedVectorGuideId
             val path = guide.toPath()
             canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
             if (guide.previewEnabled && guide.applyMode == app.esenho.nativeengine.VectorGuideApplyMode.BRUSH_FILL) {
-                val lines = app.esenho.nativeengine.VectorGuideApplicator.generateFillPolylines(guide)
-                for (poly in lines) {
+                val lines = guide.previewFillLines()
+                for (j in lines.indices) {
+                    val poly = lines[j]
                     if (poly.size < 2) continue
-                    for (i in 1 until poly.size) {
-                        canvas.drawLine(poly[i - 1].x, poly[i - 1].y, poly[i].x, poly[i].y, vectorGuidePreviewPaint)
+                    for (k in 1 until poly.size) {
+                        canvas.drawLine(poly[k - 1].x, poly[k - 1].y, poly[k].x, poly[k].y, vectorGuidePreviewPaint)
                     }
                 }
             }
@@ -573,27 +578,36 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val rotY = b.top - 28f * invScale
                     canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
                     canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorGuideSelectedNodePaint)
-                    listOf(b.left to b.top, b.right to b.top, b.right to b.bottom, b.left to b.bottom).forEach { (cx, cy) ->
-                        canvas.drawCircle(cx, cy, nodeR, vectorGuideNodePaint)
-                        canvas.drawCircle(cx, cy, nodeR, vectorGuideSelectedPaint)
-                    }
+                    canvas.drawCircle(b.left, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.top, nodeR, vectorGuideSelectedPaint)
+                    canvas.drawCircle(b.right, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.right, b.top, nodeR, vectorGuideSelectedPaint)
+                    canvas.drawCircle(b.right, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.right, b.bottom, nodeR, vectorGuideSelectedPaint)
+                    canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideSelectedPaint)
                 } else {
                     val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
                         ctrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN
-                    guide.allNodes().forEachIndexed { idx, node ->
-                        if (showHandles) {
-                            if (node.inX != node.x || node.inY != node.y) {
-                                canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
-                                canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
+                    var flatIdx = 0
+                    fun drawNodeList(list: List<app.esenho.nativeengine.VectorGuideNode>) {
+                        for (nIdx in list.indices) {
+                            val node = list[nIdx]
+                            if (showHandles) {
+                                if (node.inX != node.x || node.inY != node.y) {
+                                    canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
+                                    canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
+                                }
+                                if (node.outX != node.x || node.outY != node.y) {
+                                    canvas.drawLine(node.x, node.y, node.outX, node.outY, vectorGuideHandleLinePaint)
+                                    canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
+                                }
                             }
-                            if (node.outX != node.x || node.outY != node.y) {
-                                canvas.drawLine(node.x, node.y, node.outX, node.outY, vectorGuideHandleLinePaint)
-                                canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
-                            }
+                            val fillP = if (showHandles && flatIdx == ctrl.selectedNodeIndex) vectorGuideSelectedNodePaint else vectorGuideNodePaint
+                            canvas.drawCircle(node.x, node.y, nodeR, fillP)
+                            canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                            flatIdx++
                         }
-                        val fillP = if (showHandles && idx == ctrl.selectedNodeIndex) vectorGuideSelectedNodePaint else vectorGuideNodePaint
-                        canvas.drawCircle(node.x, node.y, nodeR, fillP)
-                        canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                    }
+                    drawNodeList(guide.nodes)
+                    for (sIdx in guide.subPaths.indices) {
+                        drawNodeList(guide.subPaths[sIdx].nodes)
                     }
                 }
             }

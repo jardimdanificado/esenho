@@ -39,6 +39,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val g = engine.vectorGuides.firstOrNull { it.id == penGuideId } ?: activeGuide() ?: return
         if (g.nodes.size >= 3) {
             g.closed = true
+            g.invalidateGeometry()
         }
         penGuideId = null
         isDragging = false
@@ -58,6 +59,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 n.balanceHandles(0)
             }
         }
+        g.invalidateGeometry()
         engine.notifyVectorGuidesChanged()
     }
 
@@ -66,6 +68,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (selectedNodeIndex in g.nodes.indices && g.nodes.size > 2) {
             g.nodes.removeAt(selectedNodeIndex)
             selectedNodeIndex = (selectedNodeIndex - 1).coerceAtLeast(0)
+            g.invalidateGeometry()
             engine.notifyVectorGuidesChanged()
             return true
         }
@@ -91,6 +94,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         )
         g.nodes.add(idx + 1, inserted)
         selectedNodeIndex = idx + 1
+        g.invalidateGeometry()
         engine.notifyVectorGuidesChanged()
         return true
     }
@@ -123,6 +127,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     penGuideId = guide.id
                 }
                 guide.nodes.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
+                guide.invalidateGeometry()
                 selectedNodeIndex = guide.nodes.lastIndex
                 engine.notifyVectorGuidesChanged()
             }
@@ -222,6 +227,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     n.type = VectorGuideNodeType.SMOOTH
                     n.outX = x; n.outY = y
                     n.inX = 2f * n.x - x; n.inY = 2f * n.y - y
+                    g.invalidateGeometry()
                     engine.notifyVectorGuidesChanged()
                 }
             }
@@ -237,6 +243,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     2 -> { n.outX += dx; n.outY += dy; n.balanceHandles(2) }
                     0 -> n.move(dx, dy)
                 }
+                g.invalidateGeometry()
                 engine.notifyVectorGuidesChanged()
             }
 
@@ -280,6 +287,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         }
                     }
                 }
+                g.invalidateGeometry()
                 engine.notifyVectorGuidesChanged()
             }
 

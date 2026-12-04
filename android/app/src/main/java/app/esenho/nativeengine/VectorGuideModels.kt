@@ -217,12 +217,35 @@ data class VectorGuideObject(
     var lensConfig: VectorGuideLensConfig = VectorGuideLensConfig(),
     var previewEnabled: Boolean = false,
 ) {
+    @Transient private var cachedPath: Path? = null
+    @Transient private var cachedBounds: RectF? = null
+    @Transient private var cachedFillLines: List<List<VectorGuideApplicator.StrokePoint>>? = null
+    @Transient private var cachedFillKey: String? = null
+
+    fun invalidateGeometry() {
+        cachedPath = null
+        cachedBounds = null
+        cachedFillLines = null
+        cachedFillKey = null
+    }
+
+    fun previewFillLines(): List<List<VectorGuideApplicator.StrokePoint>> {
+        val key = "${fillConfig.pattern}:${fillConfig.spacing}:${fillConfig.angleDeg}:${fillConfig.overshoot}:${fillConfig.jitter}:${fillConfig.seed}:$evenOdd"
+        val existing = cachedFillLines
+        if (existing != null && cachedFillKey == key) return existing
+        val computed = VectorGuideApplicator.generateFillPolylines(this)
+        cachedFillLines = computed
+        cachedFillKey = key
+        return computed
+    }
+
     fun contours(): List<VectorGuideContour> =
         listOf(VectorGuideContour(nodes, closed)) + subPaths
 
     fun allNodes(): List<VectorGuideNode> = contours().flatMap { it.nodes }
 
     fun toPath(): Path {
+        cachedPath?.let { return it }
         val path = Path()
         path.fillType = if (evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
         for (contour in contours()) {
@@ -247,12 +270,15 @@ data class VectorGuideObject(
                 path.close()
             }
         }
+        cachedPath = path
         return path
     }
 
     fun bounds(): RectF {
+        cachedBounds?.let { return it }
         val rect = RectF()
         toPath().computeBounds(rect, true)
+        cachedBounds = rect
         return rect
     }
 
