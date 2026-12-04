@@ -16,6 +16,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     var marqueeRect: RectF? = null
         private set
     private var isMarqueeSelecting = false
+    private var pendingAdditiveToggleNode: Int = -1
     private var activeHandle: Int = -1 // 0=anchor, 1=in, 2=out
     private var transformHandle: Int = -1 // 0=move, 1=TL, 2=TR, 3=BR, 4=BL, 5=rotate
     private var transformBounds: RectF? = null
@@ -179,13 +180,15 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.NODES -> {
                 activeHandle = -1
+                pendingAdditiveToggleNode = -1
                 isMarqueeSelecting = false
                 marqueeRect = null
                 val cur = activeGuide()
                 if (cur != null && !cur.locked && cur.visible) {
+                    val all = cur.allNodes()
                     var best = hitR
                     var hitNode = -1
-                    cur.allNodes().forEachIndexed { idx, n ->
+                    all.forEachIndexed { idx, n ->
                         val targets = listOf(n.x to n.y, n.inX to n.inY, n.outX to n.outY)
                         targets.forEachIndexed { h, (px, py) ->
                             val d = hypot(px - x, py - y)
@@ -200,10 +203,28 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         selectedNodeIndex = hitNode
                         if (activeHandle == 0) {
                             if (nodeAdditiveSelect) {
-                                if (!selectedNodeIndices.add(hitNode)) selectedNodeIndices.remove(hitNode)
+                                if (hitNode in selectedNodeIndices) {
+                                    // Defer deselect until onUp so dragging moves all selected nodes
+                                    pendingAdditiveToggleNode = hitNode
+                                } else {
+                                    selectedNodeIndices.add(hitNode)
+                                }
                             } else if (hitNode !in selectedNodeIndices) {
                                 selectedNodeIndices.clear()
                                 selectedNodeIndices.add(hitNode)
+                            }
+                        }
+                    } else if (selectedNodeIndices.size >= 2) {
+                        // Allow dragging anywhere inside the bounding box of multiple selected nodes
+                        val selNodes = selectedNodeIndices.mapNotNull { all.getOrNull(it) }
+                        if (selNodes.size >= 2) {
+                            val minX = selNodes.minOf { it.x } - hitR * 0.5f
+                            val maxX = selNodes.maxOf { it.x } + hitR * 0.5f
+                            val minY = selNodes.minOf { it.y } - hitR * 0.5f
+                            val maxY = selNodes.maxOf { it.y } + hitR * 0.5f
+                            if (x in minX..maxX && y in minY..maxY) {
+                                activeHandle = 0
+                                selectedNodeIndex = selectedNodeIndices.first()
                             }
                         }
                     }
@@ -443,7 +464,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         }
                     }
                     engine.notifyVectorGuidesChanged()
+                } else if (pendingAdditiveToggleNode >= 0 && !gestureMutated) {
+                    selectedNodeIndices.remove(pendingAdditiveToggleNode)
+                    selectedNodeIndex = selectedNodeIndices.lastOrNull() ?: -1
+                    engine.notifyVectorGuidesChanged()
                 }
+                pendingAdditiveToggleNode = -1
             }
 
             else -> Unit

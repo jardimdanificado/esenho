@@ -659,12 +659,25 @@ fun EditorToolStrip(
 ) {
     @Suppress("UNUSED_EXPRESSION")
     revision
-    @Suppress("UNUSED_EXPRESSION")
-    onChanged
+    var shapesMenu by remember { mutableStateOf(false) }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var textValue by remember { mutableStateOf("Texto") }
+    var textSize by remember { mutableStateOf("64") }
+
+    val vgCtrl = engine.vectorGuideController
+    val vgActive = vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE
     val rasterTool = { tool: ToolMode ->
-        ToolbarTool(tool.displayName, workspaceToolIcon(tool), engine.currentTool == tool) {
+        ToolbarTool(tool.displayName, workspaceToolIcon(tool), !vgActive && engine.currentTool == tool) {
+            vgCtrl.tool = app.esenho.nativeengine.VectorGuideTool.NONE
+            vgCtrl.penGuideId = null
             onTool(tool)
+            onChanged()
         }
+    }
+    fun toggleGuideTool(t: app.esenho.nativeengine.VectorGuideTool) {
+        vgCtrl.tool = if (vgCtrl.tool == t) app.esenho.nativeengine.VectorGuideTool.NONE else t
+        if (vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.PEN) vgCtrl.penGuideId = null
+        onChanged()
     }
     val groups: List<List<ToolbarTool>> =
         listOf(
@@ -673,6 +686,30 @@ fun EditorToolStrip(
             listOf(ToolMode.LINE, ToolMode.RECTANGLE, ToolMode.ELLIPSE, ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE).map(rasterTool),
             listOf(ToolMode.EYEDROPPER, ToolMode.TRANSFORM, ToolMode.PAN).map(rasterTool),
         )
+    if (showTextDialog) {
+        AlertDialog(
+            onDismissRequest = { showTextDialog = false },
+            title = { Text("Texto → Guia Vetorial") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = textValue, onValueChange = { textValue = it }, label = { Text("Texto") }, singleLine = true)
+                    OutlinedTextField(value = textSize, onValueChange = { textSize = it }, label = { Text("Tamanho (px)") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showTextDialog = false
+                    val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
+                    if (textValue.isNotBlank()) {
+                        engine.addTextVectorGuide(textValue, sz)
+                        vgCtrl.tool = app.esenho.nativeengine.VectorGuideTool.TRANSFORM
+                        onChanged()
+                    }
+                }) { Text("Criar Guia") }
+            },
+            dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancelar") } },
+        )
+    }
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CompactBarSurface(Modifier.weight(1f), scrollable = true) {
@@ -686,6 +723,47 @@ fun EditorToolStrip(
                         EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
                     }
                 }
+                VerticalDivider(
+                    Modifier.height(20.dp).padding(horizontal = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN, "Guia: Caneta Bézier", PenToolIcon) {
+                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.PEN)
+                }
+                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES, "Guia: Editar Nós", NodeEditIcon) {
+                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.NODES)
+                }
+                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM, "Guia: Mover/Escalar/Rotacionar", Icons.Default.OpenWith) {
+                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.TRANSFORM)
+                }
+                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.DRAW, "Guia: Traço Vetorial", Icons.Default.Brush) {
+                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.DRAW)
+                }
+                Box {
+                    val isShape = vgCtrl.tool in listOf(
+                        app.esenho.nativeengine.VectorGuideTool.LINE,
+                        app.esenho.nativeengine.VectorGuideTool.RECT,
+                        app.esenho.nativeengine.VectorGuideTool.ELLIPSE,
+                        app.esenho.nativeengine.VectorGuideTool.POLYGON,
+                        app.esenho.nativeengine.VectorGuideTool.STAR,
+                    )
+                    EditorToolButton(isShape, "Guia: Formas", Icons.Default.CropSquare) { shapesMenu = true }
+                    DropdownMenu(expanded = shapesMenu, onDismissRequest = { shapesMenu = false }) {
+                        listOf(
+                            app.esenho.nativeengine.VectorGuideTool.LINE,
+                            app.esenho.nativeengine.VectorGuideTool.RECT,
+                            app.esenho.nativeengine.VectorGuideTool.ELLIPSE,
+                            app.esenho.nativeengine.VectorGuideTool.POLYGON,
+                            app.esenho.nativeengine.VectorGuideTool.STAR,
+                        ).forEach { st ->
+                            DropdownMenuItem(
+                                text = { Text(st.label) },
+                                onClick = { shapesMenu = false; vgCtrl.tool = st; onChanged() },
+                            )
+                        }
+                    }
+                }
+                EditorToolButton(false, "Guia: Texto", Icons.Default.Title) { showTextDialog = true }
             }
         }
     }

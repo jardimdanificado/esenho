@@ -198,14 +198,6 @@ fun LayersCompactBar(
                         onClick = { engine.addLayer(); menu = false; refresh() },
                     )
                     DropdownMenuItem(
-                        text = { Text("Adicionar guia") },
-                        onClick = {
-                            engine.vectorGuideController.tool = app.esenho.nativeengine.VectorGuideTool.PEN
-                            menu = false; refresh()
-                        },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
                         text = { Text("Duplicar camada") },
                         enabled = layers.isNotEmpty(),
                         onClick = { engine.duplicateLayer(activeId); menu = false; refresh() },

@@ -563,30 +563,6 @@ class EsenhoEngine(
         return addVectorGuide(guide)
     }
 
-    fun traceActiveLayerToVectorGuides(options: VectorTraceOptions = VectorTraceOptions()): Int {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        return try {
-            if (!EsenhoNativeBridge.nativeLayerGetBitmap(activeLayerIndex, bitmap)) return 0
-            val shapes = VectorTracer.trace(bitmap, options)
-            var added = 0
-            shapes.forEachIndexed { idx, shape ->
-                if (shape.contours.isEmpty()) return@forEachIndexed
-                val guide = VectorGuideObject(
-                    name = "Trace ${vectorGuides.size + 1}",
-                    closed = true,
-                    evenOdd = true,
-                    nodes = shape.contours.first().nodes,
-                    subPaths = shape.contours.drop(1).toMutableList(),
-                )
-                addVectorGuide(guide)
-                added++
-            }
-            added
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
     private data class VectorGuideEdit(
         val before: List<org.json.JSONObject>,
         val beforeSelectedId: String?,
