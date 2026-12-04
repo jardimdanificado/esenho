@@ -504,6 +504,105 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
+    private val vectorGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = Color.argb(220, 0, 229, 255)
+        pathEffect = DashPathEffect(floatArrayOf(10f, 6f), 0f)
+    }
+    private val vectorGuideSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+        color = Color.argb(245, 255, 209, 102)
+    }
+    private val vectorGuidePreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        color = Color.argb(150, 255, 209, 102)
+    }
+    private val vectorGuideNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+
+    private val vectorGuideHandleLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+        color = Color.argb(200, 100, 220, 255)
+    }
+    private val vectorGuideHandleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(240, 0, 229, 255)
+    }
+    private val vectorGuideSelectedNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(255, 255, 209, 102)
+    }
+
+    private fun currentViewScale(): Float {
+        transformMatrix.getValues(matrixValues)
+        return hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(0.1f)
+    }
+
+    private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine) {
+        val ctrl = eng.vectorGuideController
+        val draft = ctrl.draftGuide
+        if (eng.vectorGuides.isEmpty() && draft == null) return
+        val invScale = 1f / currentViewScale()
+        val nodeR = 5.5f * invScale
+        val handleR = 4.2f * invScale
+
+        for (guide in eng.vectorGuides) {
+            if (!guide.visible) continue
+            val isSelected = guide.id == eng.selectedVectorGuideId
+            val path = guide.toPath()
+            canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
+            if (guide.previewEnabled && guide.applyMode == app.esenho.nativeengine.VectorGuideApplyMode.BRUSH_FILL) {
+                val lines = app.esenho.nativeengine.VectorGuideApplicator.generateFillPolylines(guide)
+                for (poly in lines) {
+                    if (poly.size < 2) continue
+                    for (i in 1 until poly.size) {
+                        canvas.drawLine(poly[i - 1].x, poly[i - 1].y, poly[i].x, poly[i].y, vectorGuidePreviewPaint)
+                    }
+                }
+            }
+            if (isSelected) {
+                if (ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM && guide.nodes.isNotEmpty()) {
+                    val b = guide.bounds()
+                    canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorGuideHandleLinePaint)
+                    val rotY = b.top - 28f * invScale
+                    canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
+                    canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorGuideSelectedNodePaint)
+                    listOf(b.left to b.top, b.right to b.top, b.right to b.bottom, b.left to b.bottom).forEach { (cx, cy) ->
+                        canvas.drawCircle(cx, cy, nodeR, vectorGuideNodePaint)
+                        canvas.drawCircle(cx, cy, nodeR, vectorGuideSelectedPaint)
+                    }
+                } else {
+                    val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
+                        ctrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN
+                    guide.allNodes().forEachIndexed { idx, node ->
+                        if (showHandles) {
+                            if (node.inX != node.x || node.inY != node.y) {
+                                canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
+                                canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
+                            }
+                            if (node.outX != node.x || node.outY != node.y) {
+                                canvas.drawLine(node.x, node.y, node.outX, node.outY, vectorGuideHandleLinePaint)
+                                canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
+                            }
+                        }
+                        val fillP = if (showHandles && idx == ctrl.selectedNodeIndex) vectorGuideSelectedNodePaint else vectorGuideNodePaint
+                        canvas.drawCircle(node.x, node.y, nodeR, fillP)
+                        canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                    }
+                }
+            }
+        }
+        if (draft != null) {
+            canvas.drawPath(draft.toPath(), vectorGuideSelectedPaint)
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (scripting.onTouch(event)) return true
         val pointerCount = event.pointerCount
@@ -570,6 +669,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
 
+                val vgCtrl = engine?.vectorGuideController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    val (cx, cy) = mapToCanvas(event.x, event.y)
+                    val pressure = strokePressure(event.getToolType(0), event.pressure)
+                    vgCtrl.onDown(cx, cy, pressure, currentViewScale())
+                    onStateChanged?.invoke()
+                    invalidate()
+                    return true
+                }
+
                 // A stylus eraser tip should erase without changing the
                 // selected toolbar tool, matching the web pointer behavior.
                 if (event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER && engine?.currentTool != ToolMode.ERASER) {
@@ -607,6 +716,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                     // Cancel and erase any single-finger dab painted when finger 0 touched down
                     engine?.cancelActiveStroke()
+                    engine?.vectorGuideController?.onCancel()
                     restoreStylusEraserTool()
 
                     val p0x = event.getX(0)
@@ -776,6 +886,15 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         return true
                     }
 
+                    val vgCtrl = engine?.vectorGuideController
+                    if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                        val (cx, cy) = mapToCanvas(event.x, event.y)
+                        val pressure = strokePressure(event.getToolType(0), event.pressure)
+                        vgCtrl.onMove(cx, cy, pressure)
+                        invalidate()
+                        return true
+                    }
+
                     pendingCanvasDown?.let { pending ->
                         pendingCanvasDown = null
                         engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)
@@ -852,6 +971,15 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                 if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
                     activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
+                    invalidate()
+                    return true
+                }
+
+                val vgCtrl = engine?.vectorGuideController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    val (cx, cy) = mapToCanvas(event.x, event.y)
+                    vgCtrl.onUp(cx, cy)
+                    onStateChanged?.invoke()
                     invalidate()
                     return true
                 }
@@ -1009,6 +1137,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
 
         eng.canvasGuides.forEach { drawGuide(canvas, it) }
+        drawVectorGuides(canvas, eng)
         creatingGuideType?.let { type ->
             if (guideDraft.size >= 2) drawGuide(canvas, createGuide(type, guideStart, guideDraft.last(), guideDraft.toList()))
         }

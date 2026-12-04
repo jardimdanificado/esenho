@@ -1,0 +1,403 @@
+package app.esenho.nativeengine
+
+import android.graphics.RectF
+import kotlin.math.*
+
+/**
+ * Interactive touch controller for Vector Guides on the canvas:
+ * Pen (Bézier), Node/Handle editing, Freehand Vector Draw, Shapes, and Transform (Move/Scale/Rotate).
+ */
+class VectorGuideController(private val engine: EsenhoEngine) {
+    var tool: VectorGuideTool = VectorGuideTool.NONE
+    var penGuideId: String? = null
+    var selectedNodeIndex: Int = -1
+    private var activeHandle: Int = -1 // 0=anchor, 1=in, 2=out
+    private var transformHandle: Int = -1 // 0=move, 1=TL, 2=TR, 3=BR, 4=BL, 5=rotate
+    private var transformBounds: RectF? = null
+    private var transformPivotX: Float = 0f
+    private var transformPivotY: Float = 0f
+    private var transformStartAngle: Float = 0f
+    private var startX: Float = 0f
+    private var startY: Float = 0f
+    private var lastX: Float = 0f
+    private var lastY: Float = 0f
+    private var isDragging = false
+
+    val rawPoints = mutableListOf<VectorGuideNode>()
+    var draftGuide: VectorGuideObject? = null
+        private set
+
+    fun activeGuide(): VectorGuideObject? = engine.selectedVectorGuide()
+
+    fun finishPen() {
+        penGuideId = null
+        isDragging = false
+        engine.notifyVectorGuidesChanged()
+    }
+
+    fun closePen() {
+        val g = engine.vectorGuides.firstOrNull { it.id == penGuideId } ?: activeGuide() ?: return
+        if (g.nodes.size >= 3) {
+            g.closed = true
+        }
+        penGuideId = null
+        isDragging = false
+        engine.notifyVectorGuidesChanged()
+    }
+
+    fun setSelectedNodeType(type: VectorGuideNodeType) {
+        val g = activeGuide() ?: return
+        val all = g.allNodes()
+        if (selectedNodeIndex !in all.indices) return
+        val n = all[selectedNodeIndex]
+        n.type = type
+        if (type != VectorGuideNodeType.CORNER) {
+            if (hypot(n.inX - n.x, n.inY - n.y) < 1f && hypot(n.outX - n.x, n.outY - n.y) < 1f) {
+                n.inX = n.x - 18f; n.outX = n.x + 18f
+            } else {
+                n.balanceHandles(0)
+            }
+        }
+        engine.notifyVectorGuidesChanged()
+    }
+
+    fun deleteSelectedNode(): Boolean {
+        val g = activeGuide() ?: return false
+        if (selectedNodeIndex in g.nodes.indices && g.nodes.size > 2) {
+            g.nodes.removeAt(selectedNodeIndex)
+            selectedNodeIndex = (selectedNodeIndex - 1).coerceAtLeast(0)
+            engine.notifyVectorGuidesChanged()
+            return true
+        }
+        return false
+    }
+
+    fun insertMidpointNode(): Boolean {
+        val g = activeGuide() ?: return false
+        if (g.nodes.size < 2) return false
+        val idx = if (selectedNodeIndex in g.nodes.indices) selectedNodeIndex else 0
+        val nextIdx = (idx + 1) % g.nodes.size
+        if (!g.closed && nextIdx == 0) return false
+        val a = g.nodes[idx]
+        val b = g.nodes[nextIdx]
+        val mx = 0.125f * a.x + 0.375f * a.outX + 0.375f * b.inX + 0.125f * b.x
+        val my = 0.125f * a.y + 0.375f * a.outY + 0.375f * b.inY + 0.125f * b.y
+        val inserted = VectorGuideNode(
+            x = mx, y = my,
+            pressure = (a.pressure + b.pressure) * 0.5f,
+            inX = mx - (b.x - a.x) * 0.15f, inY = my - (b.y - a.y) * 0.15f,
+            outX = mx + (b.x - a.x) * 0.15f, outY = my + (b.y - a.y) * 0.15f,
+            type = VectorGuideNodeType.SMOOTH,
+        )
+        g.nodes.add(idx + 1, inserted)
+        selectedNodeIndex = idx + 1
+        engine.notifyVectorGuidesChanged()
+        return true
+    }
+
+    fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float) {
+        val hitR = (22f / viewScale.coerceAtLeast(0.2f)).coerceIn(8f, 48f)
+        startX = x; startY = y; lastX = x; lastY = y
+        isDragging = true
+
+        when (tool) {
+            VectorGuideTool.PEN -> {
+                var guide = engine.vectorGuides.firstOrNull { it.id == penGuideId }
+                if (guide != null && guide.nodes.size >= 3) {
+                    val first = guide.nodes.first()
+                    if (hypot(x - first.x, y - first.y) <= hitR) {
+                        guide.closed = true
+                        penGuideId = null
+                        isDragging = false
+                        engine.selectVectorGuide(guide.id)
+                        return
+                    }
+                }
+                if (guide == null) {
+                    guide = VectorGuideObject(
+                        name = "Caneta ${engine.vectorGuides.size + 1}",
+                        closed = false,
+                        nodes = mutableListOf(),
+                    )
+                    engine.addVectorGuide(guide)
+                    penGuideId = guide.id
+                }
+                guide.nodes.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
+                selectedNodeIndex = guide.nodes.lastIndex
+                engine.notifyVectorGuidesChanged()
+            }
+
+            VectorGuideTool.NODES -> {
+                activeHandle = -1
+                val cur = activeGuide()
+                if (cur != null && !cur.locked && cur.visible) {
+                    var best = hitR
+                    cur.allNodes().forEachIndexed { idx, n ->
+                        val targets = listOf(n.x to n.y, n.inX to n.inY, n.outX to n.outY)
+                        targets.forEachIndexed { h, (px, py) ->
+                            val d = hypot(px - x, py - y)
+                            if (d < best) {
+                                best = d
+                                selectedNodeIndex = idx
+                                activeHandle = h
+                            }
+                        }
+                    }
+                }
+                if (activeHandle < 0) {
+                    val hit = hitTestGuide(x, y, hitR)
+                    if (hit != null) {
+                        engine.selectVectorGuide(hit.id)
+                        selectedNodeIndex = -1
+                    }
+                }
+                engine.notifyVectorGuidesChanged()
+            }
+
+            VectorGuideTool.TRANSFORM -> {
+                transformHandle = -1
+                val cur = activeGuide()
+                if (cur != null && !cur.locked && cur.visible && cur.nodes.isNotEmpty()) {
+                    val b = cur.bounds()
+                    transformBounds = RectF(b)
+                    val rotX = b.centerX()
+                    val rotY = b.top - (28f / viewScale.coerceAtLeast(0.2f))
+                    val corners = listOf(
+                        b.left to b.top,
+                        b.right to b.top,
+                        b.right to b.bottom,
+                        b.left to b.bottom,
+                    )
+                    if (hypot(x - rotX, y - rotY) <= hitR) {
+                        transformHandle = 5
+                        transformPivotX = b.centerX()
+                        transformPivotY = b.centerY()
+                        transformStartAngle = atan2(y - transformPivotY, x - transformPivotX)
+                    } else {
+                        val hitCorner = corners.indexOfFirst { (cx, cy) -> hypot(x - cx, y - cy) <= hitR }
+                        if (hitCorner >= 0) {
+                            transformHandle = hitCorner + 1
+                            val opp = corners[(hitCorner + 2) % 4]
+                            transformPivotX = opp.first
+                            transformPivotY = opp.second
+                        } else if (b.contains(x, y) || hitTestGuide(x, y, hitR)?.id == cur.id) {
+                            transformHandle = 0
+                        }
+                    }
+                }
+                if (transformHandle < 0) {
+                    val hit = hitTestGuide(x, y, hitR)
+                    if (hit != null) {
+                        engine.selectVectorGuide(hit.id)
+                        transformHandle = 0
+                    }
+                }
+            }
+
+            VectorGuideTool.DRAW -> {
+                rawPoints.clear()
+                rawPoints.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
+                draftGuide = VectorGuideObject(name = "Traço", closed = false, nodes = rawPoints.toMutableList())
+            }
+
+            VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
+            VectorGuideTool.POLYGON, VectorGuideTool.STAR -> {
+                draftGuide = buildShapeGuide(x, y)
+            }
+
+            VectorGuideTool.NONE -> Unit
+        }
+    }
+
+    fun onMove(x: Float, y: Float, pressure: Float) {
+        if (!isDragging) return
+        val dx = x - lastX
+        val dy = y - lastY
+
+        when (tool) {
+            VectorGuideTool.PEN -> {
+                val g = engine.vectorGuides.firstOrNull { it.id == penGuideId } ?: return
+                val n = g.nodes.lastOrNull() ?: return
+                if (hypot(x - n.x, y - n.y) >= 3f) {
+                    n.type = VectorGuideNodeType.SMOOTH
+                    n.outX = x; n.outY = y
+                    n.inX = 2f * n.x - x; n.inY = 2f * n.y - y
+                    engine.notifyVectorGuidesChanged()
+                }
+            }
+
+            VectorGuideTool.NODES -> {
+                val g = activeGuide() ?: return
+                if (g.locked || selectedNodeIndex < 0) return
+                val nodes = g.allNodes()
+                if (selectedNodeIndex !in nodes.indices) return
+                val n = nodes[selectedNodeIndex]
+                when (activeHandle) {
+                    1 -> { n.inX += dx; n.inY += dy; n.balanceHandles(1) }
+                    2 -> { n.outX += dx; n.outY += dy; n.balanceHandles(2) }
+                    0 -> n.move(dx, dy)
+                }
+                engine.notifyVectorGuidesChanged()
+            }
+
+            VectorGuideTool.TRANSFORM -> {
+                val g = activeGuide() ?: return
+                if (g.locked) return
+                when (transformHandle) {
+                    0 -> g.allNodes().forEach { it.move(dx, dy) }
+                    5 -> {
+                        val ang = atan2(y - transformPivotY, x - transformPivotX)
+                        val delta = ang - transformStartAngle
+                        transformStartAngle = ang
+                        val c = cos(delta)
+                        val s = sin(delta)
+                        g.allNodes().forEach { n ->
+                            fun rot(px: Float, py: Float): Pair<Float, Float> {
+                                val vx = px - transformPivotX
+                                val vy = py - transformPivotY
+                                return (transformPivotX + vx * c - vy * s) to (transformPivotY + vx * s + vy * c)
+                            }
+                            val (nx, ny) = rot(n.x, n.y)
+                            val (ix, iy) = rot(n.inX, n.inY)
+                            val (ox, oy) = rot(n.outX, n.outY)
+                            n.x = nx; n.y = ny; n.inX = ix; n.inY = iy; n.outX = ox; n.outY = oy
+                        }
+                    }
+                    in 1..4 -> {
+                        val ox = lastX - transformPivotX
+                        val oy = lastY - transformPivotY
+                        val nx = x - transformPivotX
+                        val ny = y - transformPivotY
+                        val sx = if (abs(ox) > 4f) (nx / ox).coerceIn(0.2f, 5f) else 1f
+                        val sy = if (abs(oy) > 4f) (ny / oy).coerceIn(0.2f, 5f) else 1f
+                        g.allNodes().forEach { n ->
+                            n.x = transformPivotX + (n.x - transformPivotX) * sx
+                            n.y = transformPivotY + (n.y - transformPivotY) * sy
+                            n.inX = transformPivotX + (n.inX - transformPivotX) * sx
+                            n.inY = transformPivotY + (n.inY - transformPivotY) * sy
+                            n.outX = transformPivotX + (n.outX - transformPivotX) * sx
+                            n.outY = transformPivotY + (n.outY - transformPivotY) * sy
+                        }
+                    }
+                }
+                engine.notifyVectorGuidesChanged()
+            }
+
+            VectorGuideTool.DRAW -> {
+                val prev = rawPoints.lastOrNull()
+                if (prev == null || hypot(x - prev.x, y - prev.y) >= 3f) {
+                    rawPoints.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
+                    draftGuide = VectorGuideObject(name = "Traço", closed = false, nodes = rawPoints.toMutableList())
+                }
+            }
+
+            VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
+            VectorGuideTool.POLYGON, VectorGuideTool.STAR -> {
+                draftGuide = buildShapeGuide(x, y)
+            }
+
+            VectorGuideTool.NONE -> Unit
+        }
+        lastX = x; lastY = y
+    }
+
+    fun onUp(x: Float, y: Float) {
+        if (!isDragging) return
+        isDragging = false
+
+        when (tool) {
+            VectorGuideTool.DRAW -> {
+                if (rawPoints.size >= 2) {
+                    val fitted = fitSmoothBezierNodes(rawPoints)
+                    val g = VectorGuideObject(
+                        name = "Traço ${engine.vectorGuides.size + 1}",
+                        closed = false,
+                        nodes = fitted,
+                    )
+                    engine.addVectorGuide(g)
+                }
+                rawPoints.clear()
+                draftGuide = null
+            }
+
+            VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
+            VectorGuideTool.POLYGON, VectorGuideTool.STAR -> {
+                if (hypot(x - startX, y - startY) >= 4f) {
+                    val g = buildShapeGuide(x, y)
+                    if (g != null) engine.addVectorGuide(g)
+                }
+                draftGuide = null
+            }
+
+            else -> Unit
+        }
+        transformHandle = -1
+        activeHandle = -1
+    }
+
+    fun onCancel() {
+        isDragging = false
+        rawPoints.clear()
+        draftGuide = null
+        transformHandle = -1
+        activeHandle = -1
+    }
+
+    private fun buildShapeGuide(x: Float, y: Float): VectorGuideObject? {
+        val idx = engine.vectorGuides.size + 1
+        val cx = (startX + x) * 0.5f
+        val cy = (startY + y) * 0.5f
+        val w = abs(x - startX)
+        val h = abs(y - startY)
+        val r = hypot(x - startX, y - startY)
+        return when (tool) {
+            VectorGuideTool.LINE -> VectorGuideObject(
+                name = "Linha $idx",
+                closed = false,
+                nodes = mutableListOf(VectorGuideNode(startX, startY), VectorGuideNode(x, y)),
+            )
+            VectorGuideTool.RECT -> VectorGuideObject.rectangle(cx, cy, max(4f, w), max(4f, h), "Retângulo $idx")
+            VectorGuideTool.ELLIPSE -> VectorGuideObject.ellipse(cx, cy, max(2f, w * 0.5f), max(2f, h * 0.5f), "Elipse $idx")
+            VectorGuideTool.POLYGON -> VectorGuideObject.polygon(startX, startY, max(4f, r), 6, "Polígono $idx")
+            VectorGuideTool.STAR -> VectorGuideObject.star(startX, startY, max(6f, r), max(3f, r * 0.45f), 5, "Estrela $idx")
+            else -> null
+        }
+    }
+
+    private fun fitSmoothBezierNodes(raw: List<VectorGuideNode>): MutableList<VectorGuideNode> {
+        val simplified = mutableListOf(raw.first().copy())
+        raw.drop(1).forEachIndexed { i, n ->
+            val last = simplified.last()
+            if (i == raw.size - 2 || hypot(n.x - last.x, n.y - last.y) >= 8f) {
+                simplified.add(n.copy())
+            }
+        }
+        simplified.forEachIndexed { i, n ->
+            val a = simplified[max(0, i - 1)]
+            val b = simplified[min(simplified.lastIndex, i + 1)]
+            n.type = VectorGuideNodeType.SMOOTH
+            n.inX = n.x - (b.x - a.x) / 6f
+            n.inY = n.y - (b.y - a.y) / 6f
+            n.outX = n.x + (b.x - a.x) / 6f
+            n.outY = n.y + (b.y - a.y) / 6f
+        }
+        return simplified
+    }
+
+    private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
+        for (g in engine.vectorGuides.asReversed()) {
+            if (!g.visible || g.locked) continue
+            val b = g.bounds()
+            val expanded = RectF(b.left - hitR, b.top - hitR, b.right + hitR, b.bottom + hitR)
+            if (!expanded.contains(x, y)) continue
+            val samples = g.sampleContours(4f)
+            for (poly in samples) {
+                for ((px, py, _) in poly) {
+                    if (hypot(px - x, py - y) <= hitR) return g
+                }
+            }
+            if (g.closed && b.contains(x, y)) return g
+        }
+        return null
+    }
+}

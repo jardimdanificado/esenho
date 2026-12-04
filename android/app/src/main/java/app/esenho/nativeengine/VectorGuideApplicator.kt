@@ -1,0 +1,337 @@
+package app.esenho.nativeengine
+
+import android.graphics.Path
+import kotlin.math.*
+import kotlin.random.Random
+
+/**
+ * Generates brush-fill / hatching trajectories and applies vector guides
+ * (Stroke, Brush Fill, or Lens Filter) onto the active raster layer.
+ */
+object VectorGuideApplicator {
+
+    data class StrokePoint(val x: Float, val y: Float, val pressure: Float = 1f)
+
+    /** Flattens a guide's contours into closed/open polylines for geometric clipping. */
+    private fun flattenPolygons(guide: VectorGuideObject, stepPx: Float = 3f): List<List<Pair<Float, Float>>> =
+        guide.sampleContours(stepPx).map { pts -> pts.map { it.first to it.second } }
+
+    /** Ray-cast point-in-polygon supporting even-odd or non-zero winding across all contours. */
+    private fun containsPoint(polygons: List<List<Pair<Float, Float>>>, x: Float, y: Float, evenOdd: Boolean): Boolean {
+        var insideCount = 0
+        for (poly in polygons) {
+            if (poly.size < 3) continue
+            var inside = false
+            var j = poly.lastIndex
+            for (i in poly.indices) {
+                val (xi, yi) = poly[i]
+                val (xj, yj) = poly[j]
+                val intersect = ((yi > y) != (yj > y)) &&
+                    (x < (xj - xi) * (y - yi) / ((yj - yi).let { if (abs(it) < 1e-6f) 1e-6f else it }) + xi)
+                if (intersect) inside = !inside
+                j = i
+            }
+            if (inside) insideCount++
+        }
+        return if (evenOdd) (insideCount % 2) == 1 else insideCount > 0
+    }
+
+    /** Generates clipped hatch scanlines at a given angle across the guide's bounding box. */
+    private fun hatchLinesAtAngle(
+        polygons: List<List<Pair<Float, Float>>>,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        angleDeg: Float,
+        spacing: Float,
+        overshoot: Float,
+        jitter: Float,
+        rng: Random,
+        evenOdd: Boolean,
+        wavy: Boolean = false,
+    ): List<List<StrokePoint>> {
+        val rad = Math.toRadians(angleDeg.toDouble())
+        val cosA = cos(rad).toFloat()
+        val sinA = sin(rad).toFloat()
+        val nx = -sinA
+        val ny = cosA
+        val step = spacing.coerceAtLeast(2f)
+        val scanStep = 2.5f
+        val lines = mutableListOf<List<StrokePoint>>()
+
+        var offset = -radius
+        while (offset <= radius) {
+            val jOff = if (jitter > 0f) (rng.nextFloat() - 0.5f) * step * jitter else 0f
+            val ox = cx + nx * (offset + jOff)
+            val oy = cy + ny * (offset + jOff)
+
+            var inSegment = false
+            var segStart = 0f
+            var t = -radius
+            while (t <= radius) {
+                val px = ox + cosA * t
+                val py = oy + sinA * t
+                val inside = containsPoint(polygons, px, py, evenOdd)
+                if (inside && !inSegment) {
+                    inSegment = true
+                    segStart = t - overshoot
+                } else if (!inside && inSegment) {
+                    inSegment = false
+                    lines += buildLinePoints(ox, oy, cosA, sinA, nx, ny, segStart, t + overshoot, wavy)
+                }
+                t += scanStep
+            }
+            if (inSegment) {
+                lines += buildLinePoints(ox, oy, cosA, sinA, nx, ny, segStart, radius + overshoot, wavy)
+            }
+            offset += step
+        }
+        return lines
+    }
+
+    private fun buildLinePoints(
+        ox: Float,
+        oy: Float,
+        cosA: Float,
+        sinA: Float,
+        nx: Float,
+        ny: Float,
+        t0: Float,
+        t1: Float,
+        wavy: Boolean,
+    ): List<StrokePoint> {
+        val len = abs(t1 - t0)
+        val count = ceil(len / 4f).toInt().coerceIn(2, 256)
+        return List(count + 1) { i ->
+            val f = i.toFloat() / count
+            val t = t0 + (t1 - t0) * f
+            val wave = if (wavy) sin(t * 0.12f) * 3.5f else 0f
+            StrokePoint(ox + cosA * t + nx * wave, oy + sinA * t + ny * wave, 1f)
+        }
+    }
+
+    /** Generates polylines for the guide's current BrushFillPattern. */
+    fun generateFillPolylines(guide: VectorGuideObject): List<List<StrokePoint>> {
+        val polygons = flattenPolygons(guide)
+        if (polygons.isEmpty()) return emptyList()
+        val bounds = guide.bounds()
+        if (bounds.width() < 1f || bounds.height() < 1f) return emptyList()
+        val cx = bounds.centerX()
+        val cy = bounds.centerY()
+        val radius = hypot(bounds.width(), bounds.height()) * 0.55f
+        val cfg = guide.fillConfig
+        val rng = Random(cfg.seed)
+
+        return when (cfg.pattern) {
+            BrushFillPattern.PARALLEL -> hatchLinesAtAngle(
+                polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd
+            )
+            BrushFillPattern.CROSSHATCH -> {
+                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
+                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+            }
+            BrushFillPattern.TRIPLE_HATCH -> {
+                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
+                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 60f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
+                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 120f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+            }
+            BrushFillPattern.WAVY_FLOW -> hatchLinesAtAngle(
+                polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd, wavy = true
+            )
+            BrushFillPattern.ZIGZAG -> {
+                val base = hatchLinesAtAngle(
+                    polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd
+                )
+                if (base.size < 2) base else listOf(buildList {
+                    base.forEachIndexed { idx, seg ->
+                        addAll(if (idx % 2 == 0) seg else seg.asReversed())
+                    }
+                })
+            }
+            BrushFillPattern.CONTOUR_INSET -> {
+                val rings = mutableListOf<List<StrokePoint>>()
+                val maxSteps = (min(bounds.width(), bounds.height()) / (2f * cfg.spacing.coerceAtLeast(2f))).toInt().coerceIn(1, 32)
+                for (s in 0 until maxSteps) {
+                    val scale = 1f - (s.toFloat() / maxSteps) * 0.9f
+                    for (poly in polygons) {
+                        if (poly.size < 2) continue
+                        rings += poly.map { (px, py) ->
+                            StrokePoint(cx + (px - cx) * scale, cy + (py - cy) * scale, 1f)
+                        }
+                    }
+                }
+                rings
+            }
+            BrushFillPattern.SPIRAL -> {
+                val spiral = mutableListOf<StrokePoint>()
+                val stepAngle = 0.2f
+                val maxTheta = (radius / cfg.spacing.coerceAtLeast(2f)) * (2f * PI.toFloat())
+                var theta = 0f
+                val out = mutableListOf<List<StrokePoint>>()
+                while (theta <= maxTheta) {
+                    val r = (cfg.spacing / (2f * PI.toFloat())) * theta
+                    val px = cx + r * cos(theta)
+                    val py = cy + r * sin(theta)
+                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        spiral += StrokePoint(px, py, 1f)
+                    } else if (spiral.size >= 2) {
+                        out += spiral.toList()
+                        spiral.clear()
+                    } else {
+                        spiral.clear()
+                    }
+                    theta += stepAngle
+                }
+                if (spiral.size >= 2) out += spiral
+                out
+            }
+            BrushFillPattern.STIPPLING -> {
+                val dots = mutableListOf<List<StrokePoint>>()
+                val area = bounds.width() * bounds.height()
+                val count = (area / (cfg.spacing * cfg.spacing)).toInt().coerceIn(10, 1500)
+                repeat(count) {
+                    val px = bounds.left + rng.nextFloat() * bounds.width()
+                    val py = bounds.top + rng.nextFloat() * bounds.height()
+                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        dots += listOf(StrokePoint(px, py, 0.7f + rng.nextFloat() * 0.3f))
+                    }
+                }
+                dots
+            }
+            BrushFillPattern.SCRIBBLE -> {
+                val scribble = mutableListOf<StrokePoint>()
+                val count = ((bounds.width() * bounds.height()) / (cfg.spacing * cfg.spacing)).toInt().coerceIn(12, 600)
+                var px = cx
+                var py = cy
+                val out = mutableListOf<List<StrokePoint>>()
+                repeat(count) {
+                    val nx = bounds.left + rng.nextFloat() * bounds.width()
+                    val ny = bounds.top + rng.nextFloat() * bounds.height()
+                    if (containsPoint(polygons, nx, ny, guide.evenOdd)) {
+                        px = nx; py = ny
+                        scribble += StrokePoint(px, py, 0.6f + rng.nextFloat() * 0.4f)
+                    } else if (scribble.size >= 2) {
+                        out += scribble.toList()
+                        scribble.clear()
+                    }
+                }
+                if (scribble.size >= 2) out += scribble
+                out
+            }
+        }
+    }
+
+    /** Rasterizes a closed guide path into an 8-bit selection mask (0 or 255) for Lens Filters. */
+    fun rasterizeMask(guide: VectorGuideObject, width: Int, height: Int): ByteArray {
+        val polygons = flattenPolygons(guide, stepPx = 2f)
+        val mask = ByteArray(width * height)
+        if (polygons.isEmpty()) return mask
+        val bounds = guide.bounds()
+        val x0 = bounds.left.toInt().coerceIn(0, width - 1)
+        val y0 = bounds.top.toInt().coerceIn(0, height - 1)
+        val x1 = ceil(bounds.right).toInt().coerceIn(0, width - 1)
+        val y1 = ceil(bounds.bottom).toInt().coerceIn(0, height - 1)
+        for (y in y0..y1) {
+            val row = y * width
+            for (x in x0..x1) {
+                if (containsPoint(polygons, x + 0.5f, y + 0.5f, guide.evenOdd)) {
+                    mask[row + x] = 0xFF.toByte()
+                }
+            }
+        }
+        return mask
+    }
+
+    /** Applies the guide onto the engine's active raster layer as a single undoable step. */
+    fun applyToActiveLayer(engine: EsenhoEngine, guide: VectorGuideObject): Boolean {
+        engine.layers.firstOrNull { it.id == engine.activeLayerIndex } ?: return false
+        return when (guide.applyMode) {
+            VectorGuideApplyMode.STROKE -> {
+                val polylines = guide.sampleContours(2f).map { pts ->
+                    pts.map { StrokePoint(it.first, it.second, it.third) }
+                }
+                strokePolylines(engine, polylines)
+            }
+            VectorGuideApplyMode.BRUSH_FILL -> {
+                val polylines = generateFillPolylines(guide)
+                strokePolylines(engine, polylines)
+            }
+            VectorGuideApplyMode.LENS_FILTER -> {
+                applyLensFilter(engine, guide)
+            }
+        }
+    }
+
+    private fun strokePolylines(engine: EsenhoEngine, polylines: List<List<StrokePoint>>): Boolean {
+        if (polylines.isEmpty()) return false
+        engine.pushUndoSnapshot()
+        EsenhoNativeBridge.nativeBeginLayerUpdate()
+        val color = engine.currentColor
+        val eraser = if (engine.currentTool == ToolMode.ERASER) 1 else 0
+        try {
+            for (poly in polylines) {
+                if (poly.isEmpty()) continue
+                val first = poly.first()
+                EsenhoNativeBridge.nativeStrokeExt(
+                    0, first.x, first.y, first.x, first.y, color, eraser,
+                    (first.pressure * 1000).roundToInt().coerceIn(1, 1000), 0, 0
+                )
+                var prev = first
+                for (i in 1 until poly.size) {
+                    val cur = poly[i]
+                    EsenhoNativeBridge.nativeStrokeExt(
+                        1, prev.x, prev.y, cur.x, cur.y, color, eraser,
+                        (cur.pressure * 1000).roundToInt().coerceIn(1, 1000), 0, 0
+                    )
+                    prev = cur
+                }
+                val last = poly.last()
+                EsenhoNativeBridge.nativeStrokeExt(
+                    2, last.x, last.y, last.x, last.y, color, eraser,
+                    (last.pressure * 1000).roundToInt().coerceIn(1, 1000), 0, 0
+                )
+            }
+        } finally {
+            EsenhoNativeBridge.nativeEndLayerUpdate()
+        }
+        engine.captureCurrentFrame()
+        engine.updateSelectionInfo()
+        engine.getRenderBitmap()
+        return true
+    }
+
+    private fun applyLensFilter(engine: EsenhoEngine, guide: VectorGuideObject): Boolean {
+        if (!guide.closed || guide.nodes.size < 3) return false
+        val mask = rasterizeMask(guide, engine.width, engine.height)
+        val filter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
+            ?: engine.filterCatalog.firstOrNull()
+            ?: return false
+
+        // Preserve any user selection so the lens mask is temporary.
+        val hadSelection = engine.selectionActive
+        val prevWords = IntArray(6)
+        var prevMask: ByteArray? = null
+        if (hadSelection && EsenhoNativeBridge.nativeSelectGetInfo(prevWords)) {
+            val mw = prevWords[3]
+            val mh = prevWords[4]
+            if (mw > 0 && mh > 0) {
+                prevMask = ByteArray(mw * mh)
+                if (!EsenhoNativeBridge.nativeSelectGetMask(prevMask)) prevMask = null
+            }
+        }
+
+        val opMode = if (hadSelection) SelectionOp.INTERSECT.id else SelectionOp.REPLACE.id
+        EsenhoNativeBridge.nativeSelectApplyMask(mask, 0, 0, engine.width, engine.height, opMode)
+        val applied = engine.applyFilter(filter, guide.lensConfig.param1, guide.lensConfig.param2)
+
+        EsenhoNativeBridge.nativeSelectClear()
+        if (hadSelection && prevMask != null) {
+            EsenhoNativeBridge.nativeSelectApplyMask(
+                prevMask, prevWords[1], prevWords[2], prevWords[3], prevWords[4], SelectionOp.REPLACE.id
+            )
+        }
+        engine.updateSelectionInfo()
+        engine.getRenderBitmap()
+        return applied
+    }
+}

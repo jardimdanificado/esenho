@@ -363,8 +363,118 @@ fun LayerDrawer(
                             }
                         }
                     }
+                    }
                 }
-            }
+                item(key = "vector-guides-header") {
+                    var addGuideMenu by remember { mutableStateOf(false) }
+                    val guideRevision = engine.vectorGuidesRevision
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Guias Vetoriais (${engine.vectorGuides.size})",
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Box {
+                            IconButton(onClick = { addGuideMenu = true }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Add, "Nova guia vetorial", Modifier.size(18.dp))
+                            }
+                            DropdownMenu(expanded = addGuideMenu, onDismissRequest = { addGuideMenu = false }) {
+                                val cx = engine.width / 2f
+                                val cy = engine.height / 2f
+                                val sz = minOf(engine.width, engine.height) * 0.35f
+                                DropdownMenuItem(
+                                    text = { Text("Retângulo") },
+                                    onClick = {
+                                        addGuideMenu = false
+                                        engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.rectangle(cx, cy, sz, sz * 0.7f))
+                                        refresh()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Elipse") },
+                                    onClick = {
+                                        addGuideMenu = false
+                                        engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.ellipse(cx, cy, sz * 0.5f, sz * 0.38f))
+                                        refresh()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Polígono (Hexágono)") },
+                                    onClick = {
+                                        addGuideMenu = false
+                                        engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.polygon(cx, cy, sz * 0.48f, 6))
+                                        refresh()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Estrela") },
+                                    onClick = {
+                                        addGuideMenu = false
+                                        engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.star(cx, cy, sz * 0.5f, sz * 0.22f, 5))
+                                        refresh()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    // Force read of guideRevision to keep list reactive
+                    @Suppress("UNUSED_EXPRESSION")
+                    guideRevision
+                }
+                items(engine.vectorGuides.toList(), key = { "vg:${it.id}" }) { guide ->
+                    val isSel = guide.id == engine.selectedVectorGuideId
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                            .clickable {
+                                engine.selectVectorGuide(guide.id)
+                                refresh()
+                            }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { engine.toggleVectorGuideVisible(guide.id); refresh() },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                if (guide.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                "Visibilidade ${guide.name}",
+                                Modifier.size(16.dp),
+                            )
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                            Text(guide.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            Text(guide.applyMode.label, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(
+                            onClick = { engine.duplicateVectorGuide(guide.id); refresh() },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Default.ContentCopy, "Duplicar ${guide.name}", Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { engine.removeVectorGuide(guide.id); refresh() },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Default.Delete, "Remover ${guide.name}", Modifier.size(15.dp))
+                        }
+                    }
+                }
+                val selectedGuide = engine.selectedVectorGuide()
+                if (selectedGuide != null) {
+                    item(key = "vector-guide-inspector:${selectedGuide.id}:${engine.vectorGuidesRevision}") {
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        VectorGuideInspector(engine, selectedGuide, ::refresh)
+                    }
+                }
             }
             if (activeLayer != null) {
                 var localOpacity by

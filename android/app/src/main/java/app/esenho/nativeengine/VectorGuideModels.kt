@@ -1,0 +1,426 @@
+package app.esenho.nativeengine
+
+import android.graphics.Path
+import android.graphics.RectF
+import java.util.UUID
+import kotlin.math.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class VectorGuideNodeType(val label: String) {
+    CORNER("Angular"),
+    SMOOTH("Suave"),
+    SYMMETRIC("Simétrico"),
+}
+
+enum class VectorGuideTool(val label: String) {
+    NONE("Desativado"),
+    TRANSFORM("Mover/Escalar"),
+    PEN("Caneta Bézier"),
+    NODES("Editar Nós"),
+    DRAW("Traço Vetorial"),
+    LINE("Linha"),
+    RECT("Retângulo"),
+    ELLIPSE("Elipse"),
+    POLYGON("Polígono"),
+    STAR("Estrela"),
+}
+
+/**
+ * Vector Guide data model: lives in the project's object/layer list and renders
+ * as an editable overlay until applied (or previewed) onto the active raster layer.
+ */
+data class VectorGuideNode(
+    var x: Float,
+    var y: Float,
+    var pressure: Float = 1f,
+    var inX: Float = x,
+    var inY: Float = y,
+    var outX: Float = x,
+    var outY: Float = y,
+    var type: VectorGuideNodeType = VectorGuideNodeType.CORNER,
+) {
+    fun move(dx: Float, dy: Float) {
+        x += dx; y += dy
+        inX += dx; inY += dy
+        outX += dx; outY += dy
+    }
+
+    fun balanceHandles(moved: Int = 0) {
+        if (type == VectorGuideNodeType.CORNER) return
+        val li = hypot(inX - x, inY - y)
+        val lo = hypot(outX - x, outY - y)
+        if (li < 0.0001f && lo < 0.0001f) return
+        val fromIn = moved == 1 || (moved == 0 && li > lo)
+        val useIn = (fromIn && li >= 0.0001f) || (!fromIn && lo < 0.0001f)
+        val ux: Float
+        val uy: Float
+        if (useIn) {
+            ux = -(inX - x) / li
+            uy = -(inY - y) / li
+        } else {
+            ux = (outX - x) / lo
+            uy = (outY - y) / lo
+        }
+        if (type == VectorGuideNodeType.SYMMETRIC) {
+            val length = when (moved) {
+                1 -> li
+                2 -> lo
+                else -> max(li, lo)
+            }
+            outX = x + ux * length; outY = y + uy * length
+            inX = x - ux * length; inY = y - uy * length
+        } else {
+            outX = x + ux * lo; outY = y + uy * lo
+            inX = x - ux * li; inY = y - uy * li
+        }
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("x", x.toDouble())
+        .put("y", y.toDouble())
+        .put("pressure", pressure.toDouble())
+        .put("inX", inX.toDouble())
+        .put("inY", inY.toDouble())
+        .put("outX", outX.toDouble())
+        .put("outY", outY.toDouble())
+        .put("type", type.name)
+
+    companion object {
+        fun fromJson(json: JSONObject): VectorGuideNode {
+            val x = json.getDouble("x").toFloat()
+            val y = json.getDouble("y").toFloat()
+            val t = runCatching { VectorGuideNodeType.valueOf(json.optString("type", "CORNER")) }
+                .getOrDefault(VectorGuideNodeType.CORNER)
+            return VectorGuideNode(
+                x = x,
+                y = y,
+                pressure = json.optDouble("pressure", 1.0).toFloat(),
+                inX = json.optDouble("inX", x.toDouble()).toFloat(),
+                inY = json.optDouble("inY", y.toDouble()).toFloat(),
+                outX = json.optDouble("outX", x.toDouble()).toFloat(),
+                outY = json.optDouble("outY", y.toDouble()).toFloat(),
+                type = t,
+            )
+        }
+    }
+}
+
+data class VectorGuideContour(
+    val nodes: MutableList<VectorGuideNode>,
+    var closed: Boolean = false,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("closed", closed)
+        .put("nodes", JSONArray().also { arr -> nodes.forEach { arr.put(it.toJson()) } })
+
+    companion object {
+        fun fromJson(json: JSONObject): VectorGuideContour {
+            val arr = json.optJSONArray("nodes") ?: JSONArray()
+            val nodes = MutableList(arr.length()) { i -> VectorGuideNode.fromJson(arr.getJSONObject(i)) }
+            return VectorGuideContour(nodes, json.optBoolean("closed", false))
+        }
+    }
+}
+
+enum class VectorGuideApplyMode(val label: String) {
+    STROKE("Traço (Pincel)"),
+    BRUSH_FILL("Preenchimento (Fill/Hatch)"),
+    LENS_FILTER("Lente (Filtro)"),
+}
+
+enum class BrushFillPattern(val label: String) {
+    PARALLEL("Linhas Paralelas"),
+    CROSSHATCH("Hachura Cruzada"),
+    TRIPLE_HATCH("Hachura Tripla"),
+    CONTOUR_INSET("Contorno Interno"),
+    STIPPLING("Pontilhismo"),
+    SCRIBBLE("Rabisco"),
+    ZIGZAG("Zigue-zague"),
+    WAVY_FLOW("Ondulado"),
+    SPIRAL("Espiral"),
+}
+
+data class VectorGuideFillConfig(
+    val pattern: BrushFillPattern = BrushFillPattern.PARALLEL,
+    val spacing: Float = 12f,
+    val angleDeg: Float = 45f,
+    val overshoot: Float = 0f,
+    val jitter: Float = 0f,
+    val seed: Int = 1337,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("pattern", pattern.name)
+        .put("spacing", spacing.toDouble())
+        .put("angleDeg", angleDeg.toDouble())
+        .put("overshoot", overshoot.toDouble())
+        .put("jitter", jitter.toDouble())
+        .put("seed", seed)
+
+    companion object {
+        fun fromJson(json: JSONObject?): VectorGuideFillConfig {
+            if (json == null) return VectorGuideFillConfig()
+            val pat = runCatching { BrushFillPattern.valueOf(json.optString("pattern", "PARALLEL")) }
+                .getOrDefault(BrushFillPattern.PARALLEL)
+            return VectorGuideFillConfig(
+                pattern = pat,
+                spacing = json.optDouble("spacing", 12.0).toFloat().coerceIn(2f, 200f),
+                angleDeg = json.optDouble("angleDeg", 45.0).toFloat(),
+                overshoot = json.optDouble("overshoot", 0.0).toFloat().coerceIn(-20f, 100f),
+                jitter = json.optDouble("jitter", 0.0).toFloat().coerceIn(0f, 1f),
+                seed = json.optInt("seed", 1337),
+            )
+        }
+    }
+}
+
+data class VectorGuideLensConfig(
+    val filterId: String = "gaussian_blur",
+    val param1: Int = 40,
+    val param2: Int = 0,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("filterId", filterId)
+        .put("param1", param1)
+        .put("param2", param2)
+
+    companion object {
+        fun fromJson(json: JSONObject?): VectorGuideLensConfig {
+            if (json == null) return VectorGuideLensConfig()
+            return VectorGuideLensConfig(
+                filterId = json.optString("filterId", "gaussian_blur"),
+                param1 = json.optInt("param1", 40),
+                param2 = json.optInt("param2", 0),
+            )
+        }
+    }
+}
+
+enum class VectorGuideBooleanOp(val label: String, val pathOp: Path.Op) {
+    UNION("Unir", Path.Op.UNION),
+    SUBTRACT("Subtrair", Path.Op.DIFFERENCE),
+    INTERSECT("Interseção", Path.Op.INTERSECT),
+    EXCLUDE("Excluir", Path.Op.XOR),
+}
+
+data class VectorGuideObject(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String = "Guia",
+    var visible: Boolean = true,
+    var locked: Boolean = false,
+    var closed: Boolean = true,
+    var evenOdd: Boolean = false,
+    val nodes: MutableList<VectorGuideNode> = mutableListOf(),
+    val subPaths: MutableList<VectorGuideContour> = mutableListOf(),
+    var applyMode: VectorGuideApplyMode = VectorGuideApplyMode.STROKE,
+    var fillConfig: VectorGuideFillConfig = VectorGuideFillConfig(),
+    var lensConfig: VectorGuideLensConfig = VectorGuideLensConfig(),
+    var previewEnabled: Boolean = false,
+) {
+    fun contours(): List<VectorGuideContour> =
+        listOf(VectorGuideContour(nodes, closed)) + subPaths
+
+    fun allNodes(): List<VectorGuideNode> = contours().flatMap { it.nodes }
+
+    fun toPath(): Path {
+        val path = Path()
+        path.fillType = if (evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+        for (contour in contours()) {
+            val pts = contour.nodes
+            if (pts.isEmpty()) continue
+            path.moveTo(pts[0].x, pts[0].y)
+            for (i in 1 until pts.size) {
+                val a = pts[i - 1]
+                val b = pts[i]
+                if (a.outX == a.x && a.outY == a.y && b.inX == b.x && b.inY == b.y) {
+                    path.lineTo(b.x, b.y)
+                } else {
+                    path.cubicTo(a.outX, a.outY, b.inX, b.inY, b.x, b.y)
+                }
+            }
+            if (contour.closed && pts.size >= 2) {
+                val a = pts.last()
+                val b = pts.first()
+                if (a.outX != a.x || a.outY != a.y || b.inX != b.x || b.inY != b.y) {
+                    path.cubicTo(a.outX, a.outY, b.inX, b.inY, b.x, b.y)
+                }
+                path.close()
+            }
+        }
+        return path
+    }
+
+    fun bounds(): RectF {
+        val rect = RectF()
+        toPath().computeBounds(rect, true)
+        return rect
+    }
+
+    /** Samples each contour into dense points (with interpolated pressure) for brush stroking. */
+    fun sampleContours(stepPx: Float = 2f): List<List<Triple<Float, Float, Float>>> {
+        val step = stepPx.coerceAtLeast(0.5f)
+        val result = mutableListOf<List<Triple<Float, Float, Float>>>()
+        for (contour in contours()) {
+            val pts = contour.nodes
+            if (pts.isEmpty()) continue
+            val out = mutableListOf<Triple<Float, Float, Float>>()
+            val segCount = if (contour.closed && pts.size >= 2) pts.size else pts.size - 1
+            if (segCount <= 0) {
+                out.add(Triple(pts[0].x, pts[0].y, pts[0].pressure))
+                result.add(out)
+                continue
+            }
+            for (i in 0 until segCount) {
+                val a = pts[i]
+                val b = pts[(i + 1) % pts.size]
+                val approxLen = hypot(b.x - a.x, b.y - a.y) +
+                    hypot(a.outX - a.x, a.outY - a.y) +
+                    hypot(b.inX - b.x, b.inY - b.y)
+                val steps = ceil(approxLen / step).toInt().coerceIn(1, 512)
+                for (s in 0 until steps) {
+                    val t = s.toFloat() / steps
+                    val u = 1f - t
+                    val px = u * u * u * a.x + 3f * u * u * t * a.outX + 3f * u * t * t * b.inX + t * t * t * b.x
+                    val py = u * u * u * a.y + 3f * u * u * t * a.outY + 3f * u * t * t * b.inY + t * t * t * b.y
+                    val pr = a.pressure + (b.pressure - a.pressure) * t
+                    out.add(Triple(px, py, pr))
+                }
+            }
+            val endNode = if (contour.closed) pts.first() else pts.last()
+            out.add(Triple(endNode.x, endNode.y, endNode.pressure))
+            result.add(out)
+        }
+        return result
+    }
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("visible", visible)
+        .put("locked", locked)
+        .put("closed", closed)
+        .put("evenOdd", evenOdd)
+        .put("nodes", JSONArray().also { arr -> nodes.forEach { arr.put(it.toJson()) } })
+        .put("subPaths", JSONArray().also { arr -> subPaths.forEach { arr.put(it.toJson()) } })
+        .put("applyMode", applyMode.name)
+        .put("fillConfig", fillConfig.toJson())
+        .put("lensConfig", lensConfig.toJson())
+        .put("previewEnabled", previewEnabled)
+
+    companion object {
+        fun fromJson(json: JSONObject): VectorGuideObject {
+            val nodesArr = json.optJSONArray("nodes") ?: JSONArray()
+            val nodes = MutableList(nodesArr.length()) { i -> VectorGuideNode.fromJson(nodesArr.getJSONObject(i)) }
+            val subArr = json.optJSONArray("subPaths") ?: JSONArray()
+            val subPaths = MutableList(subArr.length()) { i -> VectorGuideContour.fromJson(subArr.getJSONObject(i)) }
+            val mode = runCatching { VectorGuideApplyMode.valueOf(json.optString("applyMode", "STROKE")) }
+                .getOrDefault(VectorGuideApplyMode.STROKE)
+            return VectorGuideObject(
+                id = json.optString("id", UUID.randomUUID().toString()),
+                name = json.optString("name", "Guia"),
+                visible = json.optBoolean("visible", true),
+                locked = json.optBoolean("locked", false),
+                closed = json.optBoolean("closed", true),
+                evenOdd = json.optBoolean("evenOdd", false),
+                nodes = nodes,
+                subPaths = subPaths,
+                applyMode = mode,
+                fillConfig = VectorGuideFillConfig.fromJson(json.optJSONObject("fillConfig")),
+                lensConfig = VectorGuideLensConfig.fromJson(json.optJSONObject("lensConfig")),
+                previewEnabled = json.optBoolean("previewEnabled", false),
+            )
+        }
+
+        fun rectangle(cx: Float, cy: Float, w: Float, h: Float, name: String = "Retângulo"): VectorGuideObject {
+            val hw = w / 2f
+            val hh = h / 2f
+            return VectorGuideObject(
+                name = name,
+                closed = true,
+                nodes = mutableListOf(
+                    VectorGuideNode(cx - hw, cy - hh),
+                    VectorGuideNode(cx + hw, cy - hh),
+                    VectorGuideNode(cx + hw, cy + hh),
+                    VectorGuideNode(cx - hw, cy + hh),
+                ),
+            )
+        }
+
+        fun ellipse(cx: Float, cy: Float, rx: Float, ry: Float, name: String = "Elipse"): VectorGuideObject {
+            val k = 0.55228475f
+            val kx = rx * k
+            val ky = ry * k
+            return VectorGuideObject(
+                name = name,
+                closed = true,
+                nodes = mutableListOf(
+                    VectorGuideNode(cx, cy - ry, 1f, cx - kx, cy - ry, cx + kx, cy - ry),
+                    VectorGuideNode(cx + rx, cy, 1f, cx + rx, cy - ky, cx + rx, cy + ky),
+                    VectorGuideNode(cx, cy + ry, 1f, cx + kx, cy + ry, cx - kx, cy + ry),
+                    VectorGuideNode(cx - rx, cy, 1f, cx - rx, cy + ky, cx - rx, cy - ky),
+                ),
+            )
+        }
+
+        fun polygon(cx: Float, cy: Float, radius: Float, sides: Int = 6, name: String = "Polígono"): VectorGuideObject {
+            val count = sides.coerceIn(3, 32)
+            val nodes = MutableList(count) { i ->
+                val a = (-PI / 2 + 2 * PI * i / count).toFloat()
+                VectorGuideNode(cx + radius * cos(a), cy + radius * sin(a))
+            }
+            return VectorGuideObject(name = name, closed = true, nodes = nodes)
+        }
+
+        fun star(cx: Float, cy: Float, outerR: Float, innerR: Float, points: Int = 5, name: String = "Estrela"): VectorGuideObject {
+            val count = points.coerceIn(3, 24) * 2
+            val nodes = MutableList(count) { i ->
+                val a = (-PI / 2 + PI * i / (count / 2)).toFloat()
+                val r = if (i % 2 == 0) outerR else innerR
+                VectorGuideNode(cx + r * cos(a), cy + r * sin(a))
+            }
+            return VectorGuideObject(name = name, closed = true, nodes = nodes)
+        }
+
+        fun combineBoolean(guides: List<VectorGuideObject>, op: VectorGuideBooleanOp): VectorGuideObject? {
+            if (guides.size < 2 || guides.any { !it.closed || it.nodes.size < 3 }) return null
+            val path = guides.first().toPath()
+            for (other in guides.drop(1)) {
+                if (!path.op(other.toPath(), op.pathOp)) return null
+            }
+            if (path.isEmpty) return null
+            val approx = path.approximate(0.25f)
+            val contours = mutableListOf<VectorGuideContour>()
+            var current = mutableListOf<VectorGuideNode>()
+            fun finish() {
+                if (current.size > 1 && hypot(current.first().x - current.last().x, current.first().y - current.last().y) < 0.05f) {
+                    current.removeAt(current.lastIndex)
+                }
+                if (current.size >= 3) contours.add(VectorGuideContour(current, true))
+                current = mutableListOf()
+            }
+            var lastFrac = -1f
+            for (i in approx.indices step 3) {
+                val frac = approx[i]
+                val x = approx[i + 1]
+                val y = approx[i + 2]
+                if (!x.isFinite() || !y.isFinite()) continue
+                val prev = current.lastOrNull()
+                if (frac == lastFrac && prev != null && (prev.x != x || prev.y != y)) finish()
+                if (current.lastOrNull()?.let { it.x == x && it.y == y } != true) {
+                    current.add(VectorGuideNode(x, y))
+                }
+                if (current.size >= 4 && current.first().x == x && current.first().y == y) finish()
+                lastFrac = frac
+            }
+            finish()
+            if (contours.isEmpty()) return null
+            return VectorGuideObject(
+                name = op.label,
+                closed = true,
+                evenOdd = path.fillType == Path.FillType.EVEN_ODD,
+                nodes = contours.first().nodes,
+                subPaths = contours.drop(1).toMutableList(),
+            )
+        }
+    }
+}

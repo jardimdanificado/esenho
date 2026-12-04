@@ -140,6 +140,53 @@ fun LayersCompactBar(
                     }
                     }
                 }
+                engine.vectorGuides.toList().forEach { guide ->
+                    key("vg:${guide.id}") {
+                        val isSel = guide.id == engine.selectedVectorGuideId
+                        Surface(
+                            shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                            color =
+                                if (isSel) MaterialTheme.colorScheme.tertiaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isSel) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                            modifier =
+                                Modifier.height(WorkspaceStyle.ItemHeight)
+                                    .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+                                    .clickable {
+                                        engine.selectVectorGuide(if (isSel) null else guide.id)
+                                        refresh()
+                                    },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    if (guide.visible) Icons.Default.Visibility
+                                    else Icons.Default.VisibilityOff,
+                                    if (guide.visible) "Ocultar guia" else "Mostrar guia",
+                                    Modifier.size(14.dp).clickable {
+                                        engine.toggleVectorGuideVisible(guide.id)
+                                        refresh()
+                                    },
+                                )
+                                Text(
+                                    "◇ ${guide.name}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    color =
+                                        if (isSel) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
@@ -150,6 +197,60 @@ fun LayersCompactBar(
                         text = { Text("Adicionar camada") },
                         onClick = { engine.addLayer(); menu = false; refresh() },
                     )
+                    DropdownMenuItem(
+                        text = { Text("Caneta Bézier (Guia)") },
+                        onClick = {
+                            engine.vectorGuideController.tool = app.esenho.nativeengine.VectorGuideTool.PEN
+                            menu = false; refresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Traço Vetorial Livre (Guia)") },
+                        onClick = {
+                            engine.vectorGuideController.tool = app.esenho.nativeengine.VectorGuideTool.DRAW
+                            menu = false; refresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Vetorizar Camada (Trace)") },
+                        onClick = {
+                            engine.traceActiveLayerToVectorGuides()
+                            engine.vectorGuideController.tool = app.esenho.nativeengine.VectorGuideTool.NODES
+                            menu = false; refresh()
+                        },
+                    )
+                    val cx = engine.width / 2f
+                    val cy = engine.height / 2f
+                    val sz = minOf(engine.width, engine.height) * 0.35f
+                    DropdownMenuItem(
+                        text = { Text("+ Guia: Retângulo") },
+                        onClick = {
+                            engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.rectangle(cx, cy, sz, sz * 0.7f))
+                            menu = false; refresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("+ Guia: Elipse") },
+                        onClick = {
+                            engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.ellipse(cx, cy, sz * 0.5f, sz * 0.38f))
+                            menu = false; refresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("+ Guia: Polígono") },
+                        onClick = {
+                            engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.polygon(cx, cy, sz * 0.48f, 6))
+                            menu = false; refresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("+ Guia: Estrela") },
+                        onClick = {
+                            engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.star(cx, cy, sz * 0.5f, sz * 0.22f, 5))
+                            menu = false; refresh()
+                        },
+                    )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Duplicar camada") },
                         enabled = layers.isNotEmpty(),
