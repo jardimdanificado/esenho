@@ -10,7 +10,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.PushPin
@@ -242,6 +244,7 @@ fun QuickParameterSliders(
     onQuickTabChange: (Int) -> Unit = {},
     favoriteBrushIds: Set<String> = emptySet(),
     onToggleFavorite: (String) -> Unit = {},
+    focusCurveParamId: Int? = null,
 ) {
     val visibleSettings = relevantQuickSliders(engine, settings)
     val listState = rememberLazyListState()
@@ -254,7 +257,7 @@ fun QuickParameterSliders(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
-        WorkspaceSectionTabs(listOf("Pincéis", "Rápidos", "Completo", "Scripts"), quickTab, onQuickTabChange)
+        WorkspaceSectionTabs(listOf("Pincéis", "Rápidos", "Completo", "Curvas", "Scripts"), quickTab, onQuickTabChange)
         if (quickTab == 0) {
             CompactBrushPicker(
                 engine = engine,
@@ -273,6 +276,15 @@ fun QuickParameterSliders(
                 showHeader = false,
             )
         } else if (quickTab == 3) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
+            ) {
+                BrushCurvesPanel(engine, { onParameterChanged(-1, false) }, focusCurveParamId)
+            }
+        } else if (quickTab == 4) {
             TextButton(onClick = onOpenScripts) { Text("Abrir editor de scripts") }
             if (quickScripts.isEmpty()) Text("Salve presets no dock de scripts para executá-los aqui.", style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {

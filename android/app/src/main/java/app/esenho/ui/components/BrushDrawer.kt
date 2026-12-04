@@ -1212,17 +1212,16 @@ fun BrushPropertiesPanel(
     // common values, specific parameters and curves; the classic preset opens everything.
     val sections =
         when {
-            brush != null -> listOf(BrushSection.BASIC, BrushSection.CURVES)
+            brush != null -> listOf(BrushSection.BASIC)
             preset != null ->
                 listOf(
                     BrushSection.BASIC,
-                    BrushSection.CURVES,
                     BrushSection.SHAPE,
                     BrushSection.DYNAMICS,
                     BrushSection.TEXTURE,
                     BrushSection.PAINT,
                 )
-            else -> listOf(BrushSection.BASIC, BrushSection.CURVES)
+            else -> listOf(BrushSection.BASIC)
         }
     val sectionTabs =
         when (section) {

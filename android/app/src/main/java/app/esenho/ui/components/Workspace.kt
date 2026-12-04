@@ -267,6 +267,7 @@ fun WorkspaceProperties(
     onQuickSlidersTabChange: (Int) -> Unit = {},
     favoriteBrushIds: Set<String> = emptySet(),
     onToggleFavorite: (String) -> Unit = {},
+    quickSlidersCurveParamId: Int? = null,
     toolsVisible: Boolean = true,
     onToggleTools: () -> Unit = {},
     animationBarVisible: Boolean = false,
@@ -325,6 +326,7 @@ fun WorkspaceProperties(
                                     onQuickSlidersTabChange,
                                     favoriteBrushIds,
                                     onToggleFavorite,
+                                    quickSlidersCurveParamId,
                                 )
                             }
                         }

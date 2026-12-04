@@ -19,6 +19,7 @@ internal data class BrushTrackingContext(
     val engine: EsenhoEngine,
     val settings: List<SideSliderSetting>,
     val onBrushUpdated: () -> Unit = {},
+    val onOpenCurve: ((Int) -> Unit)? = null,
     val onChanged: (List<SideSliderSetting>) -> Unit,
 )
 internal val LocalBrushTracking = staticCompositionLocalOf<BrushTrackingContext?> { null }
