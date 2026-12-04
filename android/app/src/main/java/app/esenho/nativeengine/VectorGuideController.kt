@@ -114,27 +114,85 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     fun insertMidpointNode(): Boolean {
         val g = activeGuide() ?: return false
         if (g.nodes.size < 2) return false
-        val idx = if (selectedNodeIndex in g.nodes.indices) selectedNodeIndex else 0
-        val nextIdx = (idx + 1) % g.nodes.size
+        val n = g.nodes.size
+        var idx = -1
+        if (selectedNodeIndices.size >= 2) {
+            for (s in selectedNodeIndices) {
+                if (s !in g.nodes.indices) continue
+                val next = (s + 1) % n
+                if ((g.closed || next > s) && next in selectedNodeIndices) {
+                    idx = s
+                    break
+                }
+            }
+        }
+        if (idx < 0) {
+            idx = if (selectedNodeIndex in g.nodes.indices) selectedNodeIndex else 0
+        }
+        val nextIdx = (idx + 1) % n
+        if (!g.closed && nextIdx == 0) return false
+        return splitSegmentAt(g, idx, 0.5f)
+    }
+
+    /** Splits cubic Bézier segment [idx -> (idx+1)%n] at parameter t in (0..1) using De Casteljau. */
+    private fun splitSegmentAt(g: VectorGuideObject, idx: Int, t: Float): Boolean {
+        val n = g.nodes.size
+        if (idx !in 0 until n) return false
+        val nextIdx = (idx + 1) % n
         if (!g.closed && nextIdx == 0) return false
         val before = engine.beginVectorGuideUndoSnapshot()
         val a = g.nodes[idx]
         val b = g.nodes[nextIdx]
-        val mx = 0.125f * a.x + 0.375f * a.outX + 0.375f * b.inX + 0.125f * b.x
-        val my = 0.125f * a.y + 0.375f * a.outY + 0.375f * b.inY + 0.125f * b.y
+        val u = 1f - t
+        val p01x = u * a.x + t * a.outX; val p01y = u * a.y + t * a.outY
+        val p12x = u * a.outX + t * b.inX; val p12y = u * a.outY + t * b.inY
+        val p23x = u * b.inX + t * b.x; val p23y = u * b.inY + t * b.y
+        val p012x = u * p01x + t * p12x; val p012y = u * p01y + t * p12y
+        val p123x = u * p12x + t * p23x; val p123y = u * p12y + t * p23y
+        val mx = u * p012x + t * p123x
+        val my = u * p012y + t * p123y
+
+        a.outX = p01x; a.outY = p01y
+        b.inX = p23x; b.inY = p23y
         val inserted = VectorGuideNode(
-            x = mx, y = my,
-            pressure = (a.pressure + b.pressure) * 0.5f,
-            inX = mx - (b.x - a.x) * 0.15f, inY = my - (b.y - a.y) * 0.15f,
-            outX = mx + (b.x - a.x) * 0.15f, outY = my + (b.y - a.y) * 0.15f,
+            x = mx,
+            y = my,
+            pressure = u * a.pressure + t * b.pressure,
+            inX = p012x,
+            inY = p012y,
+            outX = p123x,
+            outY = p123y,
             type = VectorGuideNodeType.SMOOTH,
         )
-        g.nodes.add(idx + 1, inserted)
-        selectedNodeIndex = idx + 1
+        val insertPos = idx + 1
+        g.nodes.add(insertPos, inserted)
+        selectedNodeIndices.clear()
+        selectedNodeIndices.add(insertPos)
+        selectedNodeIndex = insertPos
         g.invalidateGeometry()
         engine.recordVectorGuideEdit(before)
         engine.notifyVectorGuidesChanged()
         return true
+    }
+
+    /** Returns selected nodes if any are selected, otherwise all nodes of [g]. */
+    fun transformTargetNodes(g: VectorGuideObject): List<VectorGuideNode> {
+        val all = g.allNodes()
+        if (selectedNodeIndices.isNotEmpty()) {
+            val sel = selectedNodeIndices.mapNotNull { all.getOrNull(it) }
+            if (sel.isNotEmpty()) return sel
+        }
+        return all
+    }
+
+    fun transformTargetBounds(g: VectorGuideObject): RectF {
+        val targets = transformTargetNodes(g)
+        if (targets.size == g.allNodes().size) return g.bounds()
+        val minX = targets.minOf { it.x }
+        val maxX = targets.maxOf { it.x }
+        val minY = targets.minOf { it.y }
+        val maxY = targets.maxOf { it.y }
+        return RectF(minX, minY, maxX, maxY)
     }
 
     fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float) {
@@ -238,11 +296,44 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 engine.notifyVectorGuidesChanged()
             }
 
+            VectorGuideTool.ADD_NODE -> {
+                val maxDist = hitR * 1.6f
+                val candidates = listOfNotNull(activeGuide()?.takeIf { it.visible && !it.locked }) +
+                    engine.vectorGuides.asReversed().filter { it.visible && !it.locked && it.id != activeGuide()?.id }
+                var bestGuide: VectorGuideObject? = null
+                var bestSeg = -1
+                var bestT = 0.5f
+                var bestD = maxDist
+                for (g in candidates) {
+                    val segCount = if (g.closed && g.nodes.size >= 2) g.nodes.size else g.nodes.size - 1
+                    for (i in 0 until segCount) {
+                        val a = g.nodes[i]
+                        val b = g.nodes[(i + 1) % g.nodes.size]
+                        for (s in 1..19) {
+                            val t = s / 20f
+                            val u = 1f - t
+                            val px = u * u * u * a.x + 3f * u * u * t * a.outX + 3f * u * t * t * b.inX + t * t * t * b.x
+                            val py = u * u * u * a.y + 3f * u * u * t * a.outY + 3f * u * t * t * b.inY + t * t * t * b.y
+                            val d = hypot(px - x, py - y)
+                            if (d < bestD) {
+                                bestD = d; bestGuide = g; bestSeg = i; bestT = t
+                            }
+                        }
+                    }
+                    if (bestGuide != null) break
+                }
+                if (bestGuide != null && bestSeg >= 0) {
+                    engine.selectVectorGuide(bestGuide.id)
+                    splitSegmentAt(bestGuide, bestSeg, bestT)
+                }
+                isDragging = false
+            }
+
             VectorGuideTool.TRANSFORM -> {
                 transformHandle = -1
                 val cur = activeGuide()
                 if (cur != null && !cur.locked && cur.visible && cur.nodes.isNotEmpty()) {
-                    val b = cur.bounds()
+                    val b = transformTargetBounds(cur)
                     transformBounds = RectF(b)
                     val rotX = b.centerX()
                     val rotY = b.top - (28f / viewScale.coerceAtLeast(0.2f))
@@ -275,6 +366,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     val hit = hitTestGuide(x, y, hitR)
                     if (hit != null) {
                         engine.selectVectorGuide(hit.id)
+                        selectedNodeIndices.clear()
+                        selectedNodeIndex = -1
                         transformHandle = 0
                         gestureBefore = engine.beginVectorGuideUndoSnapshot()
                     }
@@ -348,15 +441,16 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             VectorGuideTool.TRANSFORM -> {
                 val g = activeGuide() ?: return
                 if (g.locked) return
+                val targets = transformTargetNodes(g)
                 when (transformHandle) {
-                    0 -> g.allNodes().forEach { it.move(dx, dy) }
+                    0 -> targets.forEach { it.move(dx, dy) }
                     5 -> {
                         val ang = atan2(y - transformPivotY, x - transformPivotX)
                         val delta = ang - transformStartAngle
                         transformStartAngle = ang
                         val c = cos(delta)
                         val s = sin(delta)
-                        g.allNodes().forEach { n ->
+                        targets.forEach { n ->
                             fun rot(px: Float, py: Float): Pair<Float, Float> {
                                 val vx = px - transformPivotX
                                 val vy = py - transformPivotY
@@ -375,7 +469,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         val ny = y - transformPivotY
                         val sx = if (abs(ox) > 4f) (nx / ox).coerceIn(0.2f, 5f) else 1f
                         val sy = if (abs(oy) > 4f) (ny / oy).coerceIn(0.2f, 5f) else 1f
-                        g.allNodes().forEach { n ->
+                        targets.forEach { n ->
                             n.x = transformPivotX + (n.x - transformPivotX) * sx
                             n.y = transformPivotY + (n.y - transformPivotY) * sy
                             n.inX = transformPivotX + (n.inX - transformPivotX) * sx
@@ -403,7 +497,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 draftGuide = buildShapeGuide(x, y)
             }
 
-            VectorGuideTool.NONE -> Unit
+            VectorGuideTool.NONE, VectorGuideTool.ADD_NODE -> Unit
         }
         lastX = x; lastY = y
     }

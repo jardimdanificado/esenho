@@ -1096,13 +1096,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onClose = { selectionBarVisible = false },
                         )
                     }
-                    if (animationBarVisible) {
-                        AnimationCompactBar(
-                            engine,
-                            engineRevision,
-                            onChanged = { refreshState(false) },
-                        )
-                    }
                     val selectedGuide = engine.selectedVectorGuide()
                     if (vectorGuideBarVisible) {
                         VectorGuideCompactBar(
@@ -1110,6 +1103,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             selectedGuide,
                             onChanged = { refreshState(false) },
                             onClose = { vectorGuideBarVisible = false },
+                        )
+                    }
+                    if (animationBarVisible) {
+                        AnimationCompactBar(
+                            engine,
+                            engineRevision,
+                            onChanged = { refreshState(false) },
                         )
                     }
                     if (layersBarVisible) {
@@ -1227,7 +1227,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 else WorkspacePanel.EFFECTS
                         },
                     )
-                    if (rasterToolsVisible) EditorToolStrip(engine, engineRevision, onTool = { chooseTool(it) }) { refreshState(false) }
+                    if (rasterToolsVisible) EditorToolStrip(
+                        engine,
+                        engineRevision,
+                        onTool = { chooseTool(it) },
+                        onGuideToolActivated = { vectorGuideBarVisible = true },
+                    ) { refreshState(false) }
                     if (swatchesBarVisible || brushesBarVisible) WorkspaceQuickShelf(
                             engine = engine,
                             favoriteBrushIds = favoriteBrushIds,

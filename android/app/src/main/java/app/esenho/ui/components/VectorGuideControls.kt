@@ -91,7 +91,6 @@ fun VectorGuideCompactBar(
     var nodeMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var showJsDialog by remember { mutableStateOf(false) }
-    var keepGuide by remember { mutableStateOf(true) }
 
     if (showJsDialog && guide != null) {
         VectorGuideJsPatternDialog(
@@ -323,14 +322,12 @@ fun VectorGuideCompactBar(
                             valueRange = 0f..100f,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Switch(checked = keepGuide, onCheckedChange = { keepGuide = it })
-                        Text("Manter guia após aplicar", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    } else {
+                        Text(
+                            "Traça o contorno da guia usando o pincel e cor atuais.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -351,8 +348,7 @@ fun VectorGuideCompactBar(
                 "Aplicar na camada ativa",
                 tint = MaterialTheme.colorScheme.primary,
             ) {
-                engine.applyVectorGuide(guide.id, keepGuide = keepGuide)
-                if (!keepGuide) ctrl.tool = VectorGuideTool.NONE
+                engine.applyVectorGuide(guide.id, keepGuide = true)
                 onChanged()
             }
         }
@@ -399,7 +395,6 @@ fun VectorGuideInspector(
     guide: VectorGuideObject,
     onChanged: () -> Unit,
 ) {
-    var keepGuide by remember { mutableStateOf(true) }
     var patternMenu by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
     var booleanMenu by remember { mutableStateOf(false) }
@@ -511,7 +506,7 @@ fun VectorGuideInspector(
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
-                onClick = { engine.applyVectorGuide(guide.id, keepGuide = keepGuide); onChanged() },
+                onClick = { engine.applyVectorGuide(guide.id, keepGuide = true); onChanged() },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             ) { Text("Aplicar na Camada", style = MaterialTheme.typography.labelSmall) }
             if (engine.vectorGuides.count { it.visible && it.closed } >= 2) {
@@ -534,10 +529,6 @@ fun VectorGuideInspector(
                         }
                     }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = keepGuide, onCheckedChange = { keepGuide = it })
-                Text("Manter", style = MaterialTheme.typography.labelSmall)
             }
         }
     }
