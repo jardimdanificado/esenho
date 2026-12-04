@@ -14,7 +14,7 @@
    so the engine logic compiles without modification.                  */
 const IS_BROWSER = typeof window !== 'undefined';
 
-let sdl, fs, path, readline, saveImage, loadImage, EsenhoStore, _svgEngine;
+let sdl, fs, path, readline, saveImage, loadImage, EsenhoStore, _svgEngine, _brushCurves;
 
 if (!IS_BROWSER) {
   try { sdl = require('@kmamal/sdl'); } catch (_) { sdl = null; }
@@ -28,9 +28,15 @@ if (!IS_BROWSER) {
   try {
     _svgEngine = require('./svg/svg_engine.js');
   } catch (_) {}
+  try {
+    _brushCurves = require('./brush_curves.js');
+  } catch (_) {}
 } else {
   EsenhoStore = typeof window !== 'undefined' ? window.EsenhoStore : null;
   _svgEngine = typeof window !== 'undefined' ? window.SvgEngine : null;
+  _brushCurves = typeof globalThis !== 'undefined' && globalThis.BrushCurveLibrary
+    ? { BrushCurveLibrary: globalThis.BrushCurveLibrary, BrushCurveRuntime: globalThis.BrushCurveRuntime }
+    : null;
   /* Browser stubs — only used by Node-only methods (initWindow, setupRepl, etc.)
      which are replaced by host-browser.js.  The engine core never calls these.  */
   fs   = { readFileSync: () => { throw new Error('fs not available in browser'); },
@@ -6367,6 +6373,23 @@ class EsenhoScreenHost {
     this.canvasTexPtr = 0;
     this.canvasTexByteLen = 0;
 
+    // Dynamic Brush Response Curves & Deterministic Stroke Replay
+    this.strokeReplay = false;
+    this._replayElapsedSec = 0;
+    const curvesLibCls = _brushCurves?.BrushCurveLibrary || (typeof globalThis !== 'undefined' ? globalThis.BrushCurveLibrary : null);
+    const curvesRtCls = _brushCurves?.BrushCurveRuntime || (typeof globalThis !== 'undefined' ? globalThis.BrushCurveRuntime : null);
+    this.brushCurves = curvesLibCls ? new curvesLibCls() : null;
+    this.curveRuntime = curvesRtCls ? new curvesRtCls(this) : null;
+    if (this.brushCurves) {
+      if (!IS_BROWSER) {
+        try { this.brushCurves.installBuiltins(require('./brush_curves_data.json')); } catch (_) {}
+        try { this.brushCurves.installProceduralDefaults(require('./brush_curve_brushes.json')); } catch (_) {}
+      } else if (typeof fetch === 'function') {
+        fetch('src/brush_curves_data.json').then(r => r.ok ? r.json() : null).then(d => { if (d) this.brushCurves.installBuiltins(d); }).catch(() => {});
+        fetch('src/brush_curve_brushes.json').then(r => r.ok ? r.json() : null).then(d => { if (d) this.brushCurves.installProceduralDefaults(d); }).catch(() => {});
+      }
+    }
+
     this.canvasActor = null;
     this.plugins = new Map(); // name -> { type, module }
     this.wasmBrushes = new Map(); // name -> EsenhoWasmBrush
@@ -9775,6 +9798,13 @@ class EsenhoScreenHost {
   }
 
   /**
+   * Enables or disables deterministic stroke replay timing (dt = dist / 240).
+   */
+  setStrokeReplay(enabled) {
+    this.strokeReplay = !!enabled;
+  }
+
+  /**
    * Sets a brush parameter and forwards it directly to canvas.wasm.
    */
   setBrushParam(paramName, val) {
@@ -10250,6 +10280,9 @@ class EsenhoScreenHost {
       if (wasVectorMode && this.getSelectedVectorPath && this.getSelectedVectorPath()) {
         this.applyCurrentBrushStyleToSelectedVectorPaths({ preset: true, brushParams: true, color: false });
       }
+      if (this.brushCurves) {
+        this.brushCurves.activate(key, Array.isArray(preset.curve_bindings) ? preset.curve_bindings : []);
+      }
       return true;
     }
     return false;
@@ -10547,7 +10580,30 @@ class EsenhoScreenHost {
     const isDynamic = (this.brushParams && (this.brushParams.engine === 'dynamic' || this.brushParams.engine === 'mypaint' || this.brushParams.dyn_continuous)) &&
                       (typeof this.canvasActor.exports.w_brush_dyn_stroke_to === 'function' || typeof this.canvasActor.exports.w_mypaint_brush_stroke_to === 'function');
 
+    const getStrokeNowSec = (curX, curY, pX, pY, isStart) => {
+      if (this.strokeReplay) {
+        if (isStart) {
+          this._replayElapsedSec = 0;
+        } else {
+          const dist = Math.hypot(curX - pX, curY - pY);
+          this._replayElapsedSec += Math.max(0.001, dist / 240.0);
+        }
+        return this._replayElapsedSec;
+      }
+      return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000.0;
+    };
+
     const invokeStroke = (s, curX, curY, pX, pY) => {
+      if (this.curveRuntime) {
+        const nowSec = getStrokeNowSec(curX, curY, pX, pY, s === 0);
+        if (s === 0) {
+          this.curveRuntime.begin(curX, curY, mappedPressure, tx, ty, nowSec);
+          this.curveRuntime.applyAt(curX, curY);
+        } else if (s === 1) {
+          this.curveRuntime.event(curX, curY, mappedPressure, tx, ty, nowSec);
+          if (!this.activeWasmBrush) this.curveRuntime.applyAt(curX, curY);
+        }
+      }
       if (this.activeWasmBrush) {
         const b = this.activeWasmBrush;
         const pixPtr = this.canvasActor.exports.get_active_layer_pixels();
@@ -10584,21 +10640,32 @@ class EsenhoScreenHost {
         };
 
         const stampDabAt = (cx, cy, spd, ang, pPress) => {
+          if (this.curveRuntime && this.curveRuntime.active) {
+            this.curveRuntime.applyAt(cx, cy);
+          }
+          const effSize = (this.brushParams && this.brushParams.size) ? this.brushParams.size : 16;
+          const effRadius = Math.max(0.5, effSize / 2.0);
+          let dabCol = col >>> 0;
+          if (this.brushParams && typeof this.brushParams.opacity === 'number') {
+            const origAlpha = (dabCol >>> 24) & 0xFF;
+            const brushAlpha = Math.round(origAlpha * Math.min(100, Math.max(0, this.brushParams.opacity)) / 100);
+            dabCol = ((dabCol & 0x00FFFFFF) | ((brushAlpha & 0xFF) << 24)) >>> 0;
+          }
           const effPress = (typeof b.acceptsInput === 'function' && !b.acceptsInput('pressure')) ? 1.0 : pPress;
           const effAng = (typeof b.acceptsInput === 'function' && !b.acceptsInput('angle')) ? 0.0 : ang;
           const effSpd = (typeof b.acceptsInput === 'function' && !b.acceptsInput('speed')) ? 0.0 : spd;
-          b.renderDab(pixPtr, cw, ch, cx, cy, radius, effPress, effAng, effSpd, effCol >>> 0, eraser);
+          b.renderDab(pixPtr, cw, ch, cx, cy, effRadius, effPress, effAng, effSpd, dabCol >>> 0, eraser);
           markDirty(cx, cy);
           if (sym === 1 || sym === 3) {
-            b.renderDab(pixPtr, cw, ch, cw - 1 - cx, cy, radius, effPress, 180 - effAng, effSpd, effCol >>> 0, eraser);
+            b.renderDab(pixPtr, cw, ch, cw - 1 - cx, cy, effRadius, effPress, 180 - effAng, effSpd, dabCol >>> 0, eraser);
             markDirty(cw - 1 - cx, cy);
           }
           if (sym === 2 || sym === 3) {
-            b.renderDab(pixPtr, cw, ch, cx, ch - 1 - cy, radius, effPress, -effAng, effSpd, effCol >>> 0, eraser);
+            b.renderDab(pixPtr, cw, ch, cx, ch - 1 - cy, effRadius, effPress, -effAng, effSpd, dabCol >>> 0, eraser);
             markDirty(cx, ch - 1 - cy);
           }
           if (sym === 3) {
-            b.renderDab(pixPtr, cw, ch, cw - 1 - cx, ch - 1 - cy, radius, effPress, 180 + effAng, effSpd, effCol >>> 0, eraser);
+            b.renderDab(pixPtr, cw, ch, cw - 1 - cx, ch - 1 - cy, effRadius, effPress, 180 + effAng, effSpd, dabCol >>> 0, eraser);
             markDirty(cw - 1 - cx, ch - 1 - cy);
           }
         };
@@ -10641,6 +10708,7 @@ class EsenhoScreenHost {
         } else if (s === 2) {
           b.strokeEnd();
           this._wasmSpacingDist = 0.0;
+          if (this.curveRuntime) this.curveRuntime.end();
         }
 
         if (dirtyX0 <= dirtyX1 && dirtyY0 <= dirtyY1) {
@@ -10694,7 +10762,9 @@ class EsenhoScreenHost {
           setBaseFn(32, eraser ? 1.0 : 0.0);
         }
         const now = performance.now();
-        const dtSec = Math.max(0.001, ((now - (this._dynStrokeLastTime || now)) / 1000.0));
+        const dtSec = this.strokeReplay
+          ? (s === 0 ? 0.001 : Math.max(0.001, Math.hypot(curX - pX, curY - pY) / 240.0))
+          : Math.max(0.001, ((now - (this._dynStrokeLastTime || now)) / 1000.0));
         this._dynStrokeLastTime = now;
         const normTiltX = tx / 90.0;
         const normTiltY = ty / 90.0;
@@ -10705,6 +10775,9 @@ class EsenhoScreenHost {
         this.canvasActor.exports.w_brush_stroke_ext(s, Math.round(curX), Math.round(curY), Math.round(pX), Math.round(pY), col >>> 0, eraser, press, tx, ty);
       } else if (typeof this.canvasActor.exports.w_brush_stroke === 'function') {
         this.canvasActor.exports.w_brush_stroke(s, Math.round(curX), Math.round(curY), Math.round(pX), Math.round(pY), col >>> 0, eraser);
+      }
+      if (s === 2 && this.curveRuntime) {
+        this.curveRuntime.end();
       }
     };
 
@@ -10739,10 +10812,12 @@ class EsenhoScreenHost {
     } else if (state === 1 && this.brushParams.velocity > 0) {
       const velStrength = Math.min(100, Math.max(0, this.brushParams.velocity)) / 100;
       const now = Date.now();
-      const dt = Math.max(1, Math.min(100, now - (this.lastStrokeTime || now)));
+      const dist = Math.hypot(x - prev_x, y - prev_y);
+      const dt = this.strokeReplay
+        ? Math.max(1, Math.min(100, (dist / 240.0) * 1000.0))
+        : Math.max(1, Math.min(100, now - (this.lastStrokeTime || now)));
       this.lastStrokeTime = now;
 
-      const dist = Math.hypot(x - prev_x, y - prev_y);
       const rawSpeed = dist / dt;
 
       this.strokeSpeed = (this.strokeSpeed !== undefined)
@@ -11053,6 +11128,10 @@ class EsenhoScreenHost {
     this.activeWasmBrush = brush;
     this.activeBrush = `wasm_${key}`;
     this.pushBrushHistory(`wasm_${key}`);
+    if (this.brushCurves) {
+      const defaults = (this.brushCurves.proceduralDefaults && this.brushCurves.proceduralDefaults[key]) || [];
+      this.brushCurves.activate(`wasm:${key}`, defaults);
+    }
     return brush;
   }
 

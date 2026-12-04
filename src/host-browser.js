@@ -4720,6 +4720,7 @@ async function main() {
       { type: 'item', label: (curMode === 'clone' ? '✓ ' : '') + 'Clone Stamp Mode', action: () => { host.setActionMode('clone'); syncUiFromHost(); } },
       { type: 'item', label: (host.currentTool === 'fill' ? '✓ ' : '') + 'Flood Fill (Bucket)', hotkey: 'G', action: () => { host.setActionMode('draw'); host.currentTool = 'fill'; host.setBrushParam('mode', 3); syncUiFromHost(); } },
       { type: 'item', label: (host.currentTool === 'lasso_fill' ? '✓ ' : '') + 'Lasso Fill', action: () => { host.setActionMode('draw'); host.currentTool = 'lasso_fill'; host.setBrushParam('mode', 4); syncUiFromHost(); } },
+      { type: 'item', label: 'Brush Response Curves...', action: () => { if (typeof globalThis.openBrushCurvesModal === 'function') globalThis.openBrushCurvesModal(host); } },
       { type: 'sep' },
       {
         type: 'submenu',
