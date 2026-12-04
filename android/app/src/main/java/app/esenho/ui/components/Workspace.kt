@@ -760,15 +760,8 @@ fun EditorToolStrip(
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CompactBarSurface(Modifier.weight(1f), scrollable = true) {
-                groups.forEachIndexed { index, group ->
-                    if (index > 0)
-                        VerticalDivider(
-                            Modifier.height(20.dp).padding(horizontal = 2.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    group.forEach { tool ->
-                        EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
-                    }
+                groups.firstOrNull()?.forEach { tool ->
+                    EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
                 }
                 VerticalDivider(
                     Modifier.height(20.dp).padding(horizontal = 2.dp),
@@ -814,6 +807,15 @@ fun EditorToolStrip(
                     }
                 }
                 EditorToolButton(false, "Guia: Texto", Icons.Default.Title) { showTextDialog = true }
+                groups.drop(1).forEach { group ->
+                    VerticalDivider(
+                        Modifier.height(20.dp).padding(horizontal = 2.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    group.forEach { tool ->
+                        EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
+                    }
+                }
             }
         }
     }
