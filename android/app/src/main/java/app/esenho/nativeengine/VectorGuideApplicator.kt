@@ -487,31 +487,34 @@ object VectorGuideApplicator {
         engine.pushUndoSnapshot()
         EsenhoNativeBridge.nativeBeginLayerUpdate()
         EsenhoNativeBridge.nativeBrushSetType(brushType)
-        val color = engine.nativeCurveStrokeColor()
         try {
             for (poly in polylines) {
                 if (poly.isEmpty()) continue
                 val first = poly.first()
-                EsenhoNativeBridge.nativeStrokeExt(
-                    0, first.x, first.y, first.x, first.y, color, eraser,
-                    (first.pressure * 1000).roundToInt().coerceIn(1, 1000), 0, 0
+                engine.beginCurveStroke(first.x, first.y, first.pressure)
+                engine.emitGuideCurveStroke(
+                    0, first.x, first.y, first.x, first.y, eraser,
+                    (first.pressure * 1000).roundToInt().coerceIn(1, 1000),
                 )
                 var prev = first
                 for (i in 1 until poly.size) {
                     val cur = poly[i]
-                    EsenhoNativeBridge.nativeStrokeExt(
-                        1, prev.x, prev.y, cur.x, cur.y, color, eraser,
-                        (cur.pressure * 1000).roundToInt().coerceIn(1, 1000), 0, 0
+                    engine.eventCurveStroke(cur.x, cur.y, cur.pressure)
+                    engine.emitGuideCurveStroke(
+                        1, cur.x, cur.y, prev.x, prev.y, eraser,
+                        (cur.pressure * 1000).roundToInt().coerceIn(1, 1000),
                     )
                     prev = cur
                 }
                 val last = poly.last()
-                EsenhoNativeBridge.nativeStrokeExt(
-                    2, last.x, last.y, last.x, last.y, color, eraser,
-                    (last.pressure * 1000).roundToInt().coerceIn(1, 1000), 0, 0
+                engine.emitGuideCurveStroke(
+                    2, last.x, last.y, last.x, last.y, eraser,
+                    (last.pressure * 1000).roundToInt().coerceIn(1, 1000),
                 )
+                engine.endCurveStroke()
             }
         } finally {
+            engine.endCurveStroke()
             EsenhoNativeBridge.nativeEndLayerUpdate()
             val restoreType = when (engine.currentTool) {
                 ToolMode.SMUDGE -> 1
