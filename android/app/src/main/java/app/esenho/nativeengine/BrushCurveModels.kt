@@ -43,6 +43,16 @@ data class BrushCurveTarget(
     }
 }
 
+val BRUSH_CURVE_INPUT_IDS: List<String> = listOf(
+    "pressure", "speed", "distance", "time", "tilt", "direction", "noise",
+    "pos_x", "pos_y", "radial_center",
+    "color_r", "color_g", "color_b", "color_a", "color_luma",
+    "guide_progress", "guide_index", "guide_length", "guide_curvature",
+    "guide_bounds_x", "guide_bounds_y",
+)
+
+private val BRUSH_CURVE_INPUT_SET: Set<String> = BRUSH_CURVE_INPUT_IDS.toSet()
+
 data class BrushParameterCurve(
     val target: BrushCurveTarget,
     val curveId: String,
@@ -55,7 +65,7 @@ data class BrushParameterCurve(
 ) {
     init {
         require(scale.isFinite() && scale > 0 && low.isFinite() && high.isFinite())
-        require(input in setOf("pressure", "speed", "distance", "time", "tilt", "direction", "noise"))
+        require(input in BRUSH_CURVE_INPUT_SET)
     }
     fun toJson() = JSONObject().put("target", target.toJson()).put("curveId", curveId).put("input", input)
         .put("scale", scale).put("repeat", repeat).put("low", low).put("high", high).put("enabled", enabled)
@@ -63,8 +73,8 @@ data class BrushParameterCurve(
         fun fromJson(json: JSONObject): BrushParameterCurve = BrushParameterCurve(
             BrushCurveTarget.fromJson(json.getJSONObject("target")), json.getString("curveId"),
             json.optString("input", "pressure"), json.optDouble("scale", 200.0).toFloat().coerceIn(.05f, 20000f),
-            json.optBoolean("repeat", false), json.optDouble("low", 0.0).toFloat().coerceIn(0f, 1f),
-            json.optDouble("high", 1.0).toFloat().coerceIn(0f, 1f), json.optBoolean("enabled", true))
+            json.optBoolean("repeat", false), json.optDouble("low", 0.0).toFloat().coerceIn(0f, 2f),
+            json.optDouble("high", 1.0).toFloat().coerceIn(0f, 2f), json.optBoolean("enabled", true))
     }
 }
 

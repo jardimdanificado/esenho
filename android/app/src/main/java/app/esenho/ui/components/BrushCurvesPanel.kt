@@ -121,10 +121,9 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
     var scale by remember(key, parameterId) { mutableFloatStateOf(existing?.scale ?: 200f) }
     var repeat by remember(key, parameterId) { mutableStateOf(existing?.repeat ?: false) }
     val base = engine.curveParameterBase(target)
-    val normalizedBase = ((base - target.min) / (target.max - target.min)).coerceIn(0f, 1f)
-    val zero = ((0f-target.min)/(target.max-target.min)).coerceIn(0f, 1f)
-    var low by remember(key, parameterId) { mutableFloatStateOf(existing?.low ?: if (base < 0) normalizedBase else zero) }
-    var high by remember(key, parameterId) { mutableFloatStateOf(existing?.high ?: if (target.kind != "slider" || base == 0f) 1f else if (base < 0) zero else normalizedBase) }
+    val isProportional = target.kind == "slider" && base != 0f
+    var low by remember(key, parameterId) { mutableFloatStateOf(existing?.low ?: 0f) }
+    var high by remember(key, parameterId) { mutableFloatStateOf(existing?.high ?: 1f) }
     var editor by remember { mutableStateOf<SavedBrushCurve?>(null) }
     var editorIsCopy by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<SavedBrushCurve?>(null) }
@@ -168,9 +167,9 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
             scale = when (it) { "speed" -> 800f; "time" -> 2f; "noise" -> 60f; else -> 200f }
             repeat = it in setOf("time", "distance")
         }
-        if (input in setOf("speed", "distance", "time", "noise")) {
-            val range = when (input) { "speed" -> 50f..4000f; "time" -> .1f..20f; "noise" -> 5f..500f; else -> 10f..2000f }
-            val label = when (input) { "speed" -> "Velocidade para chegar a 100%"; "time" -> "Duração do ciclo"; "noise" -> "Comprimento do ruído"; else -> "Distância do ciclo" }
+        if (input in setOf("speed", "distance", "time", "noise", "guide_length")) {
+            val range = when (input) { "speed" -> 50f..4000f; "time" -> .1f..20f; "noise" -> 5f..500f; "guide_length" -> 10f..4000f; else -> 10f..2000f }
+            val label = when (input) { "speed" -> "Velocidade para chegar a 100%"; "time" -> "Duração do ciclo"; "noise" -> "Comprimento do ruído"; "guide_length" -> "Comprimento para chegar a 100%"; else -> "Distância do ciclo" }
             val unit = when (input) { "speed" -> "px/s"; "time" -> "s"; else -> "px" }
             Text("$label: ${formatCurveNumber(scale)} $unit", style = MaterialTheme.typography.labelSmall)
             WorkspaceSlider(scale.coerceIn(range.start, range.endInclusive), { scale = it }, valueRange = range, modifier = Modifier.fillMaxWidth())
@@ -181,15 +180,20 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
             }
         }
         fun outputLabel(value: Float): String {
-            val actual = target.min + (target.max - target.min) * value
+            if (isProportional) {
+                val actual = (base * value).coerceIn(target.min, target.max)
+                return "${(value * 100).roundToInt()}% (${formatCurveNumber(actual)} ${config.unit}".trim() + ")"
+            }
+            val actual = target.min + (target.max - target.min) * value.coerceIn(0f, 1f)
             return if (target.kind == "choice") config.options.getOrNull(actual.roundToInt())?.second.orEmpty()
                 else if (target.kind == "switch") if (actual >= .5f) "Ligado" else "Desligado"
                 else "${formatCurveNumber(actual)} ${config.unit}".trim()
         }
+        val outRange = if (isProportional) 0f..2f else 0f..1f
         Text("Saída mínima: ${outputLabel(low)}", style = MaterialTheme.typography.labelSmall)
-        WorkspaceSlider(low, { low = it.coerceAtMost(high) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+        WorkspaceSlider(low.coerceIn(outRange.start, outRange.endInclusive), { low = it.coerceAtMost(high) }, valueRange = outRange, modifier = Modifier.fillMaxWidth())
         Text("Saída máxima: ${outputLabel(high)}", style = MaterialTheme.typography.labelSmall)
-        WorkspaceSlider(high, { high = it.coerceAtLeast(low) }, valueRange = 0f..1f, modifier = Modifier.fillMaxWidth())
+        WorkspaceSlider(high.coerceIn(outRange.start, outRange.endInclusive), { high = it.coerceAtLeast(low) }, valueRange = outRange, modifier = Modifier.fillMaxWidth())
         CompactTextButton(if (existing == null) "Aplicar curva" else "Atualizar vínculo",
             enabled = selectedCurve != null, emphasized = true, onClick = {
                 updated(engine.brushCurves.bind(BrushParameterCurve(target, curveId, input, scale, repeat, low, high)))

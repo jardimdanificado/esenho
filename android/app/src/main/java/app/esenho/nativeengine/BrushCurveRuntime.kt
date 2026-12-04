@@ -107,8 +107,21 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         prepared.forEach { (binding, curve) ->
             val target = binding.target
             val input = inputs.value(binding.input, binding.scale, binding.repeat, target.id)
-            var output = BrushResponseCurve.mapOutput(curve.evaluator.valueAt(input), binding.low, binding.high,
-                target.min, target.max, target.kind != "slider")
+            val curveY = curve.evaluator.valueAt(input)
+            val baseVal = bases[target.id]?.second ?: base(target)
+            var output = if (target.kind == "slider" && baseVal != 0f) {
+                val factor = binding.low + (binding.high - binding.low) * curveY
+                (baseVal * factor).coerceIn(target.min, target.max)
+            } else {
+                BrushResponseCurve.mapOutput(
+                    curveY,
+                    binding.low.coerceIn(0f, 1f),
+                    binding.high.coerceIn(0f, 1f),
+                    target.min,
+                    target.max,
+                    target.kind != "slider",
+                )
+            }
             if (target.id >= 0 && target.id != 1) output = output.roundToInt().toFloat()
             if (values[target.id] != output) {
                 values[target.id] = output
