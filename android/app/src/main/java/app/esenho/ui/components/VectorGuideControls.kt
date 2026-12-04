@@ -1,22 +1,54 @@
 package app.esenho.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.*
 import kotlin.math.roundToInt
+
+private val NodeEditIcon: ImageVector by lazy {
+    ImageVector.Builder("NodeEdit", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M4 18C4 11 9 6 16 6",
+            "M9 4h6v6H9z",
+            "M3 16h4v4H3z",
+            "M17 4h4v4h-4z",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
 
 /**
  * Full-featured Vector Guide compact bar shown above LayersCompactBar whenever a guide
  * is selected or a vector guide tool (Pen, Nodes, Transform, Draw, Shapes) is active.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VectorGuideCompactBar(
     engine: EsenhoEngine,
@@ -73,36 +105,67 @@ fun VectorGuideCompactBar(
     }
 
     CompactBarSurface(modifier, scrollable = true) {
-        // 1. Vector Guide Tools (Pen, Nodes, Transform, Draw, Shapes, Text, Trace)
-        listOf(
-            VectorGuideTool.PEN to "Caneta",
-            VectorGuideTool.NODES to "Nós",
-            VectorGuideTool.TRANSFORM to "Mover",
-            VectorGuideTool.DRAW to "Desenhar",
-        ).forEach { (t, lbl) ->
-            FilterChip(
-                selected = ctrl.tool == t,
-                onClick = {
-                    ctrl.tool = if (ctrl.tool == t) VectorGuideTool.NONE else t
-                    if (ctrl.tool != VectorGuideTool.PEN) ctrl.penGuideId = null
-                    onChanged()
-                },
-                label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-            )
+        @Composable
+        fun ToolIconBtn(active: Boolean, icon: ImageVector, desc: String, onClick: () -> Unit) {
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text(desc) } },
+                state = rememberTooltipState(),
+            ) {
+                FilledIconToggleButton(
+                    checked = active,
+                    onCheckedChange = { onClick() },
+                    modifier = Modifier.size(34.dp),
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledIconToggleButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                ) {
+                    Icon(icon, desc, Modifier.size(18.dp))
+                }
+            }
         }
+
+        @Composable
+        fun ActionIconBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text(desc) } },
+                state = rememberTooltipState(),
+            ) {
+                IconButton(onClick = onClick, modifier = Modifier.size(34.dp)) {
+                    Icon(icon, desc, Modifier.size(17.dp))
+                }
+            }
+        }
+
+        fun toggleTool(t: VectorGuideTool) {
+            ctrl.tool = if (ctrl.tool == t) VectorGuideTool.NONE else t
+            if (ctrl.tool != VectorGuideTool.PEN) ctrl.penGuideId = null
+            onChanged()
+        }
+
+        // 1. Vector Guide Tools (circular pill + tooltips matching Workspace.kt)
+        ToolIconBtn(ctrl.tool == VectorGuideTool.PEN, PenToolIcon, "Caneta Bézier") { toggleTool(VectorGuideTool.PEN) }
+        ToolIconBtn(ctrl.tool == VectorGuideTool.NODES, NodeEditIcon, "Editar Nós (arraste no vazio para caixa de seleção)") { toggleTool(VectorGuideTool.NODES) }
+        if (ctrl.tool == VectorGuideTool.NODES) {
+            ToolIconBtn(ctrl.nodeAdditiveSelect, SelectRectIcon, "Somar/Alternar múltiplos nós na seleção") {
+                ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect
+                onChanged()
+            }
+        }
+        ToolIconBtn(ctrl.tool == VectorGuideTool.TRANSFORM, Icons.Default.OpenWith, "Mover / Escalar / Rotacionar") { toggleTool(VectorGuideTool.TRANSFORM) }
+        ToolIconBtn(ctrl.tool == VectorGuideTool.DRAW, Icons.Default.Brush, "Desenhar Traço Vetorial") { toggleTool(VectorGuideTool.DRAW) }
 
         Box {
             val isShape = ctrl.tool in listOf(
                 VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
                 VectorGuideTool.POLYGON, VectorGuideTool.STAR,
             )
-            FilterChip(
-                selected = isShape,
-                onClick = { shapesMenu = true },
-                label = { Text(if (isShape) ctrl.tool.label else "Formas ▾", style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-            )
+            ToolIconBtn(isShape, Icons.Default.CropSquare, "Formas Geométricas") { shapesMenu = true }
             DropdownMenu(expanded = shapesMenu, onDismissRequest = { shapesMenu = false }) {
                 listOf(
                     VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -116,27 +179,14 @@ fun VectorGuideCompactBar(
             }
         }
 
-        OutlinedButton(
-            onClick = { showTextDialog = true },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-        ) {
-            Text("Texto", style = MaterialTheme.typography.labelSmall)
+        ActionIconBtn(Icons.Default.Title, "Texto → Guia Vetorial") { showTextDialog = true }
+        ActionIconBtn(SelectWandIcon, "Vetorizar Camada (Trace)") {
+            engine.traceActiveLayerToVectorGuides()
+            ctrl.tool = VectorGuideTool.NODES
+            onChanged()
         }
 
-        OutlinedButton(
-            onClick = {
-                engine.traceActiveLayerToVectorGuides()
-                ctrl.tool = VectorGuideTool.NODES
-                onChanged()
-            },
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-            modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-        ) {
-            Text("Vetorizar", style = MaterialTheme.typography.labelSmall)
-        }
-
-        // 2. Pen / Node contextual actions
+        // 2. Pen / Node contextual text actions
         if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
             OutlinedButton(
                 onClick = { ctrl.closePen(); onChanged() },
@@ -152,11 +202,13 @@ fun VectorGuideCompactBar(
 
         if (ctrl.tool == VectorGuideTool.NODES && guide != null) {
             Box {
+                val selCount = ctrl.selectedNodeIndices.size
+                val label = if (selCount > 1) "Nós ($selCount) ▾" else "Nó ▾"
                 OutlinedButton(
                     onClick = { nodeTypeMenu = true },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                ) { Text("Nó ▾", style = MaterialTheme.typography.labelSmall) }
+                ) { Text(label, style = MaterialTheme.typography.labelSmall) }
                 DropdownMenu(expanded = nodeTypeMenu, onDismissRequest = { nodeTypeMenu = false }) {
                     VectorGuideNodeType.entries.forEach { nt ->
                         DropdownMenuItem(
@@ -166,25 +218,34 @@ fun VectorGuideCompactBar(
                     }
                     HorizontalDivider()
                     DropdownMenuItem(
+                        text = { Text("Selecionar todos os nós") },
+                        onClick = { nodeTypeMenu = false; ctrl.selectAllNodes(); onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Limpar seleção de nós") },
+                        onClick = { nodeTypeMenu = false; ctrl.clearNodeSelection(); onChanged() },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
                         text = { Text("+ Inserir nó no meio") },
                         onClick = { nodeTypeMenu = false; ctrl.insertMidpointNode(); onChanged() },
                     )
                     DropdownMenuItem(
-                        text = { Text("- Remover nó") },
+                        text = { Text("- Remover nó(s) selecionado(s)") },
                         onClick = { nodeTypeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
                     )
                 }
             }
         }
 
-        // 3. Apply controls when a guide is selected
+        // 3. Apply controls when a guide is selected (text dropdowns for Mode/Pattern/Filter/Boolean/Apply)
         if (guide != null) {
             Box {
                 OutlinedButton(
                     onClick = { modeMenu = true },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                ) { Text(guide.applyMode.label, style = MaterialTheme.typography.labelSmall) }
+                ) { Text("${guide.applyMode.label} ▾", style = MaterialTheme.typography.labelSmall) }
                 DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
                     VectorGuideApplyMode.entries.forEach { mode ->
                         DropdownMenuItem(
@@ -205,7 +266,7 @@ fun VectorGuideCompactBar(
                         onClick = { subMenu = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                    ) { Text(guide.fillConfig.pattern.label, style = MaterialTheme.typography.labelSmall) }
+                    ) { Text("${guide.fillConfig.pattern.label} ▾", style = MaterialTheme.typography.labelSmall) }
                     DropdownMenu(expanded = subMenu, onDismissRequest = { subMenu = false }) {
                         BrushFillPattern.entries.forEach { pat ->
                             DropdownMenuItem(
@@ -238,7 +299,7 @@ fun VectorGuideCompactBar(
                         onClick = { subMenu = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                    ) { Text(activeFilter?.title ?: guide.lensConfig.filterId, style = MaterialTheme.typography.labelSmall) }
+                    ) { Text("${activeFilter?.title ?: guide.lensConfig.filterId} ▾", style = MaterialTheme.typography.labelSmall) }
                     DropdownMenu(expanded = subMenu, onDismissRequest = { subMenu = false }) {
                         engine.filterCatalog.take(30).forEach { f ->
                             DropdownMenuItem(
@@ -262,7 +323,7 @@ fun VectorGuideCompactBar(
                         onClick = { boolMenu = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.height(WorkspaceStyle.ItemHeight),
-                    ) { Text("Booleana", style = MaterialTheme.typography.labelSmall) }
+                    ) { Text("Booleana ▾", style = MaterialTheme.typography.labelSmall) }
                     DropdownMenu(expanded = boolMenu, onDismissRequest = { boolMenu = false }) {
                         VectorGuideBooleanOp.entries.forEach { op ->
                             DropdownMenuItem(
@@ -290,26 +351,20 @@ fun VectorGuideCompactBar(
                 modifier = Modifier.height(WorkspaceStyle.ItemHeight),
             ) { Text("Aplicar", style = MaterialTheme.typography.labelSmall) }
 
-            IconButton(
-                onClick = { engine.duplicateVectorGuide(guide.id); onChanged() },
-                modifier = Modifier.size(32.dp),
-            ) { Icon(Icons.Default.ContentCopy, "Duplicar guia", Modifier.size(16.dp)) }
-
-            IconButton(
-                onClick = { engine.removeVectorGuide(guide.id); onChanged() },
-                modifier = Modifier.size(32.dp),
-            ) { Icon(Icons.Default.Delete, "Excluir guia", Modifier.size(16.dp)) }
+            ActionIconBtn(Icons.Default.ContentCopy, "Duplicar guia") {
+                engine.duplicateVectorGuide(guide.id); onChanged()
+            }
+            ActionIconBtn(Icons.Default.Delete, "Excluir guia") {
+                engine.removeVectorGuide(guide.id); onChanged()
+            }
         }
 
-        IconButton(
-            onClick = {
-                ctrl.tool = VectorGuideTool.NONE
-                ctrl.penGuideId = null
-                engine.selectVectorGuide(null)
-                onChanged()
-            },
-            modifier = Modifier.size(32.dp),
-        ) { Icon(Icons.Default.Close, "Sair do modo guia", Modifier.size(16.dp)) }
+        ActionIconBtn(Icons.Default.Close, "Sair do modo guia") {
+            ctrl.tool = VectorGuideTool.NONE
+            ctrl.penGuideId = null
+            engine.selectVectorGuide(null)
+            onChanged()
+        }
     }
 }
 

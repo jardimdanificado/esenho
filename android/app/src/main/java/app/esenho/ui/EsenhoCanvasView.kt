@@ -599,7 +599,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                                     canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
                                 }
                             }
-                            val fillP = if (showHandles && flatIdx == ctrl.selectedNodeIndex) vectorGuideSelectedNodePaint else vectorGuideNodePaint
+                            val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
+                            val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
                             canvas.drawCircle(node.x, node.y, nodeR, fillP)
                             canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
                             flatIdx++
@@ -614,6 +615,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         if (draft != null) {
             canvas.drawPath(draft.toPath(), vectorGuideSelectedPaint)
+        }
+        val mRect = ctrl.marqueeRect
+        if (mRect != null) {
+            canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
         }
     }
 

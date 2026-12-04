@@ -266,7 +266,7 @@ object VectorGuideApplicator {
         if (polylines.isEmpty()) return false
         engine.pushUndoSnapshot()
         EsenhoNativeBridge.nativeBeginLayerUpdate()
-        val color = engine.currentColor
+        val color = engine.nativeCurveStrokeColor()
         val eraser = if (engine.currentTool == ToolMode.ERASER) 1 else 0
         try {
             for (poly in polylines) {
