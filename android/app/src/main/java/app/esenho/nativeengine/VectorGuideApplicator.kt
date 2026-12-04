@@ -527,7 +527,7 @@ object VectorGuideApplicator {
     }
 
     private fun applyLensFilter(engine: EsenhoEngine, guide: VectorGuideObject): Boolean {
-        if (!guide.closed || guide.nodes.size < 3) return false
+        if (guide.nodes.size < 3 && guide.subPaths.isEmpty()) return false
         val layer = engine.layers.firstOrNull { it.id == engine.activeLayerIndex } ?: return false
         val w = engine.width
         val h = engine.height

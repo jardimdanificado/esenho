@@ -580,13 +580,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val ctrl = eng.vectorGuideController
         val draft = ctrl.draftGuide
         if (eng.vectorGuides.isEmpty() && draft == null) return
+        val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
-        val nodeR = 5.5f * invScale
-        val handleR = 4.2f * invScale
-        vectorGuidePaint.strokeWidth = 2.4f * invScale
-        vectorGuideSelectedPaint.strokeWidth = 3.0f * invScale
-        vectorGuidePreviewPaint.strokeWidth = 1.8f * invScale
-        vectorGuideHandleLinePaint.strokeWidth = 1.6f * invScale
+        val nodeR = 6.5f * dp * invScale
+        val handleR = 5.0f * dp * invScale
+        vectorGuidePaint.strokeWidth = 2.0f * dp * invScale
+        vectorGuideSelectedPaint.strokeWidth = 2.6f * dp * invScale
+        vectorGuidePreviewPaint.strokeWidth = 1.6f * dp * invScale
+        vectorGuideHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
         for (i in eng.vectorGuides.indices) {
             val guide = eng.vectorGuides[i]
@@ -608,7 +609,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 if (ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM && guide.nodes.isNotEmpty()) {
                     val b = ctrl.transformTargetBounds(guide)
                     canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorGuideHandleLinePaint)
-                    val rotY = b.top - 28f * invScale
+                    val rotY = b.top - 28f * dp * invScale
                     canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
                     canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorGuideSelectedNodePaint)
                     canvas.drawCircle(b.left, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.top, nodeR, vectorGuideSelectedPaint)
