@@ -78,7 +78,7 @@ fun SelectionCompactBar(
     var tolerance by remember { mutableFloatStateOf(engine.wandTolerance.toFloat()) }
     var contiguous by remember { mutableStateOf(engine.wandContiguous) }
 
-    CompactBarSurface(modifier) {
+    CompactBarSurface(modifier, scrollable = true) {
         Text(
             "Seleção",
             style = MaterialTheme.typography.labelMedium,
@@ -199,8 +199,6 @@ fun SelectionCompactBar(
         ) {
             Icon(Icons.Default.SelectAll, "Selecionar tudo", Modifier.size(17.dp))
         }
-
-        Box(Modifier.weight(1f))
 
         IconButton(
             enabled = selectionActive,
