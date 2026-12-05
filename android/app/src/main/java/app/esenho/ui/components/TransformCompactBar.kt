@@ -1,11 +1,13 @@
 package app.esenho.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -57,13 +59,18 @@ fun TransformCompactBar(
     var modeMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     CompactBarSurface(modifier) {
-        Text(
-            "Transformar",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 6.dp, end = 2.dp),
-            maxLines = 1,
-        )
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
+        ) {
+            Text(
+                "Transformar",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 6.dp, end = 2.dp),
+                maxLines = 1,
+            )
         Box {
             Surface(
                 onClick = { modeMenu = true },
@@ -168,7 +175,7 @@ fun TransformCompactBar(
                 )
             }
         }
-        Box(Modifier.weight(1f))
+        }
         IconButton(onClick = onCancel, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
             Icon(
                 Icons.Default.Close,
