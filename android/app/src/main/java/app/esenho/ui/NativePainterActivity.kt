@@ -394,6 +394,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var quickSlidersOpen by remember { mutableStateOf(false) }
     var quickSlidersTab by remember { mutableIntStateOf(1) }
     var quickSlidersCurveParamId by remember { mutableStateOf<Int?>(null) }
+    var virtualMouseEnabled by remember { mutableStateOf(false) }
+    var virtualMouseLocked by remember { mutableStateOf(false) }
     var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var brushPresetRequest by remember { mutableIntStateOf(0) }
@@ -932,6 +934,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
                             vectorGuideBarVisible = vectorGuideBarVisible,
                             onToggleVectorGuideBar = { vectorGuideBarVisible = !vectorGuideBarVisible },
+                            virtualMouseEnabled = virtualMouseEnabled,
+                            onToggleVirtualMouse = {
+                                virtualMouseEnabled = !virtualMouseEnabled
+                                if (!virtualMouseEnabled) virtualMouseLocked = false
+                                canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                            },
                         )
                     },
                 )
@@ -1320,10 +1328,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             .clip(RoundedCornerShape(2.dp))
                             .background(MaterialTheme.colorScheme.background)
                     ) {
+                        LaunchedEffect(virtualMouseEnabled) {
+                            canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                        }
                         AndroidView(
                             factory = { ctx ->
                                 EsenhoCanvasView(ctx).apply {
                                     this.engine = engine
+                                    this.virtualMouseEnabled = virtualMouseEnabled
                                     this.onStateChanged = { refreshState() }
                                     this.onColorPicked = { c ->
                                         currentColor = c
@@ -1334,6 +1346,78 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (virtualMouseEnabled) {
+                            var padHeld by remember { mutableStateOf(false) }
+                            val activeClick = padHeld || virtualMouseLocked
+                            Surface(
+                                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                tonalElevation = 4.dp,
+                                shadowElevation = 4.dp,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (activeClick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = if (activeClick) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.pointerInput(virtualMouseLocked) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    val ev = awaitPointerEvent()
+                                                    val anyDown = ev.changes.any { it.pressed }
+                                                    if (anyDown && !padHeld) {
+                                                        padHeld = true
+                                                        canvasViewRef?.setVirtualMouseButton(true)
+                                                    } else if (!anyDown && padHeld) {
+                                                        padHeld = false
+                                                        if (!virtualMouseLocked) {
+                                                            canvasViewRef?.setVirtualMouseButton(false)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(Icons.Default.Mouse, null, Modifier.size(16.dp))
+                                            Text(
+                                                if (activeClick) "Pressionando" else "Segurar / Clicar",
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                    }
+                                    FilledIconToggleButton(
+                                        checked = virtualMouseLocked,
+                                        onCheckedChange = { locked ->
+                                            virtualMouseLocked = locked
+                                            canvasViewRef?.setVirtualMouseButton(locked)
+                                        },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(Icons.Default.Lock, "Travar clique", Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            virtualMouseLocked = false
+                                            virtualMouseEnabled = false
+                                            canvasViewRef?.virtualMouseEnabled = false
+                                        },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(Icons.Default.Close, "Sair do modo Trackpad", Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
                         if (scriptStatus != null) {
                             Surface(
                                 Modifier.align(Alignment.TopCenter).padding(8.dp),
