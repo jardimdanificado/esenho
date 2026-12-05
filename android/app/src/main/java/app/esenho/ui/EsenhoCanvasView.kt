@@ -597,12 +597,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
             } else if (virtualMousePressed) {
                 setVirtualMouseButton(false)
             }
+            if (!value) trackpadPointerId = -1
             invalidate()
         }
     var virtualMousePressed: Boolean = false
         private set
     private var virtualCursorX: Float = -1f
     private var virtualCursorY: Float = -1f
+    private var trackpadPointerId: Int = -1
     private var trackpadLastX: Float = 0f
     private var trackpadLastY: Float = 0f
     private var trackpadDownX: Float = 0f
@@ -721,13 +723,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (scripting.onTouch(event)) return true
         val pointerCount = event.pointerCount
 
-        if (virtualMouseEnabled && pointerCount == 1 && !isTransforming) {
+        if (virtualMouseEnabled && (virtualMousePressed || (pointerCount == 1 && !isTransforming))) {
             if (virtualCursorX < 0f || virtualCursorY < 0f) {
                 virtualCursorX = (width * 0.5f).coerceAtLeast(1f)
                 virtualCursorY = (height * 0.5f).coerceAtLeast(1f)
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    trackpadPointerId = event.getPointerId(0)
                     trackpadLastX = event.x
                     trackpadLastY = event.y
                     trackpadDownX = event.x
@@ -736,34 +739,63 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     trackpadMoved = false
                     invalidate()
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.x - trackpadLastX
-                    val dy = event.y - trackpadLastY
-                    trackpadLastX = event.x
-                    trackpadLastY = event.y
-                    if (hypot(event.x - trackpadDownX, event.y - trackpadDownY) > 6f) {
-                        trackpadMoved = true
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (trackpadPointerId == -1) {
+                        val idx = event.actionIndex
+                        trackpadPointerId = event.getPointerId(idx)
+                        trackpadLastX = event.getX(idx)
+                        trackpadLastY = event.getY(idx)
                     }
-                    val maxW = width.toFloat().coerceAtLeast(1f)
-                    val maxH = height.toFloat().coerceAtLeast(1f)
-                    virtualCursorX = (virtualCursorX + dx * 1.15f).coerceIn(0f, maxW)
-                    virtualCursorY = (virtualCursorY + dy * 1.15f).coerceIn(0f, maxH)
-                    if (virtualMousePressed) {
-                        dispatchPointerAction(
-                            MotionEvent.ACTION_MOVE,
-                            virtualCursorX,
-                            virtualCursorY,
-                            MotionEvent.TOOL_TYPE_MOUSE,
-                            0.85f,
-                            0,
-                            event.metaState,
-                            event.eventTime,
-                            null,
-                        )
+                    invalidate()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val idx = if (trackpadPointerId != -1) event.findPointerIndex(trackpadPointerId) else 0
+                    if (idx >= 0) {
+                        val px = event.getX(idx)
+                        val py = event.getY(idx)
+                        val dx = px - trackpadLastX
+                        val dy = py - trackpadLastY
+                        trackpadLastX = px
+                        trackpadLastY = py
+                        if (hypot(px - trackpadDownX, py - trackpadDownY) > 6f) {
+                            trackpadMoved = true
+                        }
+                        val maxW = width.toFloat().coerceAtLeast(1f)
+                        val maxH = height.toFloat().coerceAtLeast(1f)
+                        virtualCursorX = (virtualCursorX + dx * 1.15f).coerceIn(0f, maxW)
+                        virtualCursorY = (virtualCursorY + dy * 1.15f).coerceIn(0f, maxH)
+                        if (virtualMousePressed) {
+                            dispatchPointerAction(
+                                MotionEvent.ACTION_MOVE,
+                                virtualCursorX,
+                                virtualCursorY,
+                                MotionEvent.TOOL_TYPE_MOUSE,
+                                0.85f,
+                                0,
+                                event.metaState,
+                                event.eventTime,
+                                null,
+                            )
+                        }
+                        invalidate()
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val upIdx = event.actionIndex
+                    if (event.getPointerId(upIdx) == trackpadPointerId) {
+                        val nextIdx = if (upIdx == 0) 1 else 0
+                        if (nextIdx < event.pointerCount) {
+                            trackpadPointerId = event.getPointerId(nextIdx)
+                            trackpadLastX = event.getX(nextIdx)
+                            trackpadLastY = event.getY(nextIdx)
+                        } else {
+                            trackpadPointerId = -1
+                        }
                     }
                     invalidate()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    trackpadPointerId = -1
                     if (!trackpadMoved && !virtualMousePressed && (event.eventTime - trackpadDownTime) < 220L) {
                         dispatchPointerAction(
                             MotionEvent.ACTION_DOWN,
