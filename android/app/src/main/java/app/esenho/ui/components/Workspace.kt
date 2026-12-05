@@ -357,6 +357,8 @@ fun WorkspaceOverflowMenu(
     onToggleSelectionBar: () -> Unit = {},
     vectorGuideBarVisible: Boolean = false,
     onToggleVectorGuideBar: () -> Unit = {},
+    virtualMouseEnabled: Boolean = false,
+    onToggleVirtualMouse: () -> Unit = {},
 ) {
     var more by remember { mutableStateOf(false) }
     Box {
@@ -383,6 +385,14 @@ fun WorkspaceOverflowMenu(
             text = { Text("Efeitos") },
             onClick = { more = false; onEffects() },
             leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
+        )
+        DropdownMenuItem(
+            text = { Text(if (virtualMouseEnabled) "Modo Normal (Toque direto)" else "Modo Trackpad (Mouse Virtual)") },
+            onClick = { more = false; onToggleVirtualMouse() },
+            leadingIcon = { Icon(Icons.Default.Mouse, null) },
+            trailingIcon = if (virtualMouseEnabled) {
+                { Icon(Icons.Default.Check, null) }
+            } else null,
         )
         HorizontalDivider()
         listOf(

@@ -570,6 +570,67 @@ class EsenhoCanvasView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = Color.argb(255, 0, 230, 118) // Vivid emerald
     }
+    private val virtualCursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(240, 20, 20, 20)
+    }
+    private val virtualCursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f
+        color = Color.WHITE
+    }
+    private val virtualCursorActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+        color = Color.argb(230, 255, 193, 7)
+    }
+
+    var virtualMouseEnabled: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                if (virtualCursorX < 0f || virtualCursorY < 0f) {
+                    virtualCursorX = (width * 0.5f).coerceAtLeast(1f)
+                    virtualCursorY = (height * 0.5f).coerceAtLeast(1f)
+                }
+            } else if (virtualMousePressed) {
+                setVirtualMouseButton(false)
+            }
+            invalidate()
+        }
+    var virtualMousePressed: Boolean = false
+        private set
+    private var virtualCursorX: Float = -1f
+    private var virtualCursorY: Float = -1f
+    private var trackpadLastX: Float = 0f
+    private var trackpadLastY: Float = 0f
+    private var trackpadDownX: Float = 0f
+    private var trackpadDownY: Float = 0f
+    private var trackpadDownTime: Long = 0L
+    private var trackpadMoved: Boolean = false
+
+    fun setVirtualMouseButton(pressed: Boolean) {
+        if (pressed == virtualMousePressed) return
+        if (virtualCursorX < 0f || virtualCursorY < 0f) {
+            virtualCursorX = (width * 0.5f).coerceAtLeast(1f)
+            virtualCursorY = (height * 0.5f).coerceAtLeast(1f)
+        }
+        virtualMousePressed = pressed
+        val now = SystemClock.uptimeMillis()
+        dispatchPointerAction(
+            actionMasked = if (pressed) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP,
+            x = virtualCursorX,
+            y = virtualCursorY,
+            toolType = MotionEvent.TOOL_TYPE_MOUSE,
+            pressure = if (pressed) 0.85f else 0f,
+            tilt = 0,
+            metaState = 0,
+            eventTime = now,
+            sourceEvent = null,
+        )
+        invalidate()
+    }
 
     private fun currentViewScale(): Float {
         transformMatrix.getValues(matrixValues)
@@ -660,6 +721,79 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (scripting.onTouch(event)) return true
         val pointerCount = event.pointerCount
 
+        if (virtualMouseEnabled && pointerCount == 1 && !isTransforming) {
+            if (virtualCursorX < 0f || virtualCursorY < 0f) {
+                virtualCursorX = (width * 0.5f).coerceAtLeast(1f)
+                virtualCursorY = (height * 0.5f).coerceAtLeast(1f)
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    trackpadLastX = event.x
+                    trackpadLastY = event.y
+                    trackpadDownX = event.x
+                    trackpadDownY = event.y
+                    trackpadDownTime = event.eventTime
+                    trackpadMoved = false
+                    invalidate()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - trackpadLastX
+                    val dy = event.y - trackpadLastY
+                    trackpadLastX = event.x
+                    trackpadLastY = event.y
+                    if (hypot(event.x - trackpadDownX, event.y - trackpadDownY) > 6f) {
+                        trackpadMoved = true
+                    }
+                    val maxW = width.toFloat().coerceAtLeast(1f)
+                    val maxH = height.toFloat().coerceAtLeast(1f)
+                    virtualCursorX = (virtualCursorX + dx * 1.15f).coerceIn(0f, maxW)
+                    virtualCursorY = (virtualCursorY + dy * 1.15f).coerceIn(0f, maxH)
+                    if (virtualMousePressed) {
+                        dispatchPointerAction(
+                            MotionEvent.ACTION_MOVE,
+                            virtualCursorX,
+                            virtualCursorY,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            0.85f,
+                            0,
+                            event.metaState,
+                            event.eventTime,
+                            null,
+                        )
+                    }
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!trackpadMoved && !virtualMousePressed && (event.eventTime - trackpadDownTime) < 220L) {
+                        dispatchPointerAction(
+                            MotionEvent.ACTION_DOWN,
+                            virtualCursorX,
+                            virtualCursorY,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            0.85f,
+                            0,
+                            event.metaState,
+                            event.eventTime,
+                            null,
+                        )
+                        dispatchPointerAction(
+                            MotionEvent.ACTION_UP,
+                            virtualCursorX,
+                            virtualCursorY,
+                            MotionEvent.TOOL_TYPE_MOUSE,
+                            0f,
+                            0,
+                            event.metaState,
+                            event.eventTime + 10L,
+                            null,
+                        )
+                    }
+                    invalidate()
+                }
+            }
+            return true
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 maxPointersInGesture = 1
@@ -673,87 +807,23 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 lastSingleTouchX = event.x
                 lastSingleTouchY = event.y
 
-                // Ask for samples as they arrive instead of batched to vsync.
-                // Paint tools need the freshest coordinate for low draw latency.
                 val tool = engine?.currentTool
                 if (tool != null && tool != ToolMode.PAN && tool != ToolMode.EYEDROPPER) {
                     requestUnbufferedDispatch(event)
                 }
 
-                if (beginGuideGesture(event.x, event.y)) return true
-
-                val tState = engine?.transformState
-                if (tState != null) {
-                    transformMatrix.getValues(matrixValues)
-                    val currentScale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
-                    val (cx, cy) = mapToCanvas(event.x, event.y)
-                    val handleRadius = HandleMetrics.dp(HandleMetrics.TRANSFORM_HIT_DP, currentScale)
-                    val hit = tState.hitTest(cx, cy, handleRadius, currentScale)
-                    if (hit != app.esenho.nativeengine.TransformState.Handle.NONE) {
-                        activeTransformHandle = hit
-                        transformDragStartX = cx
-                        transformDragStartY = cy
-                        val c = tState.getCenter()
-                        transformDragOrigin = tState.dstPts.copyOf()
-                        initialCenter.set(c.x, c.y)
-                        initialHandleAngle = Math.toDegrees(atan2((cy - c.y).toDouble(), (cx - c.x).toDouble())).toFloat()
-                        invalidate()
-                        return true
-                    }
-                }
-
-                if (engine?.currentTool == ToolMode.PAN) {
-                    return true
-                }
-
-                if (engine?.currentTool == ToolMode.EYEDROPPER) {
-                    isEyedropperActive = true
-                    loupeScreenX = event.x
-                    loupeScreenY = event.y
-                    val (cx, cy) = mapToCanvas(event.x, event.y)
-                    val c = engine?.pickColorAt(cx, cy) ?: Color.BLACK
-                    loupePickedColor = c
-                    onColorPicked?.invoke(c)
-                    invalidate()
-                    return true
-                }
-
-                if (engine?.transformState != null) {
-                    return true
-                }
-
-                val vgCtrl = engine?.vectorGuideController
-                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
-                    val (cx, cy) = mapToCanvas(event.x, event.y)
-                    val pressure = strokePressure(event.getToolType(0), event.pressure)
-                    vgCtrl.onDown(cx, cy, pressure, currentViewScale())
-                    onStateChanged?.invoke()
-                    invalidate()
-                    return true
-                }
-
-                // A stylus eraser tip should erase without changing the
-                // selected toolbar tool, matching the web pointer behavior.
-                if (event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER && engine?.currentTool != ToolMode.ERASER) {
-                    stylusEraserPreviousTool = engine?.currentTool
-                    engine?.currentTool = ToolMode.ERASER
-                }
-
-                mapAndConstrain(event.x, event.y)
-                val cx = strokePoint[0]
-                val cy = strokePoint[1]
-                val pressure = strokePressure(event.getToolType(0), event.pressure)
                 val tilt = (event.getAxisValue(MotionEvent.AXIS_TILT) * 180f / Math.PI).toInt()
-                if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
-                    // Delay finger dabs until a move confirms drawing. This
-                    // keeps two/three-finger history gestures from creating a
-                    // stray dab and clearing the native redo stack.
-                    pendingCanvasDown = PendingCanvasDown(cx, cy, pressure, tilt)
-                } else {
-                    engine?.onTouchDown(cx, cy, pressure, tilt, 0)
-                }
-                invalidate()
-                return true
+                return dispatchPointerAction(
+                    MotionEvent.ACTION_DOWN,
+                    event.x,
+                    event.y,
+                    event.getToolType(0),
+                    strokePressure(event.getToolType(0), event.pressure),
+                    tilt,
+                    event.metaState,
+                    event.eventTime,
+                    event,
+                )
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -1362,6 +1432,270 @@ class EsenhoCanvasView @JvmOverloads constructor(
             canvas.drawCircle(cx, cy, r, sizePreviewPaint)
         }
 
+        // 6. Virtual Mouse Cursor (Trackpad mode)
+        if (virtualMouseEnabled && virtualCursorX >= 0f && virtualCursorY >= 0f) {
+            drawVirtualMouseCursor(canvas)
+        }
+
         PerfTrace.draw(System.nanoTime() - drawStartNs, renderNs, 0L)
+    }
+
+    private fun drawVirtualMouseCursor(canvas: Canvas) {
+        val dp = app.esenho.nativeengine.HandleMetrics.density
+        val x = virtualCursorX
+        val y = virtualCursorY
+        if (virtualMousePressed) {
+            canvas.drawCircle(x, y, 10f * dp, virtualCursorActivePaint)
+        } else {
+            canvas.drawCircle(x, y, 3.5f * dp, virtualCursorStrokePaint)
+        }
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x, y + 18f * dp)
+            lineTo(x + 4.8f * dp, y + 13.5f * dp)
+            lineTo(x + 9.5f * dp, y + 19.5f * dp)
+            lineTo(x + 12f * dp, y + 18f * dp)
+            lineTo(x + 7.5f * dp, y + 12f * dp)
+            lineTo(x + 13f * dp, y + 11.5f * dp)
+            close()
+        }
+        canvas.drawPath(path, virtualCursorFillPaint)
+        canvas.drawPath(path, virtualCursorStrokePaint)
+    }
+
+    private fun dispatchPointerAction(
+        actionMasked: Int,
+        x: Float,
+        y: Float,
+        toolType: Int,
+        pressure: Float,
+        tilt: Int,
+        metaState: Int,
+        eventTime: Long,
+        sourceEvent: MotionEvent?,
+    ): Boolean {
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (beginGuideGesture(x, y)) return true
+
+                val tState = engine?.transformState
+                if (tState != null) {
+                    transformMatrix.getValues(matrixValues)
+                    val currentScale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
+                    val (cx, cy) = mapToCanvas(x, y)
+                    val handleRadius = HandleMetrics.dp(HandleMetrics.TRANSFORM_HIT_DP, currentScale)
+                    val hit = tState.hitTest(cx, cy, handleRadius, currentScale)
+                    if (hit != app.esenho.nativeengine.TransformState.Handle.NONE) {
+                        activeTransformHandle = hit
+                        transformDragStartX = cx
+                        transformDragStartY = cy
+                        val c = tState.getCenter()
+                        transformDragOrigin = tState.dstPts.copyOf()
+                        initialCenter.set(c.x, c.y)
+                        initialHandleAngle = Math.toDegrees(atan2((cy - c.y).toDouble(), (cx - c.x).toDouble())).toFloat()
+                        invalidate()
+                        return true
+                    }
+                }
+
+                if (engine?.currentTool == ToolMode.PAN) return true
+
+                if (engine?.currentTool == ToolMode.EYEDROPPER) {
+                    isEyedropperActive = true
+                    loupeScreenX = x
+                    loupeScreenY = y
+                    val (cx, cy) = mapToCanvas(x, y)
+                    val c = engine?.pickColorAt(cx, cy) ?: Color.BLACK
+                    loupePickedColor = c
+                    onColorPicked?.invoke(c)
+                    invalidate()
+                    return true
+                }
+
+                if (engine?.transformState != null) return true
+
+                val vgCtrl = engine?.vectorGuideController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    val (cx, cy) = mapToCanvas(x, y)
+                    vgCtrl.onDown(cx, cy, pressure, currentViewScale())
+                    onStateChanged?.invoke()
+                    invalidate()
+                    return true
+                }
+
+                if (toolType == MotionEvent.TOOL_TYPE_ERASER && engine?.currentTool != ToolMode.ERASER) {
+                    stylusEraserPreviousTool = engine?.currentTool
+                    engine?.currentTool = ToolMode.ERASER
+                }
+
+                mapAndConstrain(x, y)
+                val cx = strokePoint[0]
+                val cy = strokePoint[1]
+                if (toolType == MotionEvent.TOOL_TYPE_FINGER) {
+                    pendingCanvasDown = PendingCanvasDown(cx, cy, pressure, tilt)
+                } else {
+                    engine?.onTouchDown(cx, cy, pressure, tilt, 0)
+                }
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (draggingGuideIndex >= 0) {
+                    val (cx, cy) = mapToCanvas(x, y)
+                    val dx = cx - guideDragStart.x
+                    val dy = cy - guideDragStart.y
+                    val current = engine?.canvasGuides?.getOrNull(draggingGuideIndex)
+                    if (current != null) {
+                        engine?.canvasGuides?.set(
+                            draggingGuideIndex,
+                            CanvasGuide(
+                                current.type,
+                                guideDragOriginal.map { path -> path.map { GuidePoint(it.x + dx, it.y + dy) } },
+                            ),
+                        )
+                    }
+                    invalidate()
+                    return true
+                }
+                if (creatingGuideType != null) {
+                    moveGuideGesture(x, y)
+                    return true
+                }
+                val tState = engine?.transformState
+                if (tState != null && activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
+                    val (cx, cy) = mapToCanvas(x, y)
+                    when (activeTransformHandle) {
+                        app.esenho.nativeengine.TransformState.Handle.BODY -> {
+                            tState.translate(cx - transformDragStartX, cy - transformDragStartY)
+                            transformDragStartX = cx
+                            transformDragStartY = cy
+                            invalidate()
+                            return true
+                        }
+                        app.esenho.nativeengine.TransformState.Handle.ROTATION -> {
+                            val currentAngle = Math.toDegrees(atan2((cy - initialCenter.y).toDouble(), (cx - initialCenter.x).toDouble())).toFloat()
+                            var dAngle = currentAngle - initialHandleAngle
+                            while (dAngle > 180f) dAngle -= 360f
+                            while (dAngle < -180f) dAngle += 360f
+                            if ((metaState and android.view.KeyEvent.META_SHIFT_ON) != 0) {
+                                dAngle = (dAngle / 15f).roundToInt() * 15f
+                            }
+                            tState.rotateFromOrigin(dAngle, transformDragOrigin, initialCenter.x, initialCenter.y)
+                            invalidate()
+                            return true
+                        }
+                        else -> {
+                            tState.moveHandle(
+                                activeTransformHandle,
+                                cx - transformDragStartX,
+                                cy - transformDragStartY,
+                                transformDragOrigin,
+                                tState.lockAspect || (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0,
+                                (metaState and (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_META_ON)) != 0,
+                            )
+                            invalidate()
+                            return true
+                        }
+                    }
+                }
+                if (isEyedropperActive) {
+                    loupeScreenX = x
+                    loupeScreenY = y
+                    val (cx, cy) = mapToCanvas(x, y)
+                    val c = engine?.pickColorAt(cx, cy) ?: Color.BLACK
+                    loupePickedColor = c
+                    onColorPicked?.invoke(c)
+                    invalidate()
+                    return true
+                }
+                if (engine?.currentTool == ToolMode.PAN) {
+                    val dx = x - lastSingleTouchX
+                    val dy = y - lastSingleTouchY
+                    transformMatrix.postTranslate(dx, dy)
+                    updateInverseMatrix()
+                    lastSingleTouchX = x
+                    lastSingleTouchY = y
+                    invalidate()
+                    return true
+                }
+                if (engine?.transformState != null) return true
+
+                val vgCtrl = engine?.vectorGuideController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    val (cx, cy) = mapToCanvas(x, y)
+                    vgCtrl.onMove(cx, cy, pressure)
+                    invalidate()
+                    return true
+                }
+
+                pendingCanvasDown?.let { pending ->
+                    pendingCanvasDown = null
+                    engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)
+                }
+                if (sourceEvent != null) processHistoricalStrokeSamples(sourceEvent)
+                mapAndConstrain(x, y)
+                val touchStartNs = System.nanoTime()
+                engine?.onTouchMove(strokePoint[0], strokePoint[1], pressure, tilt, 0)
+                PerfTrace.touch(System.nanoTime() - touchStartNs)
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (draggingGuideIndex >= 0) {
+                    draggingGuideIndex = -1
+                    guideDragOriginal = emptyList()
+                    onStateChanged?.invoke()
+                    invalidate()
+                    return true
+                }
+                if (creatingGuideType != null) {
+                    finishGuideGesture(x, y)
+                    return true
+                }
+                if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
+                    activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
+                    invalidate()
+                    return true
+                }
+                val vgCtrl = engine?.vectorGuideController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    val (cx, cy) = mapToCanvas(x, y)
+                    vgCtrl.onUp(cx, cy)
+                    onStateChanged?.invoke()
+                    invalidate()
+                    return true
+                }
+                if (isEyedropperActive) {
+                    isEyedropperActive = false
+                    if (engine?.currentTool == ToolMode.EYEDROPPER) {
+                        engine?.currentTool = ToolMode.BRUSH
+                    }
+                    invalidate()
+                    return true
+                }
+                if (engine?.currentTool == ToolMode.PAN) {
+                    invalidate()
+                    return true
+                }
+                if (engine?.transformState != null) return true
+
+                mapAndConstrain(x, y)
+                val cx = strokePoint[0]
+                val cy = strokePoint[1]
+                pendingCanvasDown?.let { pending ->
+                    pendingCanvasDown = null
+                    engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)
+                }
+                if (sourceEvent != null) processHistoricalStrokeSamples(sourceEvent)
+                engine?.onTouchUp(cx, cy, pressure)
+                restoreStylusEraserTool()
+                onStateChanged?.invoke()
+                invalidate()
+                return true
+            }
+        }
+        return false
     }
 }
