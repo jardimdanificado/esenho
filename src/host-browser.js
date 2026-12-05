@@ -1374,11 +1374,12 @@ async function main() {
         if (selPath.nodes.length >= 2) {
           const firstNode = selPath.nodes[0];
           if (Math.hypot(x - firstNode.x, y - firstNode.y) <= hitRad * 1.45) {
+            const prevPenPathId = vecPenActivePathId;
             host.pushUndoSnapshot('close pen path');
             selPath.closed = true;
             vecPenActivePathId = null;
             host.selectVectorPath(selPath.id, 0);
-            vecDragging = { type: 'penCloseNode', path: selPath, nodeIdx: 0, startX: firstNode.x, startY: firstNode.y, moved: false };
+            vecDragging = { type: 'penCloseNode', path: selPath, nodeIdx: 0, startX: firstNode.x, startY: firstNode.y, moved: false, prevPenPathId };
             host.renderVectorLayer();
             markCanvasDirty();
             syncUiFromHost();
@@ -1386,6 +1387,7 @@ async function main() {
           }
         }
         // Append new node to active Pen path
+        const prevPenPathId = vecPenActivePathId;
         host.pushUndoSnapshot('add pen node');
         const newNode = new SvgEngineRef.PathNode(x, y, 0, 0, 0, 0, 'corner');
         newNode.pressure = 1.0;
@@ -1393,7 +1395,7 @@ async function main() {
         selPath.nodes.push(newNode);
         const newIdx = selPath.nodes.length - 1;
         host.selectVectorPath(selPath.id, newIdx);
-        vecDragging = { type: 'penNewNode', path: selPath, nodeIdx: newIdx, startX: x, startY: y, moved: false };
+        vecDragging = { type: 'penNewNode', path: selPath, nodeIdx: newIdx, startX: x, startY: y, moved: false, prevPenPathId };
         host.renderVectorLayer();
         markCanvasDirty();
         syncUiFromHost();
@@ -1401,6 +1403,7 @@ async function main() {
       }
 
       // Start a brand new Pen path
+      const prevPenPathId = vecPenActivePathId;
       host.pushUndoSnapshot('new pen path');
       const colInt = host.currentColor !== undefined ? host.currentColor : 0xFFebdbb2;
       const strokeHex = rgbToHex(colInt & 0xFF, (colInt >> 8) & 0xFF, (colInt >> 16) & 0xFF);
@@ -1422,7 +1425,7 @@ async function main() {
       vl.paths.push(newPath);
       vecPenActivePathId = newPath.id;
       host.selectVectorPath(newPath.id, 0);
-      vecDragging = { type: 'penNewNode', path: newPath, nodeIdx: 0, startX: x, startY: y, moved: false };
+      vecDragging = { type: 'penNewNode', path: newPath, nodeIdx: 0, startX: x, startY: y, moved: false, prevPenPathId };
       host.renderVectorLayer();
       markCanvasDirty();
       syncUiFromHost();
@@ -1677,6 +1680,11 @@ async function main() {
       return true;
     }
     if (!d.path) return false;
+    if ((d.type === 'node' || d.type === 'multiNode') && !d.moved) {
+      if (Math.hypot(x - d.startX, y - d.startY) <= 2 / Math.max(0.1, host.zoom || 1)) {
+        return true;
+      }
+    }
     d.moved = true;
     if (d.type === 'penNewNode') {
       const n = d.path.nodes[d.nodeIdx];
@@ -1796,6 +1804,19 @@ async function main() {
       if (typeof markCanvasDirty === 'function') markCanvasDirty();
       syncUiFromHost();
       return true;
+    }
+    if (!d.moved && !d.splitInserted && host.vectorSubTool === 'nodes' && (d.type === 'node' || d.type === 'multiNode') && d.path && typeof d.path.setNodeType === 'function') {
+      const node = d.path.nodes[d.nodeIdx];
+      if (node) {
+        const typeCycle = ['corner', 'smooth', 'symmetric', 'cusp'];
+        const curIdx = typeCycle.indexOf(node.type);
+        const nextType = typeCycle[(curIdx + 1) % typeCycle.length];
+        d.path.setNodeType(d.nodeIdx, nextType);
+        host.renderVectorLayer();
+        if (typeof markCanvasDirty === 'function') markCanvasDirty();
+        syncUiFromHost();
+        return true;
+      }
     }
     if (d.type === 'penNewNode' || d.type === 'penCloseNode' || d.moved || d.splitInserted) {
       host.renderVectorLayer();
@@ -5916,6 +5937,16 @@ async function main() {
   function commitPendingTouch() {
     if (touch.pending && !touch.drawing) {
       const p = touch.pending;
+      if (p.isVector) {
+        touch.pending = null;
+        vecStartInteraction(p.x, p.y, true, null);
+        if (vecDragging) {
+          vecDragging.isTouch = true;
+          vecDragging.touchStartTime = p.startTime || performance.now();
+        }
+        triggerHaptic(10);
+        return;
+      }
       touch.drawing = true;
       clearCoalescedTouchQueue();
       host.strokePrevX = p.x; host.strokePrevY = p.y;
@@ -5987,6 +6018,22 @@ async function main() {
   /* ── Finger velocity / dynamic pressure tracker ── */
   let lastTouchPoint = null;
   let lastTouchTime = 0;
+  function cancelOrEndVecTouchDrag() {
+    if (!vecDragging) return;
+    if (vecDragging.isTouch && (vecDragging.type === 'penNewNode' || vecDragging.type === 'penCloseNode') && (performance.now() - (vecDragging.touchStartTime || 0) < 150)) {
+      const prevPenPathId = vecDragging.prevPenPathId ?? null;
+      vecDragging = null;
+      if (typeof host.undo === 'function') host.undo();
+      if (Array.isArray(host.redoStack)) host.redoStack.pop();
+      vecPenActivePathId = prevPenPathId;
+      host.renderVectorLayer?.();
+      markCanvasDirty();
+      syncUiFromHost();
+    } else {
+      vecEndInteraction();
+    }
+  }
+
   let estimatedFingerPressure = 0.5;
 
   canvasEl.addEventListener('touchstart', e => {
@@ -6056,9 +6103,7 @@ async function main() {
       }
 
       if (host.actionMode === 'vector') {
-        touch.pending = null;
-        vecStartInteraction(x, y, true, e);
-        triggerHaptic(10);
+        touch.pending = { sx, sy, x, y, isVector: true, startTime: performance.now() };
         return;
       }
 
@@ -6125,9 +6170,7 @@ async function main() {
       }
     } else {
       /* 2+ fingers landed: cancel pending dab and end any drawing stroke */
-      if (vecDragging) {
-        vecEndInteraction();
-      }
+      cancelOrEndVecTouchDrag();
       if (isTouchPicker) {
         isTouchPicker = false;
         hideEyedropper();
@@ -6229,8 +6272,14 @@ async function main() {
       }
       if (touch.pending) {
         const dist = Math.hypot(sx - touch.pending.sx, sy - touch.pending.sy);
-        if (dist > 5) {
+        const threshold = touch.pending.isVector ? 8 : 5;
+        if (dist > threshold) {
+          const wasVector = !!touch.pending.isVector;
           commitPendingTouch();
+          if (wasVector && vecDragging) {
+            vecMoveInteraction(x, y);
+            return;
+          }
         }
       }
       if (touch.drawing) {
@@ -6259,9 +6308,7 @@ async function main() {
       }
 
     } else if (e.touches.length >= 2) {
-      if (vecDragging) {
-        vecEndInteraction();
-      }
+      cancelOrEndVecTouchDrag();
       if (isDraggingShape) {
         isDraggingShape = false;
         shapeStartDoc = null;
@@ -6443,6 +6490,18 @@ async function main() {
       return;
     }
     if (touch.pending) {
+      if (touch.pending.isVector) {
+        commitPendingTouch();
+        if (vecDragging) {
+          vecEndInteraction();
+        }
+        clearPendingTouch();
+        if (e.touches.length === 0 && host.mouseHover) {
+          host.mouseHover.inside = false;
+        }
+        touch.prevTouches = e.touches;
+        return;
+      }
       /* Single-tap tap dab */
       commitPendingTouch();
       const isVecLayer = host.isVectorLayer && host.isVectorLayer() && host.actionMode !== 'select';
@@ -6509,7 +6568,7 @@ async function main() {
         }
         touch.tapGesture = null;
       }
-    } else {
+    } else if (e.touches.length === 0) {
       touch.tapGesture = null;
     }
 
