@@ -597,7 +597,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
             } else if (virtualMousePressed) {
                 setVirtualMouseButton(false)
             }
-            if (!value) trackpadPointerId = -1
+            if (!value) {
+                trackpadPointerId = -1
+                trackpadTapHoldActive = false
+                trackpadLastTapTime = 0L
+            }
             invalidate()
         }
     var virtualMousePressed: Boolean = false
@@ -610,6 +614,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var trackpadDownX: Float = 0f
     private var trackpadDownY: Float = 0f
     private var trackpadDownTime: Long = 0L
+    private var trackpadLastTapTime: Long = 0L
+    private var trackpadTapHoldActive: Boolean = false
     private var trackpadMoved: Boolean = false
 
     fun setVirtualMouseButton(pressed: Boolean) {
@@ -631,6 +637,32 @@ class EsenhoCanvasView @JvmOverloads constructor(
             eventTime = now,
             sourceEvent = null,
         )
+        invalidate()
+    }
+
+    fun moveVirtualMouseBy(dx: Float, dy: Float, metaState: Int = 0, eventTime: Long = SystemClock.uptimeMillis()) {
+        if (!virtualMouseEnabled) return
+        if (virtualCursorX < 0f || virtualCursorY < 0f) {
+            virtualCursorX = (width * 0.5f).coerceAtLeast(1f)
+            virtualCursorY = (height * 0.5f).coerceAtLeast(1f)
+        }
+        val maxW = width.toFloat().coerceAtLeast(1f)
+        val maxH = height.toFloat().coerceAtLeast(1f)
+        virtualCursorX = (virtualCursorX + dx * 1.15f).coerceIn(0f, maxW)
+        virtualCursorY = (virtualCursorY + dy * 1.15f).coerceIn(0f, maxH)
+        if (virtualMousePressed) {
+            dispatchPointerAction(
+                MotionEvent.ACTION_MOVE,
+                virtualCursorX,
+                virtualCursorY,
+                MotionEvent.TOOL_TYPE_MOUSE,
+                0.85f,
+                0,
+                metaState,
+                eventTime,
+                null,
+            )
+        }
         invalidate()
     }
 
@@ -737,6 +769,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     trackpadDownY = event.y
                     trackpadDownTime = event.eventTime
                     trackpadMoved = false
+                    if (!virtualMousePressed && trackpadLastTapTime > 0L && (event.eventTime - trackpadLastTapTime) < 260L) {
+                        trackpadTapHoldActive = true
+                        trackpadLastTapTime = 0L
+                        setVirtualMouseButton(true)
+                    }
                     invalidate()
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -760,24 +797,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         if (hypot(px - trackpadDownX, py - trackpadDownY) > 6f) {
                             trackpadMoved = true
                         }
-                        val maxW = width.toFloat().coerceAtLeast(1f)
-                        val maxH = height.toFloat().coerceAtLeast(1f)
-                        virtualCursorX = (virtualCursorX + dx * 1.15f).coerceIn(0f, maxW)
-                        virtualCursorY = (virtualCursorY + dy * 1.15f).coerceIn(0f, maxH)
-                        if (virtualMousePressed) {
-                            dispatchPointerAction(
-                                MotionEvent.ACTION_MOVE,
-                                virtualCursorX,
-                                virtualCursorY,
-                                MotionEvent.TOOL_TYPE_MOUSE,
-                                0.85f,
-                                0,
-                                event.metaState,
-                                event.eventTime,
-                                null,
-                            )
-                        }
-                        invalidate()
+                        moveVirtualMouseBy(dx, dy, event.metaState, event.eventTime)
                     }
                 }
                 MotionEvent.ACTION_POINTER_UP -> {
@@ -796,7 +816,13 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     trackpadPointerId = -1
-                    if (!trackpadMoved && !virtualMousePressed && (event.eventTime - trackpadDownTime) < 220L) {
+                    if (trackpadTapHoldActive) {
+                        trackpadTapHoldActive = false
+                        setVirtualMouseButton(false)
+                    } else if (event.actionMasked == MotionEvent.ACTION_UP &&
+                        !trackpadMoved && !virtualMousePressed && (event.eventTime - trackpadDownTime) < 220L
+                    ) {
+                        trackpadLastTapTime = event.eventTime
                         dispatchPointerAction(
                             MotionEvent.ACTION_DOWN,
                             virtualCursorX,

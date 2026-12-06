@@ -28,9 +28,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -395,7 +398,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var quickSlidersTab by remember { mutableIntStateOf(1) }
     var quickSlidersCurveParamId by remember { mutableStateOf<Int?>(null) }
     var virtualMouseEnabled by remember { mutableStateOf(false) }
-    var virtualMouseLocked by remember { mutableStateOf(false) }
     var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var brushPresetRequest by remember { mutableIntStateOf(0) }
@@ -937,7 +939,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             virtualMouseEnabled = virtualMouseEnabled,
                             onToggleVirtualMouse = {
                                 virtualMouseEnabled = !virtualMouseEnabled
-                                if (!virtualMouseEnabled) virtualMouseLocked = false
                                 canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
                             },
                         )
@@ -1348,7 +1349,29 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         )
                         if (virtualMouseEnabled) {
                             var padHeld by remember { mutableStateOf(false) }
-                            val activeClick = padHeld || virtualMouseLocked
+                            // While the hold button is pressed, Compose owns the multi-pointer
+                            // gesture stream; this overlay forwards secondary-finger drags to the
+                            // virtual cursor so real click-and-hold drag works smoothly.
+                            if (padHeld) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val ev = awaitPointerEvent()
+                                                for (change in ev.changes) {
+                                                    if (change.pressed) {
+                                                        val delta = change.positionChange()
+                                                        if (delta != Offset.Zero) {
+                                                            canvasViewRef?.moveVirtualMouseBy(delta.x, delta.y)
+                                                            change.consume()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                             Surface(
                                 modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
                                 shape = RoundedCornerShape(10.dp),
@@ -1363,9 +1386,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = if (activeClick) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = if (activeClick) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.pointerInput(virtualMouseLocked) {
+                                        color = if (padHeld) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = if (padHeld) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.pointerInput(Unit) {
                                             awaitPointerEventScope {
                                                 while (true) {
                                                     val ev = awaitPointerEvent()
@@ -1375,9 +1398,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                                         canvasViewRef?.setVirtualMouseButton(true)
                                                     } else if (!anyDown && padHeld) {
                                                         padHeld = false
-                                                        if (!virtualMouseLocked) {
-                                                            canvasViewRef?.setVirtualMouseButton(false)
-                                                        }
+                                                        canvasViewRef?.setVirtualMouseButton(false)
                                                     }
                                                 }
                                             }
@@ -1390,24 +1411,17 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                         ) {
                                             Icon(Icons.Default.Mouse, null, Modifier.size(16.dp))
                                             Text(
-                                                if (activeClick) "Pressionando" else "Segurar / Clicar",
+                                                if (padHeld) "Pressionando" else "Segurar / Clicar",
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
                                         }
                                     }
-                                    FilledIconToggleButton(
-                                        checked = virtualMouseLocked,
-                                        onCheckedChange = { locked ->
-                                            virtualMouseLocked = locked
-                                            canvasViewRef?.setVirtualMouseButton(locked)
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(Icons.Default.Lock, "Travar clique", Modifier.size(16.dp))
-                                    }
                                     IconButton(
                                         onClick = {
-                                            virtualMouseLocked = false
+                                            if (padHeld) {
+                                                padHeld = false
+                                                canvasViewRef?.setVirtualMouseButton(false)
+                                            }
                                             virtualMouseEnabled = false
                                             canvasViewRef?.virtualMouseEnabled = false
                                         },
