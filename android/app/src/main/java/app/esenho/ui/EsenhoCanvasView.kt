@@ -730,8 +730,40 @@ class EsenhoCanvasView @JvmOverloads constructor(
                             }
                             val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
                             val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
-                            canvas.drawCircle(node.x, node.y, nodeR, fillP)
-                            canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                            when (node.type) {
+                                app.esenho.nativeengine.VectorGuideNodeType.CORNER -> {
+                                    canvas.drawRect(
+                                        node.x - nodeR,
+                                        node.y - nodeR,
+                                        node.x + nodeR,
+                                        node.y + nodeR,
+                                        fillP,
+                                    )
+                                    canvas.drawRect(
+                                        node.x - nodeR,
+                                        node.y - nodeR,
+                                        node.x + nodeR,
+                                        node.y + nodeR,
+                                        vectorGuideSelectedPaint,
+                                    )
+                                }
+                                app.esenho.nativeengine.VectorGuideNodeType.SYMMETRIC -> {
+                                    val rDia = nodeR * 1.25f
+                                    val dia = Path().apply {
+                                        moveTo(node.x, node.y - rDia)
+                                        lineTo(node.x + rDia, node.y)
+                                        lineTo(node.x, node.y + rDia)
+                                        lineTo(node.x - rDia, node.y)
+                                        close()
+                                    }
+                                    canvas.drawPath(dia, fillP)
+                                    canvas.drawPath(dia, vectorGuideSelectedPaint)
+                                }
+                                app.esenho.nativeengine.VectorGuideNodeType.SMOOTH -> {
+                                    canvas.drawCircle(node.x, node.y, nodeR, fillP)
+                                    canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                                }
+                            }
                             flatIdx++
                         }
                     }

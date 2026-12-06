@@ -28,6 +28,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var lastX: Float = 0f
     private var lastY: Float = 0f
     private var isDragging = false
+    private var nodeDragStarted = false
+    private var prevPenGuideId: String? = null
     private var gestureBefore: Pair<List<org.json.JSONObject>, String?>? = null
     private var gestureMutated = false
 
@@ -91,6 +93,17 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         engine.notifyVectorGuidesChanged()
     }
 
+    private fun applyNodeType(n: VectorGuideNode, type: VectorGuideNodeType) {
+        n.type = type
+        if (type != VectorGuideNodeType.CORNER) {
+            if (hypot(n.inX - n.x, n.inY - n.y) < 1f && hypot(n.outX - n.x, n.outY - n.y) < 1f) {
+                n.inX = n.x - 18f; n.outX = n.x + 18f
+            } else {
+                n.balanceHandles(0)
+            }
+        }
+    }
+
     fun setSelectedNodeType(type: VectorGuideNodeType) {
         val g = activeGuide() ?: return
         val all = g.allNodes()
@@ -100,15 +113,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (targets.isEmpty()) return
         val before = engine.beginVectorGuideUndoSnapshot()
         for (idx in targets) {
-            val n = all[idx]
-            n.type = type
-            if (type != VectorGuideNodeType.CORNER) {
-                if (hypot(n.inX - n.x, n.inY - n.y) < 1f && hypot(n.outX - n.x, n.outY - n.y) < 1f) {
-                    n.inX = n.x - 18f; n.outX = n.x + 18f
-                } else {
-                    n.balanceHandles(0)
-                }
-            }
+            applyNodeType(all[idx], type)
         }
         g.invalidateGeometry()
         engine.recordVectorGuideEdit(before)
@@ -234,6 +239,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val hitR = ((22f * HandleMetrics.density) / viewScale.coerceAtLeast(0.2f)).coerceIn(12f, 96f)
         startX = x; startY = y; lastX = x; lastY = y
         isDragging = true
+        nodeDragStarted = false
+        prevPenGuideId = penGuideId
         gestureMutated = false
         gestureBefore = null
 
@@ -476,6 +483,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         max(startX, x), max(startY, y),
                     )
                 } else {
+                    if (!nodeDragStarted) {
+                        if (hypot(x - startX, y - startY) < 4f) return
+                        nodeDragStarted = true
+                    }
                     val g = activeGuide() ?: return
                     if (g.locked || selectedNodeIndex < 0) return
                     val nodes = g.allNodes()
@@ -639,6 +650,18 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     selectedNodeIndices.remove(pendingAdditiveToggleNode)
                     selectedNodeIndex = selectedNodeIndices.lastOrNull() ?: -1
                     engine.notifyVectorGuidesChanged()
+                } else if (!gestureMutated && activeHandle == 0 && selectedNodeIndex >= 0) {
+                    val g = activeGuide()
+                    val all = g?.allNodes()
+                    val n = all?.getOrNull(selectedNodeIndex)
+                    if (g != null && !g.locked && n != null) {
+                        val types = VectorGuideNodeType.values()
+                        val nextType = types[(n.type.ordinal + 1) % types.size]
+                        applyNodeType(n, nextType)
+                        g.invalidateGeometry()
+                        gestureMutated = true
+                        engine.notifyVectorGuidesChanged()
+                    }
                 }
                 pendingAdditiveToggleNode = -1
             }
@@ -656,11 +679,26 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun onCancel() {
+        val before = gestureBefore
+        if (before != null && gestureMutated) {
+            engine.vectorGuides.clear()
+            before.first.forEach { obj ->
+                runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { engine.vectorGuides.add(it) }
+            }
+            engine.selectedVectorGuideId = before.second
+            if (tool == VectorGuideTool.PEN) {
+                penGuideId = prevPenGuideId
+            }
+            engine.notifyVectorGuidesChanged()
+        }
         isDragging = false
+        nodeDragStarted = false
         isMarqueeSelecting = false
         marqueeRect = null
         rawPoints.clear()
         draftGuide = null
+        gestureBefore = null
+        gestureMutated = false
         transformHandle = -1
         activeHandle = -1
     }
