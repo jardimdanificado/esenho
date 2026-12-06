@@ -423,9 +423,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var showProjectManager by remember { mutableStateOf(false) }
     var showClearLayerConfirm by remember { mutableStateOf(false) }
     var showCanvasResizeDialog by remember { mutableStateOf(false) }
-    var canvasResizeWidth by remember { mutableStateOf(engine.width.toString()) }
-    var canvasResizeHeight by remember { mutableStateOf(engine.height.toString()) }
-    var canvasResizeError by remember { mutableStateOf<String?>(null) }
 
     // Floating Tool Dropdowns
     var showSelectMenu by remember { mutableStateOf(false) }
@@ -1792,9 +1789,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 leadingIcon = { Icon(Icons.Default.AspectRatio, null) },
                                 onClick = {
                                     showWorkspaceActions = false
-                                    canvasResizeWidth = engine.width.toString()
-                                    canvasResizeHeight = engine.height.toString()
-                                    canvasResizeError = null
                                     showCanvasResizeDialog = true
                                 },
                             )
@@ -2040,81 +2034,18 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         }
         if (showCanvasResizeDialog) {
-            AlertDialog(
-                onDismissRequest = { showCanvasResizeDialog = false },
-                title = { Text("Redimensionar tela") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "Todos os cels de animação serão redimensionados com interpolação suave."
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = canvasResizeWidth,
-                                onValueChange = {
-                                    canvasResizeWidth = it.filter(Char::isDigit).take(5)
-                                    canvasResizeError = null
-                                },
-                                label = { Text("Largura") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = canvasResizeHeight,
-                                onValueChange = {
-                                    canvasResizeHeight = it.filter(Char::isDigit).take(5)
-                                    canvasResizeError = null
-                                },
-                                label = { Text("Altura") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        canvasResizeError?.let {
-                            Text(
-                                it,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Text(
-                            "Máximo: 8192 px por lado e 32 megapixels.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+            CanvasResizeDialog(
+                currentWidth = engine.width,
+                currentHeight = engine.height,
+                onConfirm = { newWidth, newHeight, resample ->
+                    val ok = engine.resizeCanvas(newWidth, newHeight, resample)
+                    if (ok) {
+                        canvasViewRef?.resetView()
+                        refreshState()
                     }
+                    ok
                 },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            val newWidth = canvasResizeWidth.toIntOrNull()
-                            val newHeight = canvasResizeHeight.toIntOrNull()
-                            if (
-                                newWidth == null ||
-                                    newHeight == null ||
-                                    newWidth !in 1..8192 ||
-                                    newHeight !in 1..8192 ||
-                                    newWidth.toLong() * newHeight > 32_000_000L
-                            ) {
-                                canvasResizeError = "Informe dimensões válidas dentro do limite."
-                            } else if (engine.resizeCanvas(newWidth, newHeight)) {
-                                showCanvasResizeDialog = false
-                                canvasViewRef?.resetView()
-                                refreshState()
-                            } else if (newWidth == engine.width && newHeight == engine.height) {
-                                showCanvasResizeDialog = false
-                            } else {
-                                canvasResizeError =
-                                    "Falha ao redimensionar. Feche a transformação ou tente dimensões menores."
-                            }
-                        }
-                    ) {
-                        Text("Aplicar")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCanvasResizeDialog = false }) { Text("Cancelar") }
-                },
+                onDismiss = { showCanvasResizeDialog = false },
             )
         }
         if (showProjectManager) {

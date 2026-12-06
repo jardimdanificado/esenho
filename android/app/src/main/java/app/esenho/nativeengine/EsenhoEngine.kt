@@ -1549,6 +1549,8 @@ class EsenhoEngine(
         }
 
         clearSelection()
+        val oldWidth = width
+        val oldHeight = height
         width = newWidth
         height = newHeight
         EsenhoNativeBridge.nativeResize(newWidth, newHeight)
@@ -1561,6 +1563,7 @@ class EsenhoEngine(
             if (cel.bitmap !== bitmap && !cel.bitmap.isRecycled) cel.bitmap.recycle()
             cel.bitmap = bitmap
         }
+        transformGuidesForCanvasResize(oldWidth, oldHeight, newWidth, newHeight, resample)
         discardViewportBitmap()
         renderBitmap?.takeUnless { it.isRecycled }?.recycle()
         renderBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -1568,6 +1571,58 @@ class EsenhoEngine(
         currentAnimationTick = currentAnimationTick.coerceIn(0, totalAnimationTicks() - 1)
         applyAnimationTick(currentAnimationTick, captureActive = false)
         return true
+    }
+
+    private fun transformGuidesForCanvasResize(
+        oldWidth: Int,
+        oldHeight: Int,
+        newWidth: Int,
+        newHeight: Int,
+        resample: Boolean,
+    ) {
+        if (oldWidth <= 0 || oldHeight <= 0) return
+        val sx = newWidth.toFloat() / oldWidth.toFloat()
+        val sy = newHeight.toFloat() / oldHeight.toFloat()
+        val avgScale = (sx + sy) * 0.5f
+        val dx = (newWidth - oldWidth) / 2f
+        val dy = (newHeight - oldHeight) / 2f
+
+        if (vectorGuides.isNotEmpty()) {
+            vectorGuides.forEach { guide ->
+                guide.allNodes().forEach { node ->
+                    if (resample) {
+                        node.x *= sx
+                        node.y *= sy
+                        node.inX *= sx
+                        node.inY *= sy
+                        node.outX *= sx
+                        node.outY *= sy
+                    } else {
+                        node.move(dx, dy)
+                    }
+                }
+                if (resample) {
+                    guide.fillConfig = guide.fillConfig.copy(
+                        spacing = (guide.fillConfig.spacing * avgScale).coerceIn(2f, 200f),
+                    )
+                }
+                guide.invalidateGeometry()
+            }
+            notifyVectorGuidesChanged()
+        }
+
+        if (canvasGuides.isNotEmpty()) {
+            for (i in canvasGuides.indices) {
+                val guide = canvasGuides[i]
+                val updatedPaths = guide.paths.map { path ->
+                    path.map { pt ->
+                        if (resample) GuidePoint(pt.x * sx, pt.y * sy)
+                        else GuidePoint(pt.x + dx, pt.y + dy)
+                    }
+                }
+                canvasGuides[i] = guide.copy(paths = updatedPaths)
+            }
+        }
     }
 
     private fun resizeBitmapToCanvas(source: Bitmap, newWidth: Int, newHeight: Int, resample: Boolean): Bitmap {
