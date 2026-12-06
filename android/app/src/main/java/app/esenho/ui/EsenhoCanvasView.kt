@@ -617,6 +617,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var trackpadLastTapTime: Long = 0L
     private var trackpadTapHoldActive: Boolean = false
     private var trackpadMoved: Boolean = false
+    private val scratchDiamondPath = Path()
 
     fun setVirtualMouseButton(pressed: Boolean) {
         if (pressed == virtualMousePressed) return
@@ -662,8 +663,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 eventTime,
                 null,
             )
+        } else {
+            invalidate()
         }
-        invalidate()
     }
 
     private fun currentViewScale(): Float {
@@ -749,15 +751,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
                                 }
                                 app.esenho.nativeengine.VectorGuideNodeType.SYMMETRIC -> {
                                     val rDia = nodeR * 1.25f
-                                    val dia = Path().apply {
-                                        moveTo(node.x, node.y - rDia)
-                                        lineTo(node.x + rDia, node.y)
-                                        lineTo(node.x, node.y + rDia)
-                                        lineTo(node.x - rDia, node.y)
-                                        close()
-                                    }
-                                    canvas.drawPath(dia, fillP)
-                                    canvas.drawPath(dia, vectorGuideSelectedPaint)
+                                    scratchDiamondPath.reset()
+                                    scratchDiamondPath.moveTo(node.x, node.y - rDia)
+                                    scratchDiamondPath.lineTo(node.x + rDia, node.y)
+                                    scratchDiamondPath.lineTo(node.x, node.y + rDia)
+                                    scratchDiamondPath.lineTo(node.x - rDia, node.y)
+                                    scratchDiamondPath.close()
+                                    canvas.drawPath(scratchDiamondPath, fillP)
+                                    canvas.drawPath(scratchDiamondPath, vectorGuideSelectedPaint)
                                 }
                                 app.esenho.nativeengine.VectorGuideNodeType.SMOOTH -> {
                                     canvas.drawCircle(node.x, node.y, nodeR, fillP)

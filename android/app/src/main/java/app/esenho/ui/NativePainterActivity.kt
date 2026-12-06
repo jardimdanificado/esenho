@@ -1359,7 +1359,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                                     if (change.pressed) {
                                                         val delta = change.positionChange()
                                                         if (delta != Offset.Zero) {
-                                                            canvasViewRef?.moveVirtualMouseBy(delta.x, delta.y)
+                                                            canvasViewRef?.moveVirtualMouseBy(delta.x, delta.y, eventTime = change.uptimeMillis)
                                                             change.consume()
                                                         }
                                                     }

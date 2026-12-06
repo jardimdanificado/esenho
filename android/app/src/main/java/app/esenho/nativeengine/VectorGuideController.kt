@@ -472,7 +472,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     n.inX = 2f * n.x - x; n.inY = 2f * n.y - y
                     g.invalidateGeometry()
                     gestureMutated = true
-                    engine.notifyVectorGuidesChanged()
                 }
             }
 
@@ -506,7 +505,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     }
                     g.invalidateGeometry()
                     gestureMutated = true
-                    engine.notifyVectorGuidesChanged()
                 }
             }
 
@@ -553,7 +551,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 }
                 g.invalidateGeometry()
                 gestureMutated = true
-                engine.notifyVectorGuidesChanged()
             }
 
             VectorGuideTool.DRAW -> {
