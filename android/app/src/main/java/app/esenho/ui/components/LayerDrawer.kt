@@ -17,10 +17,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.LayerBlendMode
+
+/** Measures finger travel in a fixed coordinate space, independent of row reordering. */
+internal class LayerReorderDrag {
+    private var lastY = 0f
+    private var remainder = 0f
+
+    fun start(rootY: Float) {
+        lastY = rootY
+        remainder = 0f
+    }
+
+    fun move(rootY: Float, rowHeight: Float): Int {
+        remainder += rootY - lastY
+        lastY = rootY
+        val steps = (remainder / rowHeight).toInt()
+        remainder -= steps * rowHeight
+        return steps
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,9 +81,9 @@ fun LayerDrawer(
     var showRename by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     val rowPixels = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
-    LaunchedEffect(activeLayerId, layersList.map { it.id }) {
+    LaunchedEffect(activeLayerId, layersList.map { it.id }, draggingLayerId) {
         val index = treeRows.indexOfFirst { it.layer?.id == activeLayerId }
-        if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index })
+        if (draggingLayerId == null && index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index })
             listState.animateScrollToItem(index)
     }
 
@@ -116,7 +137,8 @@ fun LayerDrawer(
                     } else {
                     val layer = entry.layer!!
                     val selected = layer.id == activeLayerId
-                    var dragRemainder by remember(layer.id) { mutableFloatStateOf(0f) }
+                    val drag = remember(layer.id) { LayerReorderDrag() }
+                    var rowCoordinates by remember(layer.id) { mutableStateOf<LayoutCoordinates?>(null) }
                     var reorderToken by remember(layer.id) { mutableLongStateOf(0L) }
                     Row(
                         Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp)
@@ -130,29 +152,30 @@ fun LayerDrawer(
                                     else -> Color.Transparent
                                 }
                             )
+                            .onGloballyPositioned { rowCoordinates = it }
                             .pointerInput(layer.id, rowPixels) {
                                 detectDragGesturesAfterLongPress(
-                                    onDragStart = {
+                                    onDragStart = { position ->
                                         engine.selectLayer(layer.id)
                                         draggingLayerId = layer.id
+                                        drag.start(rowCoordinates?.localToRoot(position)?.y ?: position.y)
                                         refresh()
-                                        dragRemainder = 0f
                                         reorderToken = 0L
                                     },
                                     onDragEnd = {
                                         draggingLayerId = null
-                                        dragRemainder = 0f
                                         reorderToken = 0L
                                     },
                                     onDragCancel = {
                                         draggingLayerId = null
-                                        dragRemainder = 0f
                                         reorderToken = 0L
                                     },
-                                    onDrag = { change, amount ->
+                                    onDrag = { change, _ ->
                                         change.consume()
-                                        dragRemainder += amount.y
-                                        val steps = (dragRemainder / rowPixels).toInt()
+                                        val coordinates = rowCoordinates
+                                        val steps = if (coordinates?.isAttached == true)
+                                            drag.move(coordinates.localToRoot(change.position).y, rowPixels)
+                                        else 0
                                         if (steps != 0) {
                                             if (reorderToken == 0L)
                                                 reorderToken = engine.beginLayerOrderChange()
@@ -162,7 +185,6 @@ fun LayerDrawer(
                                                 captureUndo = false,
                                                 orderHistoryToken = reorderToken,
                                             )
-                                            dragRemainder -= steps * rowPixels
                                             refresh()
                                         }
                                     },

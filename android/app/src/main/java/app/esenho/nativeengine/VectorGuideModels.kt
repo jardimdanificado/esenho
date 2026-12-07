@@ -11,6 +11,7 @@ enum class VectorGuideNodeType(val label: String) {
     CORNER("Angular"),
     SMOOTH("Suave"),
     SYMMETRIC("Simétrico"),
+    LINEAR("Sem alças"),
 }
 
 enum class VectorGuideTool(val label: String) {
@@ -48,6 +49,10 @@ data class VectorGuideNode(
     }
 
     fun balanceHandles(moved: Int = 0) {
+        if (type == VectorGuideNodeType.LINEAR) {
+            clearHandles()
+            return
+        }
         if (type == VectorGuideNodeType.CORNER) return
         val li = hypot(inX - x, inY - y)
         val lo = hypot(outX - x, outY - y)
@@ -75,6 +80,11 @@ data class VectorGuideNode(
             outX = x + ux * lo; outY = y + uy * lo
             inX = x - ux * li; inY = y - uy * li
         }
+    }
+
+    fun clearHandles() {
+        inX = x; inY = y
+        outX = x; outY = y
     }
 
     fun toJson(): JSONObject = JSONObject()

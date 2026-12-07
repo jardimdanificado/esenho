@@ -859,18 +859,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     canUndo = canUndo,
                     canRedo = canRedo,
                     onUndo = {
-                        if (isTransformActive) {
-                            isTransformActive = false
-                            engine.cancelTransform()
-                        }
                         engine.undo()
                         refreshState()
                     },
                     onRedo = {
-                        if (isTransformActive) {
-                            isTransformActive = false
-                            engine.cancelTransform()
-                        }
                         engine.redo()
                         refreshState()
                     },
@@ -980,23 +972,23 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             },
                             onFlipH = {
                                 engine.flipTransformH()
-                                canvasViewRef?.invalidate()
+                                refreshState()
                             },
                             onRotate = {
                                 engine.rotateTransformBy(it)
-                                canvasViewRef?.invalidate()
+                                refreshState()
                             },
                             onCenter = {
                                 engine.centerTransform()
-                                canvasViewRef?.invalidate()
+                                refreshState()
                             },
                             onFit = {
                                 engine.fitTransformToCanvas()
-                                canvasViewRef?.invalidate()
+                                refreshState()
                             },
                             onReset = {
                                 engine.resetTransform()
-                                canvasViewRef?.invalidate()
+                                refreshState()
                             },
                             onCancel = {
                                 isTransformActive = false
