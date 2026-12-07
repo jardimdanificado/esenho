@@ -44,6 +44,8 @@ class MotionEvent(
 
     fun getPointerId(index: Int) = 0
 
+    fun findPointerIndex(id: Int) = if (id == 0) 0 else -1
+
     fun getX(index: Int) = x
 
     fun getY(index: Int) = y

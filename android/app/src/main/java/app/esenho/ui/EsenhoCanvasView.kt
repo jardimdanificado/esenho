@@ -720,7 +720,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     fun drawNodeList(list: List<app.esenho.nativeengine.VectorGuideNode>) {
                         for (nIdx in list.indices) {
                             val node = list[nIdx]
-                            if (showHandles) {
+                            if (showHandles && node.type != app.esenho.nativeengine.VectorGuideNodeType.LINEAR) {
                                 if (node.inX != node.x || node.inY != node.y) {
                                     canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
                                     canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
@@ -733,7 +733,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                             val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
                             val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
                             when (node.type) {
-                                app.esenho.nativeengine.VectorGuideNodeType.CORNER -> {
+                                app.esenho.nativeengine.VectorGuideNodeType.CORNER,
+                                app.esenho.nativeengine.VectorGuideNodeType.LINEAR -> {
                                     canvas.drawRect(
                                         node.x - nodeR,
                                         node.y - nodeR,
@@ -931,6 +932,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     // Cancel and erase any single-finger dab painted when finger 0 touched down
                     engine?.cancelActiveStroke()
                     engine?.vectorGuideController?.onCancel()
+                    engine?.transformState?.cancelGesture()
+                    activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
                     restoreStylusEraserTool()
 
                     val p0x = event.getX(0)
@@ -1166,12 +1169,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         historyGestureHandled = true
                         transformMatrix.set(matrixBeforeTwoFinger)
                         updateInverseMatrix()
-                        if (engine?.transformState != null) {
-                            // Cancelling a pending transform rolls back its own
-                            // reserved snapshot; don't consume the preceding
-                            // user action as part of the same tap gesture.
-                            engine?.cancelTransform()
-                        } else if (maxPointersInGesture >= 3) {
+                        if (maxPointersInGesture >= 3) {
                             engine?.redo()
                         } else if (maxPointersInGesture == 2) {
                             engine?.undo()
@@ -1184,7 +1182,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
 
                 if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
+                    engine?.transformState?.endGesture()
                     activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
+                    onStateChanged?.invoke()
                     invalidate()
                     return true
                 }
@@ -1244,6 +1244,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 if (creatingGuideType != null) finishGuideGesture(lastSingleTouchX, lastSingleTouchY, cancelled = true)
                 draggingGuideIndex = -1
                 guideDragOriginal = emptyList()
+                engine?.transformState?.cancelGesture()
+                engine?.vectorGuideController?.onCancel()
                 activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
                 isEyedropperActive = false
                 isTransforming = false
@@ -1577,6 +1579,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val handleRadius = HandleMetrics.dp(HandleMetrics.TRANSFORM_HIT_DP, currentScale)
                     val hit = tState.hitTest(cx, cy, handleRadius, currentScale)
                     if (hit != app.esenho.nativeengine.TransformState.Handle.NONE) {
+                        tState.beginGesture()
                         activeTransformHandle = hit
                         transformDragStartX = cx
                         transformDragStartY = cy
@@ -1746,7 +1749,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
                 if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
+                    engine?.transformState?.endGesture()
                     activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
+                    onStateChanged?.invoke()
                     invalidate()
                     return true
                 }

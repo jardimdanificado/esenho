@@ -674,6 +674,7 @@ class EsenhoEngine(
         selectedVectorGuideId = targetSel
         vectorGuideController.penGuideId = null
         vectorGuideController.selectedNodeIndex = -1
+        vectorGuideController.selectedNodeIndices.clear()
         vectorGuidesRevision++
         return true
     }
@@ -688,6 +689,10 @@ class EsenhoEngine(
     }
 
     fun selectVectorGuide(id: String?) {
+        if (selectedVectorGuideId != id) {
+            vectorGuideController.selectedNodeIndices.clear()
+            vectorGuideController.selectedNodeIndex = -1
+        }
         selectedVectorGuideId = id
         vectorGuidesRevision++
     }
@@ -4610,9 +4615,10 @@ class EsenhoEngine(
     }
 
     fun undo(): Boolean {
-        if (transformState != null) {
-            cancelTransform()
-            return true
+        transformState?.let { state ->
+            val changed = state.undo()
+            if (changed) getRenderBitmap()
+            return changed
         }
         val pendingToken = EsenhoNativeBridge.nativePeekUndoToken()
         val pendingMerge = layerMergeHistory[pendingToken]
@@ -4638,7 +4644,11 @@ class EsenhoEngine(
     }
 
     fun redo(): Boolean {
-        if (transformState != null) return false
+        transformState?.let { state ->
+            val changed = state.redo()
+            if (changed) getRenderBitmap()
+            return changed
+        }
         val pendingToken = EsenhoNativeBridge.nativePeekRedoToken()
         val pendingMerge = layerMergeHistory[pendingToken]
         if (pendingMerge != null && pendingToken in redoLayerMergeTokens) {
@@ -4986,6 +4996,9 @@ class EsenhoEngine(
         try {
             // beginTransform reserves one undo snapshot before clearing the
             // layer. Rolling it back also removes that pending history entry.
+            // Cancelling a pending transform rolls back its own
+            // reserved snapshot; don't consume the preceding
+            // user action as part of the same tap gesture.
             if (transformUndoToken != 0L && EsenhoNativeBridge.nativePeekUndoToken() == transformUndoToken) {
                 EsenhoNativeBridge.nativeCancelStroke()
             } else {
@@ -5064,6 +5077,6 @@ class EsenhoEngine(
         getRenderBitmap()
     }
 
-    val canUndo: Boolean get() = EsenhoNativeBridge.nativeCanUndo()
-    val canRedo: Boolean get() = EsenhoNativeBridge.nativeCanRedo()
+    val canUndo: Boolean get() = transformState?.canUndo ?: EsenhoNativeBridge.nativeCanUndo()
+    val canRedo: Boolean get() = transformState?.canRedo ?: EsenhoNativeBridge.nativeCanRedo()
 }

@@ -76,6 +76,61 @@ class TransformState(
     // Transformed corner points [TLx, TLy, TRx, TRy, BRx, BRy, BLx, BLy]
     val dstPts = FloatArray(8)
 
+    private val history = mutableListOf<FloatArray>()
+    private var historyIndex = -1
+    private var gestureActive = false
+
+    val canUndo: Boolean get() = historyIndex > 0 || (gestureActive && hasUnrecordedChange())
+    val canRedo: Boolean get() = historyIndex < history.lastIndex && !hasUnrecordedChange()
+
+    private fun matrixValues() = FloatArray(9).also { matrix.getValues(it) }
+
+    private fun hasUnrecordedChange(): Boolean =
+        history.getOrNull(historyIndex)?.contentEquals(matrixValues()) == false
+
+    private fun recordChange() {
+        val values = matrixValues()
+        if (history.getOrNull(historyIndex)?.contentEquals(values) == true) return
+        while (history.lastIndex > historyIndex) history.removeAt(history.lastIndex)
+        history.add(values)
+        if (history.size > 100) history.removeAt(0)
+        historyIndex = history.lastIndex
+    }
+
+    fun beginGesture() {
+        endGesture()
+        gestureActive = true
+    }
+
+    fun endGesture() {
+        if (!gestureActive) return
+        gestureActive = false
+        recordChange()
+    }
+
+    fun cancelGesture() {
+        if (!gestureActive) return
+        gestureActive = false
+        matrix.setValues(history[historyIndex])
+        updatePoints(false)
+    }
+
+    fun undo(): Boolean {
+        endGesture()
+        if (historyIndex <= 0) return false
+        matrix.setValues(history[--historyIndex])
+        updatePoints(false)
+        return true
+    }
+
+    fun redo(): Boolean {
+        endGesture()
+        if (historyIndex >= history.lastIndex) return false
+        matrix.setValues(history[++historyIndex])
+        updatePoints(false)
+        return true
+    }
+
     // Axis-aligned bounding rect of the transformed shape
     val currentBounds = RectF()
 
@@ -119,7 +174,7 @@ class TransformState(
         updatePoints()
     }
 
-    fun updatePoints() {
+    fun updatePoints(recordHistory: Boolean = true) {
         matrix.mapPoints(dstPts, srcPts)
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
@@ -134,6 +189,7 @@ class TransformState(
             if (y > maxY) maxY = y
         }
         currentBounds.set(minX, minY, maxX, maxY)
+        if (recordHistory && !gestureActive) recordChange()
     }
 
     fun translate(dx: Float, dy: Float) {

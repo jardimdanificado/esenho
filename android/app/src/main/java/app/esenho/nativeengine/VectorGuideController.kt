@@ -29,6 +29,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var lastY: Float = 0f
     private var isDragging = false
     private var nodeDragStarted = false
+    private var nodeDragSlop = 4f
+    private var gestureHitRadius = 18f
     private var prevPenGuideId: String? = null
     private var gestureBefore: Pair<List<org.json.JSONObject>, String?>? = null
     private var gestureMutated = false
@@ -95,7 +97,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     private fun applyNodeType(n: VectorGuideNode, type: VectorGuideNodeType) {
         n.type = type
-        if (type != VectorGuideNodeType.CORNER) {
+        if (type == VectorGuideNodeType.LINEAR) {
+            n.clearHandles()
+        } else if (type != VectorGuideNodeType.CORNER) {
             if (hypot(n.inX - n.x, n.inY - n.y) < 1f && hypot(n.outX - n.x, n.outY - n.y) < 1f) {
                 n.inX = n.x - 18f; n.outX = n.x + 18f
             } else {
@@ -236,7 +240,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float) {
-        val hitR = ((22f * HandleMetrics.density) / viewScale.coerceAtLeast(0.2f)).coerceIn(12f, 96f)
+        val hitR = HandleMetrics.dp(HandleMetrics.NODE_HIT_DP, viewScale)
+        gestureHitRadius = hitR
+        nodeDragSlop = HandleMetrics.dp(4f, viewScale)
         startX = x; startY = y; lastX = x; lastY = y
         isDragging = true
         nodeDragStarted = false
@@ -247,9 +253,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         when (tool) {
             VectorGuideTool.PEN -> {
                 var guide = engine.vectorGuides.firstOrNull { it.id == penGuideId }
-                if (guide != null && guide.nodes.size >= 2) {
-                    val first = guide.nodes.first()
-                    if (hypot(x - first.x, y - first.y) <= hitR) {
+                if (guide != null) {
+                    val nodes = guide.nodes
+                    val hitNode = nodes.indices.minByOrNull { idx ->
+                        hypot(x - nodes[idx].x, y - nodes[idx].y)
+                    }?.takeIf { idx -> hypot(x - nodes[idx].x, y - nodes[idx].y) <= hitR }
+                    if (hitNode == 0 && guide.nodes.size >= 2) {
                         val before = engine.beginVectorGuideUndoSnapshot()
                         guide.closed = true
                         guide.invalidateGeometry()
@@ -257,6 +266,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         isDragging = false
                         engine.selectVectorGuide(guide.id)
                         engine.recordVectorGuideEdit(before)
+                        return
+                    } else if (hitNode != null) {
+                        selectedNodeIndex = hitNode
+                        isDragging = false
+                        engine.notifyVectorGuidesChanged()
                         return
                     }
                 }
@@ -270,7 +284,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         engine.selectVectorGuide(found.id)
                         selectedNodeIndex = found.nodes.lastIndex
                         found.invalidateGeometry()
-                        gestureMutated = true
+                        isDragging = false
+                        if (atStart) engine.recordVectorGuideEdit(gestureBefore!!)
+                        gestureBefore = null
                         engine.notifyVectorGuidesChanged()
                         return
                     }
@@ -298,18 +314,32 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 val cur = activeGuide()
                 if (cur != null && !cur.locked && cur.visible) {
                     val all = cur.allNodes()
-                    var best = hitR
-                    var hitNode = -1
-                    all.forEachIndexed { idx, n ->
-                        val targets = listOf(n.x to n.y, n.inX to n.inY, n.outX to n.outY)
-                        targets.forEachIndexed { h, (px, py) ->
-                            val d = hypot(px - x, py - y)
-                            if (d < best) {
-                                best = d
-                                hitNode = idx
-                                activeHandle = h
+                    fun nearestAnchor(radius: Float): Int? = all.indices.minByOrNull { idx ->
+                        hypot(all[idx].x - x, all[idx].y - y)
+                    }?.takeIf { idx -> hypot(all[idx].x - x, all[idx].y - y) <= radius }
+                    var hitNode = nearestAnchor(HandleMetrics.dp(9f, viewScale)) ?: -1
+                    if (hitNode >= 0) activeHandle = 0
+                    if (hitNode < 0) {
+                        var best = HandleMetrics.dp(12f, viewScale)
+                        all.forEachIndexed { idx, n ->
+                            if (n.type != VectorGuideNodeType.LINEAR) {
+                                val targets = listOf(n.inX to n.inY, n.outX to n.outY)
+                                targets.forEachIndexed { h, (px, py) ->
+                                    if (hypot(px - n.x, py - n.y) > 0.001f) {
+                                        val d = hypot(px - x, py - y)
+                                        if (d < best) {
+                                            best = d
+                                            hitNode = idx
+                                            activeHandle = h + 1
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+                    if (hitNode < 0) {
+                        hitNode = nearestAnchor(hitR) ?: -1
+                        if (hitNode >= 0) activeHandle = 0
                     }
                     if (hitNode >= 0) {
                         selectedNodeIndex = hitNode
@@ -483,7 +513,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     )
                 } else {
                     if (!nodeDragStarted) {
-                        if (hypot(x - startX, y - startY) < 4f) return
+                        if (hypot(x - startX, y - startY) < nodeDragSlop) return
                         nodeDragStarted = true
                     }
                     val g = activeGuide() ?: return
@@ -632,7 +662,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             }
                         }
                     } else {
-                        val hit = hitTestGuide(x, y, 20f)
+                        val hit = hitTestGuide(x, y, gestureHitRadius)
                         if (hit != null) {
                             engine.selectVectorGuide(hit.id)
                             selectedNodeIndices.clear()
@@ -647,18 +677,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     selectedNodeIndices.remove(pendingAdditiveToggleNode)
                     selectedNodeIndex = selectedNodeIndices.lastOrNull() ?: -1
                     engine.notifyVectorGuidesChanged()
-                } else if (!gestureMutated && activeHandle == 0 && selectedNodeIndex >= 0) {
-                    val g = activeGuide()
-                    val all = g?.allNodes()
-                    val n = all?.getOrNull(selectedNodeIndex)
-                    if (g != null && !g.locked && n != null) {
-                        val types = VectorGuideNodeType.values()
-                        val nextType = types[(n.type.ordinal + 1) % types.size]
-                        applyNodeType(n, nextType)
-                        g.invalidateGeometry()
-                        gestureMutated = true
-                        engine.notifyVectorGuidesChanged()
-                    }
                 }
                 pendingAdditiveToggleNode = -1
             }
