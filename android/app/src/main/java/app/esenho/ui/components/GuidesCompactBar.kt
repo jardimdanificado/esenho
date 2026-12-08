@@ -1,10 +1,13 @@
 package app.esenho.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -17,8 +20,13 @@ import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.VectorGuideObject
 import app.esenho.nativeengine.VectorGuideTool
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-/** Ultra-compact single-row vector guide manager bar. */
+/** Ultra-compact single-row vector guide bar with an Instagram-style horizontal scroll wheel. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GuidesCompactBar(
     engine: EsenhoEngine,
@@ -38,7 +46,49 @@ fun GuidesCompactBar(
         engine.selectedVectorGuides()
     }
     val selectedGuide = engine.selectedVectorGuide()
+    val selectedIndex = guides.indexOfFirst { it.id == engine.selectedVectorGuideId }
     val anyVisible = guides.any { it.visible }
+
+    val listState = rememberLazyListState()
+    val snapFling = rememberSnapFlingBehavior(listState)
+    val scope = rememberCoroutineScope()
+
+    // Keep wheel centered on externally selected guide (canvas tap, add, undo).
+    LaunchedEffect(selectedIndex, guides.size) {
+        if (selectedIndex in guides.indices && !listState.isScrollInProgress) {
+            val centerIdx = listState.layoutInfo.visibleItemsInfo.minByOrNull { info ->
+                val viewportCenter = (listState.layoutInfo.viewportStartOffset + listState.layoutInfo.viewportEndOffset) / 2
+                abs((info.offset + info.size / 2) - viewportCenter)
+            }?.index
+            if (centerIdx != selectedIndex) {
+                listState.animateScrollToItem(selectedIndex)
+            }
+        }
+    }
+
+    // Select guide closest to the center as the user scrolls the wheel.
+    LaunchedEffect(guides, multiSelect) {
+        if (guides.isEmpty() || multiSelect) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            if (info.visibleItemsInfo.isEmpty()) return@snapshotFlow -1
+            val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { item ->
+                abs((item.offset + item.size / 2) - viewportCenter)
+            }?.index ?: -1
+        }
+            .distinctUntilChanged()
+            .map { idx -> idx.takeIf { it in guides.indices } }
+            .collect { centerIdx ->
+                if (centerIdx != null && listState.isScrollInProgress) {
+                    val target = guides[centerIdx]
+                    if (engine.selectedVectorGuideId != target.id) {
+                        engine.selectVectorGuide(target.id, additive = false)
+                        onChanged()
+                    }
+                }
+            }
+    }
 
     CompactBarSurface(modifier, dense = true) {
         Box {
@@ -96,15 +146,20 @@ fun GuidesCompactBar(
         }
         IconButton(
             onClick = {
-                engine.toggleAllVectorGuidesVisible()
+                if (selectedGuide != null) {
+                    engine.toggleVectorGuideVisible(selectedGuide.id)
+                } else {
+                    engine.toggleAllVectorGuidesVisible()
+                }
                 onChanged()
             },
             enabled = guides.isNotEmpty(),
             modifier = Modifier.size(WorkspaceStyle.DenseButtonSize),
         ) {
+            val eyeOn = selectedGuide?.visible ?: anyVisible
             Icon(
-                if (anyVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                if (anyVisible) "Ocultar todas as guias" else "Mostrar todas as guias",
+                if (eyeOn) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                if (selectedGuide != null) "Visibilidade da guia" else "Visibilidade de todas",
                 Modifier.size(WorkspaceStyle.DenseIconSize),
             )
         }
@@ -125,67 +180,102 @@ fun GuidesCompactBar(
                 )
             }
         }
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (guides.isEmpty()) {
+        if (guides.isEmpty()) {
+            Box(
+                Modifier.weight(1f).height(WorkspaceStyle.DenseItemHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     "Sem guias",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 )
             }
-            guides.forEachIndexed { idx, guide ->
-                key("vg:${guide.id}") {
-                    val isSel = engine.isVectorGuideSelected(guide.id)
-                    Surface(
-                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                        color =
-                            if (isSel) MaterialTheme.colorScheme.tertiaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSel) MaterialTheme.colorScheme.tertiary
-                            else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        modifier = Modifier
-                            .height(WorkspaceStyle.DenseItemHeight)
-                            .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                            .clickable {
-                                engine.selectVectorGuide(if (!multiSelect && isSel) null else guide.id, additive = multiSelect)
-                                onChanged()
-                            },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Icon(
-                                if (guide.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                if (guide.visible) "Ocultar guia" else "Mostrar guia",
-                                Modifier.size(11.dp).clickable {
-                                    engine.toggleVectorGuideVisible(guide.id)
+        } else {
+            val counterText = if (selectedGuides.size > 1) {
+                "${selectedGuides.size}/${guides.size}"
+            } else if (selectedIndex >= 0) {
+                "${selectedIndex + 1}/${guides.size}"
+            } else {
+                "0/${guides.size}"
+            }
+            Text(
+                counterText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.padding(horizontal = 3.dp),
+            )
+            BoxWithConstraints(
+                Modifier.weight(1f).height(WorkspaceStyle.DenseItemHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                val slotWidth = 14.dp
+                val sidePad = ((maxWidth - slotWidth) / 2f).coerceAtLeast(0.dp)
+                LazyRow(
+                    state = listState,
+                    flingBehavior = snapFling,
+                    contentPadding = PaddingValues(horizontal = sidePad),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(guides.size, key = { guides[it].id }) { idx ->
+                        val guide = guides[idx]
+                        val isSel = engine.isVectorGuideSelected(guide.id)
+                        val barHeight = when {
+                            isSel -> 18.dp
+                            !guide.visible -> 6.dp
+                            idx % 2 == 0 -> 13.dp
+                            else -> 10.dp
+                        }
+                        val barColor = when {
+                            isSel -> MaterialTheme.colorScheme.tertiary
+                            guide.visible -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(slotWidth)
+                                .fillMaxHeight()
+                                .clickable {
+                                    engine.selectVectorGuide(
+                                        if (!multiSelect && isSel) null else guide.id,
+                                        additive = multiSelect,
+                                    )
+                                    scope.launch { listState.animateScrollToItem(idx) }
                                     onChanged()
                                 },
-                            )
-                            if (guide.locked) {
-                                Icon(Icons.Default.Lock, "Bloqueada", Modifier.size(10.dp))
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                if (guide.locked) {
+                                    Box(
+                                        Modifier
+                                            .size(3.dp)
+                                            .background(MaterialTheme.colorScheme.error, CircleShape),
+                                    )
+                                    Spacer(Modifier.height(1.dp))
+                                }
+                                Box(
+                                    Modifier
+                                        .width(if (isSel) 3.dp else 2.dp)
+                                        .height(barHeight)
+                                        .background(barColor, RoundedCornerShape(1.dp)),
+                                )
                             }
-                            Text(
-                                "${idx + 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                color =
-                                    if (isSel) MaterialTheme.colorScheme.onTertiaryContainer
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                         }
                     }
                 }
+                // Subtle center indicator line (Instagram Stories scrubber style)
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .width(4.dp)
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.tertiary, RoundedCornerShape(1.dp)),
+                )
             }
         }
         Box {
@@ -193,6 +283,15 @@ fun GuidesCompactBar(
                 Icon(Icons.Default.MoreVert, "Opções de guias", Modifier.size(WorkspaceStyle.DenseIconSize))
             }
             DropdownMenu(menu, { menu = false }) {
+                if (guides.isNotEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text(if (anyVisible) "Ocultar todas as guias" else "Mostrar todas as guias") },
+                        leadingIcon = {
+                            Icon(if (anyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                        },
+                        onClick = { engine.toggleAllVectorGuidesVisible(); menu = false; onChanged() },
+                    )
+                }
                 if (selectedGuides.size >= 2) {
                     DropdownMenuItem(
                         text = { Text("Aplicar (${selectedGuides.size}) na camada") },
