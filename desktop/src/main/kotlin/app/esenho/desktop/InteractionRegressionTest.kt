@@ -149,6 +149,7 @@ fun interactionRegressionTest(context: Context) {
     check(committed.getPixel(110, 80) == Color.rgb(220, 30, 40))
     layerDragRegression()
     nodeMarkerRegression(context)
+    renameRegression(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
 }
 
@@ -182,6 +183,67 @@ private fun nodeHitRegression(engine: EsenhoEngine) {
     } finally {
         HandleMetrics.density = 1f
     }
+}
+
+private fun renameRegression(context: Context) {
+    val engine = EsenhoEngine(context, 64, 64)
+    val firstLayerId = engine.activeLayerIndex
+    val originalLayerName = engine.layers.first { it.id == firstLayerId }.name
+    engine.selectRect(4, 4, 12, 12)
+    check(engine.fillSelection(Color.rgb(20, 90, 200)))
+    engine.clearSelection()
+    val secondLayerId = engine.addLayer()
+    val secondLayerName = engine.layers.first { it.id == secondLayerId }.name
+    val guide = engine.addVectorGuide(VectorGuideObject.rectangle(24f, 24f, 16f, 16f, "Guia original"))
+    val otherGuide = engine.addVectorGuide(VectorGuideObject.ellipse(40f, 40f, 8f, 8f, "Outra guia"))
+    val geometry = guide.toJson().also { it.remove("name") }.toString()
+    val layerOrder = engine.layers.map { it.id }
+
+    engine.renameLayer(firstLayerId, "  Esboço à lápis  ")
+    check(engine.layers.first { it.id == firstLayerId }.name == "Esboço à lápis")
+    check(engine.layers.first { it.id == secondLayerId }.name == secondLayerName)
+    check(engine.activeLayerIndex == secondLayerId) { "Rename changed the active layer" }
+    engine.syncLayers()
+    check(engine.layers.first { it.id == firstLayerId }.name == "Esboço à lápis")
+    check(engine.undo())
+    check(engine.layers.first { it.id == firstLayerId }.name == originalLayerName)
+    check(engine.redo())
+    check(engine.layers.first { it.id == firstLayerId }.name == "Esboço à lápis")
+
+    val revision = engine.vectorGuidesRevision
+    engine.renameVectorGuide(guide.id, "  Contorno do coração  ")
+    check(engine.vectorGuides.first { it.id == guide.id }.name == "Contorno do coração")
+    check(engine.vectorGuidesRevision > revision)
+    check(engine.selectedVectorGuideId == otherGuide.id) { "Rename changed the selected guide" }
+    check(engine.vectorGuides.first { it.id == otherGuide.id }.name == "Outra guia")
+    check(engine.vectorGuides.first { it.id == guide.id }.toJson().also { it.remove("name") }.toString() == geometry) {
+        "Rename changed vector geometry or settings"
+    }
+    check(engine.undo())
+    check(engine.vectorGuides.first { it.id == guide.id }.name == "Guia original")
+    val undoToken = EsenhoNativeBridge.nativePeekUndoToken()
+    val redoToken = EsenhoNativeBridge.nativePeekRedoToken()
+    val noOpRevision = engine.vectorGuidesRevision
+    for (name in listOf("", " \t\n", "  Guia original  ")) engine.renameVectorGuide(guide.id, name)
+    for (name in listOf("", " \t\n", "  Esboço à lápis  ")) engine.renameLayer(firstLayerId, name)
+    engine.renameVectorGuide("missing-guide", "Nome")
+    engine.renameLayer(-1, "Nome")
+    check(EsenhoNativeBridge.nativePeekUndoToken() == undoToken)
+    check(EsenhoNativeBridge.nativePeekRedoToken() == redoToken)
+    check(engine.vectorGuidesRevision == noOpRevision) { "Invalid or unchanged name created an edit" }
+    check(engine.redo())
+    check(engine.vectorGuides.first { it.id == guide.id }.name == "Contorno do coração")
+    check(engine.layers.map { it.id } == layerOrder)
+
+    val savedNames = engine.layers.map { it.name }
+    val archive = java.io.ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
+    EsenhoProjectIO.load(engine, archive.inputStream())
+    check(engine.layers.map { it.name } == savedNames) { "Project lost renamed layers" }
+    check(engine.vectorGuides.first { it.id == guide.id }.name == "Contorno do coração") { "Project lost renamed guide" }
+    check(engine.vectorGuides.first { it.id == guide.id }.toJson().also { it.remove("name") }.toString() == geometry)
+    check(engine.selectedVectorGuideId == otherGuide.id)
+    check(engine.getRenderBitmap()!!.getPixel(8, 8) == Color.rgb(20, 90, 200)) { "Rename changed layer pixels" }
+    println("Rename regression test: stable targets, validation, undo/redo and project round trip OK")
 }
 
 private fun nodeHandleAngleRegression(engine: EsenhoEngine) {

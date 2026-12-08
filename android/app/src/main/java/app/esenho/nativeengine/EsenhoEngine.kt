@@ -717,6 +717,16 @@ class EsenhoEngine(
         return addVectorGuide(copy)
     }
 
+    fun renameVectorGuide(id: String, name: String) {
+        val guide = vectorGuides.firstOrNull { it.id == id } ?: return
+        val normalized = name.trim()
+        if (normalized.isEmpty() || guide.name == normalized) return
+        val before = captureVectorGuideState()
+        guide.name = normalized
+        recordVectorGuideEdit(before)
+        vectorGuidesRevision++
+    }
+
     fun toggleVectorGuideVisible(id: String) {
         val g = vectorGuides.firstOrNull { it.id == id } ?: return
         g.visible = !g.visible
