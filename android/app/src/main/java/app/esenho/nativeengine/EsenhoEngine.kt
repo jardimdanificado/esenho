@@ -435,6 +435,7 @@ data class RasterLayerGroup(
     var name: String,
     val layerIds: MutableList<Int> = mutableListOf(),
     val childGroupIds: MutableList<String> = mutableListOf(),
+    val vectorGuideIds: MutableList<String> = mutableListOf(),
     var collapsed: Boolean = false,
     var visible: Boolean = true,
     var parentId: String? = null
@@ -644,19 +645,33 @@ class EsenhoEngine(
         val beforeSelectedId: String?,
         var after: List<org.json.JSONObject>,
         var afterSelectedId: String?,
+        val beforeFolderMembership: Map<String, List<String>>,
+        var afterFolderMembership: Map<String, List<String>>,
     )
     private val vectorGuideHistory = mutableMapOf<Long, VectorGuideEdit>()
 
     private fun captureVectorGuideState(): Pair<List<org.json.JSONObject>, String?> =
         vectorGuides.map { it.toJson() } to selectedVectorGuideId
 
+    private fun captureVectorGuideFolderMembership(): Map<String, List<String>> =
+        rasterLayerGroups.mapValues { it.value.vectorGuideIds.toList() }
+
     internal fun recordVectorGuideEdit(
         before: Pair<List<org.json.JSONObject>, String?>,
+        beforeFolderMembership: Map<String, List<String>> = captureVectorGuideFolderMembership(),
     ) {
         val (afterList, afterSel) = captureVectorGuideState()
+        val afterFolderMembership = captureVectorGuideFolderMembership()
         val token = pushUndoSnapshot()
         if (token != 0L) {
-            vectorGuideHistory[token] = VectorGuideEdit(before.first, before.second, afterList, afterSel)
+            vectorGuideHistory[token] = VectorGuideEdit(
+                before.first,
+                before.second,
+                afterList,
+                afterSel,
+                beforeFolderMembership,
+                afterFolderMembership,
+            )
         }
     }
 
@@ -670,6 +685,12 @@ class EsenhoEngine(
         vectorGuides.clear()
         targetList.forEach { obj ->
             runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { vectorGuides.add(it) }
+        }
+        val targetFolderMembership = if (redo) edit.afterFolderMembership else edit.beforeFolderMembership
+        rasterLayerGroups.values.forEach { group ->
+            val ids = targetFolderMembership[group.id] ?: group.vectorGuideIds
+            group.vectorGuideIds.clear()
+            group.vectorGuideIds.addAll(ids.filter { id -> vectorGuides.any { it.id == id } })
         }
         selectedVectorGuideId = targetSel
         vectorGuideController.penGuideId = null
@@ -699,10 +720,12 @@ class EsenhoEngine(
 
     fun removeVectorGuide(id: String): Boolean {
         val before = captureVectorGuideState()
+        val beforeFolderMembership = captureVectorGuideFolderMembership()
         val removed = vectorGuides.removeAll { it.id == id }
         if (removed) {
+            rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
             if (selectedVectorGuideId == id) selectedVectorGuideId = vectorGuides.lastOrNull()?.id
-            recordVectorGuideEdit(before)
+            recordVectorGuideEdit(before, beforeFolderMembership)
             vectorGuidesRevision++
         }
         return removed
@@ -2588,6 +2611,8 @@ class EsenhoEngine(
         layerBaseVisibility.keys.retainAll(layers.map { it.id }.toSet())
         val validLayerIds = layers.map { it.id }.toSet()
         rasterLayerGroups.values.forEach { group -> group.layerIds.retainAll(validLayerIds) }
+        val validGuideIds = vectorGuides.map { it.id }.toSet()
+        rasterLayerGroups.values.forEach { group -> group.vectorGuideIds.retainAll(validGuideIds) }
         rasterGroupOrder.retainAll(rasterLayerGroups.keys)
         rasterLayerGroups.values.forEach { group -> group.childGroupIds.retainAll(rasterLayerGroups.keys) }
         syncAnimationTracks(blankLayerId)
@@ -2595,7 +2620,17 @@ class EsenhoEngine(
 
     private data class GroupState(val groups: List<RasterLayerGroup>, val order: List<String>, val layers: List<Int>)
     private data class GroupEdit(val before: GroupState, val after: GroupState, val serial: Long)
-    private fun groupState() = GroupState(rasterLayerGroups.values.map { it.copy(layerIds=it.layerIds.toMutableList(),childGroupIds=it.childGroupIds.toMutableList()) },rasterGroupOrder.toList(),layers.map { it.id })
+    private fun groupState() = GroupState(
+        rasterLayerGroups.values.map {
+            it.copy(
+                layerIds = it.layerIds.toMutableList(),
+                childGroupIds = it.childGroupIds.toMutableList(),
+                vectorGuideIds = it.vectorGuideIds.toMutableList(),
+            )
+        },
+        rasterGroupOrder.toList(),
+        layers.map { it.id },
+    )
 
     /** One user group operation, including membership/order/visibility metadata. */
     fun <T> editRasterGroups(action: () -> T): T {
@@ -2620,7 +2655,13 @@ class EsenhoEngine(
 
     private fun applyGroupState(state: GroupState) {
         rasterLayerGroups.clear()
-        state.groups.forEach { rasterLayerGroups[it.id] = it.copy(layerIds=it.layerIds.toMutableList(),childGroupIds=it.childGroupIds.toMutableList()) }
+        state.groups.forEach {
+            rasterLayerGroups[it.id] = it.copy(
+                layerIds = it.layerIds.toMutableList(),
+                childGroupIds = it.childGroupIds.toMutableList(),
+                vectorGuideIds = it.vectorGuideIds.toMutableList(),
+            )
+        }
         rasterGroupOrder.clear(); rasterGroupOrder.addAll(state.order)
         syncLayers()
         for ((position,id) in state.layers.withIndex()) {
@@ -2630,6 +2671,7 @@ class EsenhoEngine(
         }
         syncLayers()
         applyAnimationTick(currentAnimationTick,captureActive=false)
+        vectorGuidesRevision++
     }
 
     fun createRasterLayerGroup(name: String? = null): RasterLayerGroup {
@@ -2666,6 +2708,21 @@ class EsenhoEngine(
         )
         syncNativeLayerOrderFromRasterGroups()
     }
+
+    fun moveVectorGuideToRasterGroup(guideId: String, groupId: String?) {
+        if (vectorGuides.none { it.id == guideId }) return
+        rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(guideId) }
+        if (groupId != null) rasterLayerGroups[groupId]?.vectorGuideIds?.add(guideId)
+        vectorGuidesRevision++
+    }
+
+    fun isVectorGuideGroupVisible(guideId: String): Boolean {
+        val owner = rasterLayerGroups.values.firstOrNull { guideId in it.vectorGuideIds } ?: return true
+        return isRasterGroupEffectivelyVisible(owner.id)
+    }
+
+    fun isVectorGuideVisible(guideId: String): Boolean =
+        vectorGuides.firstOrNull { it.id == guideId }?.let { it.visible && isVectorGuideGroupVisible(guideId) } ?: false
 
     fun nestRasterLayerGroup(groupId: String, parentId: String?) {
         val group = rasterLayerGroups[groupId] ?: return
@@ -2750,11 +2807,13 @@ class EsenhoEngine(
         val group = rasterLayerGroups[id] ?: return
         group.visible = !group.visible
         applyRasterGroupVisibility(group.id)
+        vectorGuidesRevision++
     }
 
     fun deleteRasterLayerGroup(id: String) {
         val group = rasterLayerGroups.remove(id) ?: return
         val ungroupedLayers = group.layerIds.toList()
+        group.vectorGuideIds.clear()
         if (group.parentId == null) rasterGroupOrder.remove(id)
         else rasterLayerGroups[group.parentId]?.childGroupIds?.remove(id)
         group.childGroupIds.forEach { childId -> nestRasterLayerGroup(childId, group.parentId) }
@@ -2766,6 +2825,7 @@ class EsenhoEngine(
         }
         syncNativeLayerOrderFromRasterGroups()
         getRenderBitmap()
+        vectorGuidesRevision++
     }
 
     fun renameLayer(idx: Int, name: String) {

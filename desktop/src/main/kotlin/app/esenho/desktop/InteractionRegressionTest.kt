@@ -6,6 +6,7 @@ import app.esenho.desktop.platform.MotionEvent
 import app.esenho.nativeengine.*
 import app.esenho.ui.EsenhoCanvasView
 import app.esenho.ui.components.LayerReorderDrag
+import app.esenho.ui.components.layerTree
 
 /** Regression checks for shared Android/desktop vector and transform interactions. */
 fun interactionRegressionTest(context: Context) {
@@ -150,6 +151,7 @@ fun interactionRegressionTest(context: Context) {
     layerDragRegression()
     nodeMarkerRegression(context)
     renameRegression(context)
+    folderGroupingRegression(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
 }
 
@@ -244,6 +246,72 @@ private fun renameRegression(context: Context) {
     check(engine.selectedVectorGuideId == otherGuide.id)
     check(engine.getRenderBitmap()!!.getPixel(8, 8) == Color.rgb(20, 90, 200)) { "Rename changed layer pixels" }
     println("Rename regression test: stable targets, validation, undo/redo and project round trip OK")
+}
+
+private fun folderGroupingRegression(context: Context) {
+    val engine = EsenhoEngine(context, 96, 96)
+    val layerId = engine.addLayer()
+    val insideGuide = engine.addVectorGuide(VectorGuideObject.rectangle(30f, 30f, 20f, 20f, "Dentro"))
+    val otherGuide = engine.addVectorGuide(VectorGuideObject.ellipse(60f, 60f, 10f, 10f, "Fora"))
+    val root = engine.editRasterGroups { engine.createRasterLayerGroup("Personagem") }
+    val child = engine.editRasterGroups {
+        engine.createRasterLayerGroup("Rosto").also { engine.nestRasterLayerGroup(it.id, root.id) }
+    }
+    engine.editRasterGroups {
+        engine.moveLayerToRasterGroup(layerId, root.id)
+        engine.moveVectorGuideToRasterGroup(insideGuide.id, child.id)
+    }
+    check(engine.rasterLayerGroups[root.id]?.layerIds == listOf(layerId))
+    check(engine.rasterLayerGroups[child.id]?.vectorGuideIds == listOf(insideGuide.id))
+    check(engine.isVectorGuideVisible(insideGuide.id) && engine.isVectorGuideVisible(otherGuide.id))
+    val rows = layerTree(engine, engine.layers.toList().reversed())
+    check(rows.any { it.group?.id == root.id && it.depth == 0 })
+    check(rows.any { it.group?.id == child.id && it.depth == 1 })
+    check(rows.any { it.layer?.id == layerId && it.depth == 1 })
+    check(rows.any { it.guide?.id == insideGuide.id && it.depth == 2 })
+    check(rows.any { it.guide?.id == otherGuide.id && it.depth == 0 })
+
+    engine.editRasterGroups { engine.moveVectorGuideToRasterGroup(insideGuide.id, root.id) }
+    check(insideGuide.id in engine.rasterLayerGroups[root.id]!!.vectorGuideIds)
+    check(engine.undo())
+    check(insideGuide.id in engine.rasterLayerGroups[child.id]!!.vectorGuideIds) {
+        "Undo failed to restore guide folder membership"
+    }
+    check(engine.redo())
+    check(insideGuide.id in engine.rasterLayerGroups[root.id]!!.vectorGuideIds)
+    engine.editRasterGroups { engine.moveVectorGuideToRasterGroup(insideGuide.id, child.id) }
+
+    engine.editRasterGroups { engine.toggleRasterLayerGroupVisibility(root.id) }
+    check(!engine.isVectorGuideVisible(insideGuide.id)) { "Hidden parent folder did not hide nested guide" }
+    check(engine.isVectorGuideVisible(otherGuide.id)) { "Folder visibility leaked onto unrelated guide" }
+    check(engine.undo() && engine.isVectorGuideVisible(insideGuide.id))
+    check(engine.redo() && !engine.isVectorGuideVisible(insideGuide.id))
+    check(engine.undo())
+
+    check(engine.removeVectorGuide(insideGuide.id))
+    check(insideGuide.id !in engine.rasterLayerGroups[child.id]!!.vectorGuideIds)
+    check(engine.undo())
+    check(engine.vectorGuides.any { it.id == insideGuide.id })
+    check(insideGuide.id in engine.rasterLayerGroups[child.id]!!.vectorGuideIds) {
+        "Undoing guide deletion failed to restore its folder"
+    }
+    check(engine.redo())
+    check(engine.vectorGuides.none { it.id == insideGuide.id })
+    check(insideGuide.id !in engine.rasterLayerGroups[child.id]!!.vectorGuideIds)
+    check(engine.undo())
+
+    engine.rasterLayerGroups[child.id]!!.collapsed = true
+    val collapsedRows = layerTree(engine, engine.layers.toList().reversed())
+    check(collapsedRows.none { it.guide?.id == insideGuide.id }) { "Collapsed folder still emitted its guide" }
+    engine.rasterLayerGroups[child.id]!!.collapsed = false
+
+    val archive = java.io.ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
+    EsenhoProjectIO.load(engine, archive.inputStream())
+    check(engine.rasterLayerGroups[root.id]?.layerIds?.contains(layerId) == true)
+    check(engine.rasterLayerGroups[child.id]?.vectorGuideIds?.contains(insideGuide.id) == true)
+    check(engine.isVectorGuideVisible(insideGuide.id))
+    check(layerTree(engine, engine.layers.toList().reversed()).any { it.guide?.id == insideGuide.id && it.depth == 2 })
+    println("Folder regression test: layers, guides, nesting, visibility, history and project round trip OK")
 }
 
 private fun nodeHandleAngleRegression(engine: EsenhoEngine) {

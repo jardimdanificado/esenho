@@ -66,7 +66,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             engine.vectorGuides.asReversed().forEach { if (it.id != activeGuide()?.id) add(it) }
         }
         for (g in candidates) {
-            if (g.closed || !g.visible || g.locked || g.nodes.isEmpty()) continue
+            if (g.closed || !engine.isVectorGuideVisible(g.id) || g.locked || g.nodes.isEmpty()) continue
             val last = g.nodes.last()
             if (hypot(x - last.x, y - last.y) <= hitR) return g to false
             val first = g.nodes.first()
@@ -710,7 +710,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     pendingNodeTypeCycle in selectedNodeIndices && hypot(x - startX, y - startY) <= nodeDragSlop) {
                     val guide = activeGuide()
                     val node = guide?.allNodes()?.getOrNull(pendingNodeTypeCycle)
-                    if (guide != null && guide.visible && !guide.locked && node != null) {
+                    if (guide != null && engine.isVectorGuideVisible(guide.id) && !guide.locked && node != null) {
                         val types = VectorGuideNodeType.entries
                         applyNodeType(guide, node, types[(node.type.ordinal + 1) % types.size])
                         guide.invalidateGeometry()
@@ -819,7 +819,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
         for (g in engine.vectorGuides.asReversed()) {
-            if (!g.visible || g.locked) continue
+            if (!engine.isVectorGuideVisible(g.id) || g.locked) continue
             val b = g.bounds()
             val expanded = RectF(b.left - hitR, b.top - hitR, b.right + hitR, b.bottom + hitR)
             if (!expanded.contains(x, y)) continue
