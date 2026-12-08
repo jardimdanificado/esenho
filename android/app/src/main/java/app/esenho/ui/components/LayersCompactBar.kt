@@ -30,6 +30,8 @@ fun LayersCompactBar(
     var layers by remember { mutableStateOf(engine.layers.toList().reversed()) }
     var activeId by remember { mutableIntStateOf(engine.activeLayerIndex) }
     var menu by remember { mutableStateOf(false) }
+    var renamingLayerId by remember { mutableStateOf<Int?>(null) }
+    var renamingGuideId by remember { mutableStateOf<String?>(null) }
     var draggingId by remember { mutableStateOf<Int?>(null) }
     var dragRemainder by remember { mutableFloatStateOf(0f) }
     val chipPixels =
@@ -198,6 +200,20 @@ fun LayersCompactBar(
                         onClick = { engine.addLayer(); menu = false; refresh() },
                     )
                     DropdownMenuItem(
+                        text = { Text("Renomear camada") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        enabled = layers.any { it.id == activeId },
+                        onClick = { renamingLayerId = activeId; menu = false },
+                    )
+                    val selectedGuide = engine.selectedVectorGuide()
+                    if (selectedGuide != null) {
+                        DropdownMenuItem(
+                            text = { Text("Renomear guia") },
+                            leadingIcon = { Icon(Icons.Default.Edit, null) },
+                            onClick = { renamingGuideId = selectedGuide.id; menu = false },
+                        )
+                    }
+                    DropdownMenuItem(
                         text = { Text("Duplicar camada") },
                         enabled = layers.isNotEmpty(),
                         onClick = { engine.duplicateLayer(activeId); menu = false; refresh() },
@@ -262,5 +278,33 @@ fun LayersCompactBar(
                     }
                 }
             }
+    }
+    renamingLayerId?.let { id ->
+        engine.layers.firstOrNull { it.id == id }?.let { layer ->
+            RenameDialog(
+                title = "Renomear camada",
+                initialName = layer.name,
+                onConfirm = { name ->
+                    engine.renameLayer(id, name)
+                    renamingLayerId = null
+                    refresh()
+                },
+                onDismiss = { renamingLayerId = null },
+            )
+        }
+    }
+    renamingGuideId?.let { id ->
+        engine.vectorGuides.firstOrNull { it.id == id }?.let { guide ->
+            RenameDialog(
+                title = "Renomear guia",
+                initialName = guide.name,
+                onConfirm = { name ->
+                    engine.renameVectorGuide(id, name)
+                    renamingGuideId = null
+                    refresh()
+                },
+                onDismiss = { renamingGuideId = null },
+            )
+        }
     }
 }

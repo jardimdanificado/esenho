@@ -78,8 +78,8 @@ fun LayerDrawer(
     val treeRows = layerTree(engine,layersList)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var layerMenuId by remember { mutableStateOf<Int?>(null) }
-    var showRename by remember { mutableStateOf(false) }
-    var renameText by remember { mutableStateOf("") }
+    var renamingLayerId by remember { mutableStateOf<Int?>(null) }
+    var renamingGuideId by remember { mutableStateOf<String?>(null) }
     val rowPixels = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     LaunchedEffect(activeLayerId, layersList.map { it.id }, draggingLayerId) {
         val index = treeRows.indexOfFirst { it.layer?.id == activeLayerId }
@@ -233,6 +233,12 @@ fun LayerDrawer(
                                 maxLines = 1,
                             )
                         }
+                        IconButton(
+                            onClick = { renamingLayerId = layer.id },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Default.Edit, "Renomear camada ${layer.name}", Modifier.size(16.dp))
+                        }
                         Box(
                             Modifier.size(36.dp),
                             contentAlignment = Alignment.Center,
@@ -271,8 +277,7 @@ fun LayerDrawer(
                                     text = { Text("Renomear") },
                                     onClick = {
                                         layerMenuId = null
-                                        renameText = layer.name
-                                        showRename = true
+                                        renamingLayerId = layer.id
                                     },
                                 )
                                 DropdownMenuItem(
@@ -472,6 +477,12 @@ fun LayerDrawer(
                             Text(guide.applyMode.label, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(
+                            onClick = { renamingGuideId = guide.id },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Default.Edit, "Renomear guia ${guide.name}", Modifier.size(15.dp))
+                        }
+                        IconButton(
                             onClick = { engine.duplicateVectorGuide(guide.id); refresh() },
                             modifier = Modifier.size(28.dp),
                         ) {
@@ -609,32 +620,33 @@ fun LayerDrawer(
             }
         }
     }
-    if (showRename) {
-        AlertDialog(
-            onDismissRequest = { showRename = false },
-            title = { Text("Renomear camada") },
-            text = {
-                OutlinedTextField(
-                    renameText,
-                    { renameText = it.take(80) },
-                    singleLine = true,
-                    label = { Text("Nome") },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = renameText.isNotBlank(),
-                    onClick = {
-                        engine.renameLayer(activeLayerId, renameText.trim())
-                        refresh()
-                        showRename = false
-                    },
-                ) {
-                    Text("Salvar")
-                }
-            },
-            dismissButton = { TextButton(onClick = { showRename = false }) { Text("Cancelar") } },
-        )
+    renamingLayerId?.let { id ->
+        engine.layers.firstOrNull { it.id == id }?.let { layer ->
+            RenameDialog(
+                title = "Renomear camada",
+                initialName = layer.name,
+                onConfirm = { name ->
+                    engine.renameLayer(id, name)
+                    renamingLayerId = null
+                    refresh()
+                },
+                onDismiss = { renamingLayerId = null },
+            )
+        }
+    }
+    renamingGuideId?.let { id ->
+        engine.vectorGuides.firstOrNull { it.id == id }?.let { guide ->
+            RenameDialog(
+                title = "Renomear guia",
+                initialName = guide.name,
+                onConfirm = { name ->
+                    engine.renameVectorGuide(id, name)
+                    renamingGuideId = null
+                    refresh()
+                },
+                onDismiss = { renamingGuideId = null },
+            )
+        }
     }
 
     if (showBrushAssetDialog) {
