@@ -559,6 +559,7 @@ class EsenhoEngine(
     // Vector Guides (stored in project & object list, applied on demand to active raster layer)
     val vectorGuides = mutableListOf<VectorGuideObject>()
     var selectedVectorGuideId: String? = null
+    val selectedVectorGuideIds = linkedSetOf<String>()
     var vectorGuidesRevision: Int = 0
         private set
     var vectorGuideSnapEnabled: Boolean = false
@@ -703,18 +704,46 @@ class EsenhoEngine(
     fun addVectorGuide(guide: VectorGuideObject): VectorGuideObject {
         val before = captureVectorGuideState()
         vectorGuides.add(guide)
+        selectedVectorGuideIds.clear()
+        selectedVectorGuideIds.add(guide.id)
         selectedVectorGuideId = guide.id
         recordVectorGuideEdit(before)
         vectorGuidesRevision++
         return guide
     }
 
-    fun selectVectorGuide(id: String?) {
-        if (selectedVectorGuideId != id) {
+    fun isVectorGuideSelected(id: String): Boolean =
+        id == selectedVectorGuideId || id in selectedVectorGuideIds
+
+    fun selectedVectorGuides(): List<VectorGuideObject> =
+        vectorGuides.filter { isVectorGuideSelected(it.id) }
+
+    fun selectVectorGuide(id: String?, additive: Boolean = false) {
+        if (!additive) {
+            if (selectedVectorGuideId != id) {
+                vectorGuideController.selectedNodeIndices.clear()
+                vectorGuideController.selectedNodeIndex = -1
+            }
+            selectedVectorGuideIds.clear()
+            if (id != null) selectedVectorGuideIds.add(id)
+            selectedVectorGuideId = id
+        } else if (id != null) {
+            if (!selectedVectorGuideIds.remove(id)) {
+                selectedVectorGuideIds.add(id)
+                selectedVectorGuideId = id
+            } else {
+                selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
+            }
             vectorGuideController.selectedNodeIndices.clear()
             vectorGuideController.selectedNodeIndex = -1
         }
-        selectedVectorGuideId = id
+        vectorGuidesRevision++
+    }
+
+    fun toggleAllVectorGuidesVisible() {
+        if (vectorGuides.isEmpty()) return
+        val target = vectorGuides.none { it.visible }
+        vectorGuides.forEach { it.visible = target }
         vectorGuidesRevision++
     }
 
@@ -724,7 +753,8 @@ class EsenhoEngine(
         val removed = vectorGuides.removeAll { it.id == id }
         if (removed) {
             rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
-            if (selectedVectorGuideId == id) selectedVectorGuideId = vectorGuides.lastOrNull()?.id
+            selectedVectorGuideIds.remove(id)
+            if (selectedVectorGuideId == id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull() ?: vectorGuides.lastOrNull()?.id
             recordVectorGuideEdit(before, beforeFolderMembership)
             vectorGuidesRevision++
         }
@@ -782,6 +812,45 @@ class EsenhoEngine(
             removeVectorGuide(id)
         }
         return ok
+    }
+
+    fun applySelectedVectorGuides(keepGuide: Boolean = true): Boolean {
+        val targets = selectedVectorGuides()
+        if (targets.isEmpty()) return false
+        var anyOk = false
+        for (g in targets) {
+            if (VectorGuideApplicator.applyToActiveLayer(this, g)) anyOk = true
+        }
+        if (anyOk && !keepGuide) {
+            targets.forEach { removeVectorGuide(it.id) }
+        }
+        return anyOk
+    }
+
+    fun combineSelectedGuidesCompound(): VectorGuideObject? {
+        val targets = selectedVectorGuides().filter { it.nodes.isNotEmpty() || it.subPaths.isNotEmpty() }
+        if (targets.size < 2) return null
+        val parts = mutableListOf<VectorGuideContour>()
+        for (g in targets) {
+            if (g.nodes.isNotEmpty()) {
+                parts.add(VectorGuideContour(g.nodes.map { it.copy() }.toMutableList(), g.closed))
+            }
+            for (sp in g.subPaths) {
+                if (sp.nodes.isNotEmpty()) {
+                    parts.add(VectorGuideContour(sp.nodes.map { it.copy() }.toMutableList(), sp.closed))
+                }
+            }
+        }
+        if (parts.isEmpty()) return null
+        val first = parts.first()
+        val combined = VectorGuideObject(
+            name = "Grupo ${vectorGuides.size + 1}",
+            nodes = first.nodes,
+            closed = first.closed,
+            subPaths = parts.drop(1).toMutableList(),
+            applyMode = targets.first().applyMode,
+        )
+        return addVectorGuide(combined)
     }
 
     fun selectVectorGuideArea(id: String, op: SelectionOp): Boolean {

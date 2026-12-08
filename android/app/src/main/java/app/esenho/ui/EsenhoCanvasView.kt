@@ -460,9 +460,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
         if (eng.vectorGuideSnapEnabled && eng.vectorGuides.isNotEmpty()) {
             val excludeId = eng.vectorGuideController.penGuideId
+            val useSelectedOnly = eng.selectedVectorGuideIds.size > 1
             for (gIdx in eng.vectorGuides.indices) {
                 val vg = eng.vectorGuides[gIdx]
                 if (!eng.isVectorGuideVisible(vg.id) || vg.id == excludeId) continue
+                if (useSelectedOnly && !eng.isVectorGuideSelected(vg.id)) continue
                 val contours = vg.snapContours()
                 for (cIdx in contours.indices) {
                     val path = contours[cIdx]
@@ -689,7 +691,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         for (i in eng.vectorGuides.indices) {
             val guide = eng.vectorGuides[i]
             if (!eng.isVectorGuideVisible(guide.id)) continue
-            val isSelected = guide.id == eng.selectedVectorGuideId
+            val isSelected = eng.isVectorGuideSelected(guide.id)
             val path = guide.toPath()
             canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
             if (guide.previewEnabled && guide.applyMode == app.esenho.nativeengine.VectorGuideApplyMode.BRUSH_FILL) {

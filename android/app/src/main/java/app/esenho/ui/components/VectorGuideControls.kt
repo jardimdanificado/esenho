@@ -10,8 +10,6 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FormatPaint
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -79,6 +77,46 @@ private val ContinuePathIcon: ImageVector by lazy {
             "M11.5 7.5h3v3h-3z",
             "M16.5 9h5",
             "M19 6.5v5",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val SnapGuideIcon: ImageVector by lazy {
+    ImageVector.Builder("SnapGuide", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M4 19C7 12 17 12 20 19",
+            "M9 5v4a3 3 0 0 0 6 0V5",
+            "M8 5h2",
+            "M14 5h2",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val ApplyGuideIcon: ImageVector by lazy {
+    ImageVector.Builder("ApplyGuide", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M6 4h12v6H6z",
+            "M12 10v6",
+            "M9.5 13.5L12 16l2.5-2.5",
+            "M4 19h16",
         ).forEach { p ->
             addPath(
                 pathData = addPathNodes(p),
@@ -221,7 +259,7 @@ fun VectorGuideCompactBar(
                     checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
             ) {
-                Icon(Icons.Default.GridOn, "Snap nas guias", Modifier.size(17.dp))
+                Icon(SnapGuideIcon, "Snap nas guias", Modifier.size(17.dp))
             }
         }
 
@@ -551,11 +589,15 @@ fun VectorGuideCompactBar(
             }
 
             BarIconButton(
-                Icons.Default.FormatPaint,
+                ApplyGuideIcon,
                 "Aplicar na camada ativa",
                 tint = MaterialTheme.colorScheme.primary,
             ) {
-                engine.applyVectorGuide(guide.id, keepGuide = true)
+                if (engine.selectedVectorGuides().size > 1) {
+                    engine.applySelectedVectorGuides(keepGuide = true)
+                } else {
+                    engine.applyVectorGuide(guide.id, keepGuide = true)
+                }
                 onChanged()
             }
 
@@ -659,6 +701,13 @@ fun VectorGuideInspector(
             VectorGuideApplyMode.SMUDGE_STROKE -> {
                 Text(
                     "Traça o contorno da guia usando o pincel e modo atuais na camada ativa.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            VectorGuideApplyMode.SOLID_FILL -> {
+                Text(
+                    "Preenche o interior da guia com a cor sólida atual na camada ativa.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

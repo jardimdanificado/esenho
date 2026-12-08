@@ -135,11 +135,12 @@ data class VectorGuideContour(
 }
 
 enum class VectorGuideApplyMode(val label: String) {
-    STROKE("Traço (Pincel)"),
-    BRUSH_FILL("Preenchimento (Fill/Hatch)"),
-    ERASER_STROKE("Borracha (Traço)"),
-    SMUDGE_STROKE("Smudge (Traço)"),
-    LENS_FILTER("Lente (Filtro)"),
+    STROKE("Traço"),
+    BRUSH_FILL("Hachura"),
+    SOLID_FILL("Fill"),
+    ERASER_STROKE("Borracha"),
+    SMUDGE_STROKE("Smudge"),
+    LENS_FILTER("Lente"),
 }
 
 enum class BrushFillPattern(val label: String) {
