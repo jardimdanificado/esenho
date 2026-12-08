@@ -617,7 +617,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var trackpadLastTapTime: Long = 0L
     private var trackpadTapHoldActive: Boolean = false
     private var trackpadMoved: Boolean = false
-    private val scratchDiamondPath = Path()
+    private val scratchNodePath = Path()
 
     fun setVirtualMouseButton(pressed: Boolean) {
         if (pressed == virtualMousePressed) return
@@ -733,33 +733,40 @@ class EsenhoCanvasView @JvmOverloads constructor(
                             val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
                             val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
                             when (node.type) {
-                                app.esenho.nativeengine.VectorGuideNodeType.CORNER,
+                                app.esenho.nativeengine.VectorGuideNodeType.CORNER -> {
+                                    val r = nodeR * 1.3f
+                                    scratchNodePath.reset()
+                                    scratchNodePath.moveTo(node.x, node.y - r)
+                                    scratchNodePath.lineTo(node.x + r * 0.866f, node.y + r * 0.5f)
+                                    scratchNodePath.lineTo(node.x - r * 0.866f, node.y + r * 0.5f)
+                                    scratchNodePath.close()
+                                    canvas.drawPath(scratchNodePath, fillP)
+                                    canvas.drawPath(scratchNodePath, vectorGuideSelectedPaint)
+                                }
                                 app.esenho.nativeengine.VectorGuideNodeType.LINEAR -> {
-                                    canvas.drawRect(
-                                        node.x - nodeR,
-                                        node.y - nodeR,
-                                        node.x + nodeR,
-                                        node.y + nodeR,
-                                        fillP,
-                                    )
-                                    canvas.drawRect(
-                                        node.x - nodeR,
-                                        node.y - nodeR,
-                                        node.x + nodeR,
-                                        node.y + nodeR,
-                                        vectorGuideSelectedPaint,
-                                    )
+                                    val r = nodeR * 1.15f
+                                    val w = r * 0.35f
+                                    scratchNodePath.reset()
+                                    scratchNodePath.moveTo(node.x - r, node.y - r + w)
+                                    scratchNodePath.lineTo(node.x - r + w, node.y - r)
+                                    scratchNodePath.lineTo(node.x, node.y - w)
+                                    scratchNodePath.lineTo(node.x + r - w, node.y - r)
+                                    scratchNodePath.lineTo(node.x + r, node.y - r + w)
+                                    scratchNodePath.lineTo(node.x + w, node.y)
+                                    scratchNodePath.lineTo(node.x + r, node.y + r - w)
+                                    scratchNodePath.lineTo(node.x + r - w, node.y + r)
+                                    scratchNodePath.lineTo(node.x, node.y + w)
+                                    scratchNodePath.lineTo(node.x - r + w, node.y + r)
+                                    scratchNodePath.lineTo(node.x - r, node.y + r - w)
+                                    scratchNodePath.lineTo(node.x - w, node.y)
+                                    scratchNodePath.close()
+                                    canvas.drawPath(scratchNodePath, fillP)
+                                    canvas.drawPath(scratchNodePath, vectorGuideSelectedPaint)
                                 }
                                 app.esenho.nativeengine.VectorGuideNodeType.SYMMETRIC -> {
-                                    val rDia = nodeR * 1.25f
-                                    scratchDiamondPath.reset()
-                                    scratchDiamondPath.moveTo(node.x, node.y - rDia)
-                                    scratchDiamondPath.lineTo(node.x + rDia, node.y)
-                                    scratchDiamondPath.lineTo(node.x, node.y + rDia)
-                                    scratchDiamondPath.lineTo(node.x - rDia, node.y)
-                                    scratchDiamondPath.close()
-                                    canvas.drawPath(scratchDiamondPath, fillP)
-                                    canvas.drawPath(scratchDiamondPath, vectorGuideSelectedPaint)
+                                    canvas.drawCircle(node.x, node.y, nodeR, fillP)
+                                    canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                                    canvas.drawCircle(node.x, node.y, nodeR * 0.38f, vectorGuideSelectedPaint)
                                 }
                                 app.esenho.nativeengine.VectorGuideNodeType.SMOOTH -> {
                                     canvas.drawCircle(node.x, node.y, nodeR, fillP)
@@ -1611,7 +1618,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                     val (cx, cy) = mapToCanvas(x, y)
-                    vgCtrl.onDown(cx, cy, pressure, currentViewScale())
+                    vgCtrl.onDown(
+                        cx, cy, pressure, currentViewScale(),
+                        isDirectTouch = toolType == MotionEvent.TOOL_TYPE_FINGER && !virtualMouseEnabled,
+                    )
                     onStateChanged?.invoke()
                     invalidate()
                     return true
