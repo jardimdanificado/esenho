@@ -34,6 +34,7 @@ class MotionEvent(
     val y: Float,
     val metaState: Int = 0,
     private val eraser: Boolean = false,
+    private val toolType: Int? = null,
 ) {
     private val tablet = app.esenho.desktop.TabletInput.sample()
     val pointerCount = 1
@@ -51,7 +52,7 @@ class MotionEvent(
     fun getY(index: Int) = y
 
     fun getToolType(index: Int) =
-        if (eraser || tablet[2] == 2f) TOOL_TYPE_ERASER
+        toolType ?: if (eraser || tablet[2] == 2f) TOOL_TYPE_ERASER
         else if (tablet[2] == 1f) TOOL_TYPE_STYLUS else TOOL_TYPE_MOUSE
 
     fun getAxisValue(axis: Int) = if (axis == AXIS_TILT) tablet[1] else 0f

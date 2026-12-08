@@ -69,7 +69,10 @@ fun interactionRegressionTest(context: Context) {
     check(engine.redo())
     check(engine.selectedVectorGuide()!!.nodes.last().type == VectorGuideNodeType.LINEAR)
 
+    nodeHandleAngleRegression(engine)
+    angularNodeRegression(engine)
     nodeHitRegression(engine)
+    directTouchNodeTypeRegression(engine, context)
     virtualMouseSelectionRegression(engine, context)
 
     ctrl.tool = VectorGuideTool.NONE
@@ -145,6 +148,7 @@ fun interactionRegressionTest(context: Context) {
     check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, committed))
     check(committed.getPixel(110, 80) == Color.rgb(220, 30, 40))
     layerDragRegression()
+    nodeMarkerRegression(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
 }
 
@@ -180,10 +184,231 @@ private fun nodeHitRegression(engine: EsenhoEngine) {
     }
 }
 
+private fun nodeHandleAngleRegression(engine: EsenhoEngine) {
+    val ctrl = engine.vectorGuideController
+    val guide = engine.addVectorGuide(VectorGuideObject(
+        closed = false,
+        nodes = mutableListOf(VectorGuideNode(80f, 20f), VectorGuideNode(80f, 80f), VectorGuideNode(80f, 140f)),
+    ))
+    ctrl.tool = VectorGuideTool.NODES
+    ctrl.selectAllNodes()
+    ctrl.setSelectedNodeType(VectorGuideNodeType.SMOOTH)
+    for (node in guide.nodes) {
+        check(kotlin.math.abs(node.inX - node.x) < 0.001f && kotlin.math.abs(node.outX - node.x) < 0.001f) {
+            "New handles must follow a vertical path, not the horizontal axis"
+        }
+        check(node.inY < node.y && node.outY > node.y)
+    }
+    check(engine.undo())
+    check(engine.selectedVectorGuide()!!.nodes.all { it.type == VectorGuideNodeType.CORNER && it.inY == it.y })
+    check(engine.redo())
+    check(engine.selectedVectorGuide()!!.nodes.all { it.outY > it.y })
+
+    val compound = engine.addVectorGuide(VectorGuideObject(
+        nodes = mutableListOf(VectorGuideNode(20f, 20f), VectorGuideNode(140f, 20f)),
+        subPaths = mutableListOf(VectorGuideContour(mutableListOf(
+            VectorGuideNode(60f, 40f), VectorGuideNode(60f, 100f), VectorGuideNode(60f, 160f),
+        ))),
+    ))
+    ctrl.selectAllNodes()
+    ctrl.setSelectedNodeType(VectorGuideNodeType.SYMMETRIC)
+    for (node in compound.subPaths.single().nodes) {
+        check(kotlin.math.abs(node.outX - node.x) < 0.001f && node.outY > node.y) {
+            "Handle angle used a different contour's neighbors"
+        }
+    }
+
+    val closed = engine.addVectorGuide(VectorGuideObject(
+        nodes = mutableListOf(VectorGuideNode(80f, 80f), VectorGuideNode(140f, 140f), VectorGuideNode(20f, 20f)),
+    ))
+    ctrl.clearNodeSelection()
+    ctrl.selectedNodeIndex = 0
+    ctrl.setSelectedNodeType(VectorGuideNodeType.SMOOTH)
+    val node = closed.nodes.first()
+    check(node.outX > node.x && node.outY > node.y && node.inX < node.x && node.inY < node.y) {
+        "Closed contour must wrap its neighbors when creating handles"
+    }
+    check(kotlin.math.abs((node.outX - node.x) - (node.outY - node.y)) < 0.001f)
+    val handles = listOf(node.inX, node.inY, node.outX, node.outY)
+    ctrl.setSelectedNodeType(VectorGuideNodeType.SYMMETRIC)
+    check(listOf(node.inX, node.inY, node.outX, node.outY).zip(handles).all { (actual, expected) ->
+        kotlin.math.abs(actual - expected) < 0.001f
+    }) { "Conversion rotated existing handles" }
+
+    val isolated = engine.addVectorGuide(VectorGuideObject(nodes = mutableListOf(VectorGuideNode(80f, 80f))))
+    ctrl.selectAllNodes()
+    ctrl.setSelectedNodeType(VectorGuideNodeType.SMOOTH)
+    check(isolated.nodes.single().outX.isFinite() && isolated.nodes.single().outY.isFinite())
+}
+
+private fun directTouchNodeTypeRegression(engine: EsenhoEngine, context: Context) {
+    val guideId = engine.addVectorGuide(VectorGuideObject(
+        closed = false,
+        nodes = mutableListOf(VectorGuideNode(100f, 30f), VectorGuideNode(100f, 100f), VectorGuideNode(100f, 170f)),
+    )).id
+    val ctrl = engine.vectorGuideController
+    ctrl.tool = VectorGuideTool.NODES
+    ctrl.clearNodeSelection()
+    val view = EsenhoCanvasView(context).apply {
+        this.engine = engine
+        setSize(200, 200)
+        onSizeChanged(200, 200, 0, 0)
+        transformMatrix.reset()
+        updateInverseMatrix()
+    }
+    fun tap(x: Float = 100f, y: Float = 100f, toolType: Int = MotionEvent.TOOL_TYPE_FINGER) {
+        view.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, x, y, toolType = toolType))
+        view.onTouchEvent(MotionEvent(MotionEvent.ACTION_UP, x, y, toolType = toolType))
+    }
+    fun guide() = engine.vectorGuides.first { it.id == guideId }
+
+    val original = guide().toJson().toString()
+    val beforeSelection = EsenhoNativeBridge.nativePeekUndoToken()
+    tap()
+    check(ctrl.selectedNodeIndices == setOf(1))
+    check(guide().toJson().toString() == original) { "First direct touch must only select" }
+    check(EsenhoNativeBridge.nativePeekUndoToken() == beforeSelection)
+    tap()
+    check(guide().nodes[1].type == VectorGuideNodeType.SMOOTH) { "Second direct touch must cycle the selected node type" }
+    check(guide().nodes[1].outY > 100f && kotlin.math.abs(guide().nodes[1].outX - 100f) < 0.001f)
+    check(engine.undo())
+    check(guide().toJson().toString() == original) { "Touch type change was not undoable" }
+    check(engine.redo())
+    check(guide().nodes[1].type == VectorGuideNodeType.SMOOTH)
+
+    // History restoration clears node selection; selecting again must not cycle.
+    tap()
+    check(guide().nodes[1].type == VectorGuideNodeType.SMOOTH)
+    for (expected in listOf(VectorGuideNodeType.SYMMETRIC, VectorGuideNodeType.LINEAR, VectorGuideNodeType.CORNER)) {
+        tap()
+        check(guide().nodes[1].type == expected) { "Direct touch skipped a node type" }
+    }
+    check(guide().nodes[1].inY < 100f && guide().nodes[1].outY > 100f) {
+        "Cycling from no handles to Angular must restore editable handles"
+    }
+    for (input in listOf(MotionEvent.TOOL_TYPE_MOUSE, MotionEvent.TOOL_TYPE_STYLUS)) {
+        repeat(3) { tap(toolType = input) }
+        check(guide().nodes[1].type == VectorGuideNodeType.CORNER) { "Non-touch input cycled node type" }
+    }
+
+    val beforeDrag = guide().toJson().toString()
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 100f, 100f, toolType = MotionEvent.TOOL_TYPE_FINGER))
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_MOVE, 110f, 100f, toolType = MotionEvent.TOOL_TYPE_FINGER))
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_UP, 110f, 100f, toolType = MotionEvent.TOOL_TYPE_FINGER))
+    check(guide().nodes[1].type == VectorGuideNodeType.CORNER && guide().nodes[1].x == 110f) {
+        "Dragging a selected node must not cycle its type"
+    }
+    check(engine.undo())
+    check(guide().toJson().toString() == beforeDrag)
+    tap()
+    val beforeCancel = guide().toJson().toString()
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 100f, 100f, toolType = MotionEvent.TOOL_TYPE_FINGER))
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_CANCEL, 100f, 100f, toolType = MotionEvent.TOOL_TYPE_FINGER))
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_UP, 100f, 100f, toolType = MotionEvent.TOOL_TYPE_FINGER))
+    check(guide().toJson().toString() == beforeCancel) { "Cancelled tap cycled node type" }
+
+    ctrl.selectAllNodes()
+    val beforeMulti = guide().toJson().toString()
+    val beforeMultiToken = EsenhoNativeBridge.nativePeekUndoToken()
+    tap()
+    tap(y = 130f)
+    check(ctrl.selectedNodeIndices.size == 3)
+    check(guide().toJson().toString() == beforeMulti) { "Touch on multi-selection cycled node type" }
+    check(EsenhoNativeBridge.nativePeekUndoToken() == beforeMultiToken)
+    ctrl.nodeAdditiveSelect = true
+    tap()
+    check(1 !in ctrl.selectedNodeIndices && ctrl.selectedNodeIndices.size == 2)
+    check(guide().toJson().toString() == beforeMulti) { "Additive touch cycled node type" }
+    ctrl.nodeAdditiveSelect = false
+
+    ctrl.tool = VectorGuideTool.PEN
+    ctrl.penGuideId = guideId
+    repeat(2) { tap() }
+    check(guide().toJson().toString() == beforeMulti) { "Pen touch changed an existing node" }
+    ctrl.finishPen()
+}
+
+private fun angularNodeRegression(engine: EsenhoEngine) {
+    val ctrl = engine.vectorGuideController
+    val guide = engine.addVectorGuide(VectorGuideObject(
+        closed = false,
+        nodes = mutableListOf(VectorGuideNode(80f, 20f), VectorGuideNode(80f, 80f), VectorGuideNode(80f, 140f)),
+    ))
+    ctrl.tool = VectorGuideTool.NODES
+    ctrl.clearNodeSelection()
+    ctrl.selectedNodeIndex = 1
+    ctrl.selectedNodeIndices.add(1)
+    ctrl.setSelectedNodeType(VectorGuideNodeType.LINEAR)
+    ctrl.setSelectedNodeType(VectorGuideNodeType.CORNER)
+    val node = guide.nodes[1]
+    check(node.type == VectorGuideNodeType.CORNER && node.inY < node.y && node.outY > node.y) {
+        "Angular conversion must create handles aligned with the path"
+    }
+    val incoming = node.inX to node.inY
+    val beforeDrag = guide.toJson().toString()
+    ctrl.onDown(node.outX, node.outY, 1f, 1f)
+    ctrl.onMove(node.outX + 12f, node.outY + 5f, 1f)
+    ctrl.onUp(node.outX, node.outY)
+    check(node.inX to node.inY == incoming) { "Angular handles must move independently" }
+    check(node.type == VectorGuideNodeType.CORNER && node.outX > node.x)
+    check(engine.undo())
+    check(engine.selectedVectorGuide()!!.toJson().toString() == beforeDrag)
+    check(engine.undo())
+    check(engine.selectedVectorGuide()!!.nodes[1].type == VectorGuideNodeType.LINEAR)
+    check(engine.redo())
+    check(engine.selectedVectorGuide()!!.nodes[1].type == VectorGuideNodeType.CORNER)
+}
+
+private fun nodeMarkerRegression(context: Context) {
+    val engine = EsenhoEngine(context, 256, 256)
+    val guide = engine.addVectorGuide(VectorGuideObject(nodes = mutableListOf(VectorGuideNode(128f, 128f))))
+    engine.vectorGuideController.apply {
+        tool = VectorGuideTool.NODES
+        selectedNodeIndex = 0
+        selectedNodeIndices.add(0)
+    }
+    val view = EsenhoCanvasView(context).apply {
+        this.engine = engine
+        setSize(256, 256)
+        onSizeChanged(256, 256, 0, 0)
+        transformMatrix.reset()
+        updateInverseMatrix()
+    }
+    val density = HandleMetrics.density
+    try {
+        HandleMetrics.density = 2f
+        fun render(type: VectorGuideNodeType): Bitmap {
+            guide.nodes.single().type = type
+            return Bitmap(256, 256).also { view.onDraw(Canvas(it)) }
+        }
+        val corner = render(VectorGuideNodeType.CORNER)
+        val linear = render(VectorGuideNodeType.LINEAR)
+        val smooth = render(VectorGuideNodeType.SMOOTH)
+        val symmetric = render(VectorGuideNodeType.SYMMETRIC)
+        check(corner.getPixel(128, 110) != Color.WHITE && corner.getPixel(128, 142) == Color.WHITE) {
+            "Angular marker must be a triangle"
+        }
+        check(linear.getPixel(138, 138) != Color.WHITE && linear.getPixel(128, 138) == Color.WHITE) {
+            "No-handles marker must be an X"
+        }
+        for (circle in listOf(smooth, symmetric)) {
+            check(circle.getPixel(128, 110) == Color.WHITE && circle.getPixel(128, 142) != Color.WHITE) {
+                "Smooth and symmetric markers must be round"
+            }
+        }
+        check(symmetric.getPixel(133, 128) != smooth.getPixel(133, 128)) {
+            "Symmetric marker must have an inner ring distinct from the smooth marker"
+        }
+    } finally {
+        HandleMetrics.density = density
+    }
+}
+
 private fun virtualMouseSelectionRegression(engine: EsenhoEngine, context: Context) {
     val guide = engine.addVectorGuide(VectorGuideObject(nodes = mutableListOf(VectorGuideNode(100f, 100f))))
     val ctrl = engine.vectorGuideController
     ctrl.tool = VectorGuideTool.NODES
+    ctrl.clearNodeSelection()
     val view = EsenhoCanvasView(context).apply {
         this.engine = engine
         setSize(200, 200)
@@ -198,6 +423,12 @@ private fun virtualMouseSelectionRegression(engine: EsenhoEngine, context: Conte
     check(ctrl.selectedNodeIndex == 0)
     check(guide.nodes.single().type == VectorGuideNodeType.CORNER)
     check(EsenhoNativeBridge.nativePeekUndoToken() == token) { "Virtual mouse selection mutated the document" }
+    repeat(3) {
+        view.setVirtualMouseButton(true)
+        view.setVirtualMouseButton(false)
+    }
+    check(guide.nodes.single().type == VectorGuideNodeType.CORNER) { "Repeated virtual mouse clicks cycled node type" }
+    check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     ctrl.nodeAdditiveSelect = true
     view.setVirtualMouseButton(true)
     view.setVirtualMouseButton(false)
