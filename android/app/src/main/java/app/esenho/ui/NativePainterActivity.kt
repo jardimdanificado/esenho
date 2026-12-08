@@ -361,6 +361,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var layersBarVisible by remember {
         mutableStateOf(workspacePreferences.getBoolean("layers_bar_visible", false))
     }
+    var guidesBarVisible by remember {
+        mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
+    }
     // Independent visibility for the two strips. The legacy single flag still
     // seeds both bars for existing installs.
     var swatchesBarVisible by remember {
@@ -925,6 +928,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
                             vectorGuideBarVisible = vectorGuideBarVisible,
                             onToggleVectorGuideBar = { vectorGuideBarVisible = !vectorGuideBarVisible },
+                            guidesBarVisible = guidesBarVisible,
+                            onToggleGuidesBar = {
+                                guidesBarVisible = !guidesBarVisible
+                                workspacePreferences.edit()
+                                    .putBoolean("guides_bar_visible", guidesBarVisible).apply()
+                            },
                             virtualMouseEnabled = virtualMouseEnabled,
                             onToggleVirtualMouse = {
                                 virtualMouseEnabled = !virtualMouseEnabled
@@ -1085,6 +1094,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     }
                     if (animationBarVisible) {
                         AnimationCompactBar(
+                            engine,
+                            engineRevision,
+                            onChanged = { refreshState(false) },
+                        )
+                    }
+                    if (guidesBarVisible) {
+                        GuidesCompactBar(
                             engine,
                             engineRevision,
                             onChanged = { refreshState(false) },

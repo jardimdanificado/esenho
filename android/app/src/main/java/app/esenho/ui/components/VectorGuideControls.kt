@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FormatPaint
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
@@ -42,6 +43,47 @@ internal val NodeEditIcon: ImageVector by lazy {
                 pathData = addPathNodes(p),
                 stroke = stroke,
                 strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val ClosePathIcon: ImageVector by lazy {
+    ImageVector.Builder("ClosePath", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M6 17L12 6L18 17Z",
+            "M10.5 4.5h3v3h-3z",
+            "M4.5 15.5h3v3h-3z",
+            "M16.5 15.5h3v3h-3z",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val ContinuePathIcon: ImageVector by lazy {
+    ImageVector.Builder("ContinuePath", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M4 17C5.5 11.5 9 9 13 9",
+            "M2.5 15.5h3v3h-3z",
+            "M11.5 7.5h3v3h-3z",
+            "M16.5 9h5",
+            "M19 6.5v5",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.9f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             )
@@ -185,14 +227,26 @@ fun VectorGuideCompactBar(
 
         // Pen active path controls
         if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
-            CompactPillSelector("Fechar", "Fechar caminho da caneta") {
+            BarIconButton(
+                ClosePathIcon,
+                "Fechar caminho da caneta",
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
                 ctrl.closePen(); onChanged()
             }
-            CompactPillSelector("Concluir", "Finalizar caminho aberto") {
+            BarIconButton(
+                Icons.Default.Check,
+                "Concluir caminho aberto",
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
                 ctrl.finishPen(); onChanged()
             }
         } else if (guide != null && !guide.closed && guide.nodes.isNotEmpty()) {
-            CompactPillSelector("Continuar", "Continuar desenhando path a partir do último nó") {
+            BarIconButton(
+                ContinuePathIcon,
+                "Continuar desenhando path a partir do último nó",
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
                 ctrl.penGuideId = guide.id
                 ctrl.tool = VectorGuideTool.PEN
                 ctrl.selectedNodeIndex = guide.nodes.lastIndex
@@ -497,7 +551,7 @@ fun VectorGuideCompactBar(
             }
 
             BarIconButton(
-                Icons.Default.Check,
+                Icons.Default.FormatPaint,
                 "Aplicar na camada ativa",
                 tint = MaterialTheme.colorScheme.primary,
             ) {

@@ -37,7 +37,8 @@ object EsenhoProjectIO {
         val visible: Boolean,
         val parentId: String?,
         val layerOrders: List<Int>,
-        val childGroupIds: List<String>
+        val childGroupIds: List<String>,
+        val vectorGuideIds: List<String>,
     )
     data class GuideSnapshot(val type: DrawingGuideType, val paths: List<List<GuidePoint>>)
     data class Snapshot(
@@ -116,7 +117,8 @@ object EsenhoProjectIO {
                     group.visible,
                     group.parentId,
                     group.layerIds.mapNotNull { layerId -> drawingLayers.indexOfFirst { it.id == layerId }.takeIf { it >= 0 } },
-                    group.childGroupIds.toList()
+                    group.childGroupIds.toList(),
+                    group.vectorGuideIds.toList(),
                 )
             }
             return Snapshot(
@@ -196,7 +198,8 @@ object EsenhoProjectIO {
                 .put("visible", group.visible)
                 .put("parentId", group.parentId)
                 .put("layerOrders", org.json.JSONArray(group.layerOrders))
-                .put("childGroupIds", org.json.JSONArray(group.childGroupIds)))
+                .put("childGroupIds", org.json.JSONArray(group.childGroupIds))
+                .put("vectorGuideIds", org.json.JSONArray(group.vectorGuideIds)))
         }
         val guidesJson = org.json.JSONArray()
         snapshot.guides.forEach { guide ->
@@ -208,7 +211,7 @@ object EsenhoProjectIO {
             }
             guidesJson.put(org.json.JSONObject().put("type", guide.type.name).put("paths", paths))
         }
-        val metadata = org.json.JSONObject().put("format", 8).put("width", snapshot.width).put("height", snapshot.height)
+        val metadata = org.json.JSONObject().put("format", 9).put("width", snapshot.width).put("height", snapshot.height)
             .put("active", snapshot.active).put("layers", layersJson).put("fps", snapshot.fps)
             .put("currentFrame", snapshot.currentFrame).put("currentTick", snapshot.currentTick)
             .put("loop", snapshot.loop).put("onionEnabled", snapshot.onionEnabled)
@@ -266,7 +269,7 @@ object EsenhoProjectIO {
         val meta = entries["project.json"] ?: error("Arquivo de projeto inválido")
         val json = org.json.JSONObject(meta.toString(Charsets.UTF_8))
         val format = json.optInt("format", 1)
-        require(format in 1..8) { "Versão de projeto não suportada" }
+        require(format in 1..9) { "Versão de projeto não suportada" }
         val width = json.getInt("width").coerceIn(1, 8192)
         val height = json.getInt("height").coerceIn(1, 8192)
         val savedLayers = json.getJSONArray("layers")
@@ -394,6 +397,11 @@ object EsenhoProjectIO {
             val groupJson = groupsJson.optJSONObject(groupIndex) ?: return@repeat
             val id = groupJson.optString("id", "raster_group_${groupIndex + 1}")
             val group = engine.rasterLayerGroups[id] ?: return@repeat
+            val guideIds = groupJson.optJSONArray("vectorGuideIds") ?: org.json.JSONArray()
+            repeat(guideIds.length()) { guideIndex ->
+                guideIds.optString(guideIndex).takeIf { id -> engine.vectorGuides.any { it.id == id } }
+                    ?.let { group.vectorGuideIds.add(it) }
+            }
             group.parentId = groupJson.optString("parentId").takeIf { it.isNotEmpty() && it != "null" }
             val childIds = groupJson.optJSONArray("childGroupIds") ?: org.json.JSONArray()
             repeat(childIds.length()) { childIndex ->

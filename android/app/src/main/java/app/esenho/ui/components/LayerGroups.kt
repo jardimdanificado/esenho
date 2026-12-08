@@ -10,7 +10,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-internal data class LayerTreeRow(val key: String, val layer: LayerModel? = null, val group: RasterLayerGroup? = null, val depth: Int = 0)
+internal data class LayerTreeRow(
+    val key: String,
+    val layer: LayerModel? = null,
+    val guide: VectorGuideObject? = null,
+    val group: RasterLayerGroup? = null,
+    val depth: Int = 0,
+)
 
 internal fun layerTree(engine: EsenhoEngine, layers: List<LayerModel>): List<LayerTreeRow> = buildList {
     val seen = mutableSetOf<String>()
@@ -21,6 +27,9 @@ internal fun layerTree(engine: EsenhoEngine, layers: List<LayerModel>): List<Lay
         if (!g.collapsed) {
             g.childGroupIds.reversed().forEach { emitGroup(it,depth+1) }
             layers.filter { it.id in g.layerIds }.forEach { add(LayerTreeRow("layer:${it.id}",layer=it,depth=depth+1)) }
+            engine.vectorGuides.filter { it.id in g.vectorGuideIds }.forEach {
+                add(LayerTreeRow("guide:${it.id}", guide = it, depth = depth + 1))
+            }
         }
     }
     layers.forEach { layer ->
@@ -32,6 +41,8 @@ internal fun layerTree(engine: EsenhoEngine, layers: List<LayerModel>): List<Lay
             g?.let { emitGroup(it.id,0) }
         }
     }
+    engine.vectorGuides.filter { guide -> engine.rasterLayerGroups.values.none { guide.id in it.vectorGuideIds } }
+        .forEach { add(LayerTreeRow("guide:${it.id}", guide = it)) }
     engine.rasterGroupOrder.reversed().forEach { emitGroup(it,0) }
     engine.rasterLayerGroups.values.filter { it.parentId == null }.forEach { emitGroup(it.id,0) }
 }

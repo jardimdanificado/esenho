@@ -45,12 +45,22 @@ import androidx.compose.ui.unit.sp
 object WorkspaceStyle {
     /** Height of every full-width bar (header, parameters, tools, layers, animation, shelf). */
     val BarHeight = 40.dp
+    /** Ultra-compact bar height for manager strips (layers, guides). */
+    val DenseBarHeight = 30.dp
     /** Height of compact rows and chips inside a bar. */
     val ItemHeight = 28.dp
+    /** Height of ultra-compact chips inside dense manager strips. */
+    val DenseItemHeight = 22.dp
     /** Square touch target inside a bar. */
     val ButtonSize = 32.dp
+    /** Square touch target inside dense manager strips. */
+    val DenseButtonSize = 26.dp
     /** Horizontal bar padding. */
     val BarPadding = 4.dp
+    /** Horizontal padding inside dense manager strips. */
+    val DenseBarPadding = 2.dp
+    /** Icon size inside dense manager strips. */
+    val DenseIconSize = 14.dp
     /** Gap between related items. */
     val ItemGap = 2.dp
     /** Gap between groups. */
