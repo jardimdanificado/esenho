@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.VectorGuideObject
@@ -29,12 +28,17 @@ fun GuidesCompactBar(
 ) {
     var addMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var multiSelect by remember { mutableStateOf(false) }
     var renamingGuideId by remember { mutableStateOf<String?>(null) }
 
     val guides = remember(revision, engine.vectorGuidesRevision, engine.vectorGuides.size) {
         engine.vectorGuides.toList()
     }
+    val selectedGuides = remember(revision, engine.vectorGuidesRevision, engine.selectedVectorGuideId, engine.selectedVectorGuideIds.size) {
+        engine.selectedVectorGuides()
+    }
     val selectedGuide = engine.selectedVectorGuide()
+    val anyVisible = guides.any { it.visible }
 
     CompactBarSurface(modifier, dense = true) {
         Box {
@@ -90,6 +94,37 @@ fun GuidesCompactBar(
                 )
             }
         }
+        IconButton(
+            onClick = {
+                engine.toggleAllVectorGuidesVisible()
+                onChanged()
+            },
+            enabled = guides.isNotEmpty(),
+            modifier = Modifier.size(WorkspaceStyle.DenseButtonSize),
+        ) {
+            Icon(
+                if (anyVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                if (anyVisible) "Ocultar todas as guias" else "Mostrar todas as guias",
+                Modifier.size(WorkspaceStyle.DenseIconSize),
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+            color = if (multiSelect) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .size(WorkspaceStyle.DenseButtonSize)
+                .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+                .clickable { multiSelect = !multiSelect },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Default.SelectAll,
+                    if (multiSelect) "Desativar multi-seleção" else "Selecionar várias guias",
+                    Modifier.size(WorkspaceStyle.DenseIconSize),
+                    tint = if (multiSelect) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
@@ -103,9 +138,9 @@ fun GuidesCompactBar(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            guides.forEach { guide ->
+            guides.forEachIndexed { idx, guide ->
                 key("vg:${guide.id}") {
-                    val isSel = guide.id == engine.selectedVectorGuideId
+                    val isSel = engine.isVectorGuideSelected(guide.id)
                     Surface(
                         shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
                         color =
@@ -120,12 +155,12 @@ fun GuidesCompactBar(
                             .height(WorkspaceStyle.DenseItemHeight)
                             .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
                             .clickable {
-                                engine.selectVectorGuide(if (isSel) null else guide.id)
+                                engine.selectVectorGuide(if (!multiSelect && isSel) null else guide.id, additive = multiSelect)
                                 onChanged()
                             },
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 3.dp),
+                            Modifier.padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -141,11 +176,9 @@ fun GuidesCompactBar(
                                 Icon(Icons.Default.Lock, "Bloqueada", Modifier.size(10.dp))
                             }
                             Text(
-                                guide.name,
+                                "${idx + 1}",
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 64.dp),
                                 color =
                                     if (isSel) MaterialTheme.colorScheme.onTertiaryContainer
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -160,11 +193,29 @@ fun GuidesCompactBar(
                 Icon(Icons.Default.MoreVert, "Opções de guias", Modifier.size(WorkspaceStyle.DenseIconSize))
             }
             DropdownMenu(menu, { menu = false }) {
+                if (selectedGuides.size >= 2) {
+                    DropdownMenuItem(
+                        text = { Text("Aplicar (${selectedGuides.size}) na camada") },
+                        onClick = { engine.applySelectedVectorGuides(keepGuide = true); menu = false; onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Combinar em 1 guia") },
+                        onClick = { engine.combineSelectedGuidesCompound(); menu = false; onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Excluir (${selectedGuides.size}) guias") },
+                        onClick = {
+                            selectedGuides.forEach { engine.removeVectorGuide(it.id) }
+                            menu = false
+                            onChanged()
+                        },
+                    )
+                    HorizontalDivider()
+                }
                 if (selectedGuide != null) {
                     DropdownMenuItem(
-                        text = { Text("Renomear guia") },
-                        leadingIcon = { Icon(Icons.Default.Edit, null) },
-                        onClick = { renamingGuideId = selectedGuide.id; menu = false },
+                        text = { Text("Aplicar na camada") },
+                        onClick = { engine.applyVectorGuide(selectedGuide.id, keepGuide = true); menu = false; onChanged() },
                     )
                     DropdownMenuItem(
                         text = { Text("Duplicar guia") },
@@ -173,6 +224,11 @@ fun GuidesCompactBar(
                     DropdownMenuItem(
                         text = { Text(if (selectedGuide.locked) "Desbloquear guia" else "Bloquear guia") },
                         onClick = { engine.toggleVectorGuideLocked(selectedGuide.id); menu = false; onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Renomear guia") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { renamingGuideId = selectedGuide.id; menu = false },
                     )
                     DropdownMenuItem(
                         text = { Text("Excluir guia") },

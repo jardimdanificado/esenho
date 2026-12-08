@@ -461,6 +461,9 @@ object VectorGuideApplicator {
                 val polylines = generateFillPolylines(guide)
                 strokePolylines(engine, polylines)
             }
+            VectorGuideApplyMode.SOLID_FILL -> {
+                applySolidFill(engine, guide)
+            }
             VectorGuideApplyMode.LENS_FILTER -> {
                 applyLensFilter(engine, guide)
             }
@@ -571,6 +574,74 @@ object VectorGuideApplicator {
         engine.updateSelectionInfo()
         engine.getRenderBitmap()
         return true
+    }
+
+    private fun applySolidFill(engine: EsenhoEngine, guide: VectorGuideObject): Boolean {
+        if (guide.nodes.size < 3 && guide.subPaths.isEmpty()) return false
+        val layer = engine.layers.firstOrNull { it.id == engine.activeLayerIndex } ?: return false
+        val w = engine.width
+        val h = engine.height
+
+        var userSelMask: ByteArray? = null
+        var selX = 0; var selY = 0; var selW = 0; var selH = 0
+        if (engine.selectionActive) {
+            val info = IntArray(6)
+            if (EsenhoNativeBridge.nativeSelectGetInfo(info) && info[3] > 0 && info[4] > 0) {
+                selX = info[1]; selY = info[2]; selW = info[3]; selH = info[4]
+                userSelMask = ByteArray(selW * selH)
+                if (!EsenhoNativeBridge.nativeSelectGetMask(userSelMask)) userSelMask = null
+            }
+        }
+
+        val beforeBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val afterBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, beforeBmp)) return false
+            afterBmp.eraseColor(0)
+            val canvas = android.graphics.Canvas(afterBmp)
+            canvas.drawBitmap(beforeBmp, 0f, 0f, null)
+            val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.FILL
+                color = engine.currentColor
+            }
+            canvas.drawPath(guide.toPath(), fillPaint)
+
+            if (userSelMask != null || layer.alphaLock) {
+                val beforePx = IntArray(w * h)
+                val afterPx = IntArray(w * h)
+                beforeBmp.getPixels(beforePx, 0, w, 0, 0, w, h)
+                afterBmp.getPixels(afterPx, 0, w, 0, 0, w, h)
+                for (y in 0 until h) {
+                    val row = y * w
+                    for (x in 0 until w) {
+                        val idx = row + x
+                        if (userSelMask != null) {
+                            val insideSel = x in selX until (selX + selW) &&
+                                y in selY until (selY + selH) &&
+                                userSelMask[(y - selY) * selW + (x - selX)].toInt() != 0
+                            if (!insideSel) {
+                                afterPx[idx] = beforePx[idx]
+                                continue
+                            }
+                        }
+                        if (layer.alphaLock) {
+                            afterPx[idx] = (beforePx[idx] and 0xFF000000.toInt()) or (afterPx[idx] and 0x00FFFFFF)
+                        }
+                    }
+                }
+                afterBmp.setPixels(afterPx, 0, w, 0, 0, w, h)
+            }
+
+            engine.pushUndoSnapshot()
+            EsenhoNativeBridge.nativeLayerClear(layer.id)
+            EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, afterBmp, 0, 0, w, h)
+            engine.captureCurrentFrame()
+            engine.getRenderBitmap()
+            return true
+        } finally {
+            beforeBmp.recycle()
+            afterBmp.recycle()
+        }
     }
 
     private fun applyLensFilter(engine: EsenhoEngine, guide: VectorGuideObject): Boolean {
