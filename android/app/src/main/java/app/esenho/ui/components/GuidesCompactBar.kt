@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,24 +53,41 @@ fun GuidesCompactBar(
     val listState = rememberLazyListState()
     val snapFling = rememberSnapFlingBehavior(listState)
     val scope = rememberCoroutineScope()
+    var userScrollActive by remember { mutableStateOf(false) }
+    val currentGuides by rememberUpdatedState(guides)
+    val currentMultiSelect by rememberUpdatedState(multiSelect)
 
-    // Keep wheel centered on externally selected guide (canvas tap, add, undo).
+    LaunchedEffect(listState.interactionSource) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                userScrollActive = true
+            }
+        }
+    }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress) {
+            userScrollActive = false
+        }
+    }
+
+    // Keep wheel centered on externally selected guide (canvas tap, add, undo) without triggering userScrollActive.
     LaunchedEffect(selectedIndex, guides.size) {
-        if (selectedIndex in guides.indices && !listState.isScrollInProgress) {
+        if (selectedIndex in guides.indices && !userScrollActive && !listState.isScrollInProgress) {
             val centerIdx = listState.layoutInfo.visibleItemsInfo.minByOrNull { info ->
                 val viewportCenter = (listState.layoutInfo.viewportStartOffset + listState.layoutInfo.viewportEndOffset) / 2
                 abs((info.offset + info.size / 2) - viewportCenter)
             }?.index
             if (centerIdx != selectedIndex) {
-                listState.animateScrollToItem(selectedIndex)
+                listState.scrollToItem(selectedIndex)
             }
         }
     }
 
-    // Select guide closest to the center as the user scrolls the wheel.
-    LaunchedEffect(guides, multiSelect) {
-        if (guides.isEmpty() || multiSelect) return@LaunchedEffect
+    // Select guide closest to the center ONLY during user-initiated scroll/fling.
+    LaunchedEffect(listState) {
         snapshotFlow {
+            if (!userScrollActive || !listState.isScrollInProgress || currentMultiSelect) return@snapshotFlow -1
             val info = listState.layoutInfo
             if (info.visibleItemsInfo.isEmpty()) return@snapshotFlow -1
             val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
@@ -78,10 +96,10 @@ fun GuidesCompactBar(
             }?.index ?: -1
         }
             .distinctUntilChanged()
-            .map { idx -> idx.takeIf { it in guides.indices } }
+            .map { idx -> idx.takeIf { it in currentGuides.indices } }
             .collect { centerIdx ->
-                if (centerIdx != null && listState.isScrollInProgress) {
-                    val target = guides[centerIdx]
+                if (centerIdx != null && userScrollActive) {
+                    val target = currentGuides[centerIdx]
                     if (engine.selectedVectorGuideId != target.id) {
                         engine.selectVectorGuide(target.id, additive = false)
                         onChanged()
@@ -237,11 +255,12 @@ fun GuidesCompactBar(
                                 .width(slotWidth)
                                 .fillMaxHeight()
                                 .clickable {
+                                    userScrollActive = false
                                     engine.selectVectorGuide(
                                         if (!multiSelect && isSel) null else guide.id,
                                         additive = multiSelect,
                                     )
-                                    scope.launch { listState.animateScrollToItem(idx) }
+                                    scope.launch { listState.scrollToItem(idx) }
                                     onChanged()
                                 },
                             contentAlignment = Alignment.Center,
