@@ -1090,6 +1090,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             selectedGuide,
                             onChanged = { refreshState(false) },
                             onClose = { vectorGuideBarVisible = false },
+                            onConvertedToSelection = {
+                                engine.vectorGuideController.tool = VectorGuideTool.NONE
+                                engine.selectVectorGuide(null)
+                                vectorGuideBarVisible = false
+                                selectionBarVisible = true
+                                refreshState(false)
+                            },
                         )
                     }
                     if (animationBarVisible) {
