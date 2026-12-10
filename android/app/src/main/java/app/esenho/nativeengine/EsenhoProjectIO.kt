@@ -70,6 +70,8 @@ object EsenhoProjectIO {
         val transformLockAspect: Boolean,
         val vectorGuides: List<org.json.JSONObject> = emptyList(),
         val selectedVectorGuideId: String? = null,
+        val rulerGuides: List<org.json.JSONObject> = emptyList(),
+        val guideSnapConfig: org.json.JSONObject? = null,
     )
 
     fun capture(engine: EsenhoEngine): Snapshot {
@@ -150,6 +152,8 @@ object EsenhoProjectIO {
                 engine.transformLockAspect,
                 engine.vectorGuides.map { it.toJson() },
                 engine.selectedVectorGuideId,
+                engine.rulerGuides.map { it.toJson() },
+                engine.guideSnapConfig.toJson(),
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
@@ -230,6 +234,8 @@ object EsenhoProjectIO {
             .put("transformLockAspect", snapshot.transformLockAspect)
             .put("vectorGuides", org.json.JSONArray().also { arr -> snapshot.vectorGuides.forEach { arr.put(it) } })
             .apply { if (snapshot.selectedVectorGuideId != null) put("selectedVectorGuideId", snapshot.selectedVectorGuideId) }
+            .put("rulerGuides", org.json.JSONArray().also { arr -> snapshot.rulerGuides.forEach { arr.put(it) } })
+            .apply { if (snapshot.guideSnapConfig != null) put("guideSnapConfig", snapshot.guideSnapConfig) }
         zip.putNextEntry(ZipEntry("project.json"))
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
@@ -277,6 +283,16 @@ object EsenhoProjectIO {
 
         engine.initEngine(width, height)
         engine.canvasGuides.clear()
+        engine.guideSnapConfig.reset()
+        engine.guideSnapConfig.applyFromJson(json.optJSONObject("guideSnapConfig"))
+        engine.rulerGuides.clear()
+        val rulerGuidesArr = json.optJSONArray("rulerGuides")
+        if (rulerGuidesArr != null) {
+            repeat(rulerGuidesArr.length()) { idx ->
+                val obj = rulerGuidesArr.optJSONObject(idx) ?: return@repeat
+                runCatching { RulerGuide.fromJson(obj) }.getOrNull()?.let { engine.rulerGuides.add(it) }
+            }
+        }
         val vectorGuidesArr = json.optJSONArray("vectorGuides")
         if (vectorGuidesArr != null) {
             repeat(vectorGuidesArr.length()) { idx ->

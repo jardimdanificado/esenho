@@ -621,6 +621,52 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var trackpadMoved: Boolean = false
     private val scratchNodePath = Path()
 
+    private val designGridMajorPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0f
+        color = Color.argb(68, 131, 165, 152)
+        isAntiAlias = false
+    }
+    private val designGridMinorPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0f
+        color = Color.argb(30, 131, 165, 152)
+        isAntiAlias = false
+    }
+    private val rulerBgPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = Color.argb(215, 24, 26, 31)
+    }
+    private val rulerBorderPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+        color = Color.argb(140, 255, 255, 255)
+    }
+    private val rulerTickPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f
+        color = Color.argb(165, 210, 214, 220)
+        isAntiAlias = false
+    }
+    private val rulerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(210, 220, 224, 230)
+        textSize = 20f
+    }
+    private val rulerGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(220, 0, 229, 255)
+    }
+    private val rulerGuideActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(245, 255, 193, 7)
+    }
+    private val snapLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(235, 255, 64, 129)
+    }
+    private var draggingRulerGuide: app.esenho.nativeengine.RulerGuide? = null
+    private val rulerScreenPt = FloatArray(2)
+
     fun setVirtualMouseButton(pressed: Boolean) {
         if (pressed == virtualMousePressed) return
         if (virtualCursorX < 0f || virtualCursorY < 0f) {
@@ -792,6 +838,231 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (mRect != null) {
             canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
         }
+        drawActiveSnapLines(canvas, eng, ctrl.activeSnapLines)
+    }
+
+    private fun drawDesignGrid(canvas: Canvas, eng: EsenhoEngine) {
+        val cfg = eng.guideSnapConfig
+        if (!cfg.showGrid || cfg.gridStep < 4f) return
+        val w = eng.width.toFloat()
+        val h = eng.height.toFloat()
+        val step = cfg.gridStep
+        val subs = cfg.gridSubdivisions.coerceIn(1, 8)
+        val minorStep = step / subs
+        val viewScale = currentViewScale()
+        if (cfg.gridType == app.esenho.nativeengine.CanvasGridType.SQUARE) {
+            if (subs > 1 && minorStep * viewScale >= 6f) {
+                var x = minorStep
+                while (x < w) {
+                    canvas.drawLine(x, 0f, x, h, designGridMinorPaint)
+                    x += minorStep
+                }
+                var y = minorStep
+                while (y < h) {
+                    canvas.drawLine(0f, y, w, y, designGridMinorPaint)
+                    y += minorStep
+                }
+            }
+            if (step * viewScale >= 4f) {
+                var x = 0f
+                while (x <= w) {
+                    canvas.drawLine(x, 0f, x, h, designGridMajorPaint)
+                    x += step
+                }
+                var y = 0f
+                while (y <= h) {
+                    canvas.drawLine(0f, y, w, y, designGridMajorPaint)
+                    y += step
+                }
+            }
+        } else {
+            // Isometric 30° grid clipped to canvas bounds
+            canvas.save()
+            canvas.clipRect(0f, 0f, w, h)
+            val cos30 = 0.8660254f
+            val tan30 = 0.57735027f
+            val ixStep = step * cos30
+            if (ixStep * viewScale >= 4f) {
+                var x = 0f
+                while (x <= w) {
+                    canvas.drawLine(x, 0f, x, h, designGridMajorPaint)
+                    x += ixStep
+                }
+            }
+            val dySpan = w * tan30
+            var y = -dySpan
+            while (y <= h + dySpan) {
+                canvas.drawLine(0f, y, w, y + dySpan, designGridMajorPaint)
+                canvas.drawLine(0f, y, w, y - dySpan, designGridMajorPaint)
+                y += step
+            }
+            canvas.restore()
+        }
+    }
+
+    private fun drawRulerGuides(canvas: Canvas, eng: EsenhoEngine) {
+        if (eng.rulerGuides.isEmpty()) return
+        val dp = app.esenho.nativeengine.HandleMetrics.density
+        val invScale = 1f / currentViewScale()
+        val dash = 5f * dp * invScale
+        val effect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+        rulerGuidePaint.strokeWidth = 1.4f * dp * invScale
+        rulerGuidePaint.pathEffect = effect
+        rulerGuideActivePaint.strokeWidth = 2.0f * dp * invScale
+        rulerGuideActivePaint.pathEffect = effect
+        val extent = max(eng.width, eng.height).toFloat() * 4f + 4000f
+        for (rg in eng.rulerGuides) {
+            val paint = if (rg === draggingRulerGuide) rulerGuideActivePaint else rulerGuidePaint
+            if (rg.axis == app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL) {
+                canvas.drawLine(-extent, rg.position, extent, rg.position, paint)
+            } else {
+                canvas.drawLine(rg.position, -extent, rg.position, extent, paint)
+            }
+        }
+    }
+
+    private fun drawActiveSnapLines(
+        canvas: Canvas,
+        eng: EsenhoEngine,
+        lines: List<app.esenho.nativeengine.SnapGuideLine>,
+    ) {
+        if (lines.isEmpty()) return
+        val dp = app.esenho.nativeengine.HandleMetrics.density
+        val invScale = 1f / currentViewScale()
+        val dash = 4f * dp * invScale
+        snapLinePaint.strokeWidth = 1.6f * dp * invScale
+        snapLinePaint.pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+        val extent = max(eng.width, eng.height).toFloat() * 2f + 2000f
+        for (line in lines) {
+            if (line.axis == app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL) {
+                canvas.drawLine(-extent, line.position, extent, line.position, snapLinePaint)
+            } else {
+                canvas.drawLine(line.position, -extent, line.position, extent, snapLinePaint)
+            }
+        }
+    }
+
+    private fun drawRulers(canvas: Canvas, eng: EsenhoEngine) {
+        if (!eng.guideSnapConfig.showRulers) return
+        val dp = app.esenho.nativeengine.HandleMetrics.density
+        val bar = 20f * dp
+        val vw = width.toFloat()
+        val vh = height.toFloat()
+        if (vw <= bar || vh <= bar) return
+
+        rulerTextPaint.textSize = 9f * dp
+        rulerBorderPaint.strokeWidth = 1f * dp
+        rulerTickPaint.strokeWidth = 1f * dp
+
+        // Top & left bars
+        canvas.drawRect(bar, 0f, vw, bar, rulerBgPaint)
+        canvas.drawRect(0f, bar, bar, vh, rulerBgPaint)
+        canvas.drawLine(bar, bar, vw, bar, rulerBorderPaint)
+        canvas.drawLine(bar, bar, bar, vh, rulerBorderPaint)
+
+        val scale = currentViewScale()
+        val rawStep = (56f * dp) / scale
+        val niceSteps = floatArrayOf(5f, 10f, 20f, 25f, 50f, 100f, 200f, 250f, 500f, 1000f)
+        val majorStep = niceSteps.firstOrNull { it >= rawStep } ?: 1000f
+        val minorStep = majorStep / 5f
+
+        val topLeft = mapToCanvas(bar, bar)
+        val botRight = mapToCanvas(vw, vh)
+        val minCx = min(topLeft.first, botRight.first)
+        val maxCx = max(topLeft.first, botRight.first)
+        val minCy = min(topLeft.second, botRight.second)
+        val maxCy = max(topLeft.second, botRight.second)
+
+        // Horizontal ruler ticks
+        canvas.save()
+        canvas.clipRect(bar, 0f, vw, bar)
+        var cx = floor(minCx / minorStep) * minorStep
+        var safety = 0
+        while (cx <= maxCx && safety++ < 400) {
+            rulerScreenPt[0] = cx
+            rulerScreenPt[1] = 0f
+            transformMatrix.mapPoints(rulerScreenPt)
+            val sx = rulerScreenPt[0]
+            val isMajor = abs((cx / majorStep) - (cx / majorStep).roundToInt()) < 0.01f
+            val tickLen = if (isMajor) bar * 0.55f else bar * 0.25f
+            canvas.drawLine(sx, bar - tickLen, sx, bar, rulerTickPaint)
+            if (isMajor) {
+                canvas.drawText(cx.roundToInt().toString(), sx + 2f * dp, 10f * dp, rulerTextPaint)
+            }
+            cx += minorStep
+        }
+        canvas.restore()
+
+        // Vertical ruler ticks
+        canvas.save()
+        canvas.clipRect(0f, bar, bar, vh)
+        var cy = floor(minCy / minorStep) * minorStep
+        safety = 0
+        while (cy <= maxCy && safety++ < 400) {
+            rulerScreenPt[0] = 0f
+            rulerScreenPt[1] = cy
+            transformMatrix.mapPoints(rulerScreenPt)
+            val sy = rulerScreenPt[1]
+            val isMajor = abs((cy / majorStep) - (cy / majorStep).roundToInt()) < 0.01f
+            val tickLen = if (isMajor) bar * 0.55f else bar * 0.25f
+            canvas.drawLine(bar - tickLen, sy, bar, sy, rulerTickPaint)
+            if (isMajor) {
+                canvas.save()
+                canvas.rotate(-90f, 10f * dp, sy - 2f * dp)
+                canvas.drawText(cy.roundToInt().toString(), 10f * dp, sy - 2f * dp, rulerTextPaint)
+                canvas.restore()
+            }
+            cy += minorStep
+        }
+        canvas.restore()
+
+        // Corner badge
+        canvas.drawRect(0f, 0f, bar, bar, rulerBgPaint)
+        canvas.drawRect(0f, 0f, bar, bar, rulerBorderPaint)
+        canvas.drawText("px", 3f * dp, 13f * dp, rulerTextPaint)
+    }
+
+    private fun tryStartRulerDrag(x: Float, y: Float): Boolean {
+        val eng = engine ?: return false
+        if (!eng.guideSnapConfig.showRulers) return false
+        val bar = 20f * app.esenho.nativeengine.HandleMetrics.density
+        if (y <= bar && x > bar) {
+            val (_, cy) = mapToCanvas(x, y)
+            draggingRulerGuide = eng.addRulerGuide(app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL, cy)
+            invalidate()
+            return true
+        }
+        if (x <= bar && y > bar) {
+            val (cx, _) = mapToCanvas(x, y)
+            draggingRulerGuide = eng.addRulerGuide(app.esenho.nativeengine.RulerGuideAxis.VERTICAL, cx)
+            invalidate()
+            return true
+        }
+        return false
+    }
+
+    private fun updateRulerDrag(x: Float, y: Float) {
+        val rg = draggingRulerGuide ?: return
+        val eng = engine ?: return
+        val (cx, cy) = mapToCanvas(x, y)
+        val snap = app.esenho.nativeengine.VectorGuideSnapSolver.snapPoint(cx, cy, eng, currentViewScale())
+        rg.position = if (rg.axis == app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL) snap.y else snap.x
+        invalidate()
+    }
+
+    private fun finishRulerDrag(x: Float, y: Float) {
+        val rg = draggingRulerGuide ?: return
+        draggingRulerGuide = null
+        val eng = engine ?: return
+        val bar = 20f * app.esenho.nativeengine.HandleMetrics.density
+        val droppedOnBar = if (rg.axis == app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL) y <= bar else x <= bar
+        if (droppedOnBar) {
+            eng.removeRulerGuide(rg.id)
+        } else {
+            eng.notifyGuideOverlayChanged()
+        }
+        onStateChanged?.invoke()
+        invalidate()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -965,6 +1236,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (draggingRulerGuide != null && pointerCount == 1) {
+                    updateRulerDrag(event.x, event.y)
+                    return true
+                }
                 if (draggingGuideIndex >= 0 && pointerCount == 1) {
                     val (cx, cy) = mapToCanvas(event.x, event.y)
                     val dx = cx - guideDragStart.x
@@ -1161,6 +1436,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
+                if (draggingRulerGuide != null) {
+                    finishRulerDrag(event.x, event.y)
+                    return true
+                }
                 if (draggingGuideIndex >= 0) {
                     draggingGuideIndex = -1
                     guideDragOriginal = emptyList()
@@ -1250,6 +1529,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                draggingRulerGuide?.let { engine?.removeRulerGuide(it.id) }
+                draggingRulerGuide = null
                 if (creatingGuideType != null) finishGuideGesture(lastSingleTouchX, lastSingleTouchY, cancelled = true)
                 draggingGuideIndex = -1
                 guideDragOriginal = emptyList()
@@ -1362,6 +1643,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
 
         eng.canvasGuides.forEach { drawGuide(canvas, it) }
+        drawDesignGrid(canvas, eng)
+        drawRulerGuides(canvas, eng)
         drawVectorGuides(canvas, eng)
         creatingGuideType?.let { type ->
             if (guideDraft.size >= 2) drawGuide(canvas, createGuide(type, guideStart, guideDraft.last(), guideDraft.toList()))
@@ -1539,6 +1822,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
             drawVirtualMouseCursor(canvas)
         }
 
+        engine?.let { drawRulers(canvas, it) }
+
         PerfTrace.draw(System.nanoTime() - drawStartNs, renderNs, 0L)
     }
 
@@ -1578,6 +1863,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     ): Boolean {
         when (actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (tryStartRulerDrag(x, y)) return true
                 if (beginGuideGesture(x, y)) return true
 
                 val tState = engine?.transformState
@@ -1647,6 +1933,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (draggingRulerGuide != null) {
+                    updateRulerDrag(x, y)
+                    return true
+                }
                 if (draggingGuideIndex >= 0) {
                     val (cx, cy) = mapToCanvas(x, y)
                     val dx = cx - guideDragStart.x
@@ -1749,6 +2039,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
+                if (draggingRulerGuide != null) {
+                    finishRulerDrag(x, y)
+                    return true
+                }
                 if (draggingGuideIndex >= 0) {
                     draggingGuideIndex = -1
                     guideDragOriginal = emptyList()

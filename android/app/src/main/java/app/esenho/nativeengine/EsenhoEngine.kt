@@ -563,7 +563,36 @@ class EsenhoEngine(
     var vectorGuidesRevision: Int = 0
         private set
     var vectorGuideSnapEnabled: Boolean = false
+    val guideSnapConfig = GuideSnapConfig()
+    val rulerGuides = mutableListOf<RulerGuide>()
+    var guideOverlayRevision: Int = 0
+        private set
     val vectorGuideController = VectorGuideController(this)
+
+    fun notifyGuideOverlayChanged() {
+        guideOverlayRevision++
+        vectorGuidesRevision++
+    }
+
+    fun addRulerGuide(axis: RulerGuideAxis, position: Float): RulerGuide {
+        val g = RulerGuide(axis = axis, position = position)
+        rulerGuides.add(g)
+        notifyGuideOverlayChanged()
+        return g
+    }
+
+    fun removeRulerGuide(id: String) {
+        if (rulerGuides.removeAll { it.id == id }) {
+            notifyGuideOverlayChanged()
+        }
+    }
+
+    fun clearRulerGuides() {
+        if (rulerGuides.isNotEmpty()) {
+            rulerGuides.clear()
+            notifyGuideOverlayChanged()
+        }
+    }
 
     // JS Procedural Brushes (QuickJS runtime, works offline on Android & Desktop)
     val jsBrushCatalog = mutableListOf<JsProceduralBrushDef>()
@@ -1559,6 +1588,7 @@ class EsenhoEngine(
         groupEdits.clear()
         rasterGroupOrder.clear()
         canvasGuides.clear()
+        rulerGuides.clear()
         vectorGuides.clear()
         selectedVectorGuideId = null
         vectorGuidesRevision++
