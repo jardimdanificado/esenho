@@ -19,6 +19,7 @@ for src in base.rglob('*'):
         text = text[:a] + '    DisposableEffect(Unit) { onDispose { engine.isAnimationPlaying = false; currentScriptSession?.close() } }\n' + text[b:]
     text = text.replace('import androidx.compose.ui.res.vectorResource', '')
     text = text.replace('import androidx.compose.ui.res.painterResource', 'import androidx.compose.ui.graphics.vector.rememberVectorPainter')
+    text = text.replace('import androidx.compose.ui.graphics.asComposePath', 'import app.esenho.desktop.graphics.asComposePath')
     text = text.replace('ImageVector.vectorResource(R.drawable.ic_eraser)', 'app.esenho.desktop.DesktopIcons.Eraser')
     text = text.replace('painterResource(R.drawable.ic_eraser)', 'rememberVectorPainter(app.esenho.desktop.DesktopIcons.Eraser)')
     text = text.replace('System.loadLibrary("esenho_core")', 'app.esenho.desktop.NativeLibraries.load("esenho_core")')

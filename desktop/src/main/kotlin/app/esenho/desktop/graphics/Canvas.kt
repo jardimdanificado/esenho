@@ -190,6 +190,14 @@ private constructor(
 
     fun concat(m: Matrix) = graphics.transform(m.affine())
 
+    fun rotate(degrees: Float, px: Float = 0f, py: Float = 0f) =
+        graphics.rotate(Math.toRadians(degrees.toDouble()), px.toDouble(), py.toDouble())
+
+    fun clipRect(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        graphics.clip(Rectangle2D.Float(left, top, right - left, bottom - top))
+        return true
+    }
+
     fun clipPath(path: Path) = graphics.clip(path.shape)
 
     fun drawColor(c: Int) {
