@@ -188,6 +188,7 @@ fun VectorGuideCompactBar(
     guide: VectorGuideObject?,
     onChanged: () -> Unit,
     onClose: () -> Unit = {},
+    onConvertedToSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ctrl = engine.vectorGuideController
@@ -774,22 +775,24 @@ fun VectorGuideCompactBar(
                 Box {
                     CompactPillSelector("Seleção", "Criar ou editar seleção a partir da área da guia") { selMenu = true }
                     DropdownMenu(selMenu, { selMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Selecionar área (Substituir)") },
-                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.REPLACE); onChanged() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Adicionar à seleção (+)") },
-                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.ADD); onChanged() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Subtrair da seleção (−)") },
-                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.SUB); onChanged() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Interseção com seleção") },
-                            onClick = { selMenu = false; engine.selectVectorGuideArea(guide.id, SelectionOp.INTERSECT); onChanged() },
-                        )
+                        listOf(
+                            SelectionOp.REPLACE to "Selecionar área (Substituir)",
+                            SelectionOp.ADD to "Adicionar à seleção (+)",
+                            SelectionOp.SUB to "Subtrair da seleção (−)",
+                            SelectionOp.INTERSECT to "Interseção com seleção",
+                        ).forEach { (op, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    selMenu = false
+                                    if (engine.selectVectorGuideArea(guide.id, op)) {
+                                        onConvertedToSelection()
+                                    } else {
+                                        onChanged()
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
