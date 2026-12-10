@@ -242,6 +242,13 @@ extern void brush_liquid_mercury_chrome_stroke_begin(float x, float y, float pre
 extern void brush_liquid_mercury_chrome_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
 extern void brush_liquid_mercury_chrome_stroke_end(void);
 
+extern const char* brush_liquify_warp_get_info(void);
+extern void brush_liquify_warp_init(int32_t w, int32_t h);
+extern void brush_liquify_warp_set_param(int32_t idx, int32_t val);
+extern void brush_liquify_warp_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_liquify_warp_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_liquify_warp_stroke_end(void);
+
 extern const char* brush_magma_crust_tectonic_get_info(void);
 extern void brush_magma_crust_tectonic_init(int32_t w, int32_t h);
 extern void brush_magma_crust_tectonic_set_param(int32_t idx, int32_t val);
@@ -1258,6 +1265,20 @@ static const native_brush_t s_brushes[] = {
         brush_liquid_mercury_chrome_stroke_begin,
         brush_liquid_mercury_chrome_render_dab,
         brush_liquid_mercury_chrome_stroke_end
+    },
+    {
+        "liquify_warp",
+        "Liquify Warp",
+        "Distort",
+        0.0500f,
+        6.00f,
+        160.00f,
+        brush_liquify_warp_get_info,
+        brush_liquify_warp_init,
+        brush_liquify_warp_set_param,
+        brush_liquify_warp_stroke_begin,
+        brush_liquify_warp_render_dab,
+        brush_liquify_warp_stroke_end
     },
     {
         "magma_crust_tectonic",

@@ -6454,6 +6454,45 @@
       ]
     },
     {
+      "id": "liquify_warp",
+      "cId": "liquify_warp",
+      "title": "Liquify Warp",
+      "category": "Distort",
+      "spacing": 0.05,
+      "minRadius": 6,
+      "maxRadius": 160,
+      "params": [
+        {
+          "name": "Mode (0:Push 1:Bloat 2:Pinch 3:CW 4:CCW)",
+          "min": 0,
+          "max": 4,
+          "default": 0,
+          "unit": ""
+        },
+        {
+          "name": "Strength",
+          "min": 5,
+          "max": 100,
+          "default": 55,
+          "unit": "%"
+        },
+        {
+          "name": "Falloff",
+          "min": 10,
+          "max": 100,
+          "default": 70,
+          "unit": "%"
+        },
+        {
+          "name": "Pressure Sensitivity",
+          "min": 0,
+          "max": 1,
+          "default": 1,
+          "unit": ""
+        }
+      ]
+    },
+    {
       "id": "magma_crust_tectonic",
       "cId": "magma_crust_tectonic",
       "title": "Volcanic Magma Fissures",
