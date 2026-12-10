@@ -30,7 +30,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.esenho.nativeengine.*
 import java.util.UUID
-import kotlin.math.ln
 import kotlin.math.roundToInt
 
 private val CURVE_INPUTS = listOf(
@@ -60,8 +59,8 @@ private val CURVE_INTERPOLATIONS = listOf("smooth" to "Suave", "linear" to "Line
 
 internal fun curveTarget(engine: EsenhoEngine, config: SliderParamConfig): BrushCurveTarget {
     val choice = config.kind == QuickParameterKind.CHOICE
-    val minimum = if (choice) 0f else if (config.paramId == -1003) ln(.5f) else config.minVal
-    val maximum = if (choice) config.options.lastIndex.toFloat().coerceAtLeast(1f) else if (config.paramId == -1003) ln(50f) else config.maxVal
+    val minimum = if (choice) 0f else config.minVal
+    val maximum = if (choice) config.options.lastIndex.toFloat().coerceAtLeast(1f) else config.maxVal
     return BrushCurveTarget(config.paramId, config.name, minimum, maximum, config.kind.name.lowercase(),
         config.options.map { it.first }, BrushParameterScope.owner(engine.selectedBrush?.id, config.paramId))
 }

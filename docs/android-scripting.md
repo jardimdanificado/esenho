@@ -390,12 +390,6 @@ fase de distância/tempo. `low` e `high` são frações normalizadas da faixa do
 vínculos padrão do pincel; `curves.remove(curva)` exclui uma curva pessoal e
 remove seus vínculos.
 
-Para o motor dinâmico, `brush.dynamicSettings()` e `brush.dynamicInputs()`
-descrevem os índices. `brush.dynamicBase(setting, value)` altera a base; omitir
-value consulta. `brush.dynamicCurve(setting, input, points)` aceita 2–16 pares
-numéricos finitos; null remove a curva daquele sensor. Esse é o mecanismo de
-sensores do motor dinâmico, separado da biblioteca de curvas salvas da interface.
-
 ### Traços com tempo controlado
 
 `tools.stroke()` executa um caminho de uma vez. Para controlar tempo entre

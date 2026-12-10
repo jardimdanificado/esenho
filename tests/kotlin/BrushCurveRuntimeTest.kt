@@ -23,13 +23,11 @@ class EsenhoEngine(val storage: EsenhoStorageManager) {
     val brushCurves = BrushCurveLibrary(storage)
     var selectedPreset: TestPreset? = TestPreset()
     var selectedBrush: TestKernel? = null
-    var usesContinuousBrush = false
     var brushSize = 14f
     var brushOpacity = .8f
     var currentTool = ToolMode.BRUSH
     val params = mutableMapOf(2 to 80, 4 to 75, 5 to 7, 6 to 25, 7 to 90, 39 to 1, 40 to 1, 42 to 0, 70 to 2, 77 to 0)
     fun getPresetParam(id: Int) = params[id] ?: 0
-    fun dynamicBaseValue(index: Int) = if (index == 0) .8f else .5f
     fun nativeCurveStrokeColor() = 0xff336699.toInt()
     fun restoreCurveTexture() { EsenhoNativeBridge.nativeBrushSetParam(18, 29) }
 }
@@ -40,10 +38,7 @@ object EsenhoNativeBridge {
     var strokes = 0
     val parameters = mutableMapOf<Int, Int>()
     val kernel = mutableMapOf<Int, Int>()
-    val dynamic = (0..47).associateWith { it*.013f+.1f }.toMutableMap()
     fun nativeSetBrushParam(id: Int, value: Int) { kernel[id] = value }
-    fun nativeDynBrushGetBase(id: Int) = dynamic.getValue(id)
-    fun nativeDynBrushSetBase(id: Int, value: Float) { dynamic[id] = value }
     fun nativeBrushSetParam(id: Int, value: Int) { parameters[id] = value }
     fun nativeBrushSetSize(value: Float) { size = value }
     fun nativeBrushSetProceduralOpacity(value: Float) { opacity = value }
@@ -119,29 +114,7 @@ fun main(args: Array<String>) {
     runtime.begin(0f, 0f, .8f, 0, 0)
     check(!runtime.active)
 
-    engine.selectedBrush = null; engine.selectedPreset = TestPreset(); engine.usesContinuousBrush = true
-    engine.brushCurves.activate("preset:continuous", emptyList())
-    check(engine.brushCurves.bind(BrushParameterCurve(size, full.id, high = .4f)))
-    val angle = BrushCurveTarget(6,"Ângulo",0f,360f)
-    check(engine.brushCurves.bind(BrushParameterCurve(angle, full.id, high = .5f)))
-    val originalDynamic = EsenhoNativeBridge.dynamic.toMap()
-    runtime.begin(0f, 0f, .8f, 0, 0); runtime.applyAt(0f, 0f)
-    near(EsenhoNativeBridge.dynamic.getValue(39),180f)
-    near(EsenhoNativeBridge.dynamic.getValue(37),originalDynamic.getValue(37))
-    runtime.end()
-    check(EsenhoNativeBridge.dynamic == originalDynamic) { "Every affected continuous base must be restored exactly" }
-    val radius = BrushCurveTarget(-1003, "Raio contínuo", -1f, 4f)
-    check(engine.brushCurves.bind(BrushParameterCurve(radius, full.id, high = .5f)))
-    runtime.begin(0f, 0f, .2f, 0, 0); runtime.applyAt(0f, 0f)
-    val explicitRadius = EsenhoNativeBridge.dynamic.getValue(3)
-    // A constant explicit engine curve wins even when its host alias changes.
-    check(engine.brushCurves.bind(BrushParameterCurve(size, "curve_linear", high = .4f)))
-    runtime.end(); runtime.begin(0f,0f,.2f,0,0); runtime.applyAt(0f,0f)
-    runtime.event(10f,0f,.8f,0,0); runtime.applyAt(10f,0f)
-    near(EsenhoNativeBridge.dynamic.getValue(3), explicitRadius)
-    runtime.end(); check(EsenhoNativeBridge.dynamic == originalDynamic)
-
-    engine.usesContinuousBrush = false; engine.params[42] = 1
+    engine.selectedBrush = null; engine.selectedPreset = TestPreset(); engine.params[42] = 1
     engine.brushCurves.activate("preset:time", emptyList())
     check(engine.brushCurves.bind(BrushParameterCurve(size, "curve_pulse", input = "time", scale = .2f, repeat = true)))
     runtime.begin(80f,80f,.6f,0,0); runtime.applyAt(80f,80f)

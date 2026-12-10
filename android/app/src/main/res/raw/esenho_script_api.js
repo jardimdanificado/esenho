@@ -219,10 +219,7 @@
     reset: () => call("brush.reset"), save: (name,category) => call("brush.save", {name,category}),
     remove: id => call("brush.remove", {id:idOf(id)}),
     pressure: options => call("brush.pressure",options),
-    createAsset: options => call("brush.asset",options),
-    dynamicSettings: () => call("brush.dynamicSettings"), dynamicInputs: () => call("brush.dynamicInputs"),
-    dynamicBase: (setting,value) => call("brush.dynamicBase",{setting,value}),
-    dynamicCurve: (setting,input,points) => call("brush.dynamicCurve",{setting,input,points})
+    createAsset: options => call("brush.asset",options)
   });
   esenho.curves = {
     list: () => call("curves.list"), inputs: () => call("curves.inputs"), targets: () => call("curves.targets"), bindings: () => call("curves.bindings"),
