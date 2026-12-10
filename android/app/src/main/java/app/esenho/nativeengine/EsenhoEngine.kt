@@ -1801,6 +1801,27 @@ class EsenhoEngine(
         }
 
         clearSelection()
+        val dx = -left.toFloat()
+        val dy = -top.toFloat()
+        if (dx != 0f || dy != 0f) {
+            vectorGuides.forEach { guide ->
+                guide.allNodes().forEach { it.move(dx, dy) }
+                guide.invalidateGeometry()
+            }
+            rulerGuides.forEach { rg ->
+                rg.position += if (rg.axis == RulerGuideAxis.HORIZONTAL) dy else dx
+            }
+            if (canvasGuides.isNotEmpty()) {
+                val shifted = canvasGuides.map { cg ->
+                    cg.copy(paths = cg.paths.map { path -> path.map { pt -> GuidePoint(pt.x + dx, pt.y + dy) } })
+                }
+                canvasGuides.clear()
+                canvasGuides.addAll(shifted)
+            }
+            if (vectorGuides.isNotEmpty() || rulerGuides.isNotEmpty()) {
+                vectorGuidesRevision++
+            }
+        }
         width = cropWidth
         height = cropHeight
         EsenhoNativeBridge.nativeResize(width, height)
