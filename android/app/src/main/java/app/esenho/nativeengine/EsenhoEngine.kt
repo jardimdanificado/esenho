@@ -12,13 +12,6 @@ import org.json.JSONObject
 import java.util.ArrayDeque
 import kotlin.math.*
 
-val DYNAMIC_SETTING_KEYS = listOf("opaque", "opaque_multiply", "opaque_linearize", "radius_log", "hardness", "dabs_per_basic_radius", "dabs_per_actual_radius", "dabs_per_second", "radius_by_random", "speed_fine_slowness", "speed_coarse_slowness", "speed_fine_gamma", "speed_coarse_gamma", "offset_by_random", "offset_by_speed", "offset_by_speed_slowness", "lazy_tracking", "lazy_tracking_per_dab", "tracking_noise", "color_h", "color_s", "color_v", "restore_color", "change_color_h", "change_color_l", "change_color_hsl_s", "change_color_vrx", "smudge", "smudge_length", "smudge_radius_log", "smudge_bucket", "smudge_transparency", "eraser", "stroke_threshold", "stroke_duration_log", "stroke_holdtime", "custom_input", "custom_input_slowness", "ellipse_ratio", "ellipse_angle", "direction_filter", "lock_alpha", "colorize", "snap_to_pixel", "pressure_gain_log", "posterize", "posterize_num", "smudge_length_log")
-private val DYNAMIC_ALIASES = mapOf("dyn_dabs_per_actual" to "dyn_dabs_per_actual_radius", "dyn_dabs_per_basic" to "dyn_dabs_per_basic_radius", "dyn_jitter_offset" to "dyn_offset_by_random", "mypaint_dabs_per_actual" to "dyn_dabs_per_actual_radius", "mypaint_dabs_per_basic" to "dyn_dabs_per_basic_radius", "mypaint_speed1_slowness" to "dyn_speed_fine_slowness", "mypaint_speed2_slowness" to "dyn_speed_coarse_slowness", "mypaint_slow_tracking" to "dyn_lazy_tracking", "mypaint_elliptical_ratio" to "dyn_ellipse_ratio", "mypaint_elliptical_angle" to "dyn_ellipse_angle", "mypaint_offset_random" to "dyn_offset_by_random")
-private fun normalizeDynamicConfig(config: JSONObject): JSONObject {
-    DYNAMIC_ALIASES.forEach { (alias, canonical) -> if (!config.has(canonical) && config.has(alias)) config.put(canonical, config.opt(alias)) }
-    return config
-}
-
 enum class ToolMode(val id: Int, val displayName: String) {
     BRUSH(0, "Pincel"),
     ERASER(0, "Borracha"),
@@ -268,16 +261,16 @@ data class BrushPresetModel(
                 mode = obj.optInt("mode", 0),
                 eraser = obj.optInt("eraser", 0),
                 color = obj.optString("color", ""),
-                engine = obj.optString("engine", "classic"),
+                engine = obj.optString("engine", "classic").let { if (it.equals("dynamic", true) || it.equals("mypaint", true)) "classic" else it },
                 realismConfig = brushRealismConfig(obj),
                 curveBindings = readBrushParameterCurves(obj.optJSONArray("curve_bindings")),
-                dynamicConfig = normalizeDynamicConfig(JSONObject().also { config ->
+                dynamicConfig = JSONObject().also { config ->
                     val keys = obj.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        if (key.startsWith("dyn_") || key.startsWith("mypaint_") || key.startsWith("pressure_")) config.put(key, obj.opt(key))
+                        if (key.startsWith("pressure_")) config.put(key, obj.opt(key))
                     }
-                })
+                }
             )
         }
     }
@@ -474,7 +467,6 @@ class EsenhoEngine(
 
     val brushCurves by lazy { BrushCurveLibrary(storageManager) }
     private val curveRuntime = BrushCurveRuntime(this)
-    val usesContinuousBrush: Boolean get() = selectedPreset?.let { isDynamicPreset(it) } == true
     val needsCurveTimeTicks: Boolean get() = curveRuntime.needsTimeTicks
     fun curveParameterBase(target: BrushCurveTarget): Float = curveRuntime.base(target)
     fun supportsCurveTarget(target: BrushCurveTarget): Boolean = curveRuntime.supports(target)
@@ -1165,11 +1157,6 @@ class EsenhoEngine(
             liveBrushSliderParams[1] = field.toInt()
             selectedPreset?.let { preset ->
                 preset.size = field.toInt()
-                if (isDynamicPreset(preset)) {
-                    val radiusLog = ln((field / 2f).coerceAtLeast(.1f))
-                    preset.dynamicConfig.put("dyn_radius_log", radiusLog)
-                    EsenhoNativeBridge.nativeDynBrushSetBase(3, radiusLog)
-                }
             }
             EsenhoNativeBridge.nativeBrushSetSize(field)
             EsenhoNativeBridge.nativeBrushSetParam(1, field.toInt())
@@ -1183,7 +1170,7 @@ class EsenhoEngine(
             liveBrushSliderParams[2] = opInt
             EsenhoNativeBridge.nativeBrushSetParam(2, opInt)
             EsenhoNativeBridge.nativeBrushSetProceduralOpacity(field)
-            selectedPreset?.let { it.opacity = opInt; syncDynamicCoverage(it) }
+            selectedPreset?.let { it.opacity = opInt }
         }
 
     var brushHardness: Int = 75
@@ -1395,13 +1382,13 @@ class EsenhoEngine(
                             mode = p.optInt("mode", 0),
                             eraser = p.optInt("eraser", 0),
                             color = p.optString("color", ""),
-                            engine = p.optString("engine", "classic"),
+                            engine = p.optString("engine", "classic").let { if (it.equals("dynamic", true) || it.equals("mypaint", true)) "classic" else it },
                             realismConfig = brushRealismConfig(p),
                             curveBindings = readBrushParameterCurves(p.optJSONArray("curve_bindings")),
-                            dynamicConfig = normalizeDynamicConfig(JSONObject().also { config ->
+                            dynamicConfig = JSONObject().also { config ->
                                 val keys = p.keys()
-                                while (keys.hasNext()) { val key = keys.next(); if (key.startsWith("dyn_") || key.startsWith("mypaint_") || key.startsWith("pressure_")) config.put(key, p.get(key)) }
-                            })
+                                while (keys.hasNext()) { val key = keys.next(); if (key.startsWith("pressure_")) config.put(key, p.get(key)) }
+                            }
                         )
                     )
                 }
@@ -1888,21 +1875,8 @@ class EsenhoEngine(
         selectedJsBrush = null
         EsenhoNativeBridge.nativeBrushReset()
         EsenhoNativeBridge.nativeSelectBrush("classic")
-        EsenhoNativeBridge.nativeDynBrushReset()
-        EsenhoNativeBridge.nativeDynBrushEnable(false)
-
-        val savedDynRadiusLog = if (isDynamicPreset(preset)) {
-            when {
-                preset.dynamicConfig.has("dyn_radius_log") -> preset.dynamicConfig.optDouble("dyn_radius_log", Double.NaN)
-                preset.dynamicConfig.has("mypaint_radius_log") -> preset.dynamicConfig.optDouble("mypaint_radius_log", Double.NaN)
-                else -> Double.NaN
-            }
-        } else Double.NaN
 
         brushSize = preset.size.toFloat()
-        if (!savedDynRadiusLog.isNaN()) {
-            preset.dynamicConfig.put("dyn_radius_log", savedDynRadiusLog)
-        }
         brushOpacity = preset.opacity / 100f
         brushHardness = preset.hardness
         brushSmooth = preset.smoothing
@@ -2006,7 +1980,7 @@ class EsenhoEngine(
             EsenhoNativeBridge.nativeBrushSetParam(param.id,
                 preset.realismConfig.optInt(param.key, param.default).coerceIn(param.min, param.max))
         }
-        syncDynamicBrush(preset)
+        syncPressureResponse(preset)
 
         listOf(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 19, 20, 21, 27, 28, 29, 30)
             .forEach { liveBrushSliderParams[it] = getPresetParam(it) }
@@ -2023,21 +1997,7 @@ class EsenhoEngine(
         currentTool = if (preset.eraser == 1) ToolMode.ERASER else ToolMode.BRUSH
     }
 
-    private fun isDynamicPreset(preset: BrushPresetModel): Boolean =
-        preset.engine.equals("dynamic", true) || preset.engine.equals("mypaint", true) ||
-            preset.dynamicConfig.optBoolean("dyn_continuous", false)
-
-    private fun syncDynamicCoverage(preset: BrushPresetModel) {
-        if (!isDynamicPreset(preset)) return
-        val base = preset.dynamicConfig.optDouble("dyn_opaque",
-            preset.dynamicConfig.optDouble("mypaint_opaque", 1.0)).toFloat()
-        EsenhoNativeBridge.nativeDynBrushSetBase(0,
-            base * preset.opacity.coerceIn(0, 100) * preset.flow.coerceIn(0, 100) / 10000f)
-    }
-
-    private fun syncDynamicBrush(preset: BrushPresetModel) {
-        val settingKeys = DYNAMIC_SETTING_KEYS
-        val dynamic = preset.engine.equals("dynamic", true) || preset.engine.equals("mypaint", true) || preset.dynamicConfig.optBoolean("dyn_continuous", false)
+    private fun syncPressureResponse(preset: BrushPresetModel) {
         val pressureCurve = preset.dynamicConfig.opt("pressure_curve")?.toString()?.lowercase().orEmpty()
         val curveType = when (pressureCurve) {
             "soft" -> 1
@@ -2051,90 +2011,6 @@ class EsenhoEngine(
             curveType,
             pressureCurve.toFloatOrNull() ?: 1f
         )
-        EsenhoNativeBridge.nativeDynBrushEnable(dynamic)
-        if (!dynamic) return
-        EsenhoNativeBridge.nativeDynBrushSetBase(0, preset.opacity.coerceIn(0, 100) * preset.flow.coerceIn(0, 100) / 10000f)
-        settingKeys.forEachIndexed { index, name ->
-            val value = when {
-                preset.dynamicConfig.has("dyn_$name") -> preset.dynamicConfig.optDouble("dyn_$name", Double.NaN)
-                preset.dynamicConfig.has("mypaint_$name") -> preset.dynamicConfig.optDouble("mypaint_$name", Double.NaN)
-                index == 13 && preset.dynamicConfig.has("dyn_jitter_offset") -> preset.dynamicConfig.optDouble("dyn_jitter_offset", Double.NaN)
-                else -> Double.NaN
-            }
-            if (!value.isNaN()) EsenhoNativeBridge.nativeDynBrushSetBase(index, if (index == 0) value.toFloat() * preset.opacity.coerceIn(0, 100) * preset.flow.coerceIn(0, 100) / 10000f else value.toFloat())
-        }
-        val curves = preset.dynamicConfig.optJSONObject("dyn_curves") ?: return
-        val settingNames = settingKeys.withIndex().associate { it.value to it.index }
-        val curveKeys = curves.keys()
-        while (curveKeys.hasNext()) {
-            val key = curveKeys.next()
-            val setting = settingNames[key.removePrefix("dyn_")] ?: key.toIntOrNull() ?: continue
-            val inputs = curves.optJSONObject(key) ?: continue
-            val inputKeys = inputs.keys()
-            while (inputKeys.hasNext()) {
-                val inputKey = inputKeys.next()
-                val input = inputKey.toIntOrNull() ?: continue
-                val points = inputs.optJSONArray(inputKey) ?: continue
-                if (points.length() !in 2..16) continue
-                val xs = FloatArray(points.length())
-                val ys = FloatArray(points.length())
-                var valid = true
-                for (i in 0 until points.length()) {
-                    val point = points.optJSONArray(i)
-                    if (point == null || point.length() < 2) { valid = false; break }
-                    xs[i] = point.optDouble(0, 0.0).toFloat()
-                    ys[i] = point.optDouble(1, 0.0).toFloat()
-                }
-                if (valid) EsenhoNativeBridge.nativeDynBrushSetCurve(setting, input, xs, ys)
-            }
-        }
-    }
-
-    fun setDynamicCurve(setting: Int, input: Int, points: List<Pair<Float, Float>>?) {
-        val preset = selectedPreset ?: return
-        if (setting !in DYNAMIC_SETTING_KEYS.indices || input !in 0..15) return
-        val curves = preset.dynamicConfig.optJSONObject("dyn_curves") ?: JSONObject()
-        val name = DYNAMIC_SETTING_KEYS[setting]
-        val inputs = curves.optJSONObject(name) ?: JSONObject()
-        if (points == null) {
-            inputs.remove(input.toString())
-            EsenhoNativeBridge.nativeDynBrushClearCurve(setting, input)
-        } else if (points.size in 2..16) {
-            val ordered = points.sortedBy { it.first }
-            val xs = FloatArray(ordered.size) { ordered[it].first }
-            val ys = FloatArray(ordered.size) { ordered[it].second }
-            val serialized = JSONArray()
-            ordered.forEach { serialized.put(JSONArray().put(it.first).put(it.second)) }
-            inputs.put(input.toString(), serialized)
-            EsenhoNativeBridge.nativeDynBrushSetCurve(setting, input, xs, ys)
-        }
-        if (inputs.length() == 0) curves.remove(name) else curves.put(name, inputs)
-        if (curves.length() == 0) preset.dynamicConfig.remove("dyn_curves") else preset.dynamicConfig.put("dyn_curves", curves)
-        if (preset.isCustom) storageManager.saveCustomPresets(presetCatalog.filter { it.isCustom })
-    }
-
-    fun dynamicBaseValue(setting: Int): Float {
-        val preset = selectedPreset ?: return 0f
-        val key = DYNAMIC_SETTING_KEYS.getOrNull(setting) ?: return 0f
-        val default = when (setting) { 0 -> 1f; 3 -> ln((preset.size.coerceAtLeast(1) / 2f).coerceAtLeast(.1f)); 4 -> .8f; 6 -> 2f; 21, 38 -> 1f; else -> 0f }
-        return preset.dynamicConfig.optDouble("dyn_$key", preset.dynamicConfig.optDouble("mypaint_$key", default.toDouble())).toFloat()
-    }
-
-    fun setDynamicBase(setting: Int, value: Float) {
-        endCurveStroke()
-        val preset = selectedPreset ?: return
-        val key = DYNAMIC_SETTING_KEYS.getOrNull(setting) ?: return
-        val limitedValue = if (setting == 3) value.coerceIn(ln(.5f), ln(50f)) else value
-        if (setting == 3) brushSize = (2f * exp(limitedValue)).coerceIn(1f, 100f)
-        preset.dynamicConfig.put("dyn_$key", limitedValue)
-        val wasDynamic = preset.engine.equals("dynamic", true) || preset.engine.equals("mypaint", true) || preset.dynamicConfig.optBoolean("dyn_continuous", false)
-        if (!wasDynamic) {
-            preset.engine = "dynamic"
-            syncDynamicBrush(preset)
-        } else {
-            EsenhoNativeBridge.nativeDynBrushSetBase(setting, if (setting == 0) limitedValue * preset.opacity.coerceIn(0, 100) * preset.flow.coerceIn(0, 100) / 10000f else limitedValue)
-        }
-        if (preset.isCustom) storageManager.saveCustomPresets(presetCatalog.filter { it.isCustom })
     }
 
     fun setPressureResponse(curve: String, min: Int, max: Int) {
@@ -2144,7 +2020,7 @@ class EsenhoEngine(
         preset.dynamicConfig.put("pressure_curve", curve)
         preset.dynamicConfig.put("pressure_min", lower)
         preset.dynamicConfig.put("pressure_max", max.coerceIn(lower + 1, 100))
-        syncDynamicBrush(preset)
+        syncPressureResponse(preset)
         if (preset.isCustom) storageManager.saveCustomPresets(presetCatalog.filter { it.isCustom })
     }
 
@@ -2178,16 +2054,8 @@ class EsenhoEngine(
             1 -> brushSize = value.toFloat()
             2 -> { p.opacity = value; brushOpacity = value / 100f }
             3 -> { p.hardness = value; brushHardness = value }
-            4 -> { p.flow = value.coerceIn(0, 100); syncDynamicCoverage(p) }
-            5 -> {
-                p.spacing = value.coerceIn(1, 100)
-                if (isDynamicPreset(p)) {
-                    // Replace density sources together so spacing has one predictable meaning.
-                    setDynamicBase(5, 0f)
-                    setDynamicBase(6, 50f / p.spacing)
-                    setDynamicBase(7, 0f)
-                }
-            }
+            4 -> p.flow = value.coerceIn(0, 100)
+            5 -> p.spacing = value.coerceIn(1, 100)
             9 -> p.tolerance = value.coerceIn(0, 255)
             6 -> p.angle = value
             7 -> p.roundness = value
@@ -2352,7 +2220,6 @@ class EsenhoEngine(
         selectedPreset = null
         selectedBrush = selected
         selectedJsBrush = null
-        EsenhoNativeBridge.nativeDynBrushEnable(false)
         EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
         EsenhoNativeBridge.nativeBrushReset()
         EsenhoNativeBridge.nativeSelectBrush(selected?.id ?: "classic")

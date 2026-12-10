@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.esenho.nativeengine.DYNAMIC_SETTING_KEYS
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
 import kotlin.math.roundToInt
@@ -103,21 +102,6 @@ private val CHOICE_PARAMS = listOf(
     SliderParamConfig(PRESSURE_CURVE_PARAMETER, "Curva da pressão", "Curva", 0f, 1f, "", QuickParameterKind.CHOICE, PRESSURE_CURVE_OPTIONS),
 )
 
-private fun dynamicBaseRange(key: String): ClosedFloatingPointRange<Float> =
-    dynamicRanges(key).let { it[0]..it[1] }
-
-private val DYNAMIC_SLIDER_PARAMS =
-    DYNAMIC_SETTING_KEYS.mapIndexed { index, key ->
-        val range = dynamicBaseRange(key)
-        SliderParamConfig(
-            -1000 - index,
-            "Dinâmico: ${key.replace('_', ' ')}",
-            "D${key.replace("_", "").take(4)}",
-            range.start,
-            range.endInclusive,
-            "",
-        )
-    }
 private const val PRESSURE_MIN_PARAM = -2001
 private const val PRESSURE_MAX_PARAM = -2002
 private val PRESSURE_SLIDER_PARAMS =
@@ -126,7 +110,7 @@ private val PRESSURE_SLIDER_PARAMS =
         SliderParamConfig(PRESSURE_MAX_PARAM, "Pressão máxima", "PMax", 1f, 100f, "%"),
     )
 val AVAILABLE_SLIDER_PARAMS =
-    STANDARD_SLIDER_PARAMS + EXTRA_SLIDER_PARAMS + SWITCH_PARAMS + CHOICE_PARAMS + DYNAMIC_SLIDER_PARAMS + PRESSURE_SLIDER_PARAMS
+    STANDARD_SLIDER_PARAMS + EXTRA_SLIDER_PARAMS + SWITCH_PARAMS + CHOICE_PARAMS + PRESSURE_SLIDER_PARAMS
 
 internal const val PROCEDURAL_PARAM_BASE = 10000
 private val COMMON_PROCEDURAL_PARAMS = setOf(1, 2, 4, 5, 19, 20)
@@ -155,19 +139,13 @@ internal fun relevantQuickSliders(engine: EsenhoEngine, settings: List<SideSlide
     }
 }
 
-private fun dynamicSettingIndex(paramId: Int): Int? =
-    (-1000 - paramId).takeIf { paramId in -1047..-1000 }
-
-private fun parameterStepValue(paramId: Int, value: Float): Float =
-    if (dynamicSettingIndex(paramId) == null) value.roundToInt().toFloat() else value
+private fun parameterStepValue(value: Float): Float =
+    value.roundToInt().toFloat()
 
 internal fun readSliderParameter(engine: EsenhoEngine, paramId: Int): Float =
     parameterStepValue(
-        paramId,
         when {
             paramId >= PROCEDURAL_PARAM_BASE -> engine.selectedBrush?.params?.getOrNull(paramId - PROCEDURAL_PARAM_BASE)?.currentVal?.toFloat() ?: 0f
-            dynamicSettingIndex(paramId) != null ->
-                engine.dynamicBaseValue(dynamicSettingIndex(paramId)!!)
             paramId == PRESSURE_MIN_PARAM ->
                 engine.selectedPreset?.dynamicConfig?.optInt("pressure_min", 0)?.toFloat() ?: 0f
             paramId == PRESSURE_MAX_PARAM ->
@@ -179,11 +157,9 @@ internal fun readSliderParameter(engine: EsenhoEngine, paramId: Int): Float =
     )
 
 internal fun writeSliderParameter(engine: EsenhoEngine, paramId: Int, requestedValue: Float) {
-    val value = parameterStepValue(paramId, requestedValue)
-    val dynamicIndex = dynamicSettingIndex(paramId)
+    val value = parameterStepValue(requestedValue)
     when {
         paramId >= PROCEDURAL_PARAM_BASE -> engine.setBrushCustomParam(paramId - PROCEDURAL_PARAM_BASE, value.toInt())
-        dynamicIndex != null -> engine.setDynamicBase(dynamicIndex, value)
         paramId == PRESSURE_MIN_PARAM || paramId == PRESSURE_MAX_PARAM -> {
             val config = engine.selectedPreset?.dynamicConfig
             val curve = config?.optString("pressure_curve", "linear") ?: "linear"

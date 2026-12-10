@@ -25,13 +25,6 @@ extern void w_brush_set_param(int32_t param_id, int32_t val);
 extern void w_brush_set_type(int32_t type);
 extern void w_brush_set_shape(int32_t shape);
 extern void w_brush_reset(void);
-extern void w_brush_dyn_init(void);
-extern float w_brush_dyn_get_base(int32_t setting);
-extern void w_brush_dyn_set_base(int32_t setting, float value);
-extern void w_brush_dyn_set_curve(int32_t setting, int32_t input, int32_t n, const float *x, const float *y);
-extern void w_brush_dyn_clear_curve(int32_t setting, int32_t input);
-extern void w_brush_dyn_reset_state(void);
-extern void w_brush_dyn_stroke_to(float x, float y, float pressure, float tilt_x, float tilt_y, float dtime, float viewzoom);
 extern uint32_t* w_render(void);
 extern void force_composite(void);
 extern void w_invalidate_layers(void);
@@ -45,8 +38,6 @@ extern uint32_t* w_texture_get_pixels(int32_t tex_id);
 extern uint8_t w_layer_get_visible(int32_t layer_idx);
 extern uint8_t w_layer_get_opacity(int32_t layer_idx);
 
-static int g_dynamic_brush_enabled = 0;
-static int64_t g_dynamic_last_stroke_ns = 0;
 static int g_pressure_min = 0, g_pressure_max = 100;
 static int g_pressure_curve = 0;
 static float g_pressure_gamma = 1.0f;
@@ -201,33 +192,6 @@ static void render_procedural_dab(uint32_t *pixels, int cw, int ch, float x, flo
             g_current_brush->render_dab(pixels, cw, ch, cx + dx * ca - dy * sa, cy + dx * sa + dy * ca, radius, pressure, angle + (float)i * 45.0f, speed, color, eraser);
         }
     }
-}
-
-JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDynBrushEnable(JNIEnv *env, jobject thiz, jboolean enabled) {
-    g_dynamic_brush_enabled = enabled ? 1 : 0;
-    w_brush_dyn_init();
-    w_brush_dyn_reset_state();
-    g_dynamic_last_stroke_ns = 0;
-}
-JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDynBrushReset(JNIEnv *env, jobject thiz) {
-    w_brush_dyn_reset_state(); g_dynamic_last_stroke_ns = 0;
-}
-JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDynBrushSetBase(JNIEnv *env, jobject thiz, jint setting, jfloat value) {
-    if (setting >= 0 && setting < 48) w_brush_dyn_set_base(setting, value);
-}
-JNIEXPORT jfloat JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDynBrushGetBase(JNIEnv *env, jobject thiz, jint setting) {
-    return w_brush_dyn_get_base(setting);
-}
-JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDynBrushSetCurve(JNIEnv *env, jobject thiz, jint setting, jint input, jfloatArray xArray, jfloatArray yArray) {
-    if (!xArray || !yArray || setting < 0 || setting >= 48 || input < 0 || input >= 16) return;
-    jsize nx = (*env)->GetArrayLength(env, xArray), ny = (*env)->GetArrayLength(env, yArray);
-    if (nx != ny || nx < 2 || nx > 16) return;
-    jfloat x[16], y[16];
-    (*env)->GetFloatArrayRegion(env, xArray, 0, nx, x); (*env)->GetFloatArrayRegion(env, yArray, 0, ny, y);
-    if (!(*env)->ExceptionCheck(env)) w_brush_dyn_set_curve(setting, input, nx, x, y);
-}
-JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDynBrushClearCurve(JNIEnv *env, jobject thiz, jint setting, jint input) {
-    if (setting >= 0 && setting < 48 && input >= 0 && input < 16) w_brush_dyn_clear_curve(setting, input);
 }
 
 extern int32_t w_layer_add(void);
@@ -585,29 +549,6 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
     jint color, jint eraser, jint pressure, jint tilt_x, jint tilt_y) {
     int stroke_pressure = mapped_pressure(pressure);
 
-    if (g_dynamic_brush_enabled) {
-        struct timespec now;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        int64_t now_ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
-        if (state == 0) { w_brush_dyn_reset_state(); g_dynamic_last_stroke_ns = 0; }
-        float dt = g_dynamic_last_stroke_ns > 0 ? (float)(now_ns - g_dynamic_last_stroke_ns) / 1000000000.0f : 1.0f / 60.0f;
-        if (g_stroke_replay) dt = hypotf(x0 - x1, y0 - y1) / 240.0f;
-        if (dt < 0.001f) dt = 0.001f;
-        if (dt > 0.25f) dt = 0.25f;
-        g_dynamic_last_stroke_ns = now_ns;
-        float p = fminf(1.0f, fmaxf(0.0f, (float)stroke_pressure / 1000.0f));
-        float r = (float)(color & 255) / 255.0f, g = (float)((color >> 8) & 255) / 255.0f, b = (float)((color >> 16) & 255) / 255.0f;
-        float maxc = fmaxf(r, fmaxf(g, b)), minc = fminf(r, fminf(g, b)), delta = maxc - minc;
-        float h = 0.0f, s = maxc <= 0.0001f ? 0.0f : delta / maxc;
-        if (delta > 0.0001f) { if (maxc == r) h = (g - b) / delta; else if (maxc == g) h = 2.0f + (b - r) / delta; else h = 4.0f + (r - g) / delta; h /= 6.0f; if (h < 0.0f) h += 1.0f; }
-        w_brush_dyn_set_base(19, h); w_brush_dyn_set_base(20, s); w_brush_dyn_set_base(21, maxc);
-        w_brush_dyn_set_base(32, eraser ? 1.0f : 0.0f);
-        w_brush_dyn_stroke_to(x0, y0, p, (float)tilt_x / 90.0f, (float)tilt_y / 90.0f, dt, 1.0f);
-        if (state == 2) g_dynamic_last_stroke_ns = 0;
-        return;
-    }
-
-    // If procedural brush is selected:
     if (g_current_brush && g_current_brush->render_dab) {
         int active = w_layer_get_active();
         uint32_t *pixels = w_layer_get_pixels(active);

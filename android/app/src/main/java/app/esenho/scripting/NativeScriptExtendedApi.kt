@@ -173,16 +173,6 @@ class NativeScriptExtendedApi(private val e: EsenhoEngine, private val canvas: E
             "layer" to "grain" -> e.createGrainTextureFromActiveLayer(a.getString("name"))
             else -> error("Use source selection/layer e kind tip/grain")
         }
-        "brush.dynamicSettings" -> JSONArray(DYNAMIC_SETTING_KEYS.mapIndexed { i,key -> JSONObject().put("id",i).put("name",key) })
-        "brush.dynamicInputs" -> JSONArray(listOf("pressure","speed_fine","speed_coarse","random","stroke_distance","direction","declination","ascension","custom","attack_angle","tilt_x","tilt_y","gridmap_x","gridmap_y","viewzoom","stroke_duration").mapIndexed { i,key -> JSONObject().put("id",i).put("name",key) })
-        "brush.dynamicBase" -> { val index = a.getInt("setting"); require(index in DYNAMIC_SETTING_KEYS.indices); if (a.has("value")) e.setDynamicBase(index,a.f("value")); e.dynamicBaseValue(index) }
-        "brush.dynamicCurve" -> {
-            val setting = a.getInt("setting"); val input = a.getInt("input")
-            require(setting in DYNAMIC_SETTING_KEYS.indices && input in 0..15)
-            val points = a.optJSONArray("points")?.let { array -> List(array.length()) { val p = array.getJSONArray(it); p.getDouble(0).toFloat() to p.getDouble(1).toFloat() } }
-            require(points == null || points.size in 2..16 && points.all { it.first.isFinite() && it.second.isFinite() })
-            e.setDynamicCurve(setting,input,points); null
-        }
         "curves.list" -> JSONArray(e.brushCurves.curves.map { it.toJson().put("builtin",it.builtin) })
         "curves.inputs" -> JSONArray(app.esenho.nativeengine.BRUSH_CURVE_INPUT_IDS)
         "curves.targets" -> JSONArray(availableSliderParameters(e).map { curveTarget(e,it) }.filter { e.supportsCurveTarget(it) }.map { it.toJson() })
