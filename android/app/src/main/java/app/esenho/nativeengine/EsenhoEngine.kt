@@ -4047,16 +4047,80 @@ class EsenhoEngine(
         fun isSelected(x: Int, y: Int): Boolean =
             x in 0 until maskWidth && y in 0 until maskHeight && mask[y * maskWidth + x].toInt() != 0
 
-        val outline = android.graphics.Path()
+        val stride = maskWidth + 1
+        val edgeMask = ByteArray(stride * (maskHeight + 1))
         for (y in 0 until maskHeight) {
             for (x in 0 until maskWidth) {
                 if (!isSelected(x, y)) continue
-                val docX = (left + x).toFloat()
-                val docY = (top + y).toFloat()
-                if (!isSelected(x, y - 1)) { outline.moveTo(docX, docY); outline.lineTo(docX + 1f, docY) }
-                if (!isSelected(x + 1, y)) { outline.moveTo(docX + 1f, docY); outline.lineTo(docX + 1f, docY + 1f) }
-                if (!isSelected(x, y + 1)) { outline.moveTo(docX + 1f, docY + 1f); outline.lineTo(docX, docY + 1f) }
-                if (!isSelected(x - 1, y)) { outline.moveTo(docX, docY + 1f); outline.lineTo(docX, docY) }
+                if (!isSelected(x, y - 1)) {
+                    val idx = y * stride + x
+                    edgeMask[idx] = (edgeMask[idx].toInt() or 1).toByte() // Right
+                }
+                if (!isSelected(x + 1, y)) {
+                    val idx = y * stride + (x + 1)
+                    edgeMask[idx] = (edgeMask[idx].toInt() or 2).toByte() // Down
+                }
+                if (!isSelected(x, y + 1)) {
+                    val idx = (y + 1) * stride + (x + 1)
+                    edgeMask[idx] = (edgeMask[idx].toInt() or 4).toByte() // Left
+                }
+                if (!isSelected(x - 1, y)) {
+                    val idx = (y + 1) * stride + x
+                    edgeMask[idx] = (edgeMask[idx].toInt() or 8).toByte() // Up
+                }
+            }
+        }
+
+        val dx = intArrayOf(1, 0, -1, 0)
+        val dy = intArrayOf(0, 1, 0, -1)
+        val outline = android.graphics.Path().apply {
+            fillType = android.graphics.Path.FillType.EVEN_ODD
+        }
+
+        for (sy in 0..maskHeight) {
+            for (sx in 0..maskWidth) {
+                while (true) {
+                    val startBits = edgeMask[sy * stride + sx].toInt() and 0xF
+                    if (startBits == 0) break
+                    var dir = Integer.numberOfTrailingZeros(startBits)
+                    var vx = sx
+                    var vy = sy
+                    var prevDir = dir
+                    outline.moveTo((left + vx).toFloat(), (top + vy).toFloat())
+
+                    while (true) {
+                        val vIdx = vy * stride + vx
+                        val bit = 1 shl dir
+                        if ((edgeMask[vIdx].toInt() and bit) == 0) break
+                        edgeMask[vIdx] = (edgeMask[vIdx].toInt() and bit.inv()).toByte()
+
+                        vx += dx[dir]
+                        vy += dy[dir]
+                        if (vx == sx && vy == sy) {
+                            outline.close()
+                            break
+                        }
+
+                        val nextBits = edgeMask[vy * stride + vx].toInt() and 0xF
+                        // Prefer right turn (+1), straight (+0), left turn (+3) to keep loops non-crossing.
+                        val nextDir = when {
+                            (nextBits and (1 shl ((dir + 1) and 3))) != 0 -> (dir + 1) and 3
+                            (nextBits and (1 shl dir)) != 0 -> dir
+                            (nextBits and (1 shl ((dir + 3) and 3))) != 0 -> (dir + 3) and 3
+                            (nextBits and (1 shl ((dir + 2) and 3))) != 0 -> (dir + 2) and 3
+                            else -> -1
+                        }
+                        if (nextDir < 0) {
+                            outline.lineTo((left + vx).toFloat(), (top + vy).toFloat())
+                            break
+                        }
+                        if (nextDir != prevDir) {
+                            outline.lineTo((left + vx).toFloat(), (top + vy).toFloat())
+                            prevDir = nextDir
+                        }
+                        dir = nextDir
+                    }
+                }
             }
         }
         return outline
