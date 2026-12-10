@@ -1,4 +1,4 @@
-const CACHE_NAME = 'esenho-v0.19.41';
+const CACHE_NAME = 'esenho-v0.19.42';
 
 const PRECACHE_ASSETS = [
   './',
