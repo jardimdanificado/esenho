@@ -34,6 +34,9 @@ open class RectF(
 
     fun contains(x: Float, y: Float) = x >= left && x < right && y >= top && y < bottom
 
+    val isEmpty: Boolean
+        get() = left >= right || top >= bottom
+
     fun inset(dx: Float, dy: Float) {
         left += dx
         right -= dx
@@ -364,6 +367,30 @@ class Path() {
 
     fun reset() = shape.reset()
 
+    fun transform(matrix: Matrix) = shape.transform(matrix.affine())
+
     fun addOval(r: RectF, direction: Direction) =
         shape.append(java.awt.geom.Ellipse2D.Float(r.left, r.top, r.width(), r.height()), false)
+}
+
+fun Path.asComposePath(): androidx.compose.ui.graphics.Path {
+    val out = androidx.compose.ui.graphics.Path()
+    out.fillType =
+        if (fillType == Path.FillType.EVEN_ODD) androidx.compose.ui.graphics.PathFillType.EvenOdd
+        else androidx.compose.ui.graphics.PathFillType.NonZero
+    val iterator = shape.getPathIterator(null)
+    val coords = FloatArray(6)
+    while (!iterator.isDone) {
+        when (iterator.currentSegment(coords)) {
+            java.awt.geom.PathIterator.SEG_MOVETO -> out.moveTo(coords[0], coords[1])
+            java.awt.geom.PathIterator.SEG_LINETO -> out.lineTo(coords[0], coords[1])
+            java.awt.geom.PathIterator.SEG_QUADTO ->
+                out.quadraticBezierTo(coords[0], coords[1], coords[2], coords[3])
+            java.awt.geom.PathIterator.SEG_CUBICTO ->
+                out.cubicTo(coords[0], coords[1], coords[2], coords[3], coords[4], coords[5])
+            java.awt.geom.PathIterator.SEG_CLOSE -> out.close()
+        }
+        iterator.next()
+    }
+    return out
 }

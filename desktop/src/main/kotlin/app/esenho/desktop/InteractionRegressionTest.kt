@@ -157,33 +157,39 @@ fun interactionRegressionTest(context: Context) {
 
 private fun nodeHitRegression(engine: EsenhoEngine) {
     val ctrl = engine.vectorGuideController
-    val guide = engine.addVectorGuide(VectorGuideObject(nodes = mutableListOf(
-        VectorGuideNode(100f, 100f, inX = 80f, outX = 120f, type = VectorGuideNodeType.SMOOTH),
-        VectorGuideNode(110f, 100f),
-    )))
-    ctrl.tool = VectorGuideTool.NODES
-    ctrl.clearNodeSelection()
-    ctrl.onDown(109f, 100f, 1f, 1f)
-    ctrl.onUp(109f, 100f)
-    check(ctrl.selectedNodeIndex == 1) { "Nearby handle stole an anchor selection" }
-    ctrl.clearNodeSelection()
-    ctrl.onDown(120f, 100f, 1f, 1f)
-    ctrl.onMove(126f, 100f, 1f)
-    ctrl.onUp(126f, 100f)
-    check(guide.nodes[0].outX == 126f) { "Visible handle could not be dragged" }
-
+    val prevSnap = engine.guideSnapConfig.snapEnabled
+    engine.guideSnapConfig.snapEnabled = false
     try {
-        HandleMetrics.density = 3f
+        val guide = engine.addVectorGuide(VectorGuideObject(nodes = mutableListOf(
+            VectorGuideNode(100f, 100f, inX = 80f, outX = 120f, type = VectorGuideNodeType.SMOOTH),
+            VectorGuideNode(110f, 100f),
+        )))
+        ctrl.tool = VectorGuideTool.NODES
         ctrl.clearNodeSelection()
-        ctrl.onDown(104f, 100f, 1f, 16f)
-        ctrl.onUp(104f, 100f)
-        check(ctrl.selectedNodeIndex == -1) { "Hit area grew with high zoom" }
+        ctrl.onDown(109f, 100f, 1f, 1f)
+        ctrl.onUp(109f, 100f)
+        check(ctrl.selectedNodeIndex == 1) { "Nearby handle stole an anchor selection" }
         ctrl.clearNodeSelection()
-        ctrl.onDown(300f, 100f, 1f, 0.05f)
-        ctrl.onUp(300f, 100f)
-        check(ctrl.selectedNodeIndex == 1) { "Hit area shrank when zoomed out" }
+        ctrl.onDown(120f, 100f, 1f, 1f)
+        ctrl.onMove(126f, 100f, 1f)
+        ctrl.onUp(126f, 100f)
+        check(guide.nodes[0].outX == 126f) { "Visible handle could not be dragged" }
+
+        try {
+            HandleMetrics.density = 3f
+            ctrl.clearNodeSelection()
+            ctrl.onDown(104f, 100f, 1f, 16f)
+            ctrl.onUp(104f, 100f)
+            check(ctrl.selectedNodeIndex == -1) { "Hit area grew with high zoom" }
+            ctrl.clearNodeSelection()
+            ctrl.onDown(300f, 100f, 1f, 0.05f)
+            ctrl.onUp(300f, 100f)
+            check(ctrl.selectedNodeIndex == 1) { "Hit area shrank when zoomed out" }
+        } finally {
+            HandleMetrics.density = 1f
+        }
     } finally {
-        HandleMetrics.density = 1f
+        engine.guideSnapConfig.snapEnabled = prevSnap
     }
 }
 
