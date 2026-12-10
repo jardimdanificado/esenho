@@ -1,8 +1,10 @@
 package app.esenho.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -10,6 +12,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -260,6 +263,172 @@ fun VectorGuideCompactBar(
                 ),
             ) {
                 Icon(SnapGuideIcon, "Snap nas guias", Modifier.size(17.dp))
+            }
+        }
+
+        // Grid, Rulers & Edit Snap popover
+        run {
+            var snapGridPopup by remember { mutableStateOf(false) }
+            val cfg = engine.guideSnapConfig
+            val activeCount = (if (cfg.showGrid) 1 else 0) + (if (cfg.showRulers) 1 else 0)
+            Box {
+                CompactPillSelector(
+                    if (activeCount > 0) "Grid/Régua ($activeCount)" else "Grid/Régua",
+                    "Configurar Grid, Réguas e Snap",
+                ) { snapGridPopup = true }
+                AnchoredWorkspacePopup(
+                    snapGridPopup,
+                    { snapGridPopup = false },
+                    modifier = Modifier.width(276.dp),
+                ) {
+                    Column(
+                        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            "Grid, Réguas & Snap",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Mostrar Grid", style = MaterialTheme.typography.labelSmall)
+                            Switch(
+                                checked = cfg.showGrid,
+                                onCheckedChange = { cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                        }
+                        if (cfg.showGrid || cfg.snapToGrid) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CanvasGridType.entries.forEach { gt ->
+                                    FilterChip(
+                                        selected = cfg.gridType == gt,
+                                        onClick = { cfg.gridType = gt; engine.notifyGuideOverlayChanged(); onChanged() },
+                                        label = { Text(gt.label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            LabeledWorkspaceSlider(
+                                label = "Passo do Grid",
+                                valueText = "${cfg.gridStep.roundToInt()}px",
+                                value = cfg.gridStep,
+                                valueRange = 8f..128f,
+                                onValueChange = { cfg.gridStep = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                            LabeledWorkspaceSlider(
+                                label = "Subdivisões",
+                                valueText = "${cfg.gridSubdivisions}x",
+                                value = cfg.gridSubdivisions.toFloat(),
+                                valueRange = 1f..4f,
+                                onValueChange = {
+                                    cfg.gridSubdivisions = it.roundToInt().coerceIn(1, 4)
+                                    engine.notifyGuideOverlayChanged()
+                                    onChanged()
+                                },
+                            )
+                        }
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Mostrar Réguas", style = MaterialTheme.typography.labelSmall)
+                            Switch(
+                                checked = cfg.showRulers,
+                                onCheckedChange = { cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                        }
+                        if (engine.rulerGuides.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { engine.clearRulerGuides(); onChanged() },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Snap de Edição", style = MaterialTheme.typography.labelSmall)
+                            Switch(
+                                checked = cfg.snapEnabled,
+                                onCheckedChange = { cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                        }
+                        if (cfg.snapEnabled) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Snap no Grid", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cfg.snapToGrid,
+                                    onCheckedChange = { cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Snap nas Réguas", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cfg.snapToRulerGuides,
+                                    onCheckedChange = { cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Snap Bordas/Centro", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cfg.snapToCanvasBounds,
+                                    onCheckedChange = { cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Smart Guides (outras guias)", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cfg.snapToSmartGuides,
+                                    onCheckedChange = { cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Snap Angular (15°)", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = cfg.snapAngle,
+                                    onCheckedChange = { cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                )
+                            }
+                            LabeledWorkspaceSlider(
+                                label = "Tolerância",
+                                valueText = "${cfg.snapToleranceDp.roundToInt()}dp",
+                                value = cfg.snapToleranceDp,
+                                valueRange = 4f..24f,
+                                onValueChange = { cfg.snapToleranceDp = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                        }
+                    }
+                }
             }
         }
 

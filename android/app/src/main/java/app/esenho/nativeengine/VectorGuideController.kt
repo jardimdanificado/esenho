@@ -39,8 +39,19 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     val rawPoints = mutableListOf<VectorGuideNode>()
     var draftGuide: VectorGuideObject? = null
         private set
+    var activeSnapLines: List<SnapGuideLine> = emptyList()
+        private set
+    private var lastViewScale: Float = 1f
+    private var appliedDx: Float = 0f
+    private var appliedDy: Float = 0f
+    private var anchorStartX: Float = 0f
+    private var anchorStartY: Float = 0f
+    private var transformOrigBounds: RectF? = null
+    private var transformAccumAngleRad: Float = 0f
+    private var transformAppliedAngleRad: Float = 0f
 
     // Vector Brush (DRAW) settings
+    var guideAdditiveSelect: Boolean = false
     var drawSpacingEnabled: Boolean = false
     var drawNodeSpacing: Float = 24f
     var drawStabilization: Float = 0.25f
@@ -263,10 +274,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float, isDirectTouch: Boolean = false) {
+        lastViewScale = viewScale.coerceAtLeast(0.1f)
         val hitR = HandleMetrics.dp(HandleMetrics.NODE_HIT_DP, viewScale)
         gestureHitRadius = hitR
         nodeDragSlop = HandleMetrics.dp(4f, viewScale)
         startX = x; startY = y; lastX = x; lastY = y
+        appliedDx = 0f; appliedDy = 0f
+        activeSnapLines = emptyList()
         isDragging = true
         nodeDragStarted = false
         prevPenGuideId = penGuideId
@@ -323,7 +337,15 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     engine.selectVectorGuide(guide.id)
                     penGuideId = guide.id
                 }
-                guide.nodes.add(VectorGuideNode(x, y, pressure.coerceIn(0.1f, 1f)))
+                val prevAnchor = guide.nodes.lastOrNull()
+                val snap = VectorGuideSnapSolver.snapPoint(
+                    x, y, engine, lastViewScale,
+                    excludeGuideId = guide.id,
+                    originX = prevAnchor?.x,
+                    originY = prevAnchor?.y,
+                )
+                activeSnapLines = snap.lines
+                guide.nodes.add(VectorGuideNode(snap.x, snap.y, pressure.coerceIn(0.1f, 1f)))
                 guide.invalidateGeometry()
                 selectedNodeIndex = guide.nodes.lastIndex
                 gestureMutated = true
@@ -401,6 +423,14 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 }
                 if (activeHandle >= 0) {
                     gestureBefore = engine.beginVectorGuideUndoSnapshot()
+                    if (activeHandle == 0 && cur != null) {
+                        val all = cur.allNodes()
+                        val anchor = all.getOrNull(selectedNodeIndex)
+                        if (anchor != null) {
+                            anchorStartX = anchor.x
+                            anchorStartY = anchor.y
+                        }
+                    }
                 } else {
                     isMarqueeSelecting = true
                     marqueeRect = RectF(x, y, x, y)
@@ -443,6 +473,17 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.TRANSFORM -> {
                 transformHandle = -1
+                if (guideAdditiveSelect) {
+                    val hit = hitTestGuide(x, y, hitR)
+                    if (hit != null) {
+                        engine.selectVectorGuide(hit.id, additive = true)
+                        selectedNodeIndices.clear()
+                        selectedNodeIndex = -1
+                        engine.notifyVectorGuidesChanged()
+                    }
+                    isDragging = false
+                    return
+                }
                 val cur = activeGuide()
                 if (cur != null && !cur.locked && cur.visible && cur.nodes.isNotEmpty()) {
                     val b = transformTargetBounds(cur)
@@ -474,6 +515,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 }
                 if (transformHandle >= 0) {
                     gestureBefore = engine.beginVectorGuideUndoSnapshot()
+                    transformOrigBounds = cur?.let { RectF(transformTargetBounds(it)) }
+                    transformAccumAngleRad = 0f
+                    transformAppliedAngleRad = 0f
                 } else {
                     val hit = hitTestGuide(x, y, hitR)
                     if (hit != null) {
@@ -481,6 +525,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         selectedNodeIndices.clear()
                         selectedNodeIndex = -1
                         transformHandle = 0
+                        transformOrigBounds = RectF(transformTargetBounds(hit))
+                        transformAccumAngleRad = 0f
+                        transformAppliedAngleRad = 0f
                         gestureBefore = engine.beginVectorGuideUndoSnapshot()
                     }
                 }
@@ -508,7 +555,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
             VectorGuideTool.POLYGON, VectorGuideTool.STAR -> {
-                draftGuide = buildShapeGuide(x, y)
+                val snap = VectorGuideSnapSolver.snapPoint(x, y, engine, lastViewScale)
+                startX = snap.x; startY = snap.y
+                activeSnapLines = snap.lines
+                draftGuide = buildShapeGuide(snap.x, snap.y)
             }
 
             VectorGuideTool.NONE -> Unit
@@ -524,10 +574,17 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             VectorGuideTool.PEN -> {
                 val g = engine.vectorGuides.firstOrNull { it.id == penGuideId } ?: return
                 val n = g.nodes.lastOrNull() ?: return
-                if (hypot(x - n.x, y - n.y) >= 3f) {
+                val snap = VectorGuideSnapSolver.snapPoint(
+                    x, y, engine, lastViewScale,
+                    excludeGuideId = g.id,
+                    originX = n.x,
+                    originY = n.y,
+                )
+                activeSnapLines = snap.lines
+                if (hypot(snap.x - n.x, snap.y - n.y) >= 3f) {
                     n.type = VectorGuideNodeType.SMOOTH
-                    n.outX = x; n.outY = y
-                    n.inX = 2f * n.x - x; n.inY = 2f * n.y - y
+                    n.outX = snap.x; n.outY = snap.y
+                    n.inX = 2f * n.x - snap.x; n.inY = 2f * n.y - snap.y
                     g.invalidateGeometry()
                     gestureMutated = true
                 }
@@ -550,15 +607,50 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     if (selectedNodeIndex !in nodes.indices) return
                     val n = nodes[selectedNodeIndex]
                     when (activeHandle) {
-                        1 -> { n.inX += dx; n.inY += dy; n.balanceHandles(1) }
-                        2 -> { n.outX += dx; n.outY += dy; n.balanceHandles(2) }
+                        1 -> {
+                            val snap = VectorGuideSnapSolver.snapPoint(
+                                x, y, engine, lastViewScale,
+                                excludeGuideId = g.id,
+                                originX = n.x,
+                                originY = n.y,
+                            )
+                            activeSnapLines = snap.lines
+                            n.inX = snap.x; n.inY = snap.y
+                            n.balanceHandles(1)
+                        }
+                        2 -> {
+                            val snap = VectorGuideSnapSolver.snapPoint(
+                                x, y, engine, lastViewScale,
+                                excludeGuideId = g.id,
+                                originX = n.x,
+                                originY = n.y,
+                            )
+                            activeSnapLines = snap.lines
+                            n.outX = snap.x; n.outY = snap.y
+                            n.balanceHandles(2)
+                        }
                         0 -> {
                             val toMove = if (selectedNodeIndices.size > 1 && selectedNodeIndex in selectedNodeIndices) {
                                 selectedNodeIndices.filter { it in nodes.indices }
                             } else {
                                 listOf(selectedNodeIndex)
                             }
-                            toMove.forEach { nodes[it].move(dx, dy) }
+                            val targetX = anchorStartX + (x - startX)
+                            val targetY = anchorStartY + (y - startY)
+                            val snap = VectorGuideSnapSolver.snapPoint(
+                                targetX, targetY, engine, lastViewScale,
+                                excludeGuideId = g.id,
+                                originX = anchorStartX,
+                                originY = anchorStartY,
+                            )
+                            activeSnapLines = snap.lines
+                            val desiredDx = snap.x - anchorStartX
+                            val desiredDy = snap.y - anchorStartY
+                            val stepDx = desiredDx - appliedDx
+                            val stepDy = desiredDy - appliedDy
+                            toMove.forEach { nodes[it].move(stepDx, stepDy) }
+                            appliedDx = desiredDx
+                            appliedDy = desiredDy
                         }
                     }
                     g.invalidateGeometry()
@@ -571,11 +663,40 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 if (g.locked) return
                 val targets = transformTargetNodes(g)
                 when (transformHandle) {
-                    0 -> targets.forEach { it.move(dx, dy) }
+                    0 -> {
+                        val origB = transformOrigBounds
+                        if (origB != null && !origB.isEmpty) {
+                            val snap = VectorGuideSnapSolver.snapBoundsDelta(
+                                origB, x - startX, y - startY,
+                                engine, lastViewScale,
+                                excludeGuideIds = setOf(g.id),
+                            )
+                            activeSnapLines = snap.lines
+                            val stepDx = snap.x - appliedDx
+                            val stepDy = snap.y - appliedDy
+                            targets.forEach { it.move(stepDx, stepDy) }
+                            appliedDx = snap.x
+                            appliedDy = snap.y
+                        } else {
+                            targets.forEach { it.move(dx, dy) }
+                        }
+                    }
                     5 -> {
                         val ang = atan2(y - transformPivotY, x - transformPivotX)
-                        val delta = ang - transformStartAngle
+                        var rawStep = ang - transformStartAngle
+                        while (rawStep > PI.toFloat()) rawStep -= (2f * PI.toFloat())
+                        while (rawStep < -PI.toFloat()) rawStep += (2f * PI.toFloat())
                         transformStartAngle = ang
+                        transformAccumAngleRad += rawStep
+                        val cfg = engine.guideSnapConfig
+                        val targetAngleRad = if (cfg.snapEnabled && cfg.snapAngle) {
+                            val deg = Math.toDegrees(transformAccumAngleRad.toDouble()).toFloat()
+                            Math.toRadians(VectorGuideSnapSolver.snapAngle(deg, cfg.snapAngleStepDeg).toDouble()).toFloat()
+                        } else {
+                            transformAccumAngleRad
+                        }
+                        val delta = targetAngleRad - transformAppliedAngleRad
+                        transformAppliedAngleRad = targetAngleRad
                         val c = cos(delta)
                         val s = sin(delta)
                         targets.forEach { n ->
@@ -624,7 +745,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
             VectorGuideTool.POLYGON, VectorGuideTool.STAR -> {
-                draftGuide = buildShapeGuide(x, y)
+                val snap = VectorGuideSnapSolver.snapPoint(
+                    x, y, engine, lastViewScale,
+                    originX = startX,
+                    originY = startY,
+                )
+                activeSnapLines = snap.lines
+                draftGuide = buildShapeGuide(snap.x, snap.y)
             }
 
             VectorGuideTool.NONE, VectorGuideTool.ADD_NODE -> Unit
@@ -666,8 +793,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
             VectorGuideTool.POLYGON, VectorGuideTool.STAR -> {
-                if (hypot(x - startX, y - startY) >= 4f) {
-                    val g = buildShapeGuide(x, y)
+                val snap = VectorGuideSnapSolver.snapPoint(
+                    x, y, engine, lastViewScale,
+                    originX = startX,
+                    originY = startY,
+                )
+                if (hypot(snap.x - startX, snap.y - startY) >= 4f) {
+                    val g = buildShapeGuide(snap.x, snap.y)
                     if (g != null) engine.addVectorGuide(g)
                 }
                 draftGuide = null
@@ -692,10 +824,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     } else {
                         val hit = hitTestGuide(x, y, gestureHitRadius)
                         if (hit != null) {
-                            engine.selectVectorGuide(hit.id)
+                            engine.selectVectorGuide(hit.id, additive = guideAdditiveSelect)
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
-                        } else if (!nodeAdditiveSelect) {
+                        } else if (!nodeAdditiveSelect && !guideAdditiveSelect) {
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
                         }
@@ -732,6 +864,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         pendingNodeTypeCycle = -1
         transformHandle = -1
         activeHandle = -1
+        activeSnapLines = emptyList()
+        transformOrigBounds = null
     }
 
     fun onCancel() {
@@ -751,6 +885,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         nodeDragStarted = false
         isMarqueeSelecting = false
         marqueeRect = null
+        activeSnapLines = emptyList()
+        transformOrigBounds = null
         rawPoints.clear()
         draftGuide = null
         gestureBefore = null
