@@ -240,7 +240,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             inY = p012y,
             outX = p123x,
             outY = p123y,
-            type = VectorGuideNodeType.SMOOTH,
         )
         val insertPos = idx + 1
         g.nodes.add(insertPos, inserted)
@@ -582,7 +581,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 )
                 activeSnapLines = snap.lines
                 if (hypot(snap.x - n.x, snap.y - n.y) >= 3f) {
-                    n.type = VectorGuideNodeType.SMOOTH
                     n.outX = snap.x; n.outY = snap.y
                     n.inX = 2f * n.x - snap.x; n.inY = 2f * n.y - snap.y
                     g.invalidateGeometry()
@@ -929,9 +927,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val tension = drawTension.coerceIn(0f, 0.35f)
         simplified.forEachIndexed { i, n ->
             if (tension <= 0.01f) {
-                n.type = VectorGuideNodeType.CORNER
-                n.inX = n.x; n.inY = n.y
-                n.outX = n.x; n.outY = n.y
+                n.clearHandles()
             } else {
                 val a = if (drawAutoClose && simplified.size >= 3) {
                     simplified[(i - 1 + simplified.size) % simplified.size]
@@ -943,7 +939,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 } else {
                     simplified[min(simplified.lastIndex, i + 1)]
                 }
-                n.type = VectorGuideNodeType.SMOOTH
                 n.inX = n.x - (b.x - a.x) * tension
                 n.inY = n.y - (b.y - a.y) * tension
                 n.outX = n.x + (b.x - a.x) * tension

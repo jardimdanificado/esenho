@@ -74,6 +74,7 @@ fun interactionRegressionTest(context: Context) {
     angularNodeRegression(engine)
     nodeHitRegression(engine)
     directTouchNodeTypeRegression(engine, context)
+    newNodeTypeRegression(engine)
     virtualMouseSelectionRegression(engine, context)
 
     ctrl.tool = VectorGuideTool.NONE
@@ -462,6 +463,35 @@ private fun directTouchNodeTypeRegression(engine: EsenhoEngine, context: Context
     repeat(2) { tap() }
     check(guide().toJson().toString() == beforeMulti) { "Pen touch changed an existing node" }
     ctrl.finishPen()
+}
+
+private fun newNodeTypeRegression(engine: EsenhoEngine) {
+    val ctrl = engine.vectorGuideController
+    ctrl.tool = VectorGuideTool.PEN
+    ctrl.onDown(30f, 30f, 1f, 1f)
+    ctrl.onMove(60f, 60f, 1f)
+    ctrl.onUp(60f, 60f)
+    ctrl.onDown(190f, 30f, 1f, 1f)
+    ctrl.onUp(190f, 30f)
+    ctrl.finishPen()
+    val pen = engine.selectedVectorGuide()!!.nodes
+    check(pen.size == 2 && pen.all { it.type == VectorGuideNodeType.CORNER })
+    check(pen.first().inY < pen.first().y && pen.first().outY > pen.first().y)
+
+    ctrl.tool = VectorGuideTool.NODES
+    ctrl.clearNodeSelection()
+    check(ctrl.insertMidpointNode())
+    val inserted = pen[1]
+    check(inserted.type == VectorGuideNodeType.CORNER && inserted.inX < inserted.x && inserted.outX > inserted.x)
+
+    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.onDown(30f, 210f, 1f, 1f)
+    ctrl.onMove(110f, 150f, 1f)
+    ctrl.onMove(190f, 210f, 1f)
+    ctrl.onUp(190f, 210f)
+    val stroke = engine.selectedVectorGuide()!!.nodes
+    check(stroke.size == 3 && stroke.all { it.type == VectorGuideNodeType.CORNER })
+    check(stroke[1].inX < stroke[1].x && stroke[1].outX > stroke[1].x)
 }
 
 private fun angularNodeRegression(engine: EsenhoEngine) {
