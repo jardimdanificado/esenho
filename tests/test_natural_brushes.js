@@ -37,6 +37,57 @@ test('transparent layers blend without dark rims', () => {
   b.begin(0x80304080); b.dab(70,50,16,1,0x80304080); b.dab(70,50,16,1,0x80304080);
   for(const p of b.pixels) if(p>>>24) assert.equal(p&0xffffff,0x304080);
 });
+
+function markerLine(name, {step = 2, speed = 0.4, vertical = false, params = {}} = {}) {
+  const brush = loadBrush(name, 320, 320);
+  for (const [index, value] of Object.entries(params)) brush.api.w_brush_set_param(Number(index), value);
+  brush.begin(0xff304080, 30, 30);
+  for (let position = 30; position <= 270; position += step) {
+    brush.dab(vertical ? 30 : position, vertical ? position : 30, 15, 1, 0xff304080, 0, 0, speed);
+  }
+  brush.api.w_brush_stroke_end();
+  return brush.pixels;
+}
+
+test('poster nib keeps its orientation through changes in stroke direction', () => {
+  const horizontal = alphaMass(markerLine('poster_marker'));
+  const vertical = alphaMass(markerLine('poster_marker', {vertical: true}));
+  assert.ok(vertical > 2 * horizontal);
+  assert.ok(alphaMass(markerLine('poster_marker', {params: {1: 90}})) > 2 * horizontal);
+  assert.ok(alphaMass(markerLine('poster_marker', {params: {2: 50}})) > 1.5 * horizontal);
+});
+
+for (const name of ['poster_marker', 'chisel_marker', 'dry_marker']) {
+  test(`${name}: ink depends on speed and absorbency, not sample count`, () => {
+    const dense = alphaMass(markerLine(name, {step: 0.5}));
+    const sparse = alphaMass(markerLine(name, {step: 6}));
+    assert.ok(Math.abs(dense / sparse - 1) < 0.04);
+    assert.ok(alphaMass(markerLine(name, {speed: 0.1})) > alphaMass(markerLine(name, {speed: 2})));
+    const area = absorbency => markerLine(name, {params: {3: absorbency}}).filter(pixel => pixel >>> 24).length;
+    assert.ok(area(100) > area(0));
+    assert.equal(alphaMass(markerLine(name, {params: {0: 0}})), 0);
+  });
+}
+
+test('dry felt loses ink along a stroke and leaves distinct fiber tracks', () => {
+  const pixels = markerLine('dry_marker');
+  const band = start => alphaMass(pixels.filter((pixel, index) => index % 320 >= start && index % 320 < start + 20));
+  assert.ok(band(60) > 1.5 * band(220));
+  assert.ok(alphaMass(markerLine('dry_marker', {params: {4: 0}})) > alphaMass(pixels));
+  assert.ok(alphaMass(markerLine('dry_marker', {params: {5: 0}})) > alphaMass(pixels));
+});
+
+test('alcohol marker deepens successive coats on paper without covering black lettering', () => {
+  const brush = loadBrush('chisel_marker');
+  brush.pixels.fill(0xffffffff);
+  const center = 50 * brush.width + 150;
+  brush.pixels[center + 1] = 0xff000000;
+  brush.stroke();
+  const first = brush.pixels[center] & 255;
+  brush.stroke();
+  assert.ok(first < 255 && (brush.pixels[center] & 255) < first);
+  assert.equal(brush.pixels[center + 1], 0xff000000);
+});
 test('paper stays in canvas space; new coats accumulate', () => {
   const b=loadBrush('graphite_pencil'); b.stroke({pressure:.5}); const first=b.pixels.slice();
   b.stroke({pressure:.5});

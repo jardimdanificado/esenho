@@ -1,4 +1,4 @@
-const CACHE_NAME = 'esenho-v0.19.46';
+const CACHE_NAME = 'esenho-v0.19.47';
 
 const PRECACHE_ASSETS = [
   './',
@@ -72,6 +72,9 @@ const PRECACHE_ASSETS = [
   './plugins/vignette.wasm',
   './plugins/water_foam.wasm',
   './plugins/brushes/manifest.json',
+  './plugins/brushes/chisel_marker.wasm',
+  './plugins/brushes/dry_marker.wasm',
+  './plugins/brushes/poster_marker.wasm',
   './plugins/brushes/gravity_drip.wasm',
   './plugins/brushes/drying_pigment.wasm',
   './plugins/brushes/height_relief.wasm'
