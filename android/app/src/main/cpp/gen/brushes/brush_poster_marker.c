@@ -1,0 +1,10 @@
+/* Auto-generated wrapper for poster_marker */
+#define w_brush_get_info brush_poster_marker_get_info
+#define w_brush_get_inputs brush_poster_marker_get_inputs
+#define w_brush_init brush_poster_marker_init
+#define w_brush_set_param brush_poster_marker_set_param
+#define w_brush_stroke_begin brush_poster_marker_stroke_begin
+#define w_brush_stroke_end brush_poster_marker_stroke_end
+#define w_brush_render_dab brush_poster_marker_render_dab
+
+#include "poster_marker.c"

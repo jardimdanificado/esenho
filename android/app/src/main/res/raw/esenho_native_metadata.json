@@ -5609,6 +5609,59 @@
       ]
     },
     {
+      "id": "chisel_marker",
+      "cId": "chisel_marker",
+      "title": "Marcador chanfrado a álcool",
+      "category": "Paint",
+      "spacing": 0.06,
+      "minRadius": 1,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Fluxo de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 79,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo da ponta",
+          "min": 0,
+          "max": 180,
+          "default": 145,
+          "unit": "°"
+        },
+        {
+          "name": "Espessura da ponta",
+          "min": 8,
+          "max": 60,
+          "default": 25,
+          "unit": "%"
+        },
+        {
+          "name": "Absorção do papel",
+          "min": 0,
+          "max": 100,
+          "default": 62,
+          "unit": "%"
+        },
+        {
+          "name": "Fibras do feltro",
+          "min": 0,
+          "max": 100,
+          "default": 20,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste da carga",
+          "min": 0,
+          "max": 100,
+          "default": 12,
+          "unit": "%"
+        }
+      ]
+    },
+    {
       "id": "chromatic_holo_warp",
       "cId": "chromatic_holo_warp",
       "title": "Molten Mercury Holograph",
@@ -5877,6 +5930,59 @@
           "min": 0,
           "max": 100,
           "default": 55,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "dry_marker",
+      "cId": "dry_marker",
+      "title": "Marcador de feltro seco",
+      "category": "Paint",
+      "spacing": 0.06,
+      "minRadius": 1,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Fluxo de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 90,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo da ponta",
+          "min": 0,
+          "max": 180,
+          "default": 160,
+          "unit": "°"
+        },
+        {
+          "name": "Espessura da ponta",
+          "min": 8,
+          "max": 60,
+          "default": 21,
+          "unit": "%"
+        },
+        {
+          "name": "Absorção do papel",
+          "min": 0,
+          "max": 100,
+          "default": 16,
+          "unit": "%"
+        },
+        {
+          "name": "Fibras do feltro",
+          "min": 0,
+          "max": 100,
+          "default": 88,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste da carga",
+          "min": 0,
+          "max": 100,
+          "default": 78,
           "unit": "%"
         }
       ]
@@ -7202,6 +7308,59 @@
           "min": 10,
           "max": 100,
           "default": 80,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "poster_marker",
+      "cId": "poster_marker",
+      "title": "Marcador de cartazismo",
+      "category": "Paint",
+      "spacing": 0.06,
+      "minRadius": 1,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Fluxo de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 100,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo da ponta",
+          "min": 0,
+          "max": 180,
+          "default": 168,
+          "unit": "°"
+        },
+        {
+          "name": "Espessura da ponta",
+          "min": 8,
+          "max": 60,
+          "default": 15,
+          "unit": "%"
+        },
+        {
+          "name": "Absorção do papel",
+          "min": 0,
+          "max": 100,
+          "default": 24,
+          "unit": "%"
+        },
+        {
+          "name": "Fibras do feltro",
+          "min": 0,
+          "max": 100,
+          "default": 10,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste da carga",
+          "min": 0,
+          "max": 100,
+          "default": 6,
           "unit": "%"
         }
       ]

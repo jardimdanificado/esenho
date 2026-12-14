@@ -1,0 +1,10 @@
+/* Auto-generated wrapper for chisel_marker */
+#define w_brush_get_info brush_chisel_marker_get_info
+#define w_brush_get_inputs brush_chisel_marker_get_inputs
+#define w_brush_init brush_chisel_marker_init
+#define w_brush_set_param brush_chisel_marker_set_param
+#define w_brush_stroke_begin brush_chisel_marker_stroke_begin
+#define w_brush_stroke_end brush_chisel_marker_stroke_end
+#define w_brush_render_dab brush_chisel_marker_render_dab
+
+#include "chisel_marker.c"

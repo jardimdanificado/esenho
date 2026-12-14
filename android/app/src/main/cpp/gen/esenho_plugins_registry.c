@@ -60,6 +60,13 @@ extern void brush_charcoal_chalk_stroke_begin(float x, float y, float pressure, 
 extern void brush_charcoal_chalk_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
 extern void brush_charcoal_chalk_stroke_end(void);
 
+extern const char* brush_chisel_marker_get_info(void);
+extern void brush_chisel_marker_init(int32_t w, int32_t h);
+extern void brush_chisel_marker_set_param(int32_t idx, int32_t val);
+extern void brush_chisel_marker_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_chisel_marker_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_chisel_marker_stroke_end(void);
+
 extern const char* brush_chromatic_holo_warp_get_info(void);
 extern void brush_chromatic_holo_warp_init(int32_t w, int32_t h);
 extern void brush_chromatic_holo_warp_set_param(int32_t idx, int32_t val);
@@ -108,6 +115,13 @@ extern void brush_dry_flat_brush_set_param(int32_t idx, int32_t val);
 extern void brush_dry_flat_brush_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
 extern void brush_dry_flat_brush_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
 extern void brush_dry_flat_brush_stroke_end(void);
+
+extern const char* brush_dry_marker_get_info(void);
+extern void brush_dry_marker_init(int32_t w, int32_t h);
+extern void brush_dry_marker_set_param(int32_t idx, int32_t val);
+extern void brush_dry_marker_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_dry_marker_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_dry_marker_stroke_end(void);
 
 extern const char* brush_drying_pigment_get_info(void);
 extern void brush_drying_pigment_init(int32_t w, int32_t h);
@@ -346,6 +360,13 @@ extern void brush_plasma_ball_arc_set_param(int32_t idx, int32_t val);
 extern void brush_plasma_ball_arc_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
 extern void brush_plasma_ball_arc_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
 extern void brush_plasma_ball_arc_stroke_end(void);
+
+extern const char* brush_poster_marker_get_info(void);
+extern void brush_poster_marker_init(int32_t w, int32_t h);
+extern void brush_poster_marker_set_param(int32_t idx, int32_t val);
+extern void brush_poster_marker_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_poster_marker_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_poster_marker_stroke_end(void);
 
 extern const char* brush_prismatic_refract_kaleidoscope_get_info(void);
 extern void brush_prismatic_refract_kaleidoscope_init(int32_t w, int32_t h);
@@ -903,6 +924,20 @@ static const native_brush_t s_brushes[] = {
         brush_charcoal_chalk_stroke_end
     },
     {
+        "chisel_marker",
+        "Marcador chanfrado a álcool",
+        "Paint",
+        0.0600f,
+        1.00f,
+        150.00f,
+        brush_chisel_marker_get_info,
+        brush_chisel_marker_init,
+        brush_chisel_marker_set_param,
+        brush_chisel_marker_stroke_begin,
+        brush_chisel_marker_render_dab,
+        brush_chisel_marker_stroke_end
+    },
+    {
         "chromatic_holo_warp",
         "Molten Mercury Holograph",
         "Optics & Liquid",
@@ -999,6 +1034,20 @@ static const native_brush_t s_brushes[] = {
         brush_dry_flat_brush_stroke_begin,
         brush_dry_flat_brush_render_dab,
         brush_dry_flat_brush_stroke_end
+    },
+    {
+        "dry_marker",
+        "Marcador de feltro seco",
+        "Paint",
+        0.0600f,
+        1.00f,
+        150.00f,
+        brush_dry_marker_get_info,
+        brush_dry_marker_init,
+        brush_dry_marker_set_param,
+        brush_dry_marker_stroke_begin,
+        brush_dry_marker_render_dab,
+        brush_dry_marker_stroke_end
     },
     {
         "drying_pigment",
@@ -1475,6 +1524,20 @@ static const native_brush_t s_brushes[] = {
         brush_plasma_ball_arc_stroke_begin,
         brush_plasma_ball_arc_render_dab,
         brush_plasma_ball_arc_stroke_end
+    },
+    {
+        "poster_marker",
+        "Marcador de cartazismo",
+        "Paint",
+        0.0600f,
+        1.00f,
+        150.00f,
+        brush_poster_marker_get_info,
+        brush_poster_marker_init,
+        brush_poster_marker_set_param,
+        brush_poster_marker_stroke_begin,
+        brush_poster_marker_render_dab,
+        brush_poster_marker_stroke_end
     },
     {
         "prismatic_refract_kaleidoscope",
