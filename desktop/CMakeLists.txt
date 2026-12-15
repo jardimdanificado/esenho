@@ -32,6 +32,7 @@ target_compile_options(esenho_script PRIVATE -O2)
 target_link_libraries(esenho_script m)
 target_sources(esenho_core PRIVATE ${ANDROID_CPP}/esenho_js_brush.c)
 target_link_libraries(esenho_core esenho_script)
+set_target_properties(esenho_core PROPERTIES BUILD_RPATH_USE_ORIGIN TRUE)
 # Optional hardware valuators: AWT itself exposes only mouse coordinates.
 find_package(X11)
 if(X11_FOUND AND X11_Xi_FOUND)

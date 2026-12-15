@@ -12,6 +12,8 @@ object NativeLibraries {
     @Synchronized
     fun load(name: String) {
         if (name in loaded) return
+        // Brush rendering links QuickJS even before the scripting panel opens.
+        if (name == "esenho_core") load("esenho_script")
         val filename = System.mapLibraryName(name)
         val resource = javaClass.getResourceAsStream("/native/$filename")
         if (resource == null) System.loadLibrary(name)

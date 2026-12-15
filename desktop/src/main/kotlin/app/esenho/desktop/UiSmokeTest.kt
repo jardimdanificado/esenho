@@ -220,7 +220,9 @@ suspend fun exerciseLayerReordering(window: java.awt.Window) {
     }
     event(java.awt.event.MouseEvent.MOUSE_PRESSED, startX, java.awt.event.InputEvent.BUTTON1_DOWN_MASK)
     kotlinx.coroutines.delay(700)
-    for (step in 1..14) {
+    // A chip can span 83 dp with its icon, padding and a long layer name.
+    val dragSteps = 20
+    for (step in 1..dragSteps) {
         event(
             java.awt.event.MouseEvent.MOUSE_DRAGGED,
             startX + step * 10,
@@ -228,7 +230,7 @@ suspend fun exerciseLayerReordering(window: java.awt.Window) {
         )
         kotlinx.coroutines.delay(40)
     }
-    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + 140, 0)
+    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + dragSteps * 10, 0)
     kotlinx.coroutines.delay(500)
     val after = engine.layers.map { it.id }
     check(after.toSet() == before.toSet()) { "layer drag lost a layer: $before -> $after" }

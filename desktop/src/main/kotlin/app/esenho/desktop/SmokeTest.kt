@@ -26,6 +26,11 @@ fun smokeTest() {
     val engine = EsenhoEngine(context, 128, 128)
     check(EsenhoNativeBridge.nativeGetBrushCount() > 0)
     check(EsenhoNativeBridge.nativeGetFilterCount() > 0)
+    val previewPixels = intArrayOf(0xff1030c0.toInt(), 0x80ff0000.toInt(), 0, 0xff00ff00.toInt())
+    val preview = Bitmap.createBitmap(previewPixels, 2, 2, Bitmap.Config.ARGB_8888).asImageBitmap()
+    val converted = IntArray(4)
+    preview.readPixels(converted)
+    check(previewPixels.contentEquals(converted)) { "Brush preview changed ARGB channels" }
     // Reuse the image and convert only accumulated changed pixels.
     val dirtyBitmap = Bitmap(4, 4)
     val dirtyImage = dirtyBitmap.toImage()
@@ -162,9 +167,40 @@ fun smokeTest() {
     check(engine.layers.size == initialLayerCount + 2) { "Script não criou camada" }
     mergeSmokeTest(context)
     interactionRegressionTest(context)
+    brushWaterTest(engine)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia e QuickJS OK"
     )
+}
+
+private fun brushWaterTest(engine: EsenhoEngine) {
+    engine.initEngine(96, 96)
+    EsenhoNativeBridge.nativeDryAllWater()
+    check(engine.selectPresetById("clear_water_wash"))
+    val before = engine.getRenderBitmap()!!.getPixel(48, 48)
+    engine.onTouchDown(48f, 48f, 1f)
+    engine.onTouchUp(48f, 48f, 1f)
+    check(engine.getRenderBitmap()!!.getPixel(48, 48) == before)
+    val probe = JsProceduralBrushDef(code = """({
+        renderDab(s, x, y) {
+            if (!s.water(x, y) || s.water(0, 0)) throw Error('Unexpected water map');
+            s.setPixel(x, y, 0xff1256ab);
+        }
+    })""")
+    check(engine.saveJsBrush(probe))
+    engine.selectJsBrush(probe.id)
+    engine.brushOpacity = 1f
+    engine.onTouchDown(48f, 48f, 1f)
+    engine.onTouchUp(48f, 48f, 1f)
+    check(engine.jsBrushRuntime.error == null) { "JS brush: ${engine.jsBrushRuntime.error}" }
+    val layer = EsenhoNativeBridge.nativePickColor(48, 48, 0)
+    val composite = engine.getRenderBitmap()!!.getPixel(48, 48)
+    check(layer == 0xff1256ab.toInt() && composite == layer) {
+        "JS pixel: layer=${layer.toUInt().toString(16)}, composite=${composite.toUInt().toString(16)}"
+    }
+    check(engine.undo() && engine.getRenderBitmap()!!.getPixel(48, 48) == before)
+    engine.deleteJsBrush(probe.id)
+    println("Desktop brushes: ARGB preview, water-only preset, JS sampling and undo OK")
 }
 
 /**

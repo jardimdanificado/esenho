@@ -1,11 +1,14 @@
 package app.esenho.desktop.graphics
 
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import java.awt.image.BufferedImage
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.imageio.ImageIO
+
+fun Bitmap.asImageBitmap() = toImage().toComposeImageBitmap()
 
 /** Premultiplied RGBA matches AndroidBitmap and Quadro; public pixel access uses straight ARGB. */
 class Bitmap(val width: Int, val height: Int) {
@@ -188,6 +191,11 @@ class Bitmap(val width: Int, val height: Int) {
 
     companion object {
         fun createBitmap(w: Int, h: Int, config: Config) = Bitmap(w, h)
+
+        fun createBitmap(colors: IntArray, w: Int, h: Int, config: Config): Bitmap {
+            require(w > 0 && h > 0 && colors.size >= Math.multiplyExact(w, h))
+            return createBitmap(w, h, config).apply { setPixels(colors, 0, w, 0, 0, w, h) }
+        }
 
         fun createBitmap(source: Bitmap, x: Int, y: Int, w: Int, h: Int): Bitmap =
             Bitmap(w, h).also { out ->
