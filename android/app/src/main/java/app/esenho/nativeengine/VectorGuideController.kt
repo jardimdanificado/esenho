@@ -43,7 +43,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var gestureBefore: Pair<List<org.json.JSONObject>, String?>? = null
     private var gestureMutated = false
 
-    val rawPoints = mutableListOf<VectorGuideNode>()
+    private val samples = mutableListOf<GuideSample>()
+    private var downTime = 0L
     var draftGuide: VectorGuideObject? = null
         private set
     var activeSnapLines: List<SnapGuideLine> = emptyList()
@@ -60,17 +61,51 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     // Vector Brush (DRAW) settings
     var guideAdditiveSelect: Boolean = false
-    var drawSpacingEnabled: Boolean = false
-    var drawNodeSpacing: Float = 24f
-    var drawStabilization: Float = 0.25f
-    var drawTension: Float = 1f / 6f
-    var drawAutoClose: Boolean = false
+    var drawSettings = GuideStrokeSettings()
+    private var gestureSettings = drawSettings
     var drawWithAppearance: Boolean = false
     var showAuxiliaries: Boolean = true
-    private var drawSmoothX: Float = 0f
-    private var drawSmoothY: Float = 0f
+    private var stabilized: VectorGuideNode? = null
     private var continuingGuideId: String? = null
     private var continuingFromStart: Boolean = false
+
+    var adjustment: GuideStrokeAdjustment? = null
+        private set
+
+    fun adjustableGuide(): VectorGuideObject? {
+        val selected = activeGuide()
+        val guide = selected ?: engine.vectorGuides.lastOrNull { it.stroke != null }
+        return guide?.takeIf { !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 &&
+            it.subPaths.isEmpty() && it.applyMode == VectorGuideApplyMode.STROKE }
+    }
+
+    fun beginAdjustment(): GuideStrokeAdjustment? {
+        val guide = adjustableGuide() ?: return null
+        return GuideStrokeAdjustment(guide).also { adjustment = it }
+    }
+
+    fun displayGuide(guide: VectorGuideObject) = adjustment?.takeIf { it.guide === guide }?.preview ?: guide
+
+    fun finishAdjustment(confirm: Boolean, useAsDefault: Boolean = false) {
+        val edit = adjustment ?: return
+        adjustment = null
+        val guide = edit.guide
+        if (confirm && guide === adjustableGuide()) {
+            if (useAsDefault) drawSettings = edit.settings
+            if (guide !== edit.preview) {
+                val before = engine.beginVectorGuideUndoSnapshot()
+                guide.nodes.clear()
+                guide.nodes.addAll(edit.preview.nodes)
+                guide.closed = edit.preview.closed
+                guide.stroke = edit.preview.stroke
+                guide.invalidateGeometry(edited = false)
+                selectedNodeIndices.clear()
+                selectedNodeIndex = -1
+                engine.recordVectorGuideEdit(before)
+            }
+        }
+        engine.notifyVectorGuidesChanged()
+    }
 
     private fun findOpenEndpoint(x: Float, y: Float, hitR: Float): Pair<VectorGuideObject, Boolean>? {
         val candidates = buildList {
@@ -273,7 +308,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return RectF(minX, minY, maxX, maxY)
     }
 
-    fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float, isDirectTouch: Boolean = false) {
+    fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float, isDirectTouch: Boolean = false,
+        eventTime: Long = System.nanoTime() / 1_000_000) {
         lastViewScale = viewScale.coerceAtLeast(0.1f)
         val hitR = HandleMetrics.dp(HandleMetrics.NODE_HIT_DP, viewScale)
         gestureHitRadius = hitR
@@ -345,7 +381,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 )
                 activeSnapLines = snap.lines
                 selectedNodeIndex = if (penFromStart) 0 else guide.nodes.size
-                guide.nodes.add(selectedNodeIndex, VectorGuideNode(snap.x, snap.y, pressure.coerceIn(0.1f, 1f)))
+                val node = VectorGuideNode(snap.x, snap.y, pressure.coerceIn(0.1f, 1f))
+                if (guide.stroke != null && prevAnchor != null) {
+                    val extension = GuideSamples(listOf(GuideSample(prevAnchor.x, prevAnchor.y, prevAnchor.pressure, 0),
+                        GuideSample(node.x, node.y, node.pressure, 1)))
+                    guide.stroke = guide.continuedStroke(extension, penFromStart, guide.stroke!!.settings, pen = true)
+                }
+                guide.nodes.add(selectedNodeIndex, node)
                 guide.invalidateGeometry()
                 gestureMutated = true
                 engine.notifyVectorGuidesChanged()
@@ -535,25 +577,26 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
 
             VectorGuideTool.DRAW -> {
-                rawPoints.clear()
+                samples.clear()
+                downTime = eventTime
+                gestureSettings = drawSettings
                 val ep = findOpenEndpoint(x, y, hitR)
-                if (ep != null) {
+                val first = if (ep != null) {
                     continuingGuideId = ep.first.id
                     continuingFromStart = ep.second
                     val anchor = if (ep.second) ep.first.nodes.first() else ep.first.nodes.last()
-                    drawSmoothX = anchor.x
-                    drawSmoothY = anchor.y
-                    rawPoints.add(VectorGuideNode(anchor.x, anchor.y, pressure.coerceIn(0.1f, 1f)))
+                    GuideSample(x, y, pressure, 0L, anchor.x, anchor.y)
                 } else {
                     continuingGuideId = null
                     continuingFromStart = false
                     val snap = VectorGuideSnapSolver.snapPoint(x, y, engine, lastViewScale)
                     activeSnapLines = snap.lines
-                    drawSmoothX = snap.x
-                    drawSmoothY = snap.y
-                    rawPoints.add(VectorGuideNode(snap.x, snap.y, pressure.coerceIn(0.1f, 1f)))
+                    GuideSample(x, y, pressure, 0L, snap.x.takeIf { it != x }, snap.y.takeIf { it != y })
                 }
-                draftGuide = VectorGuideObject(name = "Traço", closed = drawAutoClose, nodes = rawPoints.toMutableList())
+                samples.add(first)
+                val node = first.stabilized(null, 0f)
+                stabilized = node
+                draftGuide = VectorGuideObject(name = "Traço", closed = gestureSettings.closed, nodes = mutableListOf(node))
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -568,7 +611,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         }
     }
 
-    fun onMove(x: Float, y: Float, pressure: Float, independentPenHandle: Boolean = false) {
+    fun onMove(x: Float, y: Float, pressure: Float, independentPenHandle: Boolean = false,
+        eventTime: Long = System.nanoTime() / 1_000_000) {
         if (!isDragging) return
         val dx = x - lastX
         val dy = y - lastY
@@ -760,17 +804,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
 
             VectorGuideTool.DRAW -> {
-                val alpha = (1f - drawStabilization).coerceIn(0.05f, 1f)
-                drawSmoothX += (x - drawSmoothX) * alpha
-                drawSmoothY += (y - drawSmoothY) * alpha
-                val snap = VectorGuideSnapSolver.snapPoint(x, y, engine, lastViewScale, continuingGuideId)
-                activeSnapLines = snap.lines
-                val px = if (snap.lines.any { it.axis == RulerGuideAxis.VERTICAL }) snap.x else drawSmoothX
-                val py = if (snap.lines.any { it.axis == RulerGuideAxis.HORIZONTAL }) snap.y else drawSmoothY
-                val prev = rawPoints.lastOrNull()
-                if (prev == null || hypot(px - prev.x, py - prev.y) >= 3f) {
-                    rawPoints.add(VectorGuideNode(px, py, pressure.coerceIn(0.1f, 1f)))
-                    draftGuide = VectorGuideObject(name = "Traço", closed = drawAutoClose, nodes = rawPoints.toMutableList())
+                val draft = draftGuide ?: return
+                val node = recordSample(x, y, pressure, eventTime).stabilized(stabilized, gestureSettings.stabilization)
+                stabilized = node
+                val prev = draft.nodes.last()
+                if (hypot(node.x - prev.x, node.y - prev.y) >= 3f) {
+                    draft.nodes.add(node)
+                    draft.invalidateGeometry()
                 }
             }
 
@@ -790,7 +830,15 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         lastX = x; lastY = y
     }
 
-    fun onUp(x: Float, y: Float) {
+    private fun recordSample(x: Float, y: Float, pressure: Float, eventTime: Long): GuideSample {
+        val snap = VectorGuideSnapSolver.snapPoint(x, y, engine, lastViewScale, continuingGuideId)
+        activeSnapLines = snap.lines
+        return GuideSample(x, y, pressure, max(samples.last().ms, eventTime - downTime),
+            snap.x.takeIf { snap.lines.any { it.axis == RulerGuideAxis.VERTICAL } },
+            snap.y.takeIf { snap.lines.any { it.axis == RulerGuideAxis.HORIZONTAL } }).also { samples.add(it) }
+    }
+
+    fun onUp(x: Float, y: Float, pressure: Float? = null, eventTime: Long = System.nanoTime() / 1_000_000) {
         if (!isDragging) return
         if ((tool == VectorGuideTool.NODES || tool == VectorGuideTool.TRANSFORM) &&
             (x != lastX || y != lastY) && (gestureMutated || hypot(x - startX, y - startY) >= nodeDragSlop)) {
@@ -801,34 +849,31 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         when (tool) {
             VectorGuideTool.DRAW -> {
                 val target = continuingGuideId?.let { id -> engine.vectorGuides.firstOrNull { it.id == id } }
-                val last = rawPoints.lastOrNull()
-                if (last != null && (rawPoints.size > 1 || hypot(x - startX, y - startY) >= 3f)) {
-                    val end = VectorGuideSnapSolver.snapPoint(x, y, engine, lastViewScale, continuingGuideId)
-                    if (hypot(end.x - last.x, end.y - last.y) >= 3f) {
-                        rawPoints.add(VectorGuideNode(end.x, end.y, last.pressure))
-                    } else if (rawPoints.size > 1) {
-                        last.move(end.x - last.x, end.y - last.y)
-                    }
-                }
-                if (rawPoints.size >= 2) {
-                    val fitted = fitSmoothBezierNodes(rawPoints)
-                    if (target != null && !target.closed) {
+                if (samples.isEmpty()) return
+                recordSample(x, y, pressure ?: samples.last().pressure, eventTime)
+                val source = GuideSamples(samples.toList())
+                val moved = samples.any { hypot(it.x - startX, it.y - startY) > .01f }
+                val fitted = if (moved) source.fit(gestureSettings) else emptyList()
+                if (fitted.size >= 2) {
+                    if (target != null && !target.closed && !target.locked) {
                         val before = engine.beginVectorGuideUndoSnapshot()
+                        target.stroke = target.continuedStroke(source, continuingFromStart, gestureSettings)
                         if (continuingFromStart) {
                             val prefix = fitted.drop(1).asReversed().map { n ->
                                 n.copy(inX = n.outX, inY = n.outY, outX = n.inX, outY = n.inY)
                             }
                             target.nodes.addAll(0, prefix)
                         } else target.nodes.addAll(fitted.drop(1))
-                        if (drawAutoClose) target.closed = true
-                        target.invalidateGeometry()
+                        if (gestureSettings.closed) target.closed = true
+                        target.invalidateGeometry(edited = false)
                         engine.selectVectorGuide(target.id)
                         engine.recordVectorGuideEdit(before)
-                    } else {
+                    } else if (target == null) {
                         val g = VectorGuideObject(
                             name = "Traço ${engine.vectorGuides.size + 1}",
-                            closed = drawAutoClose,
-                            nodes = fitted,
+                            closed = gestureSettings.closed,
+                            stroke = GuideStroke(source, gestureSettings),
+                            nodes = fitted.toMutableList(),
                             appearance = if (drawWithAppearance) GuideAppearance.capture(engine) else null,
                         )
                         engine.addVectorGuide(g)
@@ -836,7 +881,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 }
                 continuingGuideId = null
                 continuingFromStart = false
-                rawPoints.clear()
+                samples.clear()
+                stabilized = null
                 draftGuide = null
             }
 
@@ -938,7 +984,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         activeSnapLines = emptyList()
         transformOrigBounds = null
         transformStyle = null
-        rawPoints.clear()
+        samples.clear()
+        stabilized = null
         draftGuide = null
         gestureBefore = null
         gestureMutated = false
@@ -968,46 +1015,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         }
     }
 
-    private fun fitSmoothBezierNodes(raw: List<VectorGuideNode>): MutableList<VectorGuideNode> {
-        val spacing = if (drawSpacingEnabled) drawNodeSpacing.coerceIn(4f, 250f) else 8f
-        val simplified = mutableListOf(raw.first().copy())
-        raw.drop(1).forEachIndexed { i, n ->
-            val last = simplified.last()
-            if (i == raw.size - 2 || hypot(n.x - last.x, n.y - last.y) >= spacing) {
-                simplified.add(n.copy())
-            }
-        }
-        val tension = drawTension.coerceIn(0f, 0.35f)
-        simplified.forEachIndexed { i, n ->
-            if (tension <= 0.01f) {
-                n.clearHandles()
-            } else {
-                val a = if (drawAutoClose && simplified.size >= 3) {
-                    simplified[(i - 1 + simplified.size) % simplified.size]
-                } else {
-                    simplified[max(0, i - 1)]
-                }
-                val b = if (drawAutoClose && simplified.size >= 3) {
-                    simplified[(i + 1) % simplified.size]
-                } else {
-                    simplified[min(simplified.lastIndex, i + 1)]
-                }
-                n.inX = n.x - (b.x - a.x) * tension
-                n.inY = n.y - (b.y - a.y) * tension
-                n.outX = n.x + (b.x - a.x) * tension
-                n.outY = n.y + (b.y - a.y) * tension
-            }
-        }
-        return simplified
-    }
-
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
         for (g in engine.vectorGuides.asReversed()) {
             if (!engine.isVectorGuideVisible(g.id) || g.locked) continue
             val b = g.bounds()
             val expanded = RectF(b.left - hitR, b.top - hitR, b.right + hitR, b.bottom + hitR)
             if (!expanded.contains(x, y)) continue
-            val samples = g.sampleContours(4f)
+            val samples = g.sampleContours(4f, includePressure = false)
             for (poly in samples) {
                 for ((px, py, _) in poly) {
                     if (hypot(px - x, py - y) <= hitR) return g

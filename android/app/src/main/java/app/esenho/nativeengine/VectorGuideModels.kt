@@ -257,6 +257,7 @@ data class VectorGuideObject(
     var lensConfig: VectorGuideLensConfig = VectorGuideLensConfig(),
     var previewEnabled: Boolean = false,
     var appearance: GuideAppearance? = null,
+    var stroke: GuideStroke? = null,
 ) {
     val rendersAppearance get() = appearance?.enabled == true && when (applyMode) {
         VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> appearance?.hasBrush == true
@@ -270,7 +271,8 @@ data class VectorGuideObject(
     @Transient private var cachedFillKey: String? = null
     @Transient private var cachedSnapContours: List<List<Pair<Float, Float>>>? = null
 
-    fun invalidateGeometry() {
+    fun invalidateGeometry(edited: Boolean = true) {
+        if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
         cachedPaint = null
         cachedPath = null
         cachedBounds = null
@@ -281,7 +283,7 @@ data class VectorGuideObject(
 
     fun snapContours(): List<List<Pair<Float, Float>>> {
         cachedSnapContours?.let { return it }
-        val sampled = sampleContours(3f).map { poly -> poly.map { it.first to it.second } }
+        val sampled = sampleContours(3f, includePressure = false).map { poly -> poly.map { it.first to it.second } }
         cachedSnapContours = sampled
         return sampled
     }
@@ -340,7 +342,7 @@ data class VectorGuideObject(
     }
 
     /** Samples each contour into dense points (with interpolated pressure) for brush stroking. */
-    fun sampleContours(stepPx: Float = 2f): List<List<Triple<Float, Float, Float>>> {
+    fun sampleContours(stepPx: Float = 2f, includePressure: Boolean = true): List<List<Triple<Float, Float, Float>>> {
         val step = stepPx.coerceAtLeast(0.5f)
         val result = mutableListOf<List<Triple<Float, Float, Float>>>()
         for (contour in contours()) {
@@ -353,9 +355,16 @@ data class VectorGuideObject(
                 result.add(out)
                 continue
             }
+            val pressure = if (includePressure && pts === nodes) stroke?.source else null
             for (i in 0 until segCount) {
                 val a = pts[i]
                 val b = pts[(i + 1) % pts.size]
+                if (i == pts.lastIndex && pressure != null) {
+                    // The automatic closing segment was never drawn with the pen.
+                    out.add(Triple(a.x, a.y, a.pressure))
+                    pressure.applyPressure(out)
+                    out.removeAt(out.lastIndex)
+                }
                 val approxLen = hypot(b.x - a.x, b.y - a.y) +
                     hypot(a.outX - a.x, a.outY - a.y) +
                     hypot(b.inX - b.x, b.inY - b.y)
@@ -371,6 +380,7 @@ data class VectorGuideObject(
             }
             val endNode = if (contour.closed) pts.first() else pts.last()
             out.add(Triple(endNode.x, endNode.y, endNode.pressure))
+            if (!contour.closed) pressure?.applyPressure(out)
             result.add(out)
         }
         return result
@@ -390,6 +400,7 @@ data class VectorGuideObject(
         .put("lensConfig", lensConfig.toJson())
         .put("previewEnabled", previewEnabled)
         .put("appearance", appearance?.toJson())
+        .put("stroke", stroke?.toJson())
 
     companion object {
         fun fromJson(json: JSONObject): VectorGuideObject {
@@ -413,6 +424,7 @@ data class VectorGuideObject(
                 lensConfig = VectorGuideLensConfig.fromJson(json.optJSONObject("lensConfig")),
                 previewEnabled = json.optBoolean("previewEnabled", false),
                 appearance = json.optJSONObject("appearance")?.let { runCatching { GuideAppearance.fromJson(it) }.getOrNull() },
+                stroke = json.optJSONObject("stroke")?.let { runCatching { GuideStroke.fromJson(it) }.getOrNull() },
             )
         }
 

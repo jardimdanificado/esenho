@@ -1,0 +1,118 @@
+package app.esenho.desktop
+
+import app.esenho.desktop.graphics.Color
+import app.esenho.nativeengine.*
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+
+internal fun guideStrokeTest(engine: EsenhoEngine) {
+    engine.createDocument(240, 180, Color.TRANSPARENT)
+    engine.guideSnapConfig.snapEnabled = false
+    val ctrl = engine.vectorGuideController
+    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.drawWithAppearance = false
+    val defaults = GuideStrokeSettings(stabilization = 0f)
+    ctrl.drawSettings = defaults
+    fun current() = engine.vectorGuides.single()
+    fun reopen() {
+        val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
+        EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
+    }
+    ctrl.onDown(25f, 30f, .02f, 1f, eventTime = 1000L)
+    ctrl.onMove(50f, 30f, .15f, eventTime = 1010L)
+    ctrl.onMove(51f, 30f, 1f, eventTime = 1011L)
+    ctrl.onMove(52f, 30f, .15f, eventTime = 1012L)
+    ctrl.onMove(110f, 30f, .15f, eventTime = 1020L)
+    ctrl.onUp(172f, 30f, .03f, 1030L)
+    val original = current().nodes.map { it.copy() }
+    val samples = current().stroke!!.original!!.points
+    check(samples.map { it.ms } == listOf(0L, 10L, 11L, 12L, 20L, 30L))
+    check(samples.first().pressure == .02f && samples.last() == GuideSample(172f, 30f, .03f, 30L))
+    check(original.size > 2 && original.last().x == 172f)
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    val edit = checkNotNull(ctrl.beginAdjustment())
+    val simple = defaults.copy(simplification = .85f)
+    edit.update(simple)
+    check(edit.preview.nodes.size == 2 && current().nodes == original && ctrl.displayGuide(current()) === edit.preview)
+    val peak = edit.preview.sampleContours().single().maxBy { it.third }
+    check(abs(peak.first - 51f) < .01f && peak.third == 1f) { "Pressure peak lost: $peak" }
+    edit.update(defaults)
+    check(edit.preview.nodes == original)
+    edit.update(simple)
+    ctrl.finishAdjustment(false)
+    check(current().nodes == original && ctrl.displayGuide(current()) === current())
+    check(EsenhoNativeBridge.nativePeekUndoToken() == token)
+    ctrl.beginAdjustment()!!.apply { update(simple.copy(tension = .02f)); update(simple) }
+    ctrl.finishAdjustment(true)
+    check(current().nodes.size == 2 && ctrl.drawSettings == defaults)
+    check(engine.undo() && current().nodes == original && engine.redo())
+    reopen()
+    check(current().stroke!!.original!!.points == samples && current().stroke!!.settings == simple)
+    ctrl.beginAdjustment()!!.apply {
+        check(canRestore && originalSettings == defaults)
+        update(originalSettings, restore = true)
+    }
+    ctrl.finishAdjustment(true)
+    check(current().nodes == original) { "Adjustments accumulated on reload" }
+    engine.guideSnapConfig.snapEnabled = false
+    ctrl.tool = VectorGuideTool.NODES
+    ctrl.onDown(50f, 30f, 1f, 1f)
+    ctrl.onMove(50f, 90f, 1f)
+    ctrl.onUp(50f, 90f)
+    check(current().stroke!!.edited && current().nodes[1].y == 90f)
+    ctrl.tool = VectorGuideTool.DRAW
+    val modified = ctrl.beginAdjustment()!!
+    check(modified.canRestore)
+    modified.update(modified.initial.copy(adaptive = true, tension = .1f))
+    check(modified.preview.nodes.maxOf { it.y } > 85f)
+    val after = modified.preview.nodes.map { it.copy() }
+    ctrl.finishAdjustment(true, useAsDefault = true)
+    check(ctrl.drawSettings == modified.settings && current().nodes == after)
+    reopen()
+    ctrl.beginAdjustment()!!.apply {
+        check(canRestore)
+        check(originalSettings == defaults && initial != defaults)
+        update(originalSettings, restore = true)
+        check(preview.nodes == original)
+    }
+    ctrl.finishAdjustment(true)
+    check(current().nodes == original && engine.undo() && current().nodes == after)
+    check(current().stroke!!.original!!.points == samples)
+    val legacy = VectorGuideObject.fromJson(current().toJson().also { it.remove("stroke") })
+    val oldEdit = GuideStrokeAdjustment(legacy)
+    check(!oldEdit.canRestore)
+    oldEdit.update(simple)
+    check(oldEdit.preview.nodes.maxOf { it.y } > 85f)
+    val corner = GuideSamples(listOf(GuideSample(0f, 0f, 1f, 0), GuideSample(10f, 0f, 1f, 1), GuideSample(10f, 8f, 1f, 2)))
+    val protected = corner.fit(defaults.copy(smoothing = .8f, preserveCorners = true, simplification = 1f))
+    check(protected.size == 3 && protected[1] == VectorGuideNode(10f, 0f))
+    check(corner.fit(defaults.copy(adaptive = true)).size == 3)
+    check(corner.fit(defaults.copy(manualSpacing = true, spacing = 100f)).size == 2)
+    val short = GuideSamples(listOf(GuideSample(10f, 10f, 1f, 0), GuideSample(11f, 11f, .4f, 2)))
+    check(short.fit(defaults.copy(stabilization = .95f)).last().x == 11f)
+    val count = engine.vectorGuides.size
+    ctrl.onDown(20f, 140f, 1f, 1f)
+    ctrl.onMove(50f, 150f, .8f)
+    ctrl.onCancel()
+    check(ctrl.draftGuide == null && engine.vectorGuides.size == count)
+    engine.guideSnapConfig.snapEnabled = false
+    ctrl.drawSettings = defaults
+    ctrl.onDown(173f, 31f, .2f, 1f)
+    ctrl.onUp(173f, 31f)
+    check(current().nodes == after) { "Tap beside an endpoint added a segment" }
+    ctrl.onDown(172f, 30f, .2f, 1f, eventTime = 2000L)
+    ctrl.onMove(194f, 30f, .9f, eventTime = 2010L)
+    ctrl.onUp(218f, 30f, .15f, 2020L)
+    check(current().nodes.last().x == 218f && current().stroke!!.original!!.points.take(samples.size) == samples)
+    val continued = current().stroke!!.original!!.points
+    ctrl.tool = VectorGuideTool.PEN
+    ctrl.penGuideId = current().id
+    ctrl.onDown(218f, 120f, .3f, 1f)
+    ctrl.onUp(218f, 120f)
+    check(current().stroke!!.original!!.points == continued)
+    check(current().sampleContours().first().any { it.first > 180f && it.second < 40f && it.third > .8f })
+    ctrl.finishPen()
+    current().locked = true
+    check(ctrl.beginAdjustment() == null)
+    println("Guide brush: original input, pressure, simplification, preview, node edits, restoration and reload passed")
+}

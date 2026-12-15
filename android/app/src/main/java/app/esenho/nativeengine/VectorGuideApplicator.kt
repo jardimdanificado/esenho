@@ -51,7 +51,7 @@ object VectorGuideApplicator {
 
     /** Flattens a guide's contours into closed/open polylines for geometric clipping. */
     private fun flattenPolygons(guide: VectorGuideObject, stepPx: Float = 3f): List<List<Pair<Float, Float>>> =
-        guide.sampleContours(stepPx).map { pts -> pts.map { it.first to it.second } }
+        guide.sampleContours(stepPx, includePressure = false).map { pts -> pts.map { it.first to it.second } }
 
     /** Ray-cast point-in-polygon supporting even-odd or non-zero winding across all contours. */
     private fun containsPoint(polygons: List<List<Pair<Float, Float>>>, x: Float, y: Float, evenOdd: Boolean): Boolean {

@@ -14,6 +14,8 @@ import app.esenho.nativeengine.SnapGuideLine
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.TransformState
 import app.esenho.nativeengine.VectorGuideSnapSolver
+import app.esenho.nativeengine.VectorGuideController
+import app.esenho.nativeengine.VectorGuideTool
 import kotlin.math.*
 
 class EsenhoCanvasView @JvmOverloads constructor(
@@ -396,6 +398,15 @@ class EsenhoCanvasView @JvmOverloads constructor(
         } else if (value.isFinite() && value > 0.01f) value.coerceAtMost(1f) else 0.85f
     }
 
+    private fun processGuideHistory(ctrl: VectorGuideController, event: MotionEvent?) {
+        if (ctrl.tool != VectorGuideTool.DRAW || event == null) return
+        for (h in 0 until event.historySize) {
+            val (x, y) = mapToCanvas(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
+            ctrl.onMove(x, y, strokePressure(event.getToolType(0), event.getHistoricalPressure(0, h)),
+                eventTime = event.getHistoricalEventTime(h))
+        }
+    }
+
     private fun processHistoricalStrokeSamples(event: MotionEvent) {
         val eng = engine ?: return
         for (h in 0 until event.historySize) {
@@ -770,7 +781,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
         for (i in eng.vectorGuides.indices) {
             if (!ctrl.showAuxiliaries) break
-            val guide = eng.vectorGuides[i]
+            val guide = ctrl.displayGuide(eng.vectorGuides[i])
             if (!eng.isVectorGuideVisible(guide.id)) continue
             val isSelected = eng.isVectorGuideSelected(guide.id)
             val path = guide.toPath()
@@ -1409,7 +1420,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                         val (cx, cy) = mapToCanvas(event.x, event.y)
                         val pressure = strokePressure(event.getToolType(0), event.pressure)
-                        vgCtrl.onMove(cx, cy, pressure, (event.metaState and android.view.KeyEvent.META_ALT_ON) != 0)
+                        processGuideHistory(vgCtrl, event)
+                        vgCtrl.onMove(cx, cy, pressure, (event.metaState and android.view.KeyEvent.META_ALT_ON) != 0, event.eventTime)
                         invalidate()
                         return true
                     }
@@ -1495,7 +1507,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                     val (cx, cy) = mapToCanvas(event.x, event.y)
-                    vgCtrl.onUp(cx, cy)
+                    processGuideHistory(vgCtrl, event)
+                    vgCtrl.onUp(cx, cy, strokePressure(event.getToolType(0), event.pressure), event.eventTime)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
@@ -1601,7 +1614,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (bmp != null) {
             displayBounds.set(0f, 0f, eng.width.toFloat(), eng.height.toFloat())
             canvas.drawBitmap(bmp, null, displayBounds, displayPaint)
-            eng.drawGuidePaint(canvas)
+            eng.drawGuidePaint(canvas, preview = true)
         }
 
         // 3. Onion skin must be drawn over the flattened composite: that
@@ -1992,6 +2005,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     vgCtrl.onDown(
                         cx, cy, pressure, currentViewScale(),
                         isDirectTouch = toolType == MotionEvent.TOOL_TYPE_FINGER && !virtualMouseEnabled,
+                        eventTime = eventTime,
                     )
                     onStateChanged?.invoke()
                     invalidate()
@@ -2071,7 +2085,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                     val (cx, cy) = mapToCanvas(x, y)
-                    vgCtrl.onMove(cx, cy, pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0)
+                    processGuideHistory(vgCtrl, sourceEvent)
+                    vgCtrl.onMove(cx, cy, pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0, eventTime)
                     invalidate()
                     return true
                 }
@@ -2112,7 +2127,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                     val (cx, cy) = mapToCanvas(x, y)
-                    vgCtrl.onUp(cx, cy)
+                    processGuideHistory(vgCtrl, sourceEvent)
+                    vgCtrl.onUp(cx, cy, pressure, eventTime)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
