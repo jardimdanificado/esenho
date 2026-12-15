@@ -1,6 +1,9 @@
 package app.esenho.nativeengine
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
 import kotlin.math.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -11,9 +14,17 @@ data class GuideAppearance(
     val shape: String, val texture: String, val customShape: String, val customTexture: String,
     val pressureMin: Int, val pressureMax: Int, val pressureCurve: String,
     val curves: List<Pair<BrushParameterCurve, SavedBrushCurve>>, val enabled: Boolean = true,
+    val reversed: Boolean = false, val scaleWidth: Boolean = false, val hasBrush: Boolean = true,
 ) {
+    fun scaled(factor: Float): GuideAppearance {
+        if (!hasBrush || !scaleWidth) return this
+        val size = (params[1] * factor).roundToInt().coerceIn(1, 100)
+        return if (size == params[1]) this else copy(params = params.toMutableList().apply { set(1, size) })
+    }
+
     fun toJson() = JSONObject().put("name", name).put("color", color).put("params", JSONArray(params))
         .put("surface", surface).put("seed", seed).put("enabled", enabled)
+        .put("reversed", reversed).put("scaleWidth", scaleWidth).put("hasBrush", hasBrush)
         .put("shape", shape).put("texture", texture).put("customShape", customShape).put("customTexture", customTexture)
         .put("pressureMin", pressureMin).put("pressureMax", pressureMax).put("pressureCurve", pressureCurve)
         .put("curves", JSONArray().also { array -> curves.forEach { (binding, curve) ->
@@ -22,6 +33,9 @@ data class GuideAppearance(
 
     companion object {
         fun supported(engine: EsenhoEngine) = engine.activeModel?.id == "parametric" && engine.selectedJsBrush == null
+
+        fun solid(engine: EsenhoEngine) = GuideAppearance("Sólido", engine.currentColor, listOf(0, 0, 100),
+            0, 0, "", "", "", "", 0, 100, "linear", emptyList(), hasBrush = false)
 
         fun capture(engine: EsenhoEngine): GuideAppearance? {
             if (!supported(engine)) return null
@@ -38,19 +52,20 @@ data class GuideAppearance(
         fun fromJson(json: JSONObject): GuideAppearance {
             val params = json.getJSONArray("params")
             val curves = json.optJSONArray("curves") ?: JSONArray()
-            return GuideAppearance(json.getString("name"), json.getInt("color"), List(78) { params.optInt(it) },
+            val hasBrush = json.optBoolean("hasBrush", true)
+            return GuideAppearance(json.getString("name"), json.getInt("color"), List(if (hasBrush) 78 else 3) { params.optInt(it) },
                 json.optInt("surface").coerceIn(0, 9), json.getInt("seed"), json.optString("shape", "circle"),
                 json.optString("texture", "none"), json.optString("customShape"), json.optString("customTexture"),
                 json.optInt("pressureMin"), json.optInt("pressureMax", 100), json.optString("pressureCurve", "linear"),
                 List(curves.length()) { curves.getJSONObject(it).let { entry ->
                     BrushParameterCurve.fromJson(entry) to SavedBrushCurve.fromJson(entry.getJSONObject("curve"))
-                } }, json.optBoolean("enabled", true))
+                } }, json.optBoolean("enabled", true), json.optBoolean("reversed"), json.optBoolean("scaleWidth"), hasBrush)
         }
     }
 }
 
-internal class GuideStrokeImage(val bitmap: Bitmap, val x: Int, val y: Int, val style: GuideAppearance,
-    val documentWidth: Int, val documentHeight: Int)
+internal class GuidePaintImage(val bitmap: Bitmap, val x: Int, val y: Int, val style: GuideAppearance,
+    val documentWidth: Int, val documentHeight: Int, val mode: VectorGuideApplyMode, val fill: VectorGuideFillConfig)
 
 private fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String): Float {
     val low = min.coerceIn(0, 99) / 100f
@@ -65,10 +80,42 @@ private fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String): 
     return (mapped * 1000).roundToInt().toFloat()
 }
 
-internal fun VectorGuideObject.strokeImage(engine: EsenhoEngine, applyToLayer: Boolean = false): GuideStrokeImage? {
-    val style = appearance?.takeIf { rendersStroke } ?: return null
-    if (!applyToLayer) paintedStroke?.let { if (it.style === style && it.documentWidth == engine.width && it.documentHeight == engine.height) return it }
-    val lines = sampleContours().map { line -> line.map { VectorGuideApplicator.StrokePoint(it.first, it.second, it.third) } }
+internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Boolean = false): GuidePaintImage? {
+    val style = appearance?.takeIf { rendersAppearance } ?: return null
+    if (!applyToLayer) cachedPaint?.let {
+        if (it.style === style && it.mode == applyMode && it.fill == fillConfig &&
+            it.documentWidth == engine.width && it.documentHeight == engine.height) return it
+    }
+    fun image(bitmap: Bitmap, x: Int, y: Int, ok: Boolean): GuidePaintImage? {
+        if (applyToLayer || !ok) bitmap.recycle()
+        if (!ok) return null
+        return GuidePaintImage(bitmap, x, y, style, engine.width, engine.height, applyMode, fillConfig).also {
+            if (!applyToLayer) cachedPaint = it
+        }
+    }
+    fun drawFill(bitmap: Bitmap, x: Int, y: Int, argb: Int) {
+        val canvas = Canvas(bitmap)
+        canvas.concat(Matrix().apply { postTranslate(-x.toFloat(), -y.toFloat()) })
+        canvas.drawPath(toPath(), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb })
+    }
+    if (applyMode == VectorGuideApplyMode.SOLID_FILL) {
+        val b = bounds()
+        val x = floor(b.left).toInt().coerceAtLeast(0)
+        val y = floor(b.top).toInt().coerceAtLeast(0)
+        val w = ceil(b.right).toInt().coerceAtMost(engine.width) - x
+        val h = ceil(b.bottom).toInt().coerceAtMost(engine.height) - y
+        if (w <= 0 || h <= 0) return null
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val alpha = ((style.color ushr 24) * style.params[2].coerceIn(0, 100) + 50) / 100
+        drawFill(bitmap, x, y, (style.color and 0xffffff) or (alpha shl 24))
+        return image(bitmap, x, y, !applyToLayer || EsenhoNativeBridge.nativeApplyGuideFill(bitmap,
+            engine.toNativeColor(style.color), x, y))
+    }
+    val hatch = applyMode == VectorGuideApplyMode.BRUSH_FILL
+    val paths = if (hatch) previewFillLines() else sampleContours().map { line ->
+        line.map { VectorGuideApplicator.StrokePoint(it.first, it.second, it.third) }
+    }
+    val lines = paths.filter { it.isNotEmpty() }.map { if (style.reversed) it.asReversed() else it }
     if (lines.isEmpty()) return null
     val params = style.params.toIntArray()
     val inputs = BrushCurveInputs().apply { setCanvasAndColor(engine.width.toFloat(), engine.height.toFloat(), style.color) }
@@ -145,12 +192,8 @@ internal fun VectorGuideObject.strokeImage(engine: EsenhoEngine, applyToLayer: B
         points[i] = points[i] - x; points[i + 1] = points[i + 1] - y
     }
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    if (!EsenhoNativeBridge.nativeGuideStroke(bitmap, engine.toNativeColor(style.color), style.seed, style.surface,
-            points, changes.toIntArray(), if (applyToLayer) x else -1, y)) {
-        bitmap.recycle()
-        return null
-    }
-    return GuideStrokeImage(bitmap, x, y, style, engine.width, engine.height).also {
-        if (applyToLayer) bitmap.recycle() else paintedStroke = it
-    }
+    val clip = hatch && fillConfig.autoClip
+    if (clip) drawFill(bitmap, x, y, -1)
+    return image(bitmap, x, y, EsenhoNativeBridge.nativeGuideStroke(bitmap, engine.toNativeColor(style.color),
+        style.seed, style.surface, points, changes.toIntArray(), if (applyToLayer) x else -1, y, clip))
 }

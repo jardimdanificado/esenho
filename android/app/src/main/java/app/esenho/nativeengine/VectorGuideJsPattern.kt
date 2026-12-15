@@ -128,6 +128,11 @@ object VectorGuideJsPattern {
             (function() {
               const bounds = $boundsJson;
               const params = $paramsJson;
+              let randomState = params.seed >>> 0;
+              Math.random = function() {
+                randomState = (1664525 * randomState + 1013904223) >>> 0;
+                return randomState / 4294967296;
+              };
               const result = (function(bounds, params) {
                 $code
               })(bounds, params);

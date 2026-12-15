@@ -35,9 +35,11 @@ O teste `guideAppearanceTest` do editor desktop compara os pixels de uma pincela
 
 ### 1B. Ampliar as aparências
 
-- [ ] Incluir preenchimento sólido e hachura com os padrões existentes. Testar vazados, recorte, espaçamento e semente fixa.
-- [ ] Adicionar inversão de direção e opção de escalar a espessura ao transformar a guia. Preservar a orientação de textura e das pontas ao continuar pela extremidade inicial.
-- [ ] Manter borracha, smudge e lente como operações aplicadas à camada. Para pincéis sem reprodução fiel, indicar a limitação e manter disponível o fluxo atual de aplicação. Avaliar plugins C e JS separadamente.
+- [x] Incluir preenchimento sólido e hachura com os padrões existentes. O sólido usa cor e opacidade. A hachura usa o pincel guardado e permite ajustar espaçamento, ângulo e variação, sortear uma semente e recortar a tinta nas bordas e nos vazados.
+- [x] Adicionar **Inverter direção** e **Escalar espessura** ao traço e à hachura. As duas opções começam desligadas. A escala usa a média geométrica dos fatores horizontal e vertical ou o único eixo disponível em linhas retas horizontais e verticais. Transformar parte dos nós mantém a espessura. Ao continuar pela primeira ponta, a caneta e o traço livre preservam a ordem dos nós anteriores.
+- [x] Manter borracha, smudge e lente como operações aplicadas à camada. Indicar a limitação de captura para pincéis não paramétricos e manter disponível a aplicação comum. O preenchimento sólido independe do pincel ativo.
+
+O teste `guideAppearanceTest` gerou imagens dos 18 padrões e comparou os pixels antes e depois de aplicar um sólido e uma hachura com vazados. Também verificou recorte das pontas, semente fixa em fórmulas com `Math.random()`, duplicação, reabertura, inversão de um traço afilado, continuação pelas duas ferramentas, cancelamento e histórico. A avaliação de pincéis de plugins C e JS e os testes com caneta física continuam pendentes.
 
 **Teste de entrega.** Duplicar uma hachura, editar a cópia e reabrir o projeto. O original mantém a mesma distribuição e continua editável.
 

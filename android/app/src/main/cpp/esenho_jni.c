@@ -297,11 +297,26 @@ JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGui
     return slot;
 }
 
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyGuideFill(
+        JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint x, jint y) {
+    AndroidBitmapInfo info;
+    void *pixels = NULL;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        info.stride != info.width * 4 || AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) return JNI_FALSE;
+    wframebuffer_t ink = {pixels, info.width, info.height};
+    // Keep the path coverage but restore the exact straight color, even at low alpha.
+    for (size_t i = 0; i < (size_t)info.width * info.height; i++)
+        ink.pixels[i] = (ink.pixels[i] & 0xff000000u) | (color & 0xffffffu);
+    int ok = w_apply_guide_ink(&ink, x, y);
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 // Points are x, y, mapped pressure (milli), phase. Parameter changes are
 // (point index, parameter id, value), including initial settings at index 0.
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideStroke(
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint seed, jint surface,
-        jfloatArray points, jintArray changes, jint apply_x, jint apply_y) {
+        jfloatArray points, jintArray changes, jint apply_x, jint apply_y, jboolean clip) {
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         !info.width || !info.height || info.stride != info.width * 4) return JNI_FALSE;
@@ -316,8 +331,11 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     void *pixels = NULL;
     jboolean ok = JNI_FALSE;
     if (!params || AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) goto finish;
-    memset(pixels, 0, n * 4);
     uint8_t *maps = (uint8_t *)(aux + n * 4);
+    uint8_t *mask = maps + 3*n;
+    uint32_t *ink = pixels;
+    if (clip) for (size_t i = 0; i < n; i++) mask[i] = ink[i] >> 24;
+    memset(pixels, 0, n * 4);
     union { uint64_t alignment; uint8_t data[4096]; } state;
     w_brush_config_t config = {.type=W_MODE_DRAW, .size=1, .spacing=5, .roundness=100,
         .opacity=100, .flow=100, .tex_scale=100, .dual_shape=-1};
@@ -359,7 +377,10 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         c.previous_x = c.x; c.previous_y = c.y;
     }
     // Quadro layers use straight RGBA. Android's Canvas expects premultiplied RGBA.
-    uint32_t *ink = pixels;
+    if (clip) for (size_t i = 0; i < n; i++) {
+        uint32_t a = DIV255((ink[i] >> 24) * mask[i]);
+        ink[i] = (ink[i] & 0xffffffu) | (a << 24);
+    }
     if (apply_x >= 0) {
         if (!w_apply_guide_ink(&c.target, apply_x, apply_y)) goto unlock;
     } else {
