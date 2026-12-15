@@ -35,6 +35,7 @@ const char* w_brush_get_info(void) {
         "\"name\":\"liquify_warp\","
         "\"title\":\"Liquify Warp\","
         "\"category\":\"Distort\","
+        "\"previewInk\":true,"
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":160,"
