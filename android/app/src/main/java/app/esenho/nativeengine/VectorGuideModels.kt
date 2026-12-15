@@ -21,6 +21,7 @@ enum class VectorGuideTool(val label: String) {
     NODES("Editar Nós"),
     ADD_NODE("Adicionar Pontos"),
     DRAW("Traço Vetorial"),
+    REFINE("Refinar"),
     LINE("Linha"),
     RECT("Retângulo"),
     ELLIPSE("Elipse"),

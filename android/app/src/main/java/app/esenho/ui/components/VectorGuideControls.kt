@@ -355,6 +355,35 @@ private fun StrokeSettingsControls(settings: GuideStrokeSettings, update: (Guide
 }
 
 @Composable
+private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
+    val ctrl = engine.vectorGuideController
+    var settings by remember { mutableStateOf(ctrl.refineSettings) }
+    fun update(next: GuideRefineSettings) {
+        settings = next
+        ctrl.refineSettings = next
+        onChanged()
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+        Text("Refino local", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            GuideRefineMode.entries.forEach { mode ->
+                WorkspaceChoiceChip(settings.mode == mode, { update(settings.copy(mode = mode)) },
+                    { Text(mode.label, style = MaterialTheme.typography.labelMedium) })
+            }
+        }
+        LabeledWorkspaceSlider("Raio", "${settings.radius.roundToInt()} dp", settings.radius, 8f..160f) {
+            update(settings.copy(radius = it))
+        }
+        LabeledWorkspaceSlider("Intensidade", "${(settings.strength * 100).roundToInt()}%", settings.strength, 0f..1f) {
+            update(settings.copy(strength = it))
+        }
+        LabeledWorkspaceSlider("Influência da pressão", "${(settings.pressureInfluence * 100).roundToInt()}%",
+            settings.pressureInfluence, 0f..1f) { update(settings.copy(pressureInfluence = it)) }
+        GuideOption("Proteger cantos", settings.protectCorners, true) { update(settings.copy(protectCorners = it)) }
+    }
+}
+
+@Composable
 private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: () -> Unit) {
     val ctrl = engine.vectorGuideController
     var edit by remember { mutableStateOf<GuideStrokeAdjustment?>(null) }
@@ -768,6 +797,16 @@ fun VectorGuideCompactBar(
                             onClick = { nodeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
                         )
                     }
+                }
+            }
+        }
+
+        if (ctrl.tool == VectorGuideTool.REFINE) {
+            var refinePopup by remember { mutableStateOf(false) }
+            Box {
+                CompactPillSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
+                AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(264.dp)) {
+                    GuideRefinePopup(engine, onChanged)
                 }
             }
         }

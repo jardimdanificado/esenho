@@ -803,6 +803,9 @@ fun EditorToolStrip(
                 EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.DRAW, "Guia: Traço Vetorial", Icons.Default.Brush) {
                     toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.DRAW)
                 }
+                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.REFINE, "Guia: Refinar", Icons.Default.Tune) {
+                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.REFINE)
+                }
                 Box {
                     val isShape = vgCtrl.tool in listOf(
                         app.esenho.nativeengine.VectorGuideTool.LINE,

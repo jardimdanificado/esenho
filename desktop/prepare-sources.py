@@ -44,6 +44,12 @@ for src in base.rglob('*'):
                 vectorGuideBarVisible = true
                 refreshState(false)
             }
+            "guideRefine" -> {
+                activePanel = null
+                engine.vectorGuideController.tool = VectorGuideTool.REFINE
+                vectorGuideBarVisible = true
+                refreshState(false)
+            }
             "layersBar" -> {
                 activePanel = null
                 animationBarVisible = false

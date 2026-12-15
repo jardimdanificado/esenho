@@ -111,7 +111,7 @@ suspend fun exerciseGuideBrush(window: java.awt.Window) {
 private fun guideControl(window: java.awt.Window, name: String): javax.accessibility.AccessibleContext? {
     fun find(accessible: javax.accessibility.Accessible): javax.accessibility.AccessibleContext? {
         val ctx = accessible.accessibleContext ?: return null
-        if (ctx.accessibleName == name) return ctx
+        if (ctx.accessibleName == name || ctx.accessibleDescription == name) return ctx
         for (i in 0 until ctx.accessibleChildrenCount) {
             ctx.getAccessibleChild(i)?.let { find(it) }?.let { return it }
         }
@@ -125,6 +125,14 @@ private suspend fun awaitGuideControl(window: java.awt.Window, name: String): ja
         guideControl(window, name)?.let { return it }
         delay(50)
     }
+    fun names(accessible: javax.accessibility.Accessible): List<String> {
+        val ctx = accessible.accessibleContext ?: return emptyList()
+        return listOfNotNull(ctx.accessibleName, ctx.accessibleDescription) + (0 until ctx.accessibleChildrenCount).flatMap {
+            ctx.getAccessibleChild(it)?.let(::names) ?: emptyList()
+        }
+    }
+    val guideNames = names(window).filter { it.contains("Guia") || it.contains("Refin") }
+    println("Available guide controls: $guideNames")
     error("Guide popup did not expose control: $name")
 }
 
@@ -177,6 +185,89 @@ internal suspend fun exerciseGuidePopup(window: java.awt.Window, name: String) {
     check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
     checkNotNull(desktopUiTestCommand)("guideBrush")
     println("Desktop guide UI ($name): popup, pressure, new/continue, cancellation, confirmation and undo passed")
+}
+
+internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    val localX = x - view.editorBounds.left
+    val localY = y - view.editorBounds.top
+    val positions = floatArrayOf(localX - 80f, localY, localX, localY + 3f, localX + 80f, localY)
+    view.inverseMatrix.mapPoints(positions)
+    val guide = VectorGuideObject(name = "Refino", closed = false, appearance = saved.first().appearance,
+        nodes = (0..20).mapTo(mutableListOf()) { i ->
+            val t = i / 20f
+            VectorGuideNode(positions[0] + (positions[4] - positions[0]) * t,
+                positions[1] + if (i % 2 == 0) 0f else positions[3] - positions[1], .6f)
+        })
+    engine.vectorGuides.clear()
+    engine.vectorGuides.add(guide)
+    engine.selectVectorGuide(guide.id)
+    ctrl.refineSettings = GuideRefineSettings(radius = 60f, strength = 1f)
+    if (name == "wide") clickGuideControl(window, "Guia: Refinar")
+    else checkNotNull(desktopUiTestCommand)("guideRefine")
+    delay(250)
+    check(ctrl.tool == VectorGuideTool.REFINE)
+    clickGuideControl(window, "Suavizar")
+    awaitGuideControl(window, "Refino local")
+    captureEditor(window, File("desktop/build/ui-guide-refine-popup-$name.png"))
+    // Choose each mode through the visible control, retaining the same pressure and radius.
+    clickGuideControl(window, "Simplificar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.SIMPLIFY)
+    clickGuideControl(window, "Suavizar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.SMOOTH)
+    clickEditor(window, x, y - 120)
+    delay(150)
+    suspend fun mouse(id: Int, dx: Int) {
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        val mask = if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_MOVED) 0 else MouseEvent.BUTTON1_DOWN_MASK
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mask, x + dx, y,
+            if (drag || id == MouseEvent.MOUSE_MOVED) 0 else 1, false,
+            if (drag || id == MouseEvent.MOUSE_MOVED) 0 else 1))
+        delay(60)
+    }
+    val before = guide.toJson().toString()
+    ctrl.showAuxiliaries = false
+    mouse(MouseEvent.MOUSE_MOVED, -10)
+    check(ctrl.refineCursor != null) { "Desktop hover didn't show the radius" }
+    captureEditor(window, File("desktop/build/ui-guide-refine-cursor-$name.png"))
+    mouse(MouseEvent.MOUSE_PRESSED, -10)
+    for (dx in -5..15 step 5) mouse(MouseEvent.MOUSE_DRAGGED, dx)
+    check(ctrl.displayGuide(guide).nodes != guide.nodes) { "Mouse gesture didn't refine the selected guide" }
+    check(guide.toJson().toString() == before) { "Mouse gesture committed before release" }
+    captureEditor(window, File("desktop/build/ui-guide-refine-preview-$name.png"))
+    mouse(MouseEvent.MOUSE_RELEASED, 20)
+    check(guide.toJson().toString() != before && ctrl.refineCursor == null)
+    captureEditor(window, File("desktop/build/ui-guide-refine-result-$name.png"))
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
+    check(engine.redo() && engine.vectorGuides.single().toJson().toString() != before)
+    ctrl.showAuxiliaries = true
+    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Simplificar")
+    clickEditor(window, x, y - 120)
+    delay(150)
+    val refined = engine.vectorGuides.single()
+    val nodeCount = refined.nodes.size
+    val smoothJson = refined.toJson().toString()
+    mouse(MouseEvent.MOUSE_PRESSED, -10)
+    for (dx in -5..15 step 5) mouse(MouseEvent.MOUSE_DRAGGED, dx)
+    check(ctrl.displayGuide(refined).nodes.size < nodeCount && refined.nodes.size == nodeCount)
+    captureEditor(window, File("desktop/build/ui-guide-refine-simplify-$name.png"))
+    mouse(MouseEvent.MOUSE_RELEASED, 20)
+    check(refined.nodes.size < nodeCount)
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == smoothJson)
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(saved)
+    engine.selectVectorGuide(selected)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop refinement UI ($name): smooth, simplify, radius cursor, preview, release and undo/redo passed")
 }
 
 suspend fun exerciseDesktopCanvas(window: java.awt.Window) {

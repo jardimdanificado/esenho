@@ -226,7 +226,7 @@ data class GuideStroke(val original: GuideSamples?, val settings: GuideStrokeSet
     }
 }
 
-private fun VectorGuideObject.editedSamples(): GuideSamples {
+internal fun VectorGuideObject.editedSamples(): GuideSamples {
     val path = if (closed) copy(closed = false) else this
     return GuideSamples(path.sampleContours(rawPressure = true).first().mapIndexed { i, (x, y, pressure) ->
         GuideSample(x, y, pressure, i.toLong())

@@ -45,9 +45,11 @@ fun main(args: Array<String>) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
                         exerciseGuideBrush(window)
+                        exerciseGuideRefinement(window, "wide")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 900.dp)
                         kotlinx.coroutines.delay(900)
                         exerciseGuidePopup(window, "narrow")
+                        exerciseGuideRefinement(window, "narrow")
                         exitApplication()
                     }
                 } else if (args.contains("--shelf-test")) {
