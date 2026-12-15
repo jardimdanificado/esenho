@@ -24,6 +24,7 @@ interface AttributeSet
 
 object KeyEvent {
     const val META_SHIFT_ON = 1
+    const val META_ALT_ON = 2
     const val META_CTRL_ON = 4096
     const val META_META_ON = 65536
 }
@@ -35,21 +36,22 @@ class MotionEvent(
     val metaState: Int = 0,
     private val eraser: Boolean = false,
     private val toolType: Int? = null,
+    private val secondPointer: Pair<Float, Float>? = null,
+    val actionIndex: Int = 0,
 ) {
     private val tablet = app.esenho.desktop.TabletInput.sample()
-    val pointerCount = 1
-    val actionIndex = 0
+    val pointerCount = if (secondPointer == null) 1 else 2
     val pressure = tablet[0]
     val historySize = 0
     val eventTime = SystemClock.elapsedRealtime()
 
-    fun getPointerId(index: Int) = 0
+    fun getPointerId(index: Int) = index
 
-    fun findPointerIndex(id: Int) = if (id == 0) 0 else -1
+    fun findPointerIndex(id: Int) = if (id in 0 until pointerCount) id else -1
 
-    fun getX(index: Int) = x
+    fun getX(index: Int) = if (index == 0) x else requireNotNull(secondPointer).first
 
-    fun getY(index: Int) = y
+    fun getY(index: Int) = if (index == 0) y else requireNotNull(secondPointer).second
 
     fun getToolType(index: Int) =
         toolType ?: if (eraser || tablet[2] == 2f) TOOL_TYPE_ERASER
@@ -114,6 +116,7 @@ open class View(val context: Context, attrs: AttributeSet? = null, style: Int = 
                         e.x.toFloat(),
                         e.y.toFloat(),
                         (if (e.isShiftDown) KeyEvent.META_SHIFT_ON else 0) or
+                            (if (e.isAltDown) KeyEvent.META_ALT_ON else 0) or
                             (if (e.isControlDown) KeyEvent.META_CTRL_ON else 0) or
                             (if (e.isMetaDown) KeyEvent.META_META_ON else 0),
                         erase,

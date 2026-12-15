@@ -3,7 +3,6 @@ package app.esenho.nativeengine
 import android.graphics.RectF
 import java.util.UUID
 import kotlin.math.*
-import org.json.JSONArray
 import org.json.JSONObject
 
 enum class CanvasGridType(val label: String) {
@@ -73,6 +72,11 @@ data class GuideSnapConfig(
     fun anyPointSnapActive(): Boolean =
         snapEnabled && (snapToGrid || snapToRulerGuides || snapToCanvasBounds || snapToSmartGuides)
 
+    fun gridSpacing(viewScale: Float): Float {
+        val minor = gridStep / gridSubdivisions.coerceIn(1, 8)
+        return if (minor * viewScale >= 6f) minor else gridStep
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("showGrid", showGrid)
         .put("gridType", gridType.name)
@@ -130,7 +134,48 @@ data class SnapResult(
 )
 
 object VectorGuideSnapSolver {
-    private const val ISO_COS30 = 0.8660254f
+    const val ISO_COS30 = 0.8660254f
+
+    private inline fun withGridPoint(
+        x: Float, y: Float, cfg: GuideSnapConfig, viewScale: Float, accept: (Float, Float) -> Unit,
+    ) {
+        val step = cfg.gridSpacing(viewScale)
+        if (cfg.gridType == CanvasGridType.SQUARE) {
+            accept((x / step).roundToInt() * step, (y / step).roundToInt() * step)
+            return
+        }
+        // Both staggered columns can contain the closest intersection.
+        val pitch = step * ISO_COS30
+        val left = floor(x / pitch).toInt()
+        var bestX = 0f
+        var bestY = 0f
+        var bestDistance = Float.POSITIVE_INFINITY
+        for (col in left..left + 1) {
+            val gx = col * pitch
+            val offset = (col and 1) * step * 0.5f
+            val gy = ((y - offset) / step).roundToInt() * step + offset
+            val distance = hypot(x - gx, y - gy)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestX = gx
+                bestY = gy
+            }
+        }
+        accept(bestX, bestY)
+    }
+
+    // Historical stylus samples share this buffer. Avoid allocating a SnapResult per dab.
+    fun snapStrokeToGrid(point: FloatArray, cfg: GuideSnapConfig, viewScale: Float) {
+        if (!cfg.snapEnabled || !cfg.snapToGrid || cfg.gridStep < 4f) return
+        val tol = HandleMetrics.dp(cfg.snapToleranceDp, viewScale)
+        withGridPoint(point[0], point[1], cfg, viewScale) { gx, gy ->
+            val dx = abs(point[0] - gx)
+            val dy = abs(point[1] - gy)
+            if (cfg.gridType == CanvasGridType.ISOMETRIC && hypot(dx, dy) > tol) return
+            if (dx <= tol) point[0] = gx
+            if (dy <= tol) point[1] = gy
+        }
+    }
 
     fun snapAngle(angleDeg: Float, stepDeg: Float): Float {
         if (stepDeg <= 0f) return angleDeg
@@ -145,6 +190,7 @@ object VectorGuideSnapSolver {
         excludeGuideId: String? = null,
         originX: Float? = null,
         originY: Float? = null,
+        excludeRuler: RulerGuide? = null,
     ): SnapResult {
         val cfg = engine.guideSnapConfig
         var curX = x
@@ -167,7 +213,7 @@ object VectorGuideSnapSolver {
             return SnapResult(curX, curY, emptyList())
         }
 
-        val tol = (cfg.snapToleranceDp * HandleMetrics.density) / viewScale.coerceAtLeast(0.1f)
+        val tol = HandleMetrics.dp(cfg.snapToleranceDp, viewScale)
         var bestDx = Float.POSITIVE_INFINITY
         var bestX = curX
         var bestXKind: SnapKind? = null
@@ -196,6 +242,7 @@ object VectorGuideSnapSolver {
 
         if (cfg.snapToRulerGuides) {
             for (rg in engine.rulerGuides) {
+                if (rg === excludeRuler) continue
                 if (rg.axis == RulerGuideAxis.VERTICAL) {
                     considerX(rg.position, SnapKind.RULER_GUIDE, bias = -0.2f)
                 } else {
@@ -219,7 +266,7 @@ object VectorGuideSnapSolver {
             for (g in engine.vectorGuides) {
                 if (g.id == excludeGuideId || !engine.isVectorGuideVisible(g.id)) continue
                 val b = g.bounds()
-                if (!b.isEmpty) {
+                if (b.width() > 0f || b.height() > 0f) {
                     considerX(b.left, SnapKind.SMART_GUIDE)
                     considerX(b.centerX(), SnapKind.SMART_GUIDE)
                     considerX(b.right, SnapKind.SMART_GUIDE)
@@ -227,7 +274,7 @@ object VectorGuideSnapSolver {
                     considerY(b.centerY(), SnapKind.SMART_GUIDE)
                     considerY(b.bottom, SnapKind.SMART_GUIDE)
                 }
-                val nodes = g.allNodes()
+                val nodes = if (g.subPaths.isEmpty()) g.nodes else g.allNodes()
                 if (nodes.size <= 64) {
                     for (n in nodes) {
                         considerX(n.x, SnapKind.SMART_GUIDE, bias = 0.05f)
@@ -238,19 +285,37 @@ object VectorGuideSnapSolver {
         }
 
         if (cfg.snapToGrid && cfg.gridStep >= 4f) {
-            val step = cfg.gridStep / cfg.gridSubdivisions.coerceIn(1, 8)
-            if (cfg.gridType == CanvasGridType.SQUARE) {
-                considerX((curX / step).roundToInt() * step, SnapKind.GRID, bias = 0.15f)
-                considerY((curY / step).roundToInt() * step, SnapKind.GRID, bias = 0.15f)
-            } else {
-                // Isometric lattice: x step = step * cos(30°), y step = step * 0.5
-                val ixStep = step * ISO_COS30
-                val col = (curX / ixStep).roundToInt()
-                val snappedIsoX = col * ixStep
-                val yOffset = if ((col and 1) != 0) step * 0.5f else 0f
-                val snappedIsoY = ((curY - yOffset) / step).roundToInt() * step + yOffset
-                considerX(snappedIsoX, SnapKind.GRID, bias = 0.15f)
-                considerY(snappedIsoY, SnapKind.GRID, bias = 0.15f)
+            withGridPoint(curX, curY, cfg, viewScale) { gx, gy ->
+                if (cfg.gridType == CanvasGridType.SQUARE ||
+                    (hypot(curX - gx, curY - gy) <= tol &&
+                        (gx == bestX || abs(curX - gx) + 0.15f < bestDx) &&
+                        (gy == bestY || abs(curY - gy) + 0.15f < bestDy))) {
+                    considerX(gx, SnapKind.GRID, bias = 0.15f)
+                    considerY(gy, SnapKind.GRID, bias = 0.15f)
+                }
+            }
+        }
+
+        // A positional target must not pull an angle-constrained endpoint off its ray.
+        if (cfg.snapAngle && originX != null && originY != null) {
+            val vx = curX - originX
+            val vy = curY - originY
+            val length = hypot(vx, vy)
+            if (length > 0.5f && abs((bestX - curX) * vy - (bestY - curY) * vx) > length * 0.001f) {
+                val tx = if (bestXKind != null && abs(vx) > 0.001f) (bestX - curX) / vx else Float.POSITIVE_INFINITY
+                val ty = if (bestYKind != null && abs(vy) > 0.001f) (bestY - curY) / vy else Float.POSITIVE_INFINITY
+                val t = if (abs(tx) < abs(ty)) tx else ty
+                if (t <= -1f || abs(t) * length > tol ||
+                    (cfg.gridType == CanvasGridType.ISOMETRIC && (bestXKind == SnapKind.GRID || bestYKind == SnapKind.GRID))) {
+                    return SnapResult(curX, curY, emptyList())
+                }
+                if (t == tx) {
+                    bestY = curY + t * vy
+                    bestYKind = null
+                } else {
+                    bestX = curX + t * vx
+                    bestXKind = null
+                }
             }
         }
 
@@ -269,11 +334,11 @@ object VectorGuideSnapSolver {
         excludeGuideIds: Set<String> = emptySet(),
     ): SnapResult {
         val cfg = engine.guideSnapConfig
-        if (!cfg.anyPointSnapActive() || bounds.isEmpty) {
+        if (!cfg.anyPointSnapActive()) {
             return SnapResult(dx, dy, emptyList())
         }
 
-        val tol = (cfg.snapToleranceDp * HandleMetrics.density) / viewScale.coerceAtLeast(0.1f)
+        val tol = HandleMetrics.dp(cfg.snapToleranceDp, viewScale)
         val candLeft = bounds.left + dx
         val candCenterX = bounds.centerX() + dx
         val candRight = bounds.right + dx
@@ -291,9 +356,10 @@ object VectorGuideSnapSolver {
         var snapPosY: Float? = null
         var snapKindY: SnapKind? = null
 
+        val refsX = floatArrayOf(candLeft, candCenterX, candRight)
+        val refsY = floatArrayOf(candTop, candCenterY, candBottom)
         fun testX(target: Float, kind: SnapKind, bias: Float = 0f) {
-            val refs = floatArrayOf(candLeft, candCenterX, candRight)
-            for (r in refs) {
+            for (r in refsX) {
                 val delta = target - r
                 val dist = abs(delta)
                 if (dist <= tol && (dist + bias) < bestScoreX) {
@@ -306,8 +372,7 @@ object VectorGuideSnapSolver {
         }
 
         fun testY(target: Float, kind: SnapKind, bias: Float = 0f) {
-            val refs = floatArrayOf(candTop, candCenterY, candBottom)
-            for (r in refs) {
+            for (r in refsY) {
                 val delta = target - r
                 val dist = abs(delta)
                 if (dist <= tol && (dist + bias) < bestScoreY) {
@@ -341,7 +406,7 @@ object VectorGuideSnapSolver {
             for (g in engine.vectorGuides) {
                 if (g.id in excludeGuideIds || !engine.isVectorGuideVisible(g.id)) continue
                 val b = g.bounds()
-                if (b.isEmpty) continue
+                if (b.width() == 0f && b.height() == 0f) continue
                 testX(b.left, SnapKind.SMART_GUIDE)
                 testX(b.centerX(), SnapKind.SMART_GUIDE)
                 testX(b.right, SnapKind.SMART_GUIDE)
@@ -351,20 +416,19 @@ object VectorGuideSnapSolver {
             }
         }
 
-        if (cfg.snapToGrid && cfg.gridStep >= 4f) {
-            val step = cfg.gridStep / cfg.gridSubdivisions.coerceIn(1, 8)
-            val gx = (candLeft / step).roundToInt() * step
-            val gy = (candTop / step).roundToInt() * step
+        if (cfg.snapToGrid && cfg.gridStep >= 4f) withGridPoint(candLeft, candTop, cfg, viewScale) { gx, gy ->
             val dxGrid = gx - candLeft
             val dyGrid = gy - candTop
-            if (abs(dxGrid) <= tol && (abs(dxGrid) + 0.15f) < bestScoreX) {
-                bestScoreX = abs(dxGrid) + 0.15f
+            val useX = abs(dxGrid) <= tol && (abs(dxGrid) + 0.15f) < bestScoreX
+            val useY = abs(dyGrid) <= tol && (abs(dyGrid) + 0.15f) < bestScoreY
+            val compatible = cfg.gridType == CanvasGridType.SQUARE ||
+                (hypot(dxGrid, dyGrid) <= tol && (useX || adjustDx == dxGrid) && (useY || adjustDy == dyGrid))
+            if (compatible && useX) {
                 adjustDx = dxGrid
                 snapPosX = gx
                 snapKindX = SnapKind.GRID
             }
-            if (abs(dyGrid) <= tol && (abs(dyGrid) + 0.15f) < bestScoreY) {
-                bestScoreY = abs(dyGrid) + 0.15f
+            if (compatible && useY) {
                 adjustDy = dyGrid
                 snapPosY = gy
                 snapKindY = SnapKind.GRID
