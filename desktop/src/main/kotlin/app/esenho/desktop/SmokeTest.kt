@@ -182,6 +182,7 @@ fun smokeTest() {
     guidePushTest(engine)
     guideRedrawTest(engine)
     guideTopologyTest(engine)
+    guidePickingTest(engine)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia e QuickJS OK"
     )
@@ -345,6 +346,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(thickness(65) > thickness(115))
     check(VectorGuideObject.fromJson(line.toJson()).appearance == line.appearance)
     ctrl.tool = VectorGuideTool.TRANSFORM
+    ctrl.showAuxiliaries = true // Scaling uses the visible corner handle.
     ctrl.selectedNodeIndices.clear()
     ctrl.onDown(120f, 60f, 1f, 1f)
     for (x in 121..180) ctrl.onMove(x.toFloat(), 60f, 1f)

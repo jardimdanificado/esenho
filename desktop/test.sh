@@ -14,12 +14,11 @@ trap 'rm -f "$TABLET_TEST"' EXIT
 cc -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" desktop/native/test_tablet_input.c -o "$TABLET_TEST" -lXi -lX11 -lpthread -lm
 "$TABLET_TEST"
 rm -f "$TABLET_TEST"
-./android/gradlew -p desktop installDist --quiet
 TEST_DIR="$(mktemp -d /tmp/esenho-desktop-test-XXXXXX)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 export XDG_DATA_HOME="$TEST_DIR/data"
 export XDG_CACHE_HOME="$TEST_DIR/cache"
-"$JAVA_HOME/bin/java" -Djava.awt.headless=true -cp 'desktop/build/install/esenho-desktop/lib/*' app.esenho.desktop.MainKt --smoke-test
+JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.awt.headless=true" ./desktop/run.sh --smoke-test
 if [[ "${1:-}" == "--ui" ]]; then
-  "$JAVA_HOME/bin/java" -cp 'desktop/build/install/esenho-desktop/lib/*' app.esenho.desktop.MainKt --ui-smoke-test
+  ./desktop/run.sh --ui-smoke-test
 fi

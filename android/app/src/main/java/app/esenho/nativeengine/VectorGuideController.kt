@@ -1281,7 +1281,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
         val guides = engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && !it.locked }
         // Prefer the visible topmost pixel, then a small screen-space margin around it.
-        for (tolerance in listOf(0f, HandleMetrics.dp(3f, lastViewScale))) for (g in guides) {
+        for (tolerance in listOf(0f, hitR * 3f / HandleMetrics.NODE_HIT_DP)) for (g in guides) {
             if (g.paintImage(engine)?.containsPaint(x, y, tolerance) == true) return g
         }
         if (!showAuxiliaries) return null

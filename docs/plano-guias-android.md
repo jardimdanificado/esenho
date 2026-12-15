@@ -137,7 +137,7 @@ O teste `guideTopologyTest`, incluído em `--smoke-test`, verifica cortes aberto
 ## 4. Uso diário e interface
 
 - [x] Organizar o popup existente em Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Exibir controles relevantes conforme a ferramenta. Deixar as opções avançadas recolhidas. Entrega 4A descrita abaixo.
-- [ ] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido.
+- [x] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido. Entrega 4B descrita abaixo.
 - [ ] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente.
 - [ ] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios.
 - [ ] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas deve permitir conservar a cor e o pincel escolhidos.
@@ -153,6 +153,18 @@ O perfil de espessura fica junto da pressão; os comprimentos das pontas e a cor
 No **Refino local**, raio e intensidade permanecem visíveis; influência da pressão e proteção de cantos ficam em Avançados. Redesenhar, Cortar e Unir pontas continuam mostrando apenas o encaixe e as instruções pertinentes. As opções com chave aceitam clique ou toque na linha inteira, e os títulos informam seu estado expandido ou recolhido para a acessibilidade. A rolagem permanece no popup existente.
 
 O comando `--guide-ui-test` verifica as seções, a abertura dos avançados, controles condicionais de traços abertos e fechados, cliques nas linhas, conservação dos valores e isolamento do documento e do histórico. Exercita janelas de 1440 e 560 pixels de largura e uma janela de 560 × 520 para verificar rolagem com pouca altura. Capturas ficam em `desktop/build/ui-guide-sections-*.png`. Em 15/12/2026 passaram esse teste, o smoke test do motor e a compilação Android com `:app:assembleDebug`. A validação com teclado virtual, toque e caneta em aparelho Android continua pendente.
+
+### 4B. Seleção pela pintura
+
+Nas ferramentas **Editar Nós** e **Mover/Escalar/Rotacionar**, tocar na pintura seleciona a guia, incluindo a largura do pincel, o preenchimento sólido e as marcas da hachura. A seleção usa o alfa da imagem renderizada em cache. Primeiro considera a tinta sob o toque, da guia superior para a inferior; depois aceita uma margem de 3 dp. Vazados e espaços transparentes permitem selecionar a pintura de baixo. Guias bloqueadas, ocultas ou dentro de pastas ocultas são ignoradas.
+
+Com os auxiliares visíveis, âncoras e alças continuam editáveis e as guias sem aparência mantêm a seleção pelo caminho e pelo interior real de contornos fechados. Os nós aparecem apenas nas guias selecionadas. Ocultar linhas e nós também desliga a interação com essas alças e a seleção de nós por retângulo; a pintura continua selecionável. Tocar no vazio limpa a seleção simples. Selecionar e pequenos movimentos involuntários não alteram o documento nem acrescentam ações ao histórico. Na transformação, arrastar a tinta move a guia em uma única ação de desfazer, inclusive fora dos limites da linha central.
+
+Durante **Traço Vetorial**, tocar em outra pincelada segue **Novo traço** ou **Continuar**. Novo traço sempre cria outra guia. Continuar escolhe a extremidade aberta elegível mais próxima dentro da tolerância de tela; em empate, usa a guia superior. Tocar no corpo da curva começa outro traço. O refino local continua limitado à seleção existente.
+
+O teste `guidePickingTest`, incluído em `--smoke-test`, cobre tinta espessa, sobreposição, vazados, hachuras, alfa zero, bloqueios, pastas, auxiliares ocultos, geometria e pincel preservados, histórico, zoom entre 0,05 e 40 e densidades de 1 e 3. Também verifica Novo traço, Continuação, desempate e exclusão de pontas indisponíveis. `--guide-ui-test` usa eventos reais de mouse no Kotlin Desktop e verifica pixels das capturas para conferir os nós apenas na seleção, a seleção pela borda pintada com auxiliares visíveis e ocultos, movimento, desfazer e toque no vazio em janelas de 1440 e 560 pixels. Capturas ficam em `desktop/build/ui-guide-picking-*.png`. Em 15/12/2026 passaram o smoke test, a suíte completa da interface e `:app:assembleDebug`. Caneta e dedo em aparelho Android continuam pendentes.
+
+Para conter o consumo de memória durante a validação, os testes Desktop usam uma execução por checkout, compilação sem daemons persistentes, heap de 1 GiB e limite de 15 minutos para a JVM dos testes. O heap não inclui a memória nativa. Desktop e Android devem ser validados em sequência. Detalhes em `desktop/README.md`.
 
 ## Integração e verificação
 
