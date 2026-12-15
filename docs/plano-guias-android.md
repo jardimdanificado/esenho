@@ -78,7 +78,7 @@ Usar a seleção existente para delimitar as guias afetadas. Começar com uma gu
 
 - [x] **Suavizar e simplificar** apenas dentro da região pincelada, preservando os limites e os cantos protegidos. Entrega 3A descrita abaixo.
 - [x] **Espessura** para engrossar e afinar localmente, mantendo a pressão original e a trajetória. Entrega 3B descrita abaixo.
-- [ ] **Empurrar** para deslocar nós e alças com influência decrescente até a borda do pincel.
+- [x] **Empurrar** para deslocar nós e alças com influência decrescente até a borda do pincel. Entrega 3C descrita abaixo.
 - [ ] **Redesenhar trecho** para substituir o intervalo entre dois pontos da mesma curva. Destacar o trecho antes de confirmar e preservar o restante.
 - [ ] **Cortar e unir** para remover um intervalo ou ligar extremidades abertas. Preservar a aparência nas partes cortadas. Se duas guias tiverem aparências diferentes, mostrar qual será usada antes da união.
 
@@ -92,7 +92,7 @@ A suavização desloca âncoras e suas alças juntas, preservando os tipos dos n
 
 Durante o gesto, a pintura e as linhas usam uma prévia; a geometria do documento só muda ao soltar, em uma única ação de desfazer. Cancelar ou trocar de ferramenta descarta a prévia. As amostras de pressão e a aparência são conservadas; em guias antigas com pressão variável nos nós, uma fonte de pressão é capturada antes da simplificação. A exportação usa a guia confirmada.
 
-O teste `guideRefinementTest`, executado por `./desktop/run.sh --smoke-test`, verifica isolamento da seleção, limites do pincel, cantos, alças simétricas, pressão, cancelamento, desfazer/refazer, serialização, contornos fechados, intensidade zero e equivalência de zoom e de eventos agrupados. O comando `./desktop/run.sh --guide-ui-test` exercita suavização e redução de nós com eventos de mouse no Kotlin Desktop, em janelas de 1440 e 560 pixels. Capturas ficam em `desktop/build/ui-guide-refine-*.png`. Em 15/12/2026 passaram esses testes e `:app:assembleDebug`. Caneta e dedo no Android e desempenho em guias longas continuam pendentes de validação em aparelho. Empurrar, redesenhar, cortar e unir seguem como próximas entregas.
+O teste `guideRefinementTest`, executado por `./desktop/run.sh --smoke-test`, verifica isolamento da seleção, limites do pincel, cantos, alças simétricas, pressão, cancelamento, desfazer/refazer, serialização, contornos fechados, intensidade zero e equivalência de zoom e de eventos agrupados. O comando `./desktop/run.sh --guide-ui-test` exercita suavização e redução de nós com eventos de mouse no Kotlin Desktop, em janelas de 1440 e 560 pixels. Capturas ficam em `desktop/build/ui-guide-refine-*.png`. Em 15/12/2026 passaram esses testes e `:app:assembleDebug`. Caneta e dedo no Android e desempenho em guias longas continuam pendentes de validação em aparelho. Redesenhar, cortar e unir seguem como próximas entregas.
 
 ### 3B. Espessura local entregue
 
@@ -103,6 +103,14 @@ A correção é um perfil de tamanho ao longo do comprimento da guia, salvo sepa
 O perfil é aplicado depois das curvas de tamanho e dos perfis de pontas, tanto na pintura da guia quanto na aplicação na camada. Pontos extras de renderização preservam correções estreitas em zoom alto. Inverter a direção da pintura conserva a correção no mesmo trecho da guia. Continuar por qualquer ponta remapeia o perfil para o trecho existente e faz a extensão retornar à espessura natural. Projetos antigos sem esse campo continuam usando espessura natural.
 
 O teste `guideWidthTest`, incluído em `--smoke-test`, verifica pixels, pressão independente, nós intactos, isolamento da seleção, cancelamento, desfazer/refazer, reabertura do projeto, limites, contorno fechado, zoom, raio pequeno, inversão de direção, continuação e equivalência com a aplicação na camada. `--guide-ui-test` verifica Engrossar e Afinar com eventos de mouse em janelas de 1440 e 560 pixels; capturas em `desktop/build/ui-guide-width-*.png`. Em 15/12/2026 passaram os testes do motor, a interface Kotlin Desktop e a compilação Android com `:app:assembleDebug`. Caneta e dedo em aparelho e desempenho em guias longas continuam pendentes.
+
+### 3C. Empurrar entregue
+
+O popup **Refino local** oferece Empurrar com os mesmos controles de raio, intensidade, influência da pressão e proteção de cantos. Arrastar desloca âncoras e suas duas alças na direção do gesto, com força decrescente até a borda. Preserva quantidade e tipos dos nós, pressão gravada, aparência e perfil de espessura. Aceita uma guia selecionada, visível, desbloqueada e com contorno único, incluindo extremidades abertas com apenas duas âncoras. A proteção de cantos também alcança a emenda dos contornos fechados.
+
+O gesto avança em passos de distância fixa no espaço da tela, conservando a sobra entre eventos; atualizar a prévia ou manter a caneta parada não acumula deslocamento. Cada alteração exige que os segmentos vizinhos e seus pontos de controle, antes e depois, caibam no mesmo círculo visitado pelo pincel. Isso preserva a geometria fora da região tocada, mas pode exigir raio maior em guias com âncoras ou alças muito distantes. Durante o arraste, apenas a prévia muda; soltar registra uma ação de desfazer. Cancelar ou trocar de ferramenta descarta a prévia, e a exportação usa a geometria confirmada.
+
+O teste `guidePushTest`, incluído em `--smoke-test`, verifica direção, queda da força, limites da região, alças simétricas, pressão e espessura preservadas, seleção indisponível, cancelamento, intensidade zero, desfazer/refazer, reabertura de projeto, pixels da prévia e exportação, zoom e equivalência de eventos densos ou esparsos. `--guide-ui-test` exercita o controle Empurrar e o arraste com eventos de mouse em janelas de 1440 e 560 pixels; capturas em `desktop/build/ui-guide-push-*.png`. Em 15/12/2026 passaram o smoke test, a interface Kotlin Desktop e a compilação Android com `:app:assembleDebug`. Caneta e dedo no Android e desempenho em guias longas continuam pendentes de validação em aparelho.
 
 ## 4. Uso diário e interface
 

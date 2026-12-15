@@ -273,6 +273,78 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     println("Desktop refinement UI ($name): smooth, simplify, radius cursor, preview, release and undo/redo passed")
 }
 
+internal suspend fun exerciseGuidePush(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    val localX = x - view.editorBounds.left
+    val localY = y - view.editorBounds.top
+    val positions = floatArrayOf(localX - 130f, localY, localX + 130f, localY)
+    view.inverseMatrix.mapPoints(positions)
+    val guide = VectorGuideObject(name = "Empurrar", closed = false, appearance = saved.first().appearance,
+        nodes = (0..20).mapTo(mutableListOf()) { i ->
+            VectorGuideNode(positions[0] + (positions[2] - positions[0]) * i / 20f, positions[1], .6f)
+        })
+    engine.vectorGuides.clear()
+    engine.vectorGuides.add(guide)
+    engine.selectVectorGuide(guide.id)
+    ctrl.refineSettings = GuideRefineSettings(radius = 60f, strength = 1f)
+    checkNotNull(desktopUiTestCommand)("guideRefine")
+    delay(200)
+    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Empurrar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.PUSH)
+    awaitGuideControl(window, "Proteger cantos")
+    captureEditor(window, File("desktop/build/ui-guide-push-popup-$name.png"))
+    clickEditor(window, x, y - 160)
+    delay(150)
+    suspend fun mouse(id: Int, dy: Int) {
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        val mask = if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mask, x, y + dy,
+            if (drag) 0 else 1, false, if (drag) 0 else 1))
+        delay(80)
+    }
+    val before = guide.toJson().toString()
+    val nodes = guide.nodes.map { it.copy() }
+    ctrl.showAuxiliaries = false
+    mouse(MouseEvent.MOUSE_PRESSED, 0)
+    check(ctrl.displayGuide(guide) === guide)
+    for (dy in -4 downTo -24 step 4) mouse(MouseEvent.MOUSE_DRAGGED, dy)
+    val preview = ctrl.displayGuide(guide)
+    check(preview.nodes[10].y < guide.nodes[10].y && preview.nodes.first() == nodes.first() &&
+        preview.nodes.last() == nodes.last()) { "Desktop mouse did not push the local curve" }
+    check(guide.toJson().toString() == before)
+    captureEditor(window, File("desktop/build/ui-guide-push-preview-$name.png"))
+    mouse(MouseEvent.MOUSE_RELEASED, -24)
+    check(guide.nodes == preview.nodes && ctrl.refineCursor == null)
+    val after = guide.toJson().toString()
+    ctrl.showAuxiliaries = true
+    view.invalidate()
+    delay(150)
+    captureEditor(window, File("desktop/build/ui-guide-push-result-$name.png"))
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
+    check(engine.redo() && engine.vectorGuides.single().toJson().toString() == after)
+    val restored = engine.vectorGuides.single()
+    mouse(MouseEvent.MOUSE_PRESSED, -24)
+    mouse(MouseEvent.MOUSE_DRAGGED, -36)
+    check(ctrl.displayGuide(restored).nodes != restored.nodes)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    mouse(MouseEvent.MOUSE_RELEASED, -36)
+    check(restored.toJson().toString() == after) { "Tool switch committed the push preview" }
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(saved)
+    engine.selectVectorGuide(selected)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop push UI ($name): mode control, local drag, preview, release, cancellation and undo/redo passed")
+}
+
 internal suspend fun exerciseGuideWidth(window: java.awt.Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)

@@ -3,7 +3,7 @@ package app.esenho.nativeengine
 import kotlin.math.hypot
 
 enum class GuideRefineMode(val label: String) {
-    SMOOTH("Suavizar"), SIMPLIFY("Simplificar"), THICKEN("Engrossar"), THIN("Afinar");
+    SMOOTH("Suavizar"), SIMPLIFY("Simplificar"), THICKEN("Engrossar"), THIN("Afinar"), PUSH("Empurrar");
     val editsWidth get() = this == THICKEN || this == THIN
 }
 
@@ -15,7 +15,7 @@ data class GuideRefineSettings(
     val protectCorners: Boolean = true,
 )
 
-/** Evaluate each pass against the original nodes so repeated pointer events don't compound it. */
+/** Smoothing uses the original nodes; pushing advances at fixed spatial intervals. */
 internal class GuideRefinement(val guide: VectorGuideObject, private val settings: GuideRefineSettings, scale: Float) {
     val mode get() = settings.mode
     private val widthBrush = if (mode.editsWidth) GuideWidthBrush(guide, settings, scale) else null
@@ -26,6 +26,16 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
     private val weights = FloatArray(nodes.size)
     private var dirty = false
     private var result = guide
+    private var pushSample: GuideSample? = null
+    private var pushEnd: GuideSample? = null
+    private var pushRemainder = 0f
+    private val pushStep = radius / 16f
+    private val pushCorners by lazy {
+        BooleanArray(nodes.size) { i ->
+            settings.protectCorners && (guide.closed || i in 1 until nodes.lastIndex) &&
+                isCorner(nodes[(i + nodes.lastIndex) % nodes.size], nodes[i], nodes[(i + 1) % nodes.size])
+        }
+    }
     private val stroke by lazy {
         guide.stroke?.copy(edited = true) ?: if (nodes.any { it.pressure != nodes.first().pressure }) {
             GuideStroke(null, GuideStrokeSettings(closed = guide.closed), guide.editedSamples(), edited = true)
@@ -43,6 +53,10 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
 
     fun paint(x0: Float, y0: Float, x: Float, y: Float, pressure0: Float, pressure: Float) {
         widthBrush?.let { it.paint(x0, y0, x, y, pressure0, pressure); return }
+        if (mode == GuideRefineMode.PUSH) {
+            appendPushPath(x0, y0, x, y, pressure0, pressure)
+            return
+        }
         if (settings.strength <= 0f) return
         val dx = x - x0; val dy = y - y0
         val length2 = dx * dx + dy * dy
@@ -77,6 +91,78 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
         }
     }
 
+    private fun appendPushPath(x0: Float, y0: Float, x: Float, y: Float, pressure0: Float, pressure: Float) {
+        if (settings.strength <= 0f) return
+        if (pushSample == null) pushSample = GuideSample(x0, y0, pressure0, 0)
+        val length = hypot(x - x0, y - y0)
+        if (length == 0f) return
+        // Carry the unconsumed distance across input events. Displaying the tail must
+        // never commit it, otherwise the result depends on event or frame frequency.
+        var consumed = 0f
+        while (length - consumed >= pushStep - pushRemainder) {
+            consumed += pushStep - pushRemainder
+            val t = (consumed / length).coerceIn(0f, 1f)
+            val next = GuideSample(x0 + (x - x0) * t, y0 + (y - y0) * t,
+                pressure0 + (pressure - pressure0) * t, 0)
+            pushNodes(smoothed, pushSample!!, next)
+            pushSample = next
+            pushRemainder = 0f
+        }
+        pushRemainder += length - consumed
+        pushEnd = GuideSample(x, y, pressure, 0)
+        dirty = true
+    }
+
+    private fun pushNodes(target: MutableList<VectorGuideNode>, a: GuideSample, b: GuideSample) {
+        val dx = b.x - a.x; val dy = b.y - a.y
+        if (dx == 0f && dy == 0f) return
+        val pressure = ((a.pressure + b.pressure) * .5f).coerceIn(0f, 1f)
+        val strength = settings.strength * (1f - settings.pressureInfluence * (1f - pressure))
+        if (strength <= 0f) return
+        // Each edit's old and new cubic hulls stay in one visited brush disk.
+        // Membership in the union of swept disks alone would not bound a cubic.
+        fun inside(x: Float, y: Float) = hypot(x - b.x, y - b.y) <= radius
+        for (i in target.indices) {
+            if (pushCorners[i]) continue
+            val node = target[i]
+            val d = hypot(node.x - (a.x + b.x) * .5f, node.y - (a.y + b.y) * .5f) / radius
+            if (d >= 1f || !inside(node.x, node.y) || !inside(node.inX, node.inY) ||
+                !inside(node.outX, node.outY)) continue
+            if (guide.closed || i > 0) {
+                val previous = target[(i + target.lastIndex) % target.size]
+                if (!inside(previous.x, previous.y) || !inside(previous.outX, previous.outY)) continue
+            }
+            if (guide.closed || i < target.lastIndex) {
+                val next = target[(i + 1) % target.size]
+                if (!inside(next.x, next.y) || !inside(next.inX, next.inY)) continue
+            }
+            val weight = strength * (1f - d * d) * (1f - d * d)
+            val mx = dx * weight; val my = dy * weight
+            fun staysInside(factor: Float) = inside(node.x + mx * factor, node.y + my * factor) &&
+                inside(node.inX + mx * factor, node.inY + my * factor) &&
+                inside(node.outX + mx * factor, node.outY + my * factor)
+            var factor = 1f
+            if (!staysInside(factor)) {
+                var low = 0f; var high = 1f
+                repeat(12) {
+                    val mid = (low + high) * .5f
+                    if (staysInside(mid)) low = mid else high = mid
+                }
+                factor = low
+            }
+            target[i] = node.copy().apply { move(mx * factor, my * factor) }
+        }
+    }
+
+    private fun pushPreview(): VectorGuideObject {
+        if (!dirty) return result
+        val moved = smoothed.toMutableList()
+        pushSample?.let { a -> pushEnd?.let { b -> pushNodes(moved, a, b) } }
+        result = if (moved == nodes) guide else guide.copy(nodes = moved, stroke = stroke)
+        dirty = false
+        return result
+    }
+
     // Both old cubics and the merged cubic must advance along the chord within the same thin strip.
     private fun canRemove(a: VectorGuideNode, p: VectorGuideNode, b: VectorGuideNode, error: Float): Boolean {
         val dx = b.x - a.x; val dy = b.y - a.y
@@ -95,6 +181,7 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
     // Rebuild at most once per displayed frame, including batched stylus input.
     fun preview(): VectorGuideObject {
         widthBrush?.let { return it.preview() }
+        if (mode == GuideRefineMode.PUSH) return pushPreview()
         if (!dirty) return result
         dirty = false
         if (settings.mode == GuideRefineMode.SMOOTH) {

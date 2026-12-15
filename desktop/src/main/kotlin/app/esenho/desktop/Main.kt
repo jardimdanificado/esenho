@@ -47,11 +47,13 @@ fun main(args: Array<String>) {
                         exerciseGuideBrush(window)
                         exerciseGuideRefinement(window, "wide")
                         exerciseGuideWidth(window, "wide")
+                        exerciseGuidePush(window, "wide")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 900.dp)
                         kotlinx.coroutines.delay(900)
                         exerciseGuidePopup(window, "narrow")
                         exerciseGuideRefinement(window, "narrow")
                         exerciseGuideWidth(window, "narrow")
+                        exerciseGuidePush(window, "narrow")
                         exitApplication()
                     }
                 } else if (args.contains("--shelf-test")) {
