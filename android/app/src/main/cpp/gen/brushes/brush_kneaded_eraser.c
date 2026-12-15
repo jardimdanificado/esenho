@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for kneaded_eraser */
+#define w_brush_get_info brush_kneaded_eraser_get_info
+#define w_brush_get_inputs brush_kneaded_eraser_get_inputs
+#define w_brush_init brush_kneaded_eraser_init
+#define w_brush_set_param brush_kneaded_eraser_set_param
+#define w_brush_stroke_begin brush_kneaded_eraser_stroke_begin
+#define w_brush_stroke_end brush_kneaded_eraser_stroke_end
+#define w_brush_render_dab brush_kneaded_eraser_render_dab
+#define w_brush_set_context brush_kneaded_eraser_set_context
+
+#include "kneaded_eraser.c"

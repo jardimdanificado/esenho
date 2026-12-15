@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for worn_crayon */
+#define w_brush_get_info brush_worn_crayon_get_info
+#define w_brush_get_inputs brush_worn_crayon_get_inputs
+#define w_brush_init brush_worn_crayon_init
+#define w_brush_set_param brush_worn_crayon_set_param
+#define w_brush_stroke_begin brush_worn_crayon_stroke_begin
+#define w_brush_stroke_end brush_worn_crayon_stroke_end
+#define w_brush_render_dab brush_worn_crayon_render_dab
+#define w_brush_set_context brush_worn_crayon_set_context
+
+#include "worn_crayon.c"

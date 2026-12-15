@@ -9,9 +9,14 @@ const names = fs.readdirSync(path.join(__dirname, '../src/plugins/brushes'))
 
 for (const name of names) test(`${name}: one-pixel stroke survives fractional placement and canvas edges`, () => {
   const b = loadBrush(name, 96, 48);
+  const editsPigment = name === 'blending_stump' || name === 'kneaded_eraser';
+  const start = 24 * b.width + 25;
+  if (editsPigment) b.pixels.fill(0xff304080, start, start + 6);
   b.begin(0xff304080, 25.3, 24.37);
   for (let i = 0; i < 32; ++i) b.dab(25.3 + i * 0.35, 24.37, 0.5, 1);
-  assert.ok(alphaMass(b.pixels) > 0, `${name} lost its one-pixel stroke`);
+  if (name === 'blending_stump') assert.ok(b.pixels[start + 6] >>> 24, 'the stump must carry pigment');
+  else if (name === 'kneaded_eraser') assert.ok((b.pixels[start] >>> 24) < 255, 'the eraser must lift pigment');
+  else assert.ok(alphaMass(b.pixels) > 0, `${name} lost its one-pixel stroke`);
   b.api.w_brush_stroke_end();
   for (const [x, y] of [[0, 0], [95.8, 47.8], [-2, -2], [98, 50]]) {
     b.begin(0xff304080, x, y);

@@ -2,6 +2,132 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBrush, NATURAL_BRUSHES, alphaMass } = require('../scripts/lib/brush-renderer');
 const presets = require('../src/presets_data').CURATED_BRUSH_PRESETS;
+const mediaTools = [
+  'ballpoint_pen', 'rollerball_pen', 'fountain_pen', 'sumi_ink', 'sign_painter',
+  'graphite_grade', 'graphite_side', 'blending_stump', 'kneaded_eraser', 'worn_crayon',
+  'powder_pastel', 'impasto_oil', 'impasto_knife', 'double_load', 'skinny_cap', 'fat_cap',
+  'calligraphy_cap', 'studio_airbrush',
+];
+
+for (const name of mediaTools) test(`${name}: native catalog, stroke reset, clipping and opacity`, () => {
+  const brush = loadBrush(name, 140, 80);
+  const native = require('../android/app/src/main/res/raw/esenho_native_metadata.json').brushes.find(entry => entry.id === name);
+  assert.ok(require('../plugins/brushes/manifest.json').includes(`${name}.wasm`));
+  assert.deepEqual(native.params, brush.info.params);
+  assert.equal(native.title, brush.info.title);
+  const existing = name === 'blending_stump' || name === 'kneaded_eraser';
+  if (existing) brush.pixels.fill(0xff394356, 0, 40 * brush.width);
+  const blank = brush.pixels.slice();
+  brush.stroke({pressure: 0});
+  brush.stroke({color: 0x00304080});
+  assert.deepEqual(brush.pixels, blank);
+  brush.stroke({wave: 12});
+  const first = brush.pixels.slice();
+  assert.notDeepEqual(first, blank);
+  brush.pixels.set(blank);
+  brush.stroke({wave: 12});
+  assert.deepEqual(brush.pixels, first);
+  brush.pixels.fill(0xff334455);
+  brush.stroke({eraser: 1});
+  assert.ok(brush.pixels.some(pixel => pixel >>> 24 < 255));
+  for (const [left, top] of [[-1,0], [139,79], [150,100], [12,-14]]) brush.dab(left, top, 31);
+  assert.ok(brush.guard.slice(0,16).every(pixel => pixel === 0x12563478));
+  assert.ok(brush.guard.slice(-16).every(pixel => pixel === 0x12563478));
+});
+
+test('lead grade, tilt and wear affect deposition without moving the paper', () => {
+  const brush = loadBrush('graphite_grade');
+  const sample = (grade, tilt) => {
+    brush.pixels.fill(0);
+    brush.api.w_brush_set_param(0, grade);
+    brush.begin();
+    brush.api.w_brush_set_context(0, 0, tilt, 0, 1);
+    for (let col = 30; col <= 290; col += 1.5) brush.dab(col, 50, 18, 0.85);
+    return alphaMass(brush.pixels);
+  };
+  assert.ok(sample(8, 0) > 2 * sample(-4, 0));
+  sample(2, 0);
+  const span = () => new Set(brush.pixels.map((pixel, index) => pixel >>> 24 ? Math.floor(index / brush.width) : 0)).size;
+  const upright = span();
+  sample(2, 75);
+  assert.ok(span() > upright);
+  const wax = loadBrush('worn_crayon');
+  wax.api.w_brush_set_param(2, 0);
+  wax.stroke();
+  const unworn = wax.pixels.slice();
+  wax.pixels.fill(0);
+  wax.api.w_brush_set_param(2, 100);
+  wax.stroke();
+  assert.notDeepEqual(wax.pixels, unworn);
+});
+
+test('stump picks up pigment, kneaded eraser lifts it in stages', () => {
+  for (const name of ['blending_stump', 'kneaded_eraser']) {
+    const brush = loadBrush(name);
+    brush.stroke();
+    assert.equal(alphaMass(brush.pixels), 0);
+    for (let row = 0; row < brush.height; ++row) brush.pixels.fill(0xff295085, row * brush.width, row * brush.width + 130);
+    brush.stroke({color: 0xffdd3344});
+    const center = 50 * brush.width + 90;
+    if (name === 'blending_stump') {
+      assert.equal(brush.pixels[center], 0xff295085);
+      assert.equal(brush.pixels[center + 55] & 0xffffff, 0x295085);
+    } else {
+      const first = brush.pixels[center] >>> 24;
+      assert.ok(first > 0 && first < 255);
+      brush.stroke();
+      assert.ok(brush.pixels[center] >>> 24 < first);
+    }
+  }
+});
+
+test('double load preserves separate colors, cap width and calligraphic angle change the spray', () => {
+  const brush = loadBrush('double_load');
+  brush.api.w_brush_set_param(3, 90);
+  brush.stroke({radius: 22, color: 0xff603018});
+  const center = 50 * brush.width + 155;
+  assert.equal(brush.pixels[center - 12 * brush.width] & 0xffffff, 0x603018);
+  assert.equal(brush.pixels[center + 12 * brush.width] & 0xffffff, 0x31b5ff);
+  const span = (name, angle) => {
+    const cap = loadBrush(name);
+    cap.api.w_brush_set_param(4, angle);
+    cap.stroke({radius: 24});
+    return new Set(cap.pixels.map((pixel, index) => pixel >>> 24 ? Math.floor(index / cap.width) : 0)).size;
+  };
+  assert.ok(span('fat_cap', 0) > 1.6 * span('skinny_cap', 0));
+  assert.ok(span('calligraphy_cap', 90) > 2 * span('calligraphy_cap', 0));
+});
+
+test('the web host passes the same relief map to oil and knife and isolates mirrored strokes', async () => {
+  const {EsenhoModule, EsenhoScreenHost} = require('../src/esenho');
+  const host = new EsenhoScreenHost();
+  host.canvasActor = new EsenhoModule(require.resolve('../plugins/canvas.wasm'));
+  host.canvasActor.exports.w_init(256, 100);
+  host.syncBrushParams(host.canvasActor);
+  host.setBrushParam('size', 28);
+  host.setBrushParam('symmetry', 1);
+  host.strokeReplay = true;
+  for (const name of ['impasto_oil', 'impasto_knife']) {
+    const bytes = require('node:fs').readFileSync(require.resolve(`../plugins/brushes/${name}.wasm`));
+    const brush = await host.loadWasmBrush(name, bytes);
+    host.selectWasmBrush(name);
+    if (name === 'impasto_knife') {
+      brush.setParam(0, 0);
+      brush.setParam(1, 100);
+      brush.setParam(2, 0);
+    }
+    const height = () => host.getHeightMap().reduce((total, value) => total + value, 0);
+    const before = height();
+    host.sendStroke(28, 50, 28, 50, 0, 0, 0xff405080, 1, 0, 0);
+    host.sendStroke(94, 50, 28, 50, 1, 0, 0xff405080, 1, 0, 0);
+    host.sendStroke(94, 50, 94, 50, 2, 0, 0xff405080, 1, 0, 0);
+    if (name === 'impasto_oil') {
+      assert.ok(height() > before);
+      assert.ok(host.getHeightMap().some((level, index) => level && index % 256 > 180));
+      assert.ok(host.getHeightMap().every((level, index) => !level || Math.abs(index % 256 - 128) > 8));
+    } else assert.ok(height() < before);
+  }
+});
 
 for (const name of NATURAL_BRUSHES) test(`${name}: pressure, opacity, eraser, edges and lifecycle`, () => {
   const b = loadBrush(name);

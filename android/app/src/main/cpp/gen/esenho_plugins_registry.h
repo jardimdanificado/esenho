@@ -18,6 +18,7 @@ typedef struct {
     void (*stroke_begin)(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
     void (*render_dab)(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
     void (*stroke_end)(void);
+    void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
 } native_brush_t;
 
 typedef struct {

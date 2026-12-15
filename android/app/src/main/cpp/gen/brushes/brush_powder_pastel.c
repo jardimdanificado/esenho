@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for powder_pastel */
+#define w_brush_get_info brush_powder_pastel_get_info
+#define w_brush_get_inputs brush_powder_pastel_get_inputs
+#define w_brush_init brush_powder_pastel_init
+#define w_brush_set_param brush_powder_pastel_set_param
+#define w_brush_stroke_begin brush_powder_pastel_stroke_begin
+#define w_brush_stroke_end brush_powder_pastel_stroke_end
+#define w_brush_render_dab brush_powder_pastel_render_dab
+#define w_brush_set_context brush_powder_pastel_set_context
+
+#include "powder_pastel.c"

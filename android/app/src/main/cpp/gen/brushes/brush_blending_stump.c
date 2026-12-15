@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for blending_stump */
+#define w_brush_get_info brush_blending_stump_get_info
+#define w_brush_get_inputs brush_blending_stump_get_inputs
+#define w_brush_init brush_blending_stump_init
+#define w_brush_set_param brush_blending_stump_set_param
+#define w_brush_stroke_begin brush_blending_stump_stroke_begin
+#define w_brush_stroke_end brush_blending_stump_stroke_end
+#define w_brush_render_dab brush_blending_stump_render_dab
+#define w_brush_set_context brush_blending_stump_set_context
+
+#include "blending_stump.c"

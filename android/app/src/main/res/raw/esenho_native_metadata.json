@@ -5337,6 +5337,45 @@
       ]
     },
     {
+      "id": "ballpoint_pen",
+      "cId": "ballpoint_pen",
+      "title": "Caneta esferográfica",
+      "category": "Inking",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Fluxo",
+          "min": 0,
+          "max": 100,
+          "default": 80,
+          "unit": "%"
+        },
+        {
+          "name": "Falhas da esfera",
+          "min": 0,
+          "max": 100,
+          "default": 46,
+          "unit": "%"
+        },
+        {
+          "name": "Estrias",
+          "min": 0,
+          "max": 100,
+          "default": 72,
+          "unit": "%"
+        },
+        {
+          "name": "Acúmulo",
+          "min": 0,
+          "max": 100,
+          "default": 39,
+          "unit": "%"
+        }
+      ]
+    },
+    {
       "id": "bioluminescence_jellyfish",
       "cId": "bioluminescence_jellyfish",
       "title": "Bioluminescent Medusa",
@@ -5415,6 +5454,38 @@
       ]
     },
     {
+      "id": "blending_stump",
+      "cId": "blending_stump",
+      "title": "Esfuminho",
+      "category": "Sketch",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Intensidade",
+          "min": 0,
+          "max": 100,
+          "default": 69,
+          "unit": "%"
+        },
+        {
+          "name": "Coleta",
+          "min": 0,
+          "max": 100,
+          "default": 76,
+          "unit": "%"
+        },
+        {
+          "name": "Retenção",
+          "min": 0,
+          "max": 100,
+          "default": 71,
+          "unit": "%"
+        }
+      ]
+    },
+    {
       "id": "bristle_oil",
       "cId": "bristle_oil",
       "title": "Bristle Oil Paint",
@@ -5449,6 +5520,59 @@
           "min": 10,
           "max": 100,
           "default": 60,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "calligraphy_cap",
+      "cId": "calligraphy_cap",
+      "title": "Spray caligráfico",
+      "category": "Airbrush",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Vazão",
+          "min": 0,
+          "max": 100,
+          "default": 94,
+          "unit": "%"
+        },
+        {
+          "name": "Distância",
+          "min": 0,
+          "max": 100,
+          "default": 86,
+          "unit": "%"
+        },
+        {
+          "name": "Névoa",
+          "min": 0,
+          "max": 100,
+          "default": 45,
+          "unit": "%"
+        },
+        {
+          "name": "Gotículas",
+          "min": 0,
+          "max": 100,
+          "default": 59,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 130,
+          "unit": "°"
+        },
+        {
+          "name": "Abertura do leque",
+          "min": 8,
+          "max": 80,
+          "default": 25,
           "unit": "%"
         }
       ]
@@ -5857,6 +5981,73 @@
       ]
     },
     {
+      "id": "double_load",
+      "cId": "double_load",
+      "title": "Pincel de carga dupla",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 96,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 42,
+          "unit": "%"
+        },
+        {
+          "name": "Separação das cerdas",
+          "min": 0,
+          "max": 100,
+          "default": 32,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 110,
+          "unit": "°"
+        },
+        {
+          "name": "Segunda cor · R",
+          "min": 0,
+          "max": 255,
+          "default": 255,
+          "unit": ""
+        },
+        {
+          "name": "Segunda cor · G",
+          "min": 0,
+          "max": 255,
+          "default": 181,
+          "unit": ""
+        },
+        {
+          "name": "Segunda cor · B",
+          "min": 0,
+          "max": 255,
+          "default": 49,
+          "unit": ""
+        },
+        {
+          "name": "Transição",
+          "min": 0,
+          "max": 100,
+          "default": 46,
+          "unit": "%"
+        }
+      ]
+    },
+    {
       "id": "dragon_scale_armor",
       "cId": "dragon_scale_armor",
       "title": "Dragon Scale Armor",
@@ -6066,6 +6257,45 @@
       ]
     },
     {
+      "id": "fat_cap",
+      "cId": "fat_cap",
+      "title": "Spray Fat Cap",
+      "category": "Airbrush",
+      "spacing": 0.07,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Vazão",
+          "min": 0,
+          "max": 100,
+          "default": 100,
+          "unit": "%"
+        },
+        {
+          "name": "Distância",
+          "min": 0,
+          "max": 100,
+          "default": 97,
+          "unit": "%"
+        },
+        {
+          "name": "Névoa",
+          "min": 0,
+          "max": 100,
+          "default": 58,
+          "unit": "%"
+        },
+        {
+          "name": "Gotículas",
+          "min": 0,
+          "max": 100,
+          "default": 74,
+          "unit": "%"
+        }
+      ]
+    },
+    {
       "id": "felt_marker",
       "cId": "felt_marker",
       "title": "Translucent Chisel Marker",
@@ -6261,6 +6491,52 @@
       ]
     },
     {
+      "id": "fountain_pen",
+      "cId": "fountain_pen",
+      "title": "Caneta-tinteiro",
+      "category": "Inking",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Fluxo",
+          "min": 0,
+          "max": 100,
+          "default": 92,
+          "unit": "%"
+        },
+        {
+          "name": "Flexão da pena",
+          "min": 0,
+          "max": 100,
+          "default": 85,
+          "unit": "%"
+        },
+        {
+          "name": "Absorção",
+          "min": 0,
+          "max": 100,
+          "default": 40,
+          "unit": "%"
+        },
+        {
+          "name": "Alimentação capilar",
+          "min": 0,
+          "max": 100,
+          "default": 75,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 147,
+          "unit": "°"
+        }
+      ]
+    },
+    {
       "id": "fractal_lightning",
       "cId": "fractal_lightning",
       "title": "Lichtenberg Lightning Bolt",
@@ -6378,6 +6654,45 @@
       ]
     },
     {
+      "id": "graphite_grade",
+      "cId": "graphite_grade",
+      "title": "Grafite 4H a 8B",
+      "category": "Sketch",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Grafite 4H (-4) a 8B (+8)",
+          "min": -4,
+          "max": 8,
+          "default": 2,
+          "unit": ""
+        },
+        {
+          "name": "Textura do papel",
+          "min": 0,
+          "max": 100,
+          "default": 78,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste da ponta",
+          "min": 0,
+          "max": 100,
+          "default": 58,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 115,
+          "unit": "°"
+        }
+      ]
+    },
+    {
       "id": "graphite_pencil",
       "cId": "graphite_pencil",
       "title": "Graphite Pencil HB–6B",
@@ -6413,6 +6728,45 @@
           "max": 8,
           "default": 2,
           "unit": "px"
+        }
+      ]
+    },
+    {
+      "id": "graphite_side",
+      "cId": "graphite_side",
+      "title": "Lápis deitado",
+      "category": "Sketch",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Grafite 4H (-4) a 8B (+8)",
+          "min": -4,
+          "max": 8,
+          "default": 5,
+          "unit": ""
+        },
+        {
+          "name": "Textura do papel",
+          "min": 0,
+          "max": 100,
+          "default": 78,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste da ponta",
+          "min": 0,
+          "max": 100,
+          "default": 58,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 115,
+          "unit": "°"
         }
       ]
     },
@@ -6612,6 +6966,98 @@
       ]
     },
     {
+      "id": "impasto_knife",
+      "cId": "impasto_knife",
+      "title": "Espátula de pintura",
+      "category": "Paint",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 72,
+          "unit": "%"
+        },
+        {
+          "name": "Raspagem",
+          "min": 0,
+          "max": 100,
+          "default": 65,
+          "unit": "%"
+        },
+        {
+          "name": "Relevo",
+          "min": 0,
+          "max": 100,
+          "default": 86,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 125,
+          "unit": "°"
+        }
+      ]
+    },
+    {
+      "id": "impasto_oil",
+      "cId": "impasto_oil",
+      "title": "Óleo com cerdas e relevo",
+      "category": "Paint",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 92,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 61,
+          "unit": "%"
+        },
+        {
+          "name": "Separação das cerdas",
+          "min": 0,
+          "max": 100,
+          "default": 59,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura",
+          "min": 0,
+          "max": 100,
+          "default": 55,
+          "unit": "%"
+        },
+        {
+          "name": "Relevo",
+          "min": 0,
+          "max": 100,
+          "default": 82,
+          "unit": "%"
+        },
+        {
+          "name": "Cerdas",
+          "min": 4,
+          "max": 48,
+          "default": 29,
+          "unit": ""
+        }
+      ]
+    },
+    {
       "id": "iridescent_soap_bubble",
       "cId": "iridescent_soap_bubble",
       "title": "Iridescent Soap Bubbles",
@@ -6647,6 +7093,38 @@
           "max": 8,
           "default": 4,
           "unit": "bands"
+        }
+      ]
+    },
+    {
+      "id": "kneaded_eraser",
+      "cId": "kneaded_eraser",
+      "title": "Borracha limpa-tipos",
+      "category": "Sketch",
+      "spacing": 0.08,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Remoção",
+          "min": 0,
+          "max": 100,
+          "default": 56,
+          "unit": "%"
+        },
+        {
+          "name": "Textura do papel",
+          "min": 0,
+          "max": 100,
+          "default": 74,
+          "unit": "%"
+        },
+        {
+          "name": "Aderência",
+          "min": 0,
+          "max": 100,
+          "default": 38,
+          "unit": "%"
         }
       ]
     },
@@ -7366,6 +7844,45 @@
       ]
     },
     {
+      "id": "powder_pastel",
+      "cId": "powder_pastel",
+      "title": "Pastel seco em pó",
+      "category": "Sketch",
+      "spacing": 0.07,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de pó",
+          "min": 0,
+          "max": 100,
+          "default": 83,
+          "unit": "%"
+        },
+        {
+          "name": "Granulação",
+          "min": 0,
+          "max": 100,
+          "default": 78,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura",
+          "min": 0,
+          "max": 100,
+          "default": 44,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 119,
+          "unit": "°"
+        }
+      ]
+    },
+    {
       "id": "prismatic_refract_kaleidoscope",
       "cId": "prismatic_refract_kaleidoscope",
       "title": "Specular Mirror Kaleidoscope",
@@ -7560,6 +8077,45 @@
       ]
     },
     {
+      "id": "rollerball_pen",
+      "cId": "rollerball_pen",
+      "title": "Caneta rollerball",
+      "category": "Inking",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Fluxo",
+          "min": 0,
+          "max": 100,
+          "default": 88,
+          "unit": "%"
+        },
+        {
+          "name": "Absorção",
+          "min": 0,
+          "max": 100,
+          "default": 70,
+          "unit": "%"
+        },
+        {
+          "name": "Textura do papel",
+          "min": 0,
+          "max": 100,
+          "default": 18,
+          "unit": "%"
+        },
+        {
+          "name": "Acúmulo",
+          "min": 0,
+          "max": 100,
+          "default": 72,
+          "unit": "%"
+        }
+      ]
+    },
+    {
       "id": "sand_dune_ripples",
       "cId": "sand_dune_ripples",
       "title": "Desert Sand Dune Ripples",
@@ -7633,6 +8189,84 @@
           "min": 10,
           "max": 100,
           "default": 40,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "sign_painter",
+      "cId": "sign_painter",
+      "title": "Pincel de letrista",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 96,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 67,
+          "unit": "%"
+        },
+        {
+          "name": "Separação das cerdas",
+          "min": 0,
+          "max": 100,
+          "default": 22,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 163,
+          "unit": "°"
+        }
+      ]
+    },
+    {
+      "id": "skinny_cap",
+      "cId": "skinny_cap",
+      "title": "Spray Skinny Cap",
+      "category": "Airbrush",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Vazão",
+          "min": 0,
+          "max": 100,
+          "default": 96,
+          "unit": "%"
+        },
+        {
+          "name": "Distância",
+          "min": 0,
+          "max": 100,
+          "default": 49,
+          "unit": "%"
+        },
+        {
+          "name": "Névoa",
+          "min": 0,
+          "max": 100,
+          "default": 38,
+          "unit": "%"
+        },
+        {
+          "name": "Gotículas",
+          "min": 0,
+          "max": 100,
+          "default": 44,
           "unit": "%"
         }
       ]
@@ -7867,6 +8501,91 @@
           "min": 10,
           "max": 100,
           "default": 65,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "studio_airbrush",
+      "cId": "studio_airbrush",
+      "title": "Aerógrafo profissional",
+      "category": "Airbrush",
+      "spacing": 0.04,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Vazão",
+          "min": 0,
+          "max": 100,
+          "default": 62,
+          "unit": "%"
+        },
+        {
+          "name": "Distância",
+          "min": 0,
+          "max": 100,
+          "default": 90,
+          "unit": "%"
+        },
+        {
+          "name": "Névoa",
+          "min": 0,
+          "max": 100,
+          "default": 38,
+          "unit": "%"
+        },
+        {
+          "name": "Gotículas",
+          "min": 0,
+          "max": 100,
+          "default": 14,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "sumi_ink",
+      "cId": "sumi_ink",
+      "title": "Sumi-e de cerdas",
+      "category": "Inking",
+      "spacing": 0.04,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de tinta",
+          "min": 0,
+          "max": 100,
+          "default": 88,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 85,
+          "unit": "%"
+        },
+        {
+          "name": "Separação das cerdas",
+          "min": 0,
+          "max": 100,
+          "default": 52,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste da carga",
+          "min": 0,
+          "max": 100,
+          "default": 72,
+          "unit": "%"
+        },
+        {
+          "name": "Dispersão",
+          "min": 0,
+          "max": 100,
+          "default": 68,
           "unit": "%"
         }
       ]
@@ -8141,6 +8860,52 @@
           "max": 8,
           "default": 3,
           "unit": "px"
+        }
+      ]
+    },
+    {
+      "id": "worn_crayon",
+      "cId": "worn_crayon",
+      "title": "Giz de cera com desgaste",
+      "category": "Sketch",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga de cera",
+          "min": 0,
+          "max": 100,
+          "default": 94,
+          "unit": "%"
+        },
+        {
+          "name": "Atrito",
+          "min": 0,
+          "max": 100,
+          "default": 82,
+          "unit": "%"
+        },
+        {
+          "name": "Desgaste",
+          "min": 0,
+          "max": 100,
+          "default": 84,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo",
+          "min": 0,
+          "max": 180,
+          "default": 136,
+          "unit": "°"
+        },
+        {
+          "name": "Arraste de cor",
+          "min": 0,
+          "max": 100,
+          "default": 28,
+          "unit": "%"
         }
       ]
     },

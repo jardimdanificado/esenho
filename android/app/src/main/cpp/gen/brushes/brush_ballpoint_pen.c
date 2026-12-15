@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for ballpoint_pen */
+#define w_brush_get_info brush_ballpoint_pen_get_info
+#define w_brush_get_inputs brush_ballpoint_pen_get_inputs
+#define w_brush_init brush_ballpoint_pen_init
+#define w_brush_set_param brush_ballpoint_pen_set_param
+#define w_brush_stroke_begin brush_ballpoint_pen_stroke_begin
+#define w_brush_stroke_end brush_ballpoint_pen_stroke_end
+#define w_brush_render_dab brush_ballpoint_pen_render_dab
+#define w_brush_set_context brush_ballpoint_pen_set_context
+
+#include "ballpoint_pen.c"
