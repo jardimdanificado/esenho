@@ -259,6 +259,7 @@ data class VectorGuideObject(
     var previewEnabled: Boolean = false,
     var appearance: GuideAppearance? = null,
     var stroke: GuideStroke? = null,
+    var widthProfile: GuideWidthProfile? = null,
 ) {
     val rendersAppearance get() = appearance?.enabled == true && when (applyMode) {
         VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> appearance?.hasBrush == true
@@ -406,6 +407,7 @@ data class VectorGuideObject(
         .put("previewEnabled", previewEnabled)
         .put("appearance", appearance?.toJson())
         .put("stroke", stroke?.toJson())
+        .put("widthProfile", widthProfile?.toJson())
 
     companion object {
         fun fromJson(json: JSONObject): VectorGuideObject {
@@ -430,6 +432,7 @@ data class VectorGuideObject(
                 previewEnabled = json.optBoolean("previewEnabled", false),
                 appearance = json.optJSONObject("appearance")?.let { runCatching { GuideAppearance.fromJson(it) }.getOrNull() },
                 stroke = json.optJSONObject("stroke")?.let { runCatching { GuideStroke.fromJson(it) }.getOrNull() },
+                widthProfile = json.optJSONArray("widthProfile")?.let { runCatching { GuideWidthProfile.fromJson(it) }.getOrNull() },
             )
         }
 

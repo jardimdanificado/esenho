@@ -365,10 +365,12 @@ private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         Text("Refino local", style = MaterialTheme.typography.titleSmall)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            GuideRefineMode.entries.forEach { mode ->
-                WorkspaceChoiceChip(settings.mode == mode, { update(settings.copy(mode = mode)) },
-                    { Text(mode.label, style = MaterialTheme.typography.labelMedium) })
+        GuideRefineMode.entries.chunked(2).forEach { modes ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                modes.forEach { mode ->
+                    WorkspaceChoiceChip(settings.mode == mode, { update(settings.copy(mode = mode)) },
+                        { Text(mode.label, style = MaterialTheme.typography.labelMedium) })
+                }
             }
         }
         LabeledWorkspaceSlider("Raio", "${settings.radius.roundToInt()} dp", settings.radius, 8f..160f) {
@@ -379,7 +381,9 @@ private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
         }
         LabeledWorkspaceSlider("Influência da pressão", "${(settings.pressureInfluence * 100).roundToInt()}%",
             settings.pressureInfluence, 0f..1f) { update(settings.copy(pressureInfluence = it)) }
-        GuideOption("Proteger cantos", settings.protectCorners, true) { update(settings.copy(protectCorners = it)) }
+        if (!settings.mode.editsWidth) {
+            GuideOption("Proteger cantos", settings.protectCorners, true) { update(settings.copy(protectCorners = it)) }
+        }
     }
 }
 

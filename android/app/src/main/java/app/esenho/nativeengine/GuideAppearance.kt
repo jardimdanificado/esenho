@@ -112,9 +112,7 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
             engine.toNativeColor(style.color), x, y))
     }
     val hatch = applyMode == VectorGuideApplyMode.BRUSH_FILL
-    val paths = if (hatch) previewFillLines() else sampleContours().map { line ->
-        line.map { VectorGuideApplicator.StrokePoint(it.first, it.second, it.third) }
-    }
+    val paths = if (hatch) previewFillLines() else samplePaintContours()
     val lines = paths.filter { it.isNotEmpty() }.map { if (style.reversed) it.asReversed() else it }
     if (lines.isEmpty()) return null
     val params = style.params.toIntArray()
@@ -181,11 +179,12 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
             if (uniform) {
                 change(39, 0)
             }
-            if (width != null && lineIndex == 0) {
+            if (lineIndex == 0 && (width != null || (!hatch && widthProfile != null))) {
                 val t = path.lengths[i] / path.lengths.last().coerceAtLeast(.001f)
-                size = (size * width.widthAt(t)).roundToInt()
+                val local = if (hatch) 1f else widthProfile?.at(if (style.reversed) 1f - t else t) ?: 1f
+                size = (size * (width?.widthAt(t) ?: 1f) * local).roundToInt()
             }
-            if (width != null || 1 in targets) change(1, size)
+            if (width != null || (!hatch && widthProfile != null) || 1 in targets) change(1, size)
             points[index * 4] = pt.x; points[index * 4 + 1] = pt.y
             points[index * 4 + 2] = mappedPressure(pt.pressure, low, high, pressureCurve)
             points[index * 4 + 3] = if (i == 0) 0f else 1f
