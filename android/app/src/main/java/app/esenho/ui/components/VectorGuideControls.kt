@@ -1,6 +1,7 @@
 package app.esenho.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -177,10 +178,48 @@ private fun CompactPillSelector(
     }
 }
 
-/**
- * Dense single-row bar for the active Vector Guide, matching SelectionCompactBar
- * visually, organizationally, and behaviorally.
- */
+@Composable
+private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObject, onChanged: () -> Unit) {
+    val appearance = guide.appearance
+    val supported = GuideAppearance.supported(engine)
+    fun update(style: GuideAppearance?) {
+        if (style != null) engine.setGuideAppearance(guide, style)
+        onChanged()
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Renderizar traço", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+        Switch(checked = guide.rendersStroke, enabled = !guide.locked && (appearance != null || supported),
+            onCheckedChange = { update(appearance?.copy(enabled = it) ?: GuideAppearance.capture(engine)) })
+    }
+    if (!supported) Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
+    if (appearance == null || !appearance.enabled) return
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(18.dp).background(Color(appearance.color), CircleShape))
+        Text(appearance.name, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
+        TextButton(enabled = !guide.locked, onClick = { update(appearance.copy(color = engine.currentColor)) }) {
+            Text("Usar cor atual", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+    for ((id, label) in listOf(1 to "Tamanho", 2 to "Opacidade", 4 to "Fluxo")) {
+        var value by remember(guide.id, appearance, id) { mutableFloatStateOf(appearance.params[id].toFloat()) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            Text("${value.roundToInt()}" + if (id == 1) " px" else "%", style = MaterialTheme.typography.labelSmall)
+        }
+        // The slider retains gesture callbacks until it leaves composition.
+        key(guide.id, appearance, id) {
+            WorkspaceSlider(value, { value = it }, Modifier.fillMaxWidth(), if (id == 1) 1f..100f else 0f..100f,
+                onValueChangeFinished = {
+                    update(appearance.copy(params = appearance.params.toMutableList().apply { set(id, value.roundToInt()) }))
+                }, enabled = !guide.locked)
+        }
+    }
+    TextButton(enabled = supported && !guide.locked, onClick = { update(GuideAppearance.capture(engine)) }) {
+        Text("Atualizar do pincel atual")
+    }
+}
+
+/** Dense single-row bar for the active vector guide. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VectorGuideCompactBar(
@@ -536,6 +575,14 @@ fun VectorGuideCompactBar(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Renderizar novos traços", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                        Switch(checked = ctrl.drawWithAppearance, enabled = GuideAppearance.supported(engine) || ctrl.drawWithAppearance,
+                            onCheckedChange = { ctrl.drawWithAppearance = it; onChanged() })
+                    }
+                    if (!GuideAppearance.supported(engine)) {
+                        Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
+                    }
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -585,6 +632,11 @@ fun VectorGuideCompactBar(
             }
         }
 
+        BarIconButton(if (ctrl.showAuxiliaries) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+            if (ctrl.showAuxiliaries) "Ocultar linhas e nós" else "Mostrar linhas e nós") {
+            ctrl.showAuxiliaries = !ctrl.showAuxiliaries
+            onChanged()
+        }
         if (guide != null) {
             // Apply mode selector pill (matching SelectionOp pill)
             Box {
@@ -737,6 +789,8 @@ fun VectorGuideCompactBar(
                                 onChanged()
                             },
                         )
+                    } else if (guide.applyMode == VectorGuideApplyMode.STROKE) {
+                        GuideAppearanceControls(engine, guide, onChanged)
                     } else {
                         Text(
                             "Traça o contorno da guia usando o pincel e cor atuais.",
@@ -868,7 +922,7 @@ fun VectorGuideInspector(
             }
         }
         when (guide.applyMode) {
-            VectorGuideApplyMode.STROKE,
+            VectorGuideApplyMode.STROKE -> GuideAppearanceControls(engine, guide, onChanged)
             VectorGuideApplyMode.ERASER_STROKE,
             VectorGuideApplyMode.SMUDGE_STROKE -> {
                 Text(

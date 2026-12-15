@@ -2029,6 +2029,11 @@ W_EXPORT void w_brush_set_shape(int32_t shape) {
 
 W_EXPORT void w_brush_set_param(int32_t param_id, int32_t val) {
     if (realism_set(param_id, val)) return;
+    brush_config = w_brush_config_param(brush_config, &g_texture, param_id, val);
+}
+
+w_brush_config_t w_brush_config_param(w_brush_config_t brush_config, wframebuffer_t *texture,
+        int32_t param_id, int32_t val) {
     switch (param_id) {
         case W_PARAM_SIZE:      if (val > 0) brush_config.size = val; break;
         case W_PARAM_OPACITY:   if (val >= 0 && val <= 100) brush_config.opacity = val; break;
@@ -2048,16 +2053,11 @@ W_EXPORT void w_brush_set_param(int32_t param_id, int32_t val) {
         case W_PARAM_TEX_ANGLE: brush_config.tex_angle = val % 360; if (brush_config.tex_angle < 0) brush_config.tex_angle += 360; break;
         case W_PARAM_TEX_SCALE: if (val > 0) brush_config.tex_scale = val; break;
         case W_PARAM_TEX_LAYER:
-            /* Point g_texture at layers[val].pixels so w_sample_texture picks it up */
             if (val < 0 || val >= layer_count || !layers[val].in_use) {
-                g_texture.pixels = 0;
-                g_texture.width  = 0;
-                g_texture.height = 0;
+                *texture = (wframebuffer_t){0};
                 brush_config.tex_mode = 0;
             } else {
-                g_texture.pixels = layers[val].pixels;
-                g_texture.width  = layers[val].width;
-                g_texture.height = layers[val].height;
+                *texture = (wframebuffer_t){layers[val].pixels, layers[val].width, layers[val].height};
                 brush_config.tex_mode = 1; /* enable custom-texture path */
             }
             break;
@@ -2094,6 +2094,7 @@ W_EXPORT void w_brush_set_param(int32_t param_id, int32_t val) {
         case W_PARAM_DRYING_RATE:         if (val >= 0 && val <= 100) brush_config.drying_rate = val; break;
         case W_PARAM_TEX_SCALE_WITH_SIZE: brush_config.tex_scale_with_size = val ? 1 : 0; break;
     }
+    return brush_config;
 }
 
 W_EXPORT void w_brush_reset(void) {
@@ -2168,6 +2169,26 @@ W_EXPORT void w_brush_select_texture_by_name(const char *name) {
 static wframebuffer_t brush_image(int slot) {
     if (slot < 0 || slot >= layer_count || !layers[slot].in_use) return (wframebuffer_t){0};
     return (wframebuffer_t){layers[slot].pixels, layers[slot].width, layers[slot].height};
+}
+
+int w_apply_guide_ink(const wframebuffer_t *ink, int x, int y) {
+    wframebuffer_t dst = brush_image(active_layer);
+    if (!dst.pixels || x < 0 || y < 0 || x > dst.width - ink->width || y > dst.height - ink->height) return 0;
+    int locked = layers[active_layer].alpha_lock, painted = 0;
+    for (int row = 0; row < ink->height; row++) {
+        uint32_t *out = dst.pixels + (y + row) * dst.width + x;
+        for (int col = 0; col < ink->width; col++) {
+            uint32_t src = ink->pixels[row * ink->width + col];
+            if (!(src >> 24) || is_pixel_clipped(x + col, y + row)) continue;
+            uint32_t alpha = out[col] & 0xff000000u;
+            if (locked && !alpha) continue;
+            uint32_t mixed = w_blend_fast(src, out[col], 255, 255);
+            out[col] = locked ? alpha | (mixed & 0xffffffu) : mixed;
+            painted = 1;
+        }
+    }
+    if (painted) mark_dirty_rect(x, y, x + ink->width - 1, y + ink->height - 1);
+    return painted;
 }
 
 static void begin_coverage(void) {

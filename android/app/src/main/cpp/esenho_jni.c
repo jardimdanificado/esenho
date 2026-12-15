@@ -9,6 +9,7 @@
 #include <time.h>
 #include "quadro.h"
 #include "quadro_brush_coverage.h"
+#include "quadro_brush_realism.h"
 #include "esenho_surface.h"
 #include "esenho_plugins_registry.h"
 
@@ -285,6 +286,98 @@ extern void w_step_water_diffusion(int32_t steps);
 
 extern int32_t w_shape_find_or_create(const char *name);
 extern int32_t w_texture_find_or_create(const char *name);
+extern void brush_parametric_render_segment(w_brush_context_t *ctx);
+
+JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideAsset(
+        JNIEnv *env, jobject thiz, jstring key, jboolean texture) {
+    const char *name = (*env)->GetStringUTFChars(env, key, NULL);
+    if (!name) return -1;
+    int slot = texture ? w_texture_find_or_create(name) : w_shape_find_or_create(name);
+    (*env)->ReleaseStringUTFChars(env, key, name);
+    return slot;
+}
+
+// Points are x, y, mapped pressure (milli), phase. Parameter changes are
+// (point index, parameter id, value), including initial settings at index 0.
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideStroke(
+        JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint seed, jint surface,
+        jfloatArray points, jintArray changes, jint apply_x, jint apply_y) {
+    AndroidBitmapInfo info;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        !info.width || !info.height || info.stride != info.width * 4) return JNI_FALSE;
+    int w = info.width, h = info.height;
+    size_t n = (size_t)w * h;
+    int len = (*env)->GetArrayLength(env, points), count = (*env)->GetArrayLength(env, changes);
+    if (!len || len % 4 || count % 3 || n > INT32_MAX / 5) return JNI_FALSE;
+    uint32_t *aux = calloc(n, 5 * sizeof(uint32_t));
+    if (!aux) return JNI_FALSE;
+    jfloat *p = (*env)->GetFloatArrayElements(env, points, NULL);
+    jint *params = p ? (*env)->GetIntArrayElements(env, changes, NULL) : NULL;
+    void *pixels = NULL;
+    jboolean ok = JNI_FALSE;
+    if (!params || AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) goto finish;
+    memset(pixels, 0, n * 4);
+    uint8_t *maps = (uint8_t *)(aux + n * 4);
+    union { uint64_t alignment; uint8_t data[4096]; } state;
+    w_brush_config_t config = {.type=W_MODE_DRAW, .size=1, .spacing=5, .roundness=100,
+        .opacity=100, .flow=100, .tex_scale=100, .dual_shape=-1};
+    // The realism helpers have translation-unit-local storage, independent of quadro.c.
+    realism_reset();
+    w_realism_state_t material;
+    w_brush_context_t c = {
+        .version=W_BRUSH_CONTEXT_VERSION, .bytes=sizeof(c), .color=color,
+        .surface=surface, .config=&config, .realism=realism_params, .material_state=&material,
+        .target={pixels,w,h}, .coverage={0,aux,aux+n,aux+2*n,maps},
+        .scratch=aux+3*n, .scratch_pixels=n, .water=maps+n, .height=maps+2*n,
+        .clip_width=w, .clip_height=h, .state=state.data, .state_bytes=sizeof(state.data),
+        .random_state=seed, .dirty_x0=w, .dirty_y0=h, .dirty_x1=-1, .dirty_y1=-1,
+    };
+    int next = 0;
+    for (int i = 0; i < len; i += 4) {
+        while (next < count && params[next] == i / 4) {
+            int id = params[next+1], value = params[next+2];
+            next += 3;
+            if (id == W_PARAM_SHAPE) {
+                c.tip = (wframebuffer_t){w_layer_get_pixels(value), w_layer_get_width(value), w_layer_get_height(value)};
+            }
+            if (!realism_set(id, value)) config = w_brush_config_param(config, &c.texture, id, value);
+        }
+        c.realism_enabled = realism_enabled;
+        c.realism_coverage_enabled = realism_coverage_enabled;
+        c.phase = (int)p[i+3];
+        c.x = p[i]; c.y = p[i+1];
+        if (!isfinite(c.x) || !isfinite(c.y) || fabsf(c.x) > 1000000 || fabsf(c.y) > 1000000) goto unlock;
+        if (!c.phase) {
+            memset(state.data, 0, sizeof(state.data));
+            material = (w_realism_state_t){.tangent_x=1, .seed=(uint32_t)seed + c.coverage.generation};
+            c.coverage.generation++;
+            c.previous_x = c.x; c.previous_y = c.y;
+            c.trajectory_deg = 0;
+        } else if (!c.coverage.generation || hypotf(c.x-c.previous_x,c.y-c.previous_y) > 65536.f) goto unlock;
+        c.pressure_milli = (int)p[i+2]; c.pressure = c.pressure_milli / 1000.f;
+        brush_parametric_render_segment(&c);
+        c.previous_x = c.x; c.previous_y = c.y;
+    }
+    // Quadro layers use straight RGBA. Android's Canvas expects premultiplied RGBA.
+    uint32_t *ink = pixels;
+    if (apply_x >= 0) {
+        if (!w_apply_guide_ink(&c.target, apply_x, apply_y)) goto unlock;
+    } else {
+        for (size_t i = 0; i < n; ++i) {
+            uint32_t src = ink[i], a = src >> 24;
+            ink[i] = (a << 24) | (DIV255(((src >> 16) & 255) * a) << 16) |
+                (DIV255(((src >> 8) & 255) * a) << 8) | DIV255((src & 255) * a);
+        }
+    }
+    ok = JNI_TRUE;
+unlock:
+    AndroidBitmap_unlockPixels(env, bitmap);
+finish:
+    if (params) (*env)->ReleaseIntArrayElements(env, changes, params, JNI_ABORT);
+    if (p) (*env)->ReleaseFloatArrayElements(env, points, p, JNI_ABORT);
+    free(aux);
+    return ok;
+}
 extern void w_brush_select_shape_by_name(const char *name);
 extern void w_brush_select_texture_by_name(const char *name);
 

@@ -55,6 +55,10 @@ typedef struct {
     int32_t tex_scale_with_size; // 0=fixed texture scale, 1=scale texture proportionally with brush size
 } w_brush_config_t;
 
+w_brush_config_t w_brush_config_param(w_brush_config_t config, wframebuffer_t *texture,
+        int32_t param_id, int32_t val);
+int w_apply_guide_ink(const wframebuffer_t *ink, int x, int y);
+
 /* Segment ABI. The host maps pressure and records input once. A segment plugin
  * owns spacing, symmetry, pressure response, opacity, flow and material contact.
  * Old render_dab plugins retain their original host-side processing. All views

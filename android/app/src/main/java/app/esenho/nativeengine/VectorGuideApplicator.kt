@@ -8,6 +8,43 @@ import kotlin.random.Random
  * Generates brush-fill / hatching trajectories and applies vector guides
  * (Stroke, Brush Fill, or Lens Filter) onto the active raster layer.
  */
+internal class GuideMetrics(private val lines: List<List<VectorGuideApplicator.StrokePoint>>) {
+    var minX = Float.POSITIVE_INFINITY; private set
+    var minY = Float.POSITIVE_INFINITY; private set
+    var maxX = Float.NEGATIVE_INFINITY; private set
+    var maxY = Float.NEGATIVE_INFINITY; private set
+    init {
+        for (line in lines) for (pt in line) {
+            minX = min(minX, pt.x); minY = min(minY, pt.y)
+            maxX = max(maxX, pt.x); maxY = max(maxY, pt.y)
+        }
+    }
+    private val spanX = (maxX - minX).coerceAtLeast(1f)
+    private val spanY = (maxY - minY).coerceAtLeast(1f)
+    inner class PathMetrics(index: Int) {
+        private val line = lines[index]
+        private val lineIndex = index.toFloat() / max(1, lines.lastIndex)
+        val lengths = FloatArray(line.size).also { lengths ->
+            for (i in 1 until line.size) {
+                lengths[i] = lengths[i - 1] + hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y)
+            }
+        }
+        inline fun at(i: Int, send: (Float, Float, Float, Float, Float, Float) -> Unit) {
+            val pt = line[i]
+            val total = lengths.last()
+            val curvature = if (i in 1 until line.lastIndex) {
+                val a = atan2(pt.y - line[i-1].y, pt.x - line[i-1].x)
+                val b = atan2(line[i+1].y - pt.y, line[i+1].x - pt.x)
+                val diff = abs(b - a) / PI.toFloat()
+                min(diff, 2f - diff).coerceIn(0f, 1f)
+            } else 0f
+            send(if (total > .001f) lengths[i] / total else 0f, lineIndex, total, curvature,
+                (pt.x - minX) / spanX, (pt.y - minY) / spanY)
+        }
+    }
+    fun path(index: Int) = PathMetrics(index)
+}
+
 object VectorGuideApplicator {
 
     data class StrokePoint(val x: Float, val y: Float, val pressure: Float = 1f)
@@ -410,7 +447,7 @@ object VectorGuideApplicator {
         val mask = rasterizeMask(guide, engine.width, engine.height)
         EsenhoNativeBridge.nativeSelectApplyMask(mask, 0, 0, engine.width, engine.height, op.id)
         engine.updateSelectionInfo()
-        engine.getRenderBitmap()
+        engine.rasterBitmap()
         return true
     }
 
@@ -490,49 +527,13 @@ object VectorGuideApplicator {
         engine.pushUndoSnapshot()
         EsenhoNativeBridge.nativeBeginLayerUpdate()
         EsenhoNativeBridge.nativeBrushSetType(brushType)
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        for (poly in polylines) {
-            for (pt in poly) {
-                if (pt.x < minX) minX = pt.x
-                if (pt.y < minY) minY = pt.y
-                if (pt.x > maxX) maxX = pt.x
-                if (pt.y > maxY) maxY = pt.y
-            }
-        }
-        val spanX = (maxX - minX).coerceAtLeast(1f)
-        val spanY = (maxY - minY).coerceAtLeast(1f)
+        val metrics = GuideMetrics(polylines)
         try {
             for (polyIdx in polylines.indices) {
                 val poly = polylines[polyIdx]
                 if (poly.isEmpty()) continue
-                val cumLen = FloatArray(poly.size)
-                for (i in 1 until poly.size) {
-                    cumLen[i] = cumLen[i - 1] + hypot(poly[i].x - poly[i - 1].x, poly[i].y - poly[i - 1].y)
-                }
-                val totalLen = cumLen.last()
-                val lineIndexNorm = if (polylines.size > 1) polyIdx.toFloat() / (polylines.size - 1) else 0f
-                fun pushMetrics(idx: Int) {
-                    val pt = poly[idx]
-                    val progress = if (totalLen > 0.001f) cumLen[idx] / totalLen else 0f
-                    val curvature = if (idx in 1 until poly.lastIndex) {
-                        val a1 = atan2(pt.y - poly[idx - 1].y, pt.x - poly[idx - 1].x)
-                        val a2 = atan2(poly[idx + 1].y - pt.y, poly[idx + 1].x - pt.x)
-                        var diff = abs(a2 - a1)
-                        if (diff > PI.toFloat()) diff = (2.0 * PI).toFloat() - diff
-                        (diff / PI.toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-                    engine.setGuideCurveMetrics(
-                        progress = progress,
-                        lineIndexNorm = lineIndexNorm,
-                        totalLength = totalLen,
-                        curvature = curvature,
-                        boundsX = ((pt.x - minX) / spanX).coerceIn(0f, 1f),
-                        boundsY = ((pt.y - minY) / spanY).coerceIn(0f, 1f),
-                    )
-                }
+                val path = metrics.path(polyIdx)
+                fun pushMetrics(idx: Int) = path.at(idx, engine::setGuideCurveMetrics)
                 val first = poly.first()
                 pushMetrics(0)
                 engine.beginCurveStroke(first.x, first.y, first.pressure)
@@ -572,7 +573,7 @@ object VectorGuideApplicator {
         }
         engine.captureCurrentFrame()
         engine.updateSelectionInfo()
-        engine.getRenderBitmap()
+        engine.rasterBitmap()
         return true
     }
 
@@ -636,7 +637,7 @@ object VectorGuideApplicator {
             EsenhoNativeBridge.nativeLayerClear(layer.id)
             EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, afterBmp, 0, 0, w, h)
             engine.captureCurrentFrame()
-            engine.getRenderBitmap()
+            engine.rasterBitmap()
             return true
         } finally {
             beforeBmp.recycle()
@@ -700,7 +701,7 @@ object VectorGuideApplicator {
             EsenhoNativeBridge.nativeLayerClear(layer.id)
             EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, afterBmp, 0, 0, w, h)
             engine.captureCurrentFrame()
-            engine.getRenderBitmap()
+            engine.rasterBitmap()
             return true
         } finally {
             beforeBmp.recycle()

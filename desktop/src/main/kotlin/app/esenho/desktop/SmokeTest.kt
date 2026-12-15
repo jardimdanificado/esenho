@@ -174,9 +174,85 @@ fun smokeTest() {
     mergeSmokeTest(context)
     interactionRegressionTest(context)
     brushWaterTest(engine)
+    guideAppearanceTest(engine)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia e QuickJS OK"
     )
+}
+
+private fun guideAppearanceTest(engine: EsenhoEngine) {
+    engine.createDocument(200, 160, Color.TRANSPARENT)
+    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Guia").put("id", "guide-test")), false)
+    engine.brushSize = 8f
+    engine.brushOpacity = .51f
+    engine.currentColor = 0xffdf3445.toInt()
+    val ctrl = engine.vectorGuideController
+    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.drawWithAppearance = true
+    ctrl.onDown(42f, 45f, .6f, 1f)
+    ctrl.onMove(94f, 53f, .85f)
+    ctrl.onUp(145f, 45f)
+    val guide = checkNotNull(engine.selectedVectorGuide())
+    check(guide.rendersStroke)
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    val layer = engine.activeLayerIndex
+    fun pixels() = engine.getRenderBitmap()!!.let { bmp ->
+        IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+    }
+    val expected = pixels()
+    val isolated = checkNotNull(guide.strokeImage(engine))
+    check(isolated.bitmap.getPixel(42 - isolated.x, 45 - isolated.y) ushr 24 in 120..140)
+    check(EsenhoNativeBridge.nativePickColor(42, 45, 0) == 0)
+    check(token == EsenhoNativeBridge.nativePeekUndoToken() && engine.activeLayerIndex == layer)
+    engine.setGuideAppearance(guide, guide.appearance!!.copy(enabled = false))
+    val background = pixels()
+    check(!background.contentEquals(expected))
+    check(engine.applyVectorGuide(guide.id))
+    val applied = Bitmap(200, 160)
+    check(EsenhoNativeBridge.nativeLayerGetBitmap(layer, applied))
+    fun checkDisplay(actual: IntArray, reference: IntArray) {
+        check(actual.indices.all { i -> (0..24 step 8).all { shift ->
+            kotlin.math.abs((actual[i] ushr shift and 255) - (reference[i] ushr shift and 255)) <= 1
+        } }) { "Appearance changed when applying to layer" }
+    }
+    checkDisplay(pixels(), expected)
+    check(engine.undo() && engine.undo())
+    check(engine.applyVectorGuide(guide.id))
+    val raster = Bitmap(200, 160)
+    check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, raster))
+    check(applied.rgbaBuffer == raster.rgbaBuffer) { "Raw guide pixels differ from the raster brush" }
+    check(engine.undo())
+    check(engine.selectPresetById("pencil"))
+    engine.currentColor = 0xff45ff00.toInt()
+    ctrl.showAuxiliaries = false
+    check(pixels().contentEquals(expected))
+    engine.updateVectorGuide(guide.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
+    val moved = pixels()
+    check(moved[45 * 200 + 42] == background[45 * 200 + 42] && moved[100 * 200 + 42] != background[100 * 200 + 42])
+    val file = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
+    EsenhoProjectIO.load(engine, file.inputStream())
+    check(pixels().contentEquals(moved)) { "Guide changed on project reload" }
+    val png = ByteArrayOutputStream().also { check(engine.getRenderBitmap()!!.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    val decoded = checkNotNull(BitmapFactory.decodeStream(png.toByteArray().inputStream()))
+    val exported = IntArray(200 * 160)
+    decoded.getPixels(exported, 0, 200, 0, 0, 200, 160)
+    check(exported.contentEquals(moved)) { "Guide missing from PNG" }
+    val duplicate = checkNotNull(engine.duplicateVectorGuide(guide.id))
+    engine.setGuideAppearance(duplicate, duplicate.appearance!!.copy(color = 0xff00ff00.toInt()))
+    check(!pixels().contentEquals(moved))
+    engine.toggleVectorGuideVisible(duplicate.id)
+    check(pixels().contentEquals(moved))
+    engine.removeVectorGuide(duplicate.id)
+    EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 1)
+    check(!engine.applyVectorGuide(guide.id) && engine.vectorGuides.single().rendersStroke)
+    EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 0)
+    check(engine.applyVectorGuide(guide.id))
+    val baked = pixels()
+    check(!engine.vectorGuides.single().rendersStroke)
+    checkDisplay(baked, moved)
+    check(engine.undo() && engine.vectorGuides.single().rendersStroke && pixels().contentEquals(moved))
+    check(engine.redo() && !engine.vectorGuides.single().rendersStroke && pixels().contentEquals(baked))
+    println("Guide appearance: isolated pixels, edits, project, apply and undo/redo passed")
 }
 
 private fun brushWaterTest(engine: EsenhoEngine) {

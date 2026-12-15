@@ -30,7 +30,7 @@ enum class VectorGuideTool(val label: String) {
 
 /**
  * Vector Guide data model: lives in the project's object/layer list and renders
- * as an editable overlay until applied (or previewed) onto the active raster layer.
+ * as an editable overlay, optionally with its own painted appearance.
  */
 data class VectorGuideNode(
     var x: Float,
@@ -256,7 +256,10 @@ data class VectorGuideObject(
     var fillConfig: VectorGuideFillConfig = VectorGuideFillConfig(),
     var lensConfig: VectorGuideLensConfig = VectorGuideLensConfig(),
     var previewEnabled: Boolean = false,
+    var appearance: GuideAppearance? = null,
 ) {
+    val rendersStroke get() = applyMode == VectorGuideApplyMode.STROKE && appearance?.enabled == true
+    @Transient internal var paintedStroke: GuideStrokeImage? = null
     @Transient private var cachedPath: Path? = null
     @Transient private var cachedBounds: RectF? = null
     @Transient private var cachedFillLines: List<List<VectorGuideApplicator.StrokePoint>>? = null
@@ -264,6 +267,7 @@ data class VectorGuideObject(
     @Transient private var cachedSnapContours: List<List<Pair<Float, Float>>>? = null
 
     fun invalidateGeometry() {
+        paintedStroke = null
         cachedPath = null
         cachedBounds = null
         cachedFillLines = null
@@ -381,6 +385,7 @@ data class VectorGuideObject(
         .put("fillConfig", fillConfig.toJson())
         .put("lensConfig", lensConfig.toJson())
         .put("previewEnabled", previewEnabled)
+        .put("appearance", appearance?.toJson())
 
     companion object {
         fun fromJson(json: JSONObject): VectorGuideObject {
@@ -403,6 +408,7 @@ data class VectorGuideObject(
                 fillConfig = VectorGuideFillConfig.fromJson(json.optJSONObject("fillConfig")),
                 lensConfig = VectorGuideLensConfig.fromJson(json.optJSONObject("lensConfig")),
                 previewEnabled = json.optBoolean("previewEnabled", false),
+                appearance = json.optJSONObject("appearance")?.let { runCatching { GuideAppearance.fromJson(it) }.getOrNull() },
             )
         }
 

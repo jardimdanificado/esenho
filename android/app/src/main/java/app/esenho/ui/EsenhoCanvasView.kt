@@ -756,6 +756,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine) {
         val ctrl = eng.vectorGuideController
+        if (!ctrl.showAuxiliaries && ctrl.draftGuide == null) return
         val draft = ctrl.draftGuide
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
@@ -768,6 +769,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         vectorGuideHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
         for (i in eng.vectorGuides.indices) {
+            if (!ctrl.showAuxiliaries) break
             val guide = eng.vectorGuides[i]
             if (!eng.isVectorGuideVisible(guide.id)) continue
             val isSelected = eng.isVectorGuideSelected(guide.id)
@@ -1594,11 +1596,12 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val gridScale = min(scaleX, scaleY)
         displayPaint.isFilterBitmap = gridScale < 1f
         val bmpStartNs = System.nanoTime()
-        val bmp = eng.getRenderBitmap(gridScale)
+        val bmp = eng.rasterBitmap(gridScale)
         renderNs = System.nanoTime() - bmpStartNs
         if (bmp != null) {
             displayBounds.set(0f, 0f, eng.width.toFloat(), eng.height.toFloat())
             canvas.drawBitmap(bmp, null, displayBounds, displayPaint)
+            eng.drawGuidePaint(canvas)
         }
 
         // 3. Onion skin must be drawn over the flattened composite: that
