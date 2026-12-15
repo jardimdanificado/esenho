@@ -5,6 +5,7 @@ import app.esenho.desktop.platform.Context
 import app.esenho.nativeengine.*
 import app.esenho.scripting.*
 import app.esenho.ui.EsenhoCanvasView
+import app.esenho.ui.components.brushLibrary
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -188,11 +189,25 @@ private fun brushWaterTest(engine: EsenhoEngine) {
         }
     })""")
     check(engine.saveJsBrush(probe))
-    engine.selectJsBrush(probe.id)
+    val library = engine.brushLibrary()
+    check(library.size == engine.presetCatalog.size + engine.brushCatalog.size + engine.jsBrushCatalog.size)
+    check(library.distinctBy { it.id }.size == library.size)
+    val neon = library.filter { it.matches("Neon Glow", "Luz & FX", null) }
+    check(neon.map { it.id }.toSet() == setOf("preset:neon_glow", "brush:neon_glow"))
+    for (entry in neon) check(entry.select(engine) && engine.activeBrushId == entry.id)
+    val key = "js:${probe.id}"
+    val favorites = engine.storageManager.loadFavoriteBrushes()
+    check(engine.storageManager.saveFavoriteBrushes(favorites + key))
+    val saved = engine.storageManager.loadFavoriteBrushes()
+    val entry = library.single { it.id == key }
+    check(entry.matches("js", "Personalizados", saved) && !entry.matches("js", null, favorites))
+    check(engine.storageManager.saveFavoriteBrushes(favorites))
+    check(entry.select(engine) && engine.activeBrushId == key)
     engine.brushOpacity = 1f
     engine.onTouchDown(48f, 48f, 1f)
     engine.onTouchUp(48f, 48f, 1f)
     check(engine.jsBrushRuntime.error == null) { "JS brush: ${engine.jsBrushRuntime.error}" }
+    check(engine.recentBrushIds.firstOrNull() == key)
     val layer = EsenhoNativeBridge.nativePickColor(48, 48, 0)
     val composite = engine.getRenderBitmap()!!.getPixel(48, 48)
     check(layer == 0xff1256ab.toInt() && composite == layer) {

@@ -271,6 +271,7 @@ fun WorkspaceProperties(
     quickSlidersTab: Int = 1,
     onQuickSlidersTabChange: (Int) -> Unit = {},
     favoriteBrushIds: Set<String> = emptySet(),
+    requestedBrushSection: BrushSection? = null,
     onToggleFavorite: (String) -> Unit = {},
     quickSlidersCurveParamId: Int? = null,
     toolsVisible: Boolean = true,
@@ -311,9 +312,10 @@ fun WorkspaceProperties(
                             )
                             if (index == 0) AnchoredWorkspacePopup(
                                 quickSlidersOpen,
-                                {},
+                                onDismissQuickSliders,
                                 modifier = Modifier.width(300.dp),
-                                persistent = true,
+                                // The library needs keyboard focus for search. Keep sliders usable while drawing.
+                                persistent = quickSlidersTab != 0,
                                 scrollContent = false,
                             ) {
                                 QuickParameterSliders(
@@ -332,6 +334,7 @@ fun WorkspaceProperties(
                                     favoriteBrushIds,
                                     onToggleFavorite,
                                     quickSlidersCurveParamId,
+                                    requestedBrushSection,
                                 )
                             }
                         }

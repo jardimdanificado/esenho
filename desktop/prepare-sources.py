@@ -107,11 +107,12 @@ for src in base.rglob('*'):
             "timeline" -> { activePanel = null; animationBarVisible = true; refreshState(false) }
             "compact" -> { activePanel = null; animationBarVisible = false; layersBarVisible = false; quickSlidersOpen = false; refreshState(false) }
             "quickParams" -> { activePanel = null; quickSlidersOpen = true; refreshState(false) }
-            "brushes" -> { activePanel = WorkspacePanel.BRUSHES; refreshState(false) }
+            "brushes" -> { activePanel = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {
-                activePanel = WorkspacePanel.BRUSHES
+                activePanel = null
+                quickSlidersTab = 2
+                quickSlidersOpen = true
                 brushSectionRequest = null
-                brushPropertiesRequest++
                 refreshState(false)
             }
             "brushBasico", "brushForma", "brushDinamica", "brushTextura", "brushTinta", "brushCurvas" -> {
@@ -123,9 +124,10 @@ for src in base.rglob('*'):
                     "brushCurvas" -> BrushSection.CURVES
                     else -> BrushSection.BASIC
                 }
-                activePanel = WorkspacePanel.BRUSHES
+                activePanel = null
+                quickSlidersTab = if (section == BrushSection.CURVES) 3 else 2
+                quickSlidersOpen = true
                 brushSectionRequest = section
-                brushPropertiesRequest++
                 refreshState(false)
             }
             "newProject" -> { showNewProjectDialog = true }

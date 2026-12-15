@@ -25,8 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 
-private data class ShelfBrush(val id: String, val name: String, val group: String)
-
 /**
  * Two flat, independent strips: swatches and brush presets. Each strip keeps its
  * own scroll state and its own favorites/history toggle. Entries select the
@@ -55,14 +53,9 @@ fun WorkspaceQuickShelf(
             brushesRecent,
             engine.presetCatalog.size,
             engine.brushCatalog.size,
+            engine.jsBrushesRevision,
         ) {
-            val catalog =
-                engine.presetCatalog.map {
-                    ShelfBrush("preset:${it.id}", it.name, mapPresetCategory(it.category))
-                } +
-                    engine.brushCatalog.map {
-                        ShelfBrush("brush:${it.id}", it.title, mapWasmCategory(it.category))
-                    }
+            val catalog = engine.brushLibrary()
             if (brushesRecent) {
                 val byId = catalog.associateBy { it.id }
                 engine.recentBrushIds.mapNotNull { byId[it] }
@@ -73,9 +66,7 @@ fun WorkspaceQuickShelf(
         else
             engine.palettes.firstOrNull { it.id == engine.activePaletteId }?.colors
                 ?: engine.palettes.firstOrNull()?.colors.orEmpty()
-    val selected =
-        engine.selectedPreset?.let { "preset:${it.id}" }
-            ?: engine.selectedBrush?.let { "brush:${it.id}" }
+    val selected = engine.activeBrushId
     val colorScroll = rememberLazyListState()
     val brushScroll = rememberLazyListState()
     // Keep the active brush visible so a tap always shows a visible result.
@@ -167,7 +158,7 @@ fun WorkspaceQuickShelf(
         ) {
             Box(
                 Modifier.size(32.dp).clickable(onClick = onPresets).semantics {
-                    contentDescription = "Abrir seletor de presets de pincel"
+                    contentDescription = "Abrir biblioteca de pincéis"
                 },
                 contentAlignment = Alignment.Center,
             ) {
@@ -204,11 +195,7 @@ fun WorkspaceQuickShelf(
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                 )
                                 .clickable {
-                                    val picked =
-                                        if (brush.id.startsWith("preset:"))
-                                            engine.selectPresetById(brush.id.removePrefix("preset:"))
-                                        else
-                                            engine.selectBrushById(brush.id.removePrefix("brush:"))
+                                    val picked = brush.select(engine)
                                     // A tap must always produce a visible result. If the entry
                                     // points at a brush that no longer exists, open the drawer
                                     // instead of doing nothing.
@@ -221,8 +208,7 @@ fun WorkspaceQuickShelf(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(
-                                if (brush.id.startsWith("preset:")) getPresetIcon(brush.group)
-                                else getWasmIcon(brush.group),
+                                brushIcon(brush),
                                 null,
                                 Modifier.size(15.dp),
                             )

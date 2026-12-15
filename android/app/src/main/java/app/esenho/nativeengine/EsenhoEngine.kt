@@ -318,7 +318,11 @@ class EsenhoEngine(
         private set
 
     val activeBrushDisplayName: String
-        get() = selectedPreset?.name ?: selectedBrush?.title ?: selectedJsBrush?.title ?: "Pincel Clássico"
+        get() = selectedPreset?.name ?: selectedBrush?.title ?: selectedJsBrush?.title ?: "Pincel"
+
+    val activeBrushId: String?
+        get() = selectedPreset?.let { "preset:${it.id}" } ?: selectedBrush?.let { "brush:${it.id}" }
+            ?: selectedJsBrush?.let { "js:${it.id}" }
 
     // Layer Stack
     val layers = mutableListOf<LayerModel>()
@@ -390,8 +394,8 @@ class EsenhoEngine(
         return true
     }
 
-    fun selectJsBrush(id: String) {
-        val def = jsBrushCatalog.firstOrNull { it.id == id } ?: return
+    fun selectJsBrush(id: String): Boolean {
+        val def = jsBrushCatalog.firstOrNull { it.id == id } ?: return false
         endCurveStroke()
         rememberProceduralToolState()
         selectedPreset = null
@@ -404,6 +408,7 @@ class EsenhoEngine(
         brushCurves.activate("js:$id", emptyList())
         currentTool = ToolMode.BRUSH
         jsBrushesRevision++
+        return true
     }
 
     fun deleteJsBrush(id: String) {
@@ -411,6 +416,7 @@ class EsenhoEngine(
         jsBrushCatalog.removeAll { it.id == id }
         if (selectedJsBrush?.id == id) {
             selectedJsBrush = null
+            presetCatalog.firstOrNull()?.let { selectPreset(it) }
         }
         jsBrushesRevision++
     }
@@ -3336,7 +3342,7 @@ class EsenhoEngine(
         val usesColor = currentTool in setOf(ToolMode.BRUSH, ToolMode.BLEND, ToolMode.LINE,
             ToolMode.RECTANGLE, ToolMode.ELLIPSE, ToolMode.LASSO_FILL)
         strokeUsageHistory.begin(
-            if (usesBrush) selectedPreset?.let { "preset:${it.id}" } ?: selectedBrush?.let { "brush:${it.id}" } else null,
+            if (usesBrush) activeBrushId else null,
             if (usesColor) currentColor else null,
         )
         strokeStartX = x
