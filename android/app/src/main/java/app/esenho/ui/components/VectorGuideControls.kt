@@ -2,6 +2,7 @@ package app.esenho.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -179,28 +180,73 @@ private fun CompactPillSelector(
 }
 
 @Composable
+private fun GuideOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun GuideHatchControls(engine: EsenhoEngine, guide: VectorGuideObject, onChanged: () -> Unit) {
+    val config = guide.fillConfig
+    fun update(next: VectorGuideFillConfig) {
+        engine.setGuidePaint(guide, fill = next)
+        onChanged()
+    }
+    @Composable
+    fun parameter(label: String, initial: Float, range: ClosedFloatingPointRange<Float>, unit: String,
+        commit: (Float) -> VectorGuideFillConfig) {
+        key(guide.id, config, label) {
+            var value by remember { mutableFloatStateOf(initial) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                Text("${value.roundToInt()}$unit", style = MaterialTheme.typography.labelSmall)
+            }
+            WorkspaceSlider(value, { value = it }, Modifier.fillMaxWidth(), range,
+                onValueChangeFinished = { update(commit(value)) }, enabled = !guide.locked)
+        }
+    }
+    parameter("Espaçamento", config.spacing, 4f..60f, " px") { config.copy(spacing = it) }
+    parameter("Ângulo", config.angleDeg, 0f..180f, "°") { config.copy(angleDeg = it) }
+    parameter("Variação", config.jitter * 100, 0f..100f, "%") { config.copy(jitter = it / 100f) }
+    GuideOption("Recortar a pintura na guia", config.autoClip, !guide.locked) { update(config.copy(autoClip = it)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Semente ${config.seed}", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+        TextButton(enabled = !guide.locked, onClick = { update(config.copy(seed = kotlin.random.Random.nextInt(1000000))) }) {
+            Text("Sortear", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
 private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObject, onChanged: () -> Unit) {
-    val appearance = guide.appearance
-    val supported = GuideAppearance.supported(engine)
+    val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
+    val appearance = guide.appearance?.takeIf { solid || it.hasBrush }
+    val supported = solid || GuideAppearance.supported(engine)
+    val renderLabel = when (guide.applyMode) {
+        VectorGuideApplyMode.SOLID_FILL -> "Renderizar preenchimento"
+        VectorGuideApplyMode.BRUSH_FILL -> "Renderizar hachura"
+        else -> "Renderizar traço"
+    }
     fun update(style: GuideAppearance?) {
         if (style != null) engine.setGuideAppearance(guide, style)
         onChanged()
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Renderizar traço", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-        Switch(checked = guide.rendersStroke, enabled = !guide.locked && (appearance != null || supported),
-            onCheckedChange = { update(appearance?.copy(enabled = it) ?: GuideAppearance.capture(engine)) })
+    GuideOption(renderLabel, guide.rendersAppearance, !guide.locked && (appearance != null || supported)) { enabled ->
+        update(appearance?.copy(enabled = enabled) ?: if (solid) GuideAppearance.solid(engine) else GuideAppearance.capture(engine))
     }
-    if (!supported) Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
+    if (!supported) Text("Só pincéis paramétricos podem ser guardados na guia.", style = MaterialTheme.typography.labelSmall)
     if (appearance == null || !appearance.enabled) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(18.dp).background(Color(appearance.color), CircleShape))
-        Text(appearance.name, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
+        Text(if (solid) "Sólido" else appearance.name, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
         TextButton(enabled = !guide.locked, onClick = { update(appearance.copy(color = engine.currentColor)) }) {
             Text("Usar cor atual", style = MaterialTheme.typography.labelSmall)
         }
     }
     for ((id, label) in listOf(1 to "Tamanho", 2 to "Opacidade", 4 to "Fluxo")) {
+        if (solid && id != 2) continue
         var value by remember(guide.id, appearance, id) { mutableFloatStateOf(appearance.params[id].toFloat()) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
@@ -214,7 +260,12 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
                 }, enabled = !guide.locked)
         }
     }
-    TextButton(enabled = supported && !guide.locked, onClick = { update(GuideAppearance.capture(engine)) }) {
+    if (solid) return
+    GuideOption("Inverter direção", appearance.reversed, !guide.locked) { update(appearance.copy(reversed = it)) }
+    GuideOption("Escalar espessura", appearance.scaleWidth, !guide.locked) { update(appearance.copy(scaleWidth = it)) }
+    TextButton(enabled = supported && !guide.locked, onClick = {
+        update(GuideAppearance.capture(engine)?.copy(reversed = appearance.reversed, scaleWidth = appearance.scaleWidth))
+    }) {
         Text("Atualizar do pincel atual")
     }
 }
@@ -644,13 +695,14 @@ fun VectorGuideCompactBar(
                 DropdownMenu(modeMenu, { modeMenu = false }) {
                     VectorGuideApplyMode.entries.forEach { mode ->
                         DropdownMenuItem(
+                            enabled = !guide.locked,
                             text = { Text(mode.label) },
                             trailingIcon = if (guide.applyMode == mode) {
                                 { Icon(Icons.Default.Check, null) }
                             } else null,
                             onClick = {
                                 modeMenu = false
-                                engine.updateVectorGuide(guide.id) { it.applyMode = mode }
+                                engine.setGuidePaint(guide, mode = mode)
                                 onChanged()
                             },
                         )
@@ -665,16 +717,15 @@ fun VectorGuideCompactBar(
                     DropdownMenu(subMenu, { subMenu = false }) {
                         BrushFillPattern.entries.forEach { pat ->
                             DropdownMenuItem(
+                                enabled = !guide.locked,
                                 text = { Text(pat.label) },
                                 trailingIcon = if (guide.fillConfig.pattern == pat) {
                                     { Icon(Icons.Default.Check, null) }
                                 } else null,
                                 onClick = {
                                     subMenu = false
-                                    engine.updateVectorGuide(guide.id) {
-                                        it.fillConfig = it.fillConfig.copy(pattern = pat)
-                                    }
                                     if (pat == BrushFillPattern.CUSTOM_JS) showJsDialog = true
+                                    else engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
                                     onChanged()
                                 },
                             )
@@ -748,36 +799,8 @@ fun VectorGuideCompactBar(
                                 }
                             }
                         }
-                        LabeledWorkspaceSlider(
-                            label = "Espaçamento",
-                            valueText = "${guide.fillConfig.spacing.roundToInt()}px",
-                            value = guide.fillConfig.spacing,
-                            valueRange = 4f..60f,
-                            onValueChange = { v ->
-                                engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(spacing = v) }
-                                onChanged()
-                            },
-                        )
-                        LabeledWorkspaceSlider(
-                            label = "Ângulo",
-                            valueText = "${guide.fillConfig.angleDeg.roundToInt()}°",
-                            value = guide.fillConfig.angleDeg,
-                            valueRange = 0f..180f,
-                            onValueChange = { v ->
-                                engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(angleDeg = v) }
-                                onChanged()
-                            },
-                        )
-                        LabeledWorkspaceSlider(
-                            label = "Jitter",
-                            valueText = "${(guide.fillConfig.jitter * 100).roundToInt()}%",
-                            value = guide.fillConfig.jitter,
-                            valueRange = 0f..1f,
-                            onValueChange = { v ->
-                                engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(jitter = v) }
-                                onChanged()
-                            },
-                        )
+                        GuideHatchControls(engine, guide, onChanged)
+                        GuideAppearanceControls(engine, guide, onChanged)
                     } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
                         LabeledWorkspaceSlider(
                             label = "Intensidade",
@@ -789,7 +812,7 @@ fun VectorGuideCompactBar(
                                 onChanged()
                             },
                         )
-                    } else if (guide.applyMode == VectorGuideApplyMode.STROKE) {
+                    } else if (guide.applyMode == VectorGuideApplyMode.STROKE || guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
                         GuideAppearanceControls(engine, guide, onChanged)
                     } else {
                         Text(
@@ -912,17 +935,18 @@ fun VectorGuideInspector(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             VectorGuideApplyMode.entries.forEach { mode ->
                 FilterChip(
                     selected = guide.applyMode == mode,
-                    onClick = { engine.updateVectorGuide(guide.id) { it.applyMode = mode }; onChanged() },
+                    enabled = !guide.locked,
+                    onClick = { engine.setGuidePaint(guide, mode = mode); onChanged() },
                     label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
                 )
             }
         }
         when (guide.applyMode) {
-            VectorGuideApplyMode.STROKE -> GuideAppearanceControls(engine, guide, onChanged)
+            VectorGuideApplyMode.STROKE, VectorGuideApplyMode.SOLID_FILL -> GuideAppearanceControls(engine, guide, onChanged)
             VectorGuideApplyMode.ERASER_STROKE,
             VectorGuideApplyMode.SMUDGE_STROKE -> {
                 Text(
@@ -931,17 +955,10 @@ fun VectorGuideInspector(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            VectorGuideApplyMode.SOLID_FILL -> {
-                Text(
-                    "Preenche o interior da guia com a cor sólida atual na camada ativa.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             VectorGuideApplyMode.BRUSH_FILL -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box {
-                        OutlinedButton(onClick = { patternMenu = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(enabled = !guide.locked, onClick = { patternMenu = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                             Text(guide.fillConfig.pattern.label, style = MaterialTheme.typography.labelSmall)
                         }
                         DropdownMenu(expanded = patternMenu, onDismissRequest = { patternMenu = false }) {
@@ -950,7 +967,7 @@ fun VectorGuideInspector(
                                     text = { Text(pat.label) },
                                     onClick = {
                                         patternMenu = false
-                                        engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(pattern = pat) }
+                                        engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
                                         onChanged()
                                     },
                                 )
@@ -968,24 +985,8 @@ fun VectorGuideInspector(
                         Text("Preview", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Espaço ${guide.fillConfig.spacing.roundToInt()}px", Modifier.width(86.dp), style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = guide.fillConfig.spacing,
-                        onValueChange = { v -> engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(spacing = v) }; onChanged() },
-                        valueRange = 4f..60f,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ângulo ${guide.fillConfig.angleDeg.roundToInt()}°", Modifier.width(86.dp), style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = guide.fillConfig.angleDeg,
-                        onValueChange = { v -> engine.updateVectorGuide(guide.id) { it.fillConfig = it.fillConfig.copy(angleDeg = v) }; onChanged() },
-                        valueRange = 0f..180f,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                GuideHatchControls(engine, guide, onChanged)
+                GuideAppearanceControls(engine, guide, onChanged)
             }
             VectorGuideApplyMode.LENS_FILTER -> {
                 val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId } ?: engine.filterCatalog.firstOrNull()

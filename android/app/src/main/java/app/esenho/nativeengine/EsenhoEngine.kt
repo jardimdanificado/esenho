@@ -669,14 +669,22 @@ class EsenhoEngine(
         return addVectorGuide(combined)
     }
 
-    fun setGuideAppearance(guide: VectorGuideObject, style: GuideAppearance) {
-        if (guide.locked || guide.appearance == style || vectorGuides.none { it === guide }) return
+    fun setGuidePaint(guide: VectorGuideObject, mode: VectorGuideApplyMode = guide.applyMode,
+        fill: VectorGuideFillConfig = guide.fillConfig, style: GuideAppearance? = guide.appearance,
+        preview: Boolean = guide.previewEnabled) {
+        if (guide.locked || vectorGuides.none { it === guide }) return
+        if (guide.applyMode == mode && guide.fillConfig == fill && guide.appearance == style && guide.previewEnabled == preview) return
         val before = captureVectorGuideState()
+        guide.previewEnabled = preview
+        guide.applyMode = mode
+        guide.fillConfig = fill
         guide.appearance = style
-        guide.paintedStroke = null
+        guide.cachedPaint = null
         recordVectorGuideEdit(before)
         vectorGuidesRevision++
     }
+
+    fun setGuideAppearance(guide: VectorGuideObject, style: GuideAppearance) = setGuidePaint(guide, style = style)
 
     internal fun guideAsset(name: String, custom: String, texture: Boolean): Int {
         if (custom.isBlank()) return EsenhoNativeBridge.nativeGuideAsset(name, texture)
@@ -689,19 +697,19 @@ class EsenhoEngine(
 
     fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
         val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
-        if (guide.rendersStroke) {
+        if (guide.rendersAppearance) {
             if (guide.locked || layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
             val before = captureVectorGuideState()
             val folders = captureVectorGuideFolderMembership()
             val token = pushUndoSnapshot()
             if (token == 0L) return false
-            if (guide.strokeImage(this, applyToLayer = true) == null) {
+            if (guide.paintImage(this, applyToLayer = true) == null) {
                 EsenhoNativeBridge.nativeCancelStroke()
                 return false
             }
             if (keepGuide) {
                 guide.appearance = guide.appearance?.copy(enabled = false)
-                guide.paintedStroke = null
+                guide.cachedPaint = null
             } else {
                 vectorGuides.remove(guide)
                 rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
@@ -1537,6 +1545,7 @@ class EsenhoEngine(
                     }
                 }
                 if (resample) {
+                    guide.appearance = guide.appearance?.scaled(kotlin.math.sqrt(sx * sy))
                     guide.fillConfig = guide.fillConfig.copy(
                         spacing = (guide.fillConfig.spacing * avgScale).coerceIn(2f, 200f),
                     )
@@ -4678,7 +4687,7 @@ class EsenhoEngine(
 
     fun getRenderBitmap(viewScale: Float = 1f): Bitmap? {
         val base = rasterBitmap(viewScale) ?: return null
-        if (vectorGuides.none { it.rendersStroke && it.visible && isVectorGuideGroupVisible(it.id) }) return base
+        if (vectorGuides.none { it.rendersAppearance && it.visible && isVectorGuideGroupVisible(it.id) }) return base
         val result = base.copy(Bitmap.Config.ARGB_8888, true) ?: return null
         drawGuidePaint(Canvas(result), base.width.toFloat() / width, base.height.toFloat() / height)
         return result
@@ -4686,8 +4695,8 @@ class EsenhoEngine(
 
     internal fun drawGuidePaint(canvas: Canvas, sx: Float = 1f, sy: Float = 1f) {
         for (guide in vectorGuides) {
-            if (!guide.rendersStroke || !guide.visible || !isVectorGuideGroupVisible(guide.id)) continue
-            val image = guide.strokeImage(this) ?: continue
+            if (!guide.rendersAppearance || !guide.visible || !isVectorGuideGroupVisible(guide.id)) continue
+            val image = guide.paintImage(this) ?: continue
             val bmp = image.bitmap
             if (sx == 1f && sy == 1f) canvas.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), null)
             else canvas.drawBitmap(bmp, null, RectF(image.x * sx, image.y * sy,

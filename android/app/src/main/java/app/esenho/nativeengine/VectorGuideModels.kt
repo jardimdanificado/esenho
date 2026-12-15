@@ -137,7 +137,7 @@ data class VectorGuideContour(
 enum class VectorGuideApplyMode(val label: String) {
     STROKE("Traço"),
     BRUSH_FILL("Hachura"),
-    SOLID_FILL("Fill"),
+    SOLID_FILL("Sólido"),
     ERASER_STROKE("Borracha"),
     SMUDGE_STROKE("Smudge"),
     LENS_FILTER("Lente"),
@@ -258,8 +258,12 @@ data class VectorGuideObject(
     var previewEnabled: Boolean = false,
     var appearance: GuideAppearance? = null,
 ) {
-    val rendersStroke get() = applyMode == VectorGuideApplyMode.STROKE && appearance?.enabled == true
-    @Transient internal var paintedStroke: GuideStrokeImage? = null
+    val rendersAppearance get() = appearance?.enabled == true && when (applyMode) {
+        VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> appearance?.hasBrush == true
+        VectorGuideApplyMode.SOLID_FILL -> true
+        else -> false
+    }
+    @Transient internal var cachedPaint: GuidePaintImage? = null
     @Transient private var cachedPath: Path? = null
     @Transient private var cachedBounds: RectF? = null
     @Transient private var cachedFillLines: List<List<VectorGuideApplicator.StrokePoint>>? = null
@@ -267,7 +271,7 @@ data class VectorGuideObject(
     @Transient private var cachedSnapContours: List<List<Pair<Float, Float>>>? = null
 
     fun invalidateGeometry() {
-        paintedStroke = null
+        cachedPaint = null
         cachedPath = null
         cachedBounds = null
         cachedFillLines = null

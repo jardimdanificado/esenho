@@ -181,16 +181,13 @@ fun VectorGuideJsPatternDialog(
                     Switch(checked = autoClip, onCheckedChange = { autoClip = it })
                     Text("Recortar dentro da guia", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
-                    Button(onClick = {
-                        engine.updateVectorGuide(guide.id) {
-                            it.applyMode = VectorGuideApplyMode.BRUSH_FILL
-                            it.fillConfig = it.fillConfig.copy(
+                    Button(enabled = !guide.locked, onClick = {
+                        engine.setGuidePaint(guide, mode = VectorGuideApplyMode.BRUSH_FILL,
+                            fill = guide.fillConfig.copy(
                                 pattern = BrushFillPattern.CUSTOM_JS,
                                 customScript = code,
                                 autoClip = autoClip,
-                            )
-                            it.previewEnabled = true
-                        }
+                            ), preview = true)
                         onApplied()
                         onDismiss()
                     }) {
