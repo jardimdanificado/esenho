@@ -590,6 +590,7 @@ class EsenhoEngine(
         vectorGuides.filter { isVectorGuideSelected(it.id) }
 
     fun selectVectorGuide(id: String?, additive: Boolean = false) {
+        if (selectedVectorGuideId != id || additive) vectorGuideController.cancelRedraw()
         if (!additive) {
             if (selectedVectorGuideId != id) {
                 vectorGuideController.selectedNodeIndices.clear()
@@ -4608,6 +4609,7 @@ class EsenhoEngine(
     }
 
     fun undo(): Boolean {
+        if (vectorGuideController.cancelRedraw()) return true
         transformState?.let { state ->
             val changed = state.undo()
             if (changed) rasterBitmap()
@@ -4637,6 +4639,7 @@ class EsenhoEngine(
     }
 
     fun redo(): Boolean {
+        if (vectorGuideController.cancelRedraw()) return true
         transformState?.let { state ->
             val changed = state.redo()
             if (changed) rasterBitmap()
