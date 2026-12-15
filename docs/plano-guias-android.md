@@ -76,13 +76,23 @@ O comando `./desktop/run.sh --guide-ui-test` abre o editor Kotlin Desktop e usa 
 
 Usar a seleção existente para delimitar as guias afetadas. Começar com uma guia selecionada. Compartilhar raio, intensidade e influência da pressão entre as ferramentas em que esses controles fizerem sentido.
 
-- [ ] **Suavizar e simplificar** apenas dentro da região pincelada, preservando os limites e os cantos protegidos.
+- [x] **Suavizar e simplificar** apenas dentro da região pincelada, preservando os limites e os cantos protegidos. Entrega 3A descrita abaixo.
 - [ ] **Espessura** para engrossar e afinar localmente, mantendo a pressão original e a trajetória.
 - [ ] **Empurrar** para deslocar nós e alças com influência decrescente até a borda do pincel.
 - [ ] **Redesenhar trecho** para substituir o intervalo entre dois pontos da mesma curva. Destacar o trecho antes de confirmar e preservar o restante.
 - [ ] **Cortar e unir** para remover um intervalo ou ligar extremidades abertas. Preservar a aparência nas partes cortadas. Se duas guias tiverem aparências diferentes, mostrar qual será usada antes da união.
 
 **Teste de entrega.** Corrigir uma curva ao lado de outra, cortar um contorno fechado e unir dois segmentos. Conferir que guias vizinhas e bloqueadas permanecem intactas. Cancelar e desfazer cada gesto, verificando alças, pressão e aparência.
+
+### 3A. Refino local entregue
+
+A ferramenta **Refinar**, na barra existente, oferece Suavizar e Simplificar com raio em dp, intensidade, influência da pressão e proteção de cantos. Atua em exatamente uma guia selecionada, visível, desbloqueada e com contorno único; aceita contornos abertos e fechados. O cursor mantém o tamanho na tela ao trocar o zoom e permanece visível com as linhas e os nós ocultos.
+
+A suavização desloca âncoras e suas alças juntas, preservando os tipos dos nós e as extremidades abertas. A simplificação remove nós apenas quando as curvas e suas alças cabem numa faixa estreita em torno do segmento resultante; preserva ao menos três nós nos contornos fechados. Curvas com alças afastadas do segmento são conservadas. Ambas exigem que os dois segmentos envolvidos, incluindo os pontos de controle, caibam inteiramente no pincel. Por isso, regiões com nós muito espaçados podem exigir raio maior.
+
+Durante o gesto, a pintura e as linhas usam uma prévia; a geometria do documento só muda ao soltar, em uma única ação de desfazer. Cancelar ou trocar de ferramenta descarta a prévia. As amostras de pressão e a aparência são conservadas; em guias antigas com pressão variável nos nós, uma fonte de pressão é capturada antes da simplificação. A exportação usa a guia confirmada.
+
+O teste `guideRefinementTest`, executado por `./desktop/run.sh --smoke-test`, verifica isolamento da seleção, limites do pincel, cantos, alças simétricas, pressão, cancelamento, desfazer/refazer, serialização, contornos fechados, intensidade zero e equivalência de zoom e de eventos agrupados. O comando `./desktop/run.sh --guide-ui-test` exercita suavização e redução de nós com eventos de mouse no Kotlin Desktop, em janelas de 1440 e 560 pixels. Capturas ficam em `desktop/build/ui-guide-refine-*.png`. Em 15/12/2026 passaram esses testes e `:app:assembleDebug`. Caneta e dedo no Android e desempenho em guias longas continuam pendentes de validação em aparelho. Espessura local, empurrar, redesenhar, cortar e unir seguem como próximas entregas.
 
 ## 4. Uso diário e interface
 

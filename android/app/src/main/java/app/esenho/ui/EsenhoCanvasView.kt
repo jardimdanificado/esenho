@@ -399,7 +399,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     private fun processGuideHistory(ctrl: VectorGuideController, event: MotionEvent?) {
-        if (ctrl.tool != VectorGuideTool.DRAW || event == null) return
+        if (!ctrl.usesBrushPointer || event == null) return
         for (h in 0 until event.historySize) {
             val (x, y) = mapToCanvas(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
             ctrl.onMove(x, y, strokePressure(event.getToolType(0), event.getHistoricalPressure(0, h)),
@@ -770,7 +770,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val draft = ctrl.draftGuide
         if (ctrl.tool == VectorGuideTool.DRAW && draft?.rendersAppearance == true &&
             (!ctrl.showAuxiliaries || ctrl.hideWhileDrawing)) return
-        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null) return
+        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null && ctrl.refineCursor == null) return
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
@@ -883,6 +883,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
             canvas.drawPath(draft.toPath(), vectorGuideSelectedPaint)
         }
         ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorGuideSelectedPaint) }
+        ctrl.refineCursor?.let { (x, y) ->
+            canvas.drawCircle(x, y, HandleMetrics.dp(ctrl.refineSettings.radius, currentViewScale()), vectorGuideSelectedPaint)
+        }
         val mRect = ctrl.marqueeRect
         if (mRect != null) {
             canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
@@ -1133,7 +1136,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         val ctrl = engine?.vectorGuideController
-        if (ctrl?.tool != VectorGuideTool.DRAW) return super.onHoverEvent(event)
+        if (ctrl?.usesBrushPointer != true) return super.onHoverEvent(event)
         val (x, y) = mapToCanvas(event.x, event.y)
         if (ctrl.hover(x, y, currentViewScale(), event.actionMasked == MotionEvent.ACTION_HOVER_EXIT)) invalidate()
         return true

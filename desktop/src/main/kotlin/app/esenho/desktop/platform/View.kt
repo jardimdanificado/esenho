@@ -309,7 +309,7 @@ fun <T : View> DesktopCanvasView(factory: (Context) -> T, modifier: Modifier = M
                                 val native = event.nativeEvent as? MouseEvent
                                 if (!pressed && (event.type == PointerEventType.Move || event.type == PointerEventType.Exit)) {
                                     if (view is app.esenho.ui.EsenhoCanvasView &&
-                                        view.engine?.vectorGuideController?.tool == app.esenho.nativeengine.VectorGuideTool.DRAW) {
+                                        view.engine?.vectorGuideController?.usesBrushPointer == true) {
                                         val action = if (event.type == PointerEventType.Exit) MotionEvent.ACTION_HOVER_EXIT
                                             else MotionEvent.ACTION_HOVER_MOVE
                                         view.onHoverEvent(MotionEvent(action, change.position.x, change.position.y))
