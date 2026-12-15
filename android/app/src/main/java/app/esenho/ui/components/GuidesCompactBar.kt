@@ -337,10 +337,7 @@ fun GuidesCompactBar(
                         text = { Text("Duplicar guia") },
                         onClick = { engine.duplicateVectorGuide(selectedGuide.id); menu = false; onChanged() },
                     )
-                    DropdownMenuItem(
-                        text = { Text(if (selectedGuide.locked) "Desbloquear guia" else "Bloquear guia") },
-                        onClick = { engine.toggleVectorGuideLocked(selectedGuide.id); menu = false; onChanged() },
-                    )
+                    if (selectedGuides.size == 1) GuideQuickActionItems(engine, selectedGuide, { menu = false }, onChanged)
                     DropdownMenuItem(
                         text = { Text("Renomear guia") },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },

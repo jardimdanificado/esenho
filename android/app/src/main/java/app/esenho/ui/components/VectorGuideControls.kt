@@ -13,6 +13,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridOn
@@ -245,6 +250,30 @@ private fun GuideHatchControls(engine: EsenhoEngine, guide: VectorGuideObject, o
             Text("Sortear", style = MaterialTheme.typography.labelSmall)
         }
     }
+}
+
+@Composable
+internal fun GuideQuickActionItems(engine: EsenhoEngine, guide: VectorGuideObject, close: () -> Unit, onChanged: () -> Unit) {
+    val ctrl = engine.vectorGuideController
+    fun act(action: () -> Unit) { close(); action(); onChanged() }
+    DropdownMenuItem(text = { Text("Copiar aparência") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+        enabled = guide.appearance != null && guide.applyMode in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL, VectorGuideApplyMode.SOLID_FILL),
+        onClick = { act { engine.copyGuideAppearance(guide.id) } })
+    DropdownMenuItem(text = { Text("Colar aparência") }, leadingIcon = { Icon(Icons.Default.ContentPaste, null) },
+        enabled = engine.hasCopiedGuideAppearance && !guide.locked,
+        onClick = { act { engine.pasteGuideAppearance(guide.id) } })
+    DropdownMenuItem(text = { Text("Reaplicar último pincel") }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
+        enabled = engine.lastGuideBrush != null && !guide.locked && guide.applyMode in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL),
+        onClick = { act { engine.reapplyLastGuideBrush(guide.id) } })
+    DropdownMenuItem(text = { Text("Repetir simplificação") }, leadingIcon = { Icon(Icons.Default.Replay, null) },
+        enabled = ctrl.canRepeatSimplification, onClick = { act { ctrl.repeatSimplification() } })
+    HorizontalDivider()
+    DropdownMenuItem(text = { Text(if (guide.geometryLocked) "Desbloquear geometria" else "Bloquear geometria") },
+        leadingIcon = { Icon(if (guide.geometryLocked) Icons.Default.LockOpen else Icons.Default.Lock, null) },
+        enabled = !guide.locked, onClick = { act { engine.toggleVectorGuideGeometryLocked(guide.id) } })
+    DropdownMenuItem(text = { Text(if (guide.locked) "Desbloquear guia" else "Bloquear guia") },
+        onClick = { act { engine.toggleVectorGuideLocked(guide.id) } })
+    HorizontalDivider()
 }
 
 @Composable
@@ -796,6 +825,7 @@ fun VectorGuideCompactBar(
             BarIconButton(
                 ClosePathIcon,
                 "Fechar caminho da caneta",
+                enabled = guide?.geometryEditable == true,
                 tint = MaterialTheme.colorScheme.primary,
             ) {
                 ctrl.closePen(); onChanged()
@@ -811,6 +841,7 @@ fun VectorGuideCompactBar(
             BarIconButton(
                 ContinuePathIcon,
                 "Continuar desenhando path a partir do último nó",
+                enabled = guide.geometryEditable,
                 tint = MaterialTheme.colorScheme.primary,
             ) {
                 ctrl.penGuideId = guide.id
@@ -850,6 +881,7 @@ fun VectorGuideCompactBar(
                     DropdownMenu(nodeMenu, { nodeMenu = false }) {
                         VectorGuideNodeType.entries.forEach { nt ->
                             DropdownMenuItem(
+                                enabled = guide.geometryEditable,
                                 text = { Text(nt.label) },
                                 onClick = { nodeMenu = false; ctrl.setSelectedNodeType(nt); onChanged() },
                             )
@@ -865,10 +897,12 @@ fun VectorGuideCompactBar(
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
+                            enabled = guide.geometryEditable,
                             text = { Text("Inserir nó no meio") },
                             onClick = { nodeMenu = false; ctrl.insertMidpointNode(); onChanged() },
                         )
                         DropdownMenuItem(
+                            enabled = guide.geometryEditable,
                             text = { Text("Remover nó(s)") },
                             onClick = { nodeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
                         )
@@ -1141,6 +1175,8 @@ fun VectorGuideCompactBar(
         Box {
             BarIconButton(Icons.Default.MoreVert, "Mais ações da guia") { moreMenu = true }
             DropdownMenu(moreMenu, { moreMenu = false }) {
+                if (guide != null && engine.selectedVectorGuides().size == 1)
+                    GuideQuickActionItems(engine, guide, { moreMenu = false }, onChanged)
                 if (guide != null && engine.vectorGuides.count { it.visible && it.closed } >= 2) {
                     VectorGuideBooleanOp.entries.forEach { op ->
                         DropdownMenuItem(

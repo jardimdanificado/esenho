@@ -8,6 +8,9 @@ import kotlin.math.*
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class GuidePaintStyle(val mode: VectorGuideApplyMode, val fill: VectorGuideFillConfig,
+    val appearance: GuideAppearance)
+
 // Persist parameter IDs and asset names, never native slots or live preset references.
 data class GuideAppearance(
     val name: String, val color: Int, val params: List<Int>, val surface: Int, val seed: Int,

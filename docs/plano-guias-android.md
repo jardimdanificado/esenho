@@ -138,7 +138,7 @@ O teste `guideTopologyTest`, incluído em `--smoke-test`, verifica cortes aberto
 
 - [x] Organizar o popup existente em Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Exibir controles relevantes conforme a ferramenta. Deixar as opções avançadas recolhidas. Entrega 4A descrita abaixo.
 - [x] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido. Entrega 4B descrita abaixo.
-- [ ] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente.
+- [x] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente. Entrega 4C descrita abaixo.
 - [ ] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios.
 - [ ] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas deve permitir conservar a cor e o pincel escolhidos.
 
@@ -165,6 +165,16 @@ Durante **Traço Vetorial**, tocar em outra pincelada segue **Novo traço** ou *
 O teste `guidePickingTest`, incluído em `--smoke-test`, cobre tinta espessa, sobreposição, vazados, hachuras, alfa zero, bloqueios, pastas, auxiliares ocultos, geometria e pincel preservados, histórico, zoom entre 0,05 e 40 e densidades de 1 e 3. Também verifica Novo traço, Continuação, desempate e exclusão de pontas indisponíveis. `--guide-ui-test` usa eventos reais de mouse no Kotlin Desktop e verifica pixels das capturas para conferir os nós apenas na seleção, a seleção pela borda pintada com auxiliares visíveis e ocultos, movimento, desfazer e toque no vazio em janelas de 1440 e 560 pixels. Capturas ficam em `desktop/build/ui-guide-picking-*.png`. Em 15/12/2026 passaram o smoke test, a suíte completa da interface e `:app:assembleDebug`. Caneta e dedo em aparelho Android continuam pendentes.
 
 Para conter o consumo de memória durante a validação, os testes Desktop usam uma execução por checkout, compilação sem daemons persistentes, heap de 1 GiB e limite de 15 minutos para a JVM dos testes. O heap não inclui a memória nativa. Desktop e Android devem ser validados em sequência. Detalhes em `desktop/README.md`.
+
+### 4C. Atalhos e bloqueio da geometria
+
+Os menus existentes de ações das guias oferecem **Copiar aparência**, **Colar aparência**, **Reaplicar último pincel** e **Repetir simplificação** para uma guia selecionada. A cópia conserva modo de pintura, pincel, cor e parâmetros de hachura em uma captura independente na sessão; pode ser colada em outro documento. A colagem preserva nós, pressão, espessura local, nome e bloqueios. Reaplicar usa o último pincel guardado em uma guia, conservando direção e escala de espessura do destino. O pincel raster atual fica intacto. Cada alteração efetiva registra uma ação de desfazer; copiar não cria histórico.
+
+Repetir simplificação usa o último valor positivo confirmado no desenho ou no ajuste de um traço. Preserva as outras configurações do destino e a fonte original de pressão. Cancelar uma prévia não substitui esse valor. O comando fica indisponível quando a seleção não admite ajuste.
+
+**Bloquear geometria** impede editar nós e alças, transformar, continuar, suavizar, simplificar, empurrar, redesenhar, cortar e unir. A guia continua selecionável e aceita alterações de aparência e de espessura local. O bloqueio integral existente continua disponível separadamente. O novo bloqueio tem desfazer/refazer, é preservado na duplicação e no projeto; arquivos antigos começam com a geometria desbloqueada. Bloquear cancela o gesto ou ajuste em andamento.
+
+O teste `guideDailyActionsTest` cobre cópias independentes, isolamento do pincel raster, repetição da simplificação, proteção da geometria, espessura local, cancelamento de gesto, histórico, duplicação, reabertura e compatibilidade com projetos antigos. A suíte `--guide-ui-test` verifica os comandos e seus estados habilitados com eventos reais de mouse em janelas larga e estreita; capturas em `desktop/build/ui-guide-daily-*.png`. Em 15/12/2026 passaram ambos e a compilação Android com `:app:assembleDebug`. Caneta e dedo em aparelho Android continuam pendentes.
 
 ## Integração e verificação
 
