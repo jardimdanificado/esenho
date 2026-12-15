@@ -106,7 +106,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     val usesBrushPointer get() = tool == VectorGuideTool.DRAW || tool == VectorGuideTool.REFINE
 
     private fun refinableGuide(mode: GuideRefineMode = refineSettings.mode): VectorGuideObject? = engine.selectedVectorGuides().singleOrNull()?.takeIf {
-        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth) 2 else 3) &&
+        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth || mode == GuideRefineMode.PUSH) 2 else 3) &&
             it.subPaths.isEmpty() && (!mode.editsWidth || it.applyMode == VectorGuideApplyMode.STROKE)
     }
 
