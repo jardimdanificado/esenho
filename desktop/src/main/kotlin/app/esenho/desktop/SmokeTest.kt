@@ -181,6 +181,7 @@ fun smokeTest() {
     guideWidthTest(engine)
     guidePushTest(engine)
     guideRedrawTest(engine)
+    guideTopologyTest(engine)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia e QuickJS OK"
     )

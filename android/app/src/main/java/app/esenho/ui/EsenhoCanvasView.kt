@@ -772,7 +772,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val redrawSketch = ctrl.redrawSketch()
         if (ctrl.tool == VectorGuideTool.DRAW && draft?.rendersAppearance == true &&
             (!ctrl.showAuxiliaries || ctrl.hideWhileDrawing)) return
-        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null && ctrl.refineCursor == null && redrawSketch == null) return
+        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null && ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
@@ -783,11 +783,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
         vectorGuidePreviewPaint.strokeWidth = 1.6f * dp * invScale
         vectorGuideHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
-        for (i in eng.vectorGuides.indices) {
+        for (stored in eng.vectorGuides) for (guide in ctrl.displayGuides(stored)) {
             if (!ctrl.showAuxiliaries) break
-            val guide = ctrl.displayGuide(eng.vectorGuides[i])
-            if (!eng.isVectorGuideVisible(guide.id)) continue
-            val isSelected = eng.isVectorGuideSelected(guide.id)
+            if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) continue
+            val isSelected = eng.isVectorGuideSelected(stored.id)
             val path = guide.toPath()
             canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
             if (guide.previewEnabled && guide.applyMode == app.esenho.nativeengine.VectorGuideApplyMode.BRUSH_FILL) {

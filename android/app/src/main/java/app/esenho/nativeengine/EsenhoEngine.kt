@@ -514,6 +514,8 @@ class EsenhoEngine(
         var afterSelectedId: String?,
         val beforeFolderMembership: Map<String, List<String>>,
         var afterFolderMembership: Map<String, List<String>>,
+        val beforeSelectedIds: List<String>,
+        val afterSelectedIds: List<String>,
     )
     private val vectorGuideHistory = mutableMapOf<Long, VectorGuideEdit>()
 
@@ -528,6 +530,7 @@ class EsenhoEngine(
         beforeFolderMembership: Map<String, List<String>> = captureVectorGuideFolderMembership(),
         token: Long = pushUndoSnapshot(),
         paintedLayer: Int? = null,
+        beforeSelectedIds: List<String> = listOfNotNull(before.second),
     ) {
         val (afterList, afterSel) = captureVectorGuideState()
         val afterFolderMembership = captureVectorGuideFolderMembership()
@@ -540,6 +543,8 @@ class EsenhoEngine(
                 afterSel,
                 beforeFolderMembership,
                 afterFolderMembership,
+                beforeSelectedIds,
+                selectedVectorGuideIds.toList(),
             )
         }
     }
@@ -563,6 +568,8 @@ class EsenhoEngine(
         }
         selectedVectorGuideId = targetSel
         selectedVectorGuideIds.clear()
+        selectedVectorGuideIds.addAll((if (redo) edit.afterSelectedIds else edit.beforeSelectedIds)
+            .filter { id -> vectorGuides.any { it.id == id } })
         targetSel?.let { selectedVectorGuideIds.add(it) }
         edit.paintedLayer?.let { captureCurrentFrame(it) }
         vectorGuideController.penGuideId = null
@@ -590,7 +597,7 @@ class EsenhoEngine(
         vectorGuides.filter { isVectorGuideSelected(it.id) }
 
     fun selectVectorGuide(id: String?, additive: Boolean = false) {
-        if (selectedVectorGuideId != id || additive) vectorGuideController.cancelRedraw()
+        if (selectedVectorGuideId != id || additive) vectorGuideController.cancelPendingEdit()
         if (!additive) {
             if (selectedVectorGuideId != id) {
                 vectorGuideController.selectedNodeIndices.clear()
@@ -631,6 +638,33 @@ class EsenhoEngine(
             vectorGuidesRevision++
         }
         return removed
+    }
+
+    internal fun replaceVectorGuideParts(originals: List<VectorGuideObject>, parts: List<VectorGuideObject>) {
+        val before = captureVectorGuideState()
+        val selectedBefore = selectedVectorGuides().map { it.id }
+        val folders = captureVectorGuideFolderMembership()
+        val ids = originals.map { it.id }.toSet()
+        val primary = originals.first()
+        val position = vectorGuides.takeWhile { it !== primary }.count { it.id !in ids }
+        vectorGuides.removeAll { it.id in ids }
+        vectorGuides.addAll(position, parts)
+        rasterLayerGroups.values.forEach { group ->
+            val previous = group.vectorGuideIds.toList()
+            group.vectorGuideIds.clear()
+            previous.forEach { id ->
+                if (id == primary.id) group.vectorGuideIds.addAll(parts.map { it.id })
+                else if (id !in ids) group.vectorGuideIds.add(id)
+            }
+        }
+        selectedVectorGuideIds.clear()
+        selectedVectorGuideId = parts.firstOrNull()?.id
+        selectedVectorGuideId?.let { selectedVectorGuideIds.add(it) }
+        vectorGuideController.penGuideId = null
+        vectorGuideController.selectedNodeIndex = -1
+        vectorGuideController.selectedNodeIndices.clear()
+        recordVectorGuideEdit(before, folders, beforeSelectedIds = selectedBefore)
+        notifyVectorGuidesChanged()
     }
 
     fun duplicateVectorGuide(id: String): VectorGuideObject? {
@@ -4609,7 +4643,7 @@ class EsenhoEngine(
     }
 
     fun undo(): Boolean {
-        if (vectorGuideController.cancelRedraw()) return true
+        if (vectorGuideController.cancelPendingEdit()) return true
         transformState?.let { state ->
             val changed = state.undo()
             if (changed) rasterBitmap()
@@ -4639,7 +4673,7 @@ class EsenhoEngine(
     }
 
     fun redo(): Boolean {
-        if (vectorGuideController.cancelRedraw()) return true
+        if (vectorGuideController.cancelPendingEdit()) return true
         transformState?.let { state ->
             val changed = state.redo()
             if (changed) rasterBitmap()
@@ -4720,7 +4754,7 @@ class EsenhoEngine(
             if (replacement != null && replacement.id == stored.id) {
                 draw(replacement)
                 draft = null
-            } else draw(if (preview) vectorGuideController.displayGuide(stored) else stored)
+            } else if (preview) vectorGuideController.displayGuides(stored).forEach(::draw) else draw(stored)
         }
         draft?.let(::draw)
     }

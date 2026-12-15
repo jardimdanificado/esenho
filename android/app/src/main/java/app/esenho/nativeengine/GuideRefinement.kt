@@ -3,8 +3,10 @@ package app.esenho.nativeengine
 import kotlin.math.hypot
 
 enum class GuideRefineMode(val label: String) {
-    SMOOTH("Suavizar"), SIMPLIFY("Simplificar"), THICKEN("Engrossar"), THIN("Afinar"), PUSH("Empurrar"), REDRAW("Redesenhar");
+    SMOOTH("Suavizar"), SIMPLIFY("Simplificar"), THICKEN("Engrossar"), THIN("Afinar"), PUSH("Empurrar"), REDRAW("Redesenhar"),
+    CUT("Cortar"), JOIN("Unir pontas");
     val editsWidth get() = this == THICKEN || this == THIN
+    val editsTopology get() = this == CUT || this == JOIN
 }
 
 data class GuideRefineSettings(

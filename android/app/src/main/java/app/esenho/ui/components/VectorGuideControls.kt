@@ -373,12 +373,16 @@ private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
                 }
             }
         }
-        LabeledWorkspaceSlider(if (settings.mode == GuideRefineMode.REDRAW) "Encaixe" else "Raio",
+        LabeledWorkspaceSlider(if (settings.mode == GuideRefineMode.REDRAW || settings.mode.editsTopology) "Encaixe" else "Raio",
             "${settings.radius.roundToInt()} dp", settings.radius, 8f..160f) {
             update(settings.copy(radius = it))
         }
-        if (settings.mode == GuideRefineMode.REDRAW) {
-            Text("Comece e termine sobre um traço aberto. Confira o trecho destacado e confirme na barra.",
+        if (settings.mode == GuideRefineMode.REDRAW || settings.mode.editsTopology) {
+            Text(when (settings.mode) {
+                GuideRefineMode.CUT -> "Arraste entre dois pontos da guia e confirme o corte na barra. Em contornos fechados, será removido o menor trecho."
+                GuideRefineMode.JOIN -> "Selecione um ou dois traços abertos. Arraste de uma ponta à outra, confira a aparência e confirme na barra."
+                else -> "Comece e termine sobre um traço aberto. Confira o trecho destacado e confirme na barra."
+            },
                 style = MaterialTheme.typography.bodySmall)
         } else {
             LabeledWorkspaceSlider("Intensidade", "${(settings.strength * 100).roundToInt()}%", settings.strength, 0f..1f) {
@@ -812,7 +816,33 @@ fun VectorGuideCompactBar(
         }
 
         if (ctrl.tool == VectorGuideTool.REFINE) {
-            if (ctrl.hasPendingRedraw) {
+            if (ctrl.hasPendingTopology) {
+                val joining = ctrl.refineSettings.mode == GuideRefineMode.JOIN
+                BarIconButton(Icons.Default.Check, if (joining) "Confirmar união" else "Confirmar corte") { ctrl.finishTopology(true); onChanged() }
+                BarIconButton(Icons.Default.Close, if (joining) "Cancelar união" else "Cancelar corte") { ctrl.finishTopology(false); onChanged() }
+                if (joining) {
+                    val sources = ctrl.topologyAppearanceSources
+                    var appearancePopup by remember { mutableStateOf(false) }
+                    Box {
+                        CompactPillSelector("Aparência: ${sources[ctrl.topologyAppearanceIndex].name.take(16)}", "Escolher aparência da união") { appearancePopup = true }
+                        AnchoredWorkspacePopup(appearancePopup, { appearancePopup = false }, modifier = Modifier.width(264.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                                Text("Aparência da união", style = MaterialTheme.typography.titleSmall)
+                                sources.forEachIndexed { i, source ->
+                                    WorkspaceChoiceChip(ctrl.topologyAppearanceIndex == i, { ctrl.chooseTopologyAppearance(i); onChanged() }, {
+                                        Text("${i + 1}: ${source.name}", style = MaterialTheme.typography.labelMedium)
+                                    })
+                                }
+                                val style = sources[ctrl.topologyAppearanceIndex].appearance
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (style != null) Box(Modifier.size(16.dp).background(Color(style.color), CircleShape))
+                                    Text(style?.name ?: "Sem pintura", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (ctrl.hasPendingRedraw) {
                 BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
                 BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
             } else {
