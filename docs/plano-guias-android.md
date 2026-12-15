@@ -136,13 +136,23 @@ O teste `guideTopologyTest`, incluído em `--smoke-test`, verifica cortes aberto
 
 ## 4. Uso diário e interface
 
-- [ ] Organizar o popup existente em Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Exibir controles relevantes conforme a ferramenta. Deixar as opções avançadas recolhidas.
+- [x] Organizar o popup existente em Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Exibir controles relevantes conforme a ferramenta. Deixar as opções avançadas recolhidas. Entrega 4A descrita abaixo.
 - [ ] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido.
 - [ ] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente.
 - [ ] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios.
 - [ ] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas deve permitir conservar a cor e o pincel escolhidos.
 
 **Teste de entrega.** Selecionar três guias de cores distintas, alterar só a espessura e desfazer uma vez. Reutilizar o comportamento do pincel em outro projeto. Conferir o popup em tela pequena com o teclado aberto.
+
+### 4A. Organização dos controles
+
+O popup **Pincel vetorial** usa seis seções: Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Uma seção fica aberta por vez; clicar novamente no título a recolhe. Desenho começa aberto, com estabilizador, suavização final e simplificação. **Avançados** começa recolhido e reúne tensão, amostragem adaptativa, preservação de cantos e espaçamento manual. Na seção de pressão, os limites, a influência e a inversão também ficam em Avançados. Abrir ou recolher os controles conserva todos os valores.
+
+O perfil de espessura fica junto da pressão; os comprimentos das pontas e a correção das extremidades ficam em Extremidades. Fechar o caminho oculta os controles de perfil e de pontas, conservando seus valores para quando o traço voltar a ser aberto. Comportamento reúne Novo traço, Continuar, raio de união e fechamento. Aparência reúne a renderização dos próximos traços e a identificação do pincel atual com sua cor. Visualização reúne linhas e nós e a opção de ocultar as guias durante o gesto. Ao ajustar um traço existente, ficam disponíveis apenas as opções relevantes à prévia; a aparência dos próximos traços e a continuação ficam ocultas. Retomar gesto original e Usar como padrão ficam nos avançados de Desenho.
+
+No **Refino local**, raio e intensidade permanecem visíveis; influência da pressão e proteção de cantos ficam em Avançados. Redesenhar, Cortar e Unir pontas continuam mostrando apenas o encaixe e as instruções pertinentes. As opções com chave aceitam clique ou toque na linha inteira, e os títulos informam seu estado expandido ou recolhido para a acessibilidade. A rolagem permanece no popup existente.
+
+O comando `--guide-ui-test` verifica as seções, a abertura dos avançados, controles condicionais de traços abertos e fechados, cliques nas linhas, conservação dos valores e isolamento do documento e do histórico. Exercita janelas de 1440 e 560 pixels de largura e uma janela de 560 × 520 para verificar rolagem com pouca altura. Capturas ficam em `desktop/build/ui-guide-sections-*.png`. Em 15/12/2026 passaram esse teste, o smoke test do motor e a compilação Android com `:app:assembleDebug`. A validação com teclado virtual, toque e caneta em aparelho Android continua pendente.
 
 ## Integração e verificação
 
