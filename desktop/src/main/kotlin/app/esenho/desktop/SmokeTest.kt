@@ -176,6 +176,7 @@ fun smokeTest() {
     brushWaterTest(engine)
     guideAppearanceTest(engine)
     guideStrokeTest(engine)
+    guideDynamicsTest(engine)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia e QuickJS OK"
     )
@@ -188,6 +189,8 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     engine.brushOpacity = .51f
     engine.currentColor = 0xffdf3445.toInt()
     val ctrl = engine.vectorGuideController
+    ctrl.continueStroke = true
+    ctrl.joinRadius = 18f
     ctrl.tool = VectorGuideTool.DRAW
     ctrl.drawWithAppearance = true
     ctrl.onDown(42f, 45f, .6f, 1f)

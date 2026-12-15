@@ -544,6 +544,7 @@ object VectorGuideApplicator {
                     0, first.x, first.y, first.x, first.y, eraser,
                     (first.pressure * 1000).roundToInt().coerceIn(1, 1000),
                     widthScale = scale(0),
+                    uniformWidth = width?.profile == GuideProfile.UNIFORM,
                 )
                 var prev = first
                 for (i in 1 until poly.size) {
@@ -554,6 +555,7 @@ object VectorGuideApplicator {
                         1, cur.x, cur.y, prev.x, prev.y, eraser,
                         (cur.pressure * 1000).roundToInt().coerceIn(1, 1000),
                         widthScale = scale(i),
+                        uniformWidth = width?.profile == GuideProfile.UNIFORM,
                     )
                     prev = cur
                 }
@@ -563,6 +565,7 @@ object VectorGuideApplicator {
                     2, last.x, last.y, last.x, last.y, eraser,
                     (last.pressure * 1000).roundToInt().coerceIn(1, 1000),
                     widthScale = scale(poly.lastIndex),
+                    uniformWidth = width?.profile == GuideProfile.UNIFORM,
                 )
                 engine.endCurveStroke()
             }
@@ -570,6 +573,7 @@ object VectorGuideApplicator {
             engine.clearGuideCurveMetrics()
             engine.endCurveStroke()
             if (width != null) EsenhoNativeBridge.nativeBrushSetSize(engine.brushSize)
+            if (width?.profile == GuideProfile.UNIFORM) EsenhoNativeBridge.nativeBrushSetParam(39, engine.getPresetParam(39))
             EsenhoNativeBridge.nativeEndLayerUpdate()
             val restoreType = when (engine.currentTool) {
                 ToolMode.SMUDGE -> 1
