@@ -47,11 +47,13 @@ O teste `guideAppearanceTest` gerou imagens dos 18 padrões e comparou os pixels
 
 ### 2A. Preservar o gesto e controlar a curva
 
-- [ ] Guardar posição, tempo relativo e pressão antes da estabilização e do descarte por distância. Conservar as amostras originais separadas dos nós Bézier e das configurações usadas para gerá-los. Guardar o ponto de soltura para evitar que a curva termine antes da caneta.
-- [ ] Separar estabilização durante o gesto de suavização final. Manter tensão, espaçamento manual e fechamento automático. Acrescentar simplificação, amostragem adaptativa, preservação de cantos e correção das extremidades.
-- [ ] Preservar mudanças de pressão mesmo em trechos retos com poucos nós. Usar distância ao longo da curva para relacionar pressão e geometria.
-- [ ] Oferecer **Ajustar último traço** no popup atual. Recalcular sempre a partir das amostras originais. Confirmar registra uma edição, cancelar restaura a curva anterior. Alterar o último traço só muda os próximos se o artista escolher usar os ajustes como padrão.
-- [ ] Após edição manual de nós ou de um trecho, usar a geometria editada nas correções seguintes. Voltar ao gesto original passa a ser uma ação explícita e reversível. Guias antigas continuam editáveis a partir dos nós disponíveis.
+- [x] Guardar posição, tempo relativo e pressão antes da estabilização e do descarte por distância, incluindo as amostras históricas do Android e o ponto de soltura. Salvar encaixes, ajustes e nós Bézier separadamente do gesto original.
+- [x] Separar estabilização durante o gesto de suavização final. Manter tensão, espaçamento manual e fechamento automático. Acrescentar simplificação, amostragem adaptativa, preservação de cantos e correção das extremidades.
+- [x] Preservar mudanças de pressão mesmo em trechos retos com poucos nós. Usar distância ao longo da curva para relacionar pressão e geometria.
+- [x] Oferecer **Ajustar último traço** no popup **Traço**. A prévia mostra a curva e a quantidade de nós. Confirmar registra uma edição. Cancelar ou fechar descarta a prévia. **Usar como padrão** altera os próximos traços da sessão.
+- [x] Após edição manual de nós, usar a geometria editada nas correções seguintes. **Retomar gesto original** permite recuperar as amostras anteriores à edição. Guias antigas de contorno único usam a curva existente.
+
+O teste `guideStrokeTest` cobre uma reta com pico de pressão reduzida a dois nós, cantos, curvas curtas, prévia, cancelamento, histórico, edição de nós, recuperação do gesto, continuação e reabertura. A captura em lote do Android e a resposta durante o ajuste de curvas longas ainda precisam de validação com caneta física.
 
 **Teste de entrega.** Desenhar uma linha com canto, uma curva curta e uma reta com pico de pressão. Aumentar a simplificação, voltar ao valor inicial e comparar com a primeira versão, inclusive após reabrir. Mover um nó e conferir que ajustar a espessura preserva essa correção.
 

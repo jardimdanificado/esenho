@@ -65,6 +65,8 @@ class MotionEvent(
 
     fun getHistoricalPressure(pointer: Int, position: Int) = pressure
 
+    fun getHistoricalEventTime(position: Int) = eventTime
+
     fun getHistoricalAxisValue(axis: Int, pointer: Int, position: Int) = 0f
 
     companion object {

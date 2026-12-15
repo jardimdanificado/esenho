@@ -270,6 +270,91 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
     }
 }
 
+@Composable
+private fun StrokeSettingsControls(settings: GuideStrokeSettings, update: (GuideStrokeSettings) -> Unit) {
+    val latest by rememberUpdatedState(settings)
+    val change by rememberUpdatedState(update)
+    @Composable
+    fun amount(label: String, value: Float, max: Float = 1f, set: GuideStrokeSettings.(Float) -> GuideStrokeSettings) {
+        LabeledWorkspaceSlider(label, "${(value * 100 / max).roundToInt()}%", value, 0f..max) { change(latest.set(it)) }
+    }
+    amount("Estabilizador", settings.stabilization, .95f) { copy(stabilization = it) }
+    amount("Suavização final", settings.smoothing) { copy(smoothing = it) }
+    amount("Simplificação", settings.simplification) { copy(simplification = it) }
+    amount("Tensão", settings.tension, .35f) { copy(tension = it) }
+    GuideOption("Amostragem adaptativa", settings.adaptive, true) { update(settings.copy(adaptive = it)) }
+    GuideOption("Preservar cantos", settings.preserveCorners, true) { update(settings.copy(preserveCorners = it)) }
+    GuideOption("Espaçamento manual", settings.manualSpacing, true) { update(settings.copy(manualSpacing = it)) }
+    if (settings.manualSpacing) {
+        LabeledWorkspaceSlider("Distância entre nós", "${settings.spacing.roundToInt()} px", settings.spacing, 4f..250f) {
+            change(latest.copy(spacing = it))
+        }
+    }
+    GuideOption("Fechar caminho", settings.closed, true) { update(settings.copy(closed = it)) }
+    if (!settings.closed) GuideOption("Corrigir extremidades", settings.correctEnds, true) { update(settings.copy(correctEnds = it)) }
+}
+
+@Composable
+private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: () -> Unit) {
+    val ctrl = engine.vectorGuideController
+    var edit by remember { mutableStateOf<GuideStrokeAdjustment?>(null) }
+    var settings by remember { mutableStateOf(ctrl.drawSettings) }
+    var useAsDefault by remember { mutableStateOf(false) }
+    val session = edit
+    DisposableEffect(ctrl) {
+        onDispose {
+            if (ctrl.adjustment != null) {
+                ctrl.finishAdjustment(false)
+                onChanged()
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+        if (session == null) {
+            Text("Pincel vetorial", style = MaterialTheme.typography.titleSmall)
+            val target = ctrl.adjustableGuide()
+            if (target != null) {
+                TextButton(onClick = {
+                    ctrl.beginAdjustment()?.let { edit = it; settings = it.initial }
+                }) {
+                    Text(if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) "Ajustar último traço" else "Ajustar traço selecionado")
+                }
+            }
+            GuideOption("Renderizar novos traços", ctrl.drawWithAppearance, GuideAppearance.supported(engine) || ctrl.drawWithAppearance) {
+                ctrl.drawWithAppearance = it
+                onChanged()
+            }
+            if (!GuideAppearance.supported(engine)) {
+                Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
+            }
+        } else {
+            Text(session.guide.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { ctrl.finishAdjustment(false); close(); onChanged() }) { Text("Cancelar") }
+                Button(onClick = { ctrl.finishAdjustment(true, useAsDefault); close(); onChanged() }) { Text("Confirmar") }
+            }
+            if (session.canRestore) {
+                var restore by remember { mutableStateOf(false) }
+                GuideOption("Retomar gesto original", restore, true) {
+                    restore = it
+                    settings = if (it) session.originalSettings else session.initial
+                    session.update(settings, it)
+                    onChanged()
+                }
+            }
+            GuideOption("Usar como padrão", useAsDefault, true) { useAsDefault = it }
+            Text("${session.preview.nodes.size} nós", style = MaterialTheme.typography.labelSmall)
+        }
+        key(session) {
+            StrokeSettingsControls(settings) {
+                settings = it
+                if (session == null) ctrl.drawSettings = it else session.update(it)
+                onChanged()
+            }
+        }
+    }
+}
+
 /** Dense single-row bar for the active vector guide. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -613,7 +698,7 @@ fun VectorGuideCompactBar(
             var drawPropsPopup by remember { mutableStateOf(false) }
             Box {
                 CompactPillSelector(
-                    if (ctrl.drawSpacingEnabled) "Traço (${ctrl.drawNodeSpacing.roundToInt()}px)" else "Traço",
+                    if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
                     "Propriedades do pincel vetorial",
                 ) { drawPropsPopup = true }
                 AnchoredWorkspacePopup(
@@ -621,64 +706,7 @@ fun VectorGuideCompactBar(
                     { drawPropsPopup = false },
                     modifier = Modifier.width(264.dp),
                 ) {
-                    Text(
-                        "Pincel vetorial",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Renderizar novos traços", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                        Switch(checked = ctrl.drawWithAppearance, enabled = GuideAppearance.supported(engine) || ctrl.drawWithAppearance,
-                            onCheckedChange = { ctrl.drawWithAppearance = it; onChanged() })
-                    }
-                    if (!GuideAppearance.supported(engine)) {
-                        Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Espaçamento entre nós", style = MaterialTheme.typography.labelSmall)
-                        Switch(
-                            checked = ctrl.drawSpacingEnabled,
-                            onCheckedChange = { ctrl.drawSpacingEnabled = it; onChanged() },
-                        )
-                    }
-                    if (ctrl.drawSpacingEnabled) {
-                        LabeledWorkspaceSlider(
-                            label = "Distância entre nós",
-                            valueText = "${ctrl.drawNodeSpacing.roundToInt()}px",
-                            value = ctrl.drawNodeSpacing,
-                            valueRange = 4f..250f,
-                            onValueChange = { ctrl.drawNodeSpacing = it; onChanged() },
-                        )
-                    }
-                    LabeledWorkspaceSlider(
-                        label = "Estabilizador",
-                        valueText = "${(ctrl.drawStabilization * 100).roundToInt()}%",
-                        value = ctrl.drawStabilization,
-                        valueRange = 0f..0.95f,
-                        onValueChange = { ctrl.drawStabilization = it; onChanged() },
-                    )
-                    LabeledWorkspaceSlider(
-                        label = "Curvatura / Tensão",
-                        valueText = "${((ctrl.drawTension / 0.35f) * 100).roundToInt().coerceIn(0, 100)}%",
-                        value = ctrl.drawTension,
-                        valueRange = 0f..0.35f,
-                        onValueChange = { ctrl.drawTension = it; onChanged() },
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Fechar caminho", style = MaterialTheme.typography.labelSmall)
-                        Switch(
-                            checked = ctrl.drawAutoClose,
-                            onCheckedChange = { ctrl.drawAutoClose = it; onChanged() },
-                        )
-                    }
+                    GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
                 }
             }
         }

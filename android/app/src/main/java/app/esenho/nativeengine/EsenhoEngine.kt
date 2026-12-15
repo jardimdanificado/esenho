@@ -658,8 +658,10 @@ class EsenhoEngine(
 
     fun updateVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit) {
         val g = vectorGuides.firstOrNull { it.id == id } ?: return
+        val previous = g.stroke?.let { g.nodes.map { n -> n.copy() } }
+        val closed = g.closed
         mutate(g)
-        g.invalidateGeometry()
+        g.invalidateGeometry(edited = closed != g.closed || previous != g.nodes)
         vectorGuidesRevision++
     }
 
@@ -4693,8 +4695,9 @@ class EsenhoEngine(
         return result
     }
 
-    internal fun drawGuidePaint(canvas: Canvas, sx: Float = 1f, sy: Float = 1f) {
-        for (guide in vectorGuides) {
+    internal fun drawGuidePaint(canvas: Canvas, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false) {
+        for (stored in vectorGuides) {
+            val guide = if (preview) vectorGuideController.displayGuide(stored) else stored
             if (!guide.rendersAppearance || !guide.visible || !isVectorGuideGroupVisible(guide.id)) continue
             val image = guide.paintImage(this) ?: continue
             val bmp = image.bitmap

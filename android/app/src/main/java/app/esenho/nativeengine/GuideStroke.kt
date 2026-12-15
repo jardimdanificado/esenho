@@ -1,0 +1,281 @@
+package app.esenho.nativeengine
+
+import kotlin.math.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class GuideStrokeSettings(
+    val stabilization: Float = .25f,
+    val smoothing: Float = 0f,
+    val simplification: Float = 0f,
+    val tension: Float = 1f / 6f,
+    val manualSpacing: Boolean = false,
+    val spacing: Float = 24f,
+    val adaptive: Boolean = false,
+    val preserveCorners: Boolean = false,
+    val correctEnds: Boolean = true,
+    val closed: Boolean = false,
+) {
+    fun toJson() = JSONObject().put("stabilization", stabilization).put("smoothing", smoothing)
+        .put("simplification", simplification).put("tension", tension).put("manualSpacing", manualSpacing)
+        .put("spacing", spacing).put("adaptive", adaptive).put("preserveCorners", preserveCorners)
+        .put("correctEnds", correctEnds).put("closed", closed)
+
+    companion object {
+        fun fromJson(json: JSONObject): GuideStrokeSettings {
+            fun value(key: String, default: Float, low: Float = 0f, high: Float = 1f) =
+                json.optDouble(key, default.toDouble()).toFloat().takeIf { it.isFinite() }?.coerceIn(low, high) ?: default
+            return GuideStrokeSettings(value("stabilization", .25f, high = .95f), value("smoothing", 0f),
+                value("simplification", 0f), value("tension", 1f / 6f, high = .35f), json.optBoolean("manualSpacing"),
+                value("spacing", 24f, 4f, 250f), json.optBoolean("adaptive"), json.optBoolean("preserveCorners"),
+                json.optBoolean("correctEnds", true), json.optBoolean("closed"))
+        }
+    }
+}
+
+data class GuideSample(val x: Float, val y: Float, val pressure: Float, val ms: Long,
+    val snapX: Float? = null, val snapY: Float? = null) {
+    fun stabilized(previous: VectorGuideNode?, amount: Float): VectorGuideNode {
+        val px = snapX ?: previous?.let { x + (it.x - x) * amount } ?: x
+        val py = snapY ?: previous?.let { y + (it.y - y) * amount } ?: y
+        return VectorGuideNode(px, py, pressure)
+    }
+}
+
+/** Immutable samples are shared by successive guide history snapshots. */
+class GuideSamples(val points: List<GuideSample>) {
+    init { require(points.size >= 2) }
+
+    val json by lazy {
+        JSONArray().also { array -> points.forEach { p ->
+            val row = JSONArray().put(p.x).put(p.y).put(p.pressure).put(p.ms)
+            if (p.snapX != null || p.snapY != null) row.put(p.snapX ?: JSONObject.NULL).put(p.snapY ?: JSONObject.NULL)
+            array.put(row)
+        } }
+    }
+
+    private val distances by lazy {
+        FloatArray(points.size).also { d ->
+            for (i in 1..points.lastIndex) {
+                val a = points[i - 1]; val b = points[i]
+                d[i] = d[i - 1] + hypot((b.snapX ?: b.x) - (a.snapX ?: a.x), (b.snapY ?: b.y) - (a.snapY ?: a.y))
+            }
+        }
+    }
+
+    // Map by arc length, adding narrow pressure peaks even between two geometry samples.
+    fun applyPressure(line: MutableList<Triple<Float, Float, Float>>) {
+        val d = distances
+        if (d.last() <= 0f || line.size < 2) return
+        val lengths = FloatArray(line.size)
+        for (i in 1..line.lastIndex) lengths[i] = lengths[i - 1] +
+            hypot(line[i].first - line[i - 1].first, line[i].second - line[i - 1].second)
+        if (lengths.last() <= 0f) return
+        val out = ArrayList<Triple<Float, Float, Float>>(line.size)
+        var j = 1
+        var previous = 0f
+        line.forEachIndexed { i, pt ->
+            val at = lengths[i] / lengths.last() * d.last()
+            while (j < points.lastIndex && d[j] < at) {
+                val p = points[j].pressure
+                if (d[j] > previous && (p - points[j - 1].pressure) * (points[j + 1].pressure - p) < 0f) {
+                    val a = line[i - 1]
+                    val t = (d[j] - previous) / (at - previous)
+                    out.add(Triple(a.first + (pt.first - a.first) * t, a.second + (pt.second - a.second) * t, p))
+                }
+                j++
+            }
+            val t = ((at - d[j - 1]) / (d[j] - d[j - 1]).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
+            val a = points[j - 1].pressure
+            out.add(Triple(pt.first, pt.second, a + (points[j].pressure - a) * t))
+            previous = at
+        }
+        line.clear()
+        line.addAll(out)
+    }
+
+    fun fit(settings: GuideStrokeSettings): MutableList<VectorGuideNode> {
+        val path = mutableListOf<VectorGuideNode>()
+        var previous: VectorGuideNode? = null
+        points.forEachIndexed { i, p ->
+            val last = i == points.lastIndex
+            val node = p.stabilized(previous, if (last) 0f else settings.stabilization)
+            previous = node
+            val anchor = path.lastOrNull()
+            if (anchor == null || hypot(node.x - anchor.x, node.y - anchor.y) >= 3f) path.add(node)
+            else if (last && path.size > 1) path[path.lastIndex] = node
+            else if (last && hypot(node.x - anchor.x, node.y - anchor.y) > .01f) path.add(node)
+        }
+        if (path.size < 2) return path
+        val corners = BooleanArray(path.size)
+        for (i in 1 until path.lastIndex) {
+            val a = path[i - 1]; val p = path[i]; val b = path[i + 1]
+            val dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)
+            val norm = hypot(p.x - a.x, p.y - a.y) * hypot(b.x - p.x, b.y - p.y)
+            corners[i] = settings.preserveCorners && dot < .6f * norm
+        }
+        if (settings.smoothing > 0f) repeat(3) {
+            val src = path.toList()
+            for (i in 1 until path.lastIndex) if (!corners[i]) {
+                val a = src[i - 1]; val p = src[i]; val b = src[i + 1]
+                path[i] = VectorGuideNode(p.x + ((a.x + b.x) * .5f - p.x) * settings.smoothing * .5f,
+                    p.y + ((a.y + b.y) * .5f - p.y) * settings.smoothing * .5f, p.pressure)
+            }
+        }
+        val spacing = if (settings.manualSpacing) settings.spacing else 8f
+        val keep = corners.copyOf()
+        keep[0] = true
+        keep[path.lastIndex] = true
+        if (!settings.adaptive || settings.manualSpacing) {
+            var last = path.first()
+            for (i in 1 until path.lastIndex) {
+                val p = path[i]
+                if (keep[i] || hypot(p.x - last.x, p.y - last.y) >= spacing) {
+                    keep[i] = true
+                    last = p
+                }
+            }
+        }
+        if (settings.adaptive || settings.simplification > 0f || settings.closed) {
+            // Subdivide at the largest perpendicular error between protected anchors.
+            val tolerance = if (settings.adaptive) .8f + 12f * settings.simplification else 12f * settings.simplification
+            val pending = java.util.ArrayDeque<IntRange>()
+            var start = 0
+            for (i in 1..path.lastIndex) {
+                if (i == path.lastIndex || corners[i] || (settings.adaptive && keep[i])) {
+                    pending.add(start..i)
+                    start = i
+                }
+            }
+            while (pending.isNotEmpty()) {
+                val range = pending.removeLast()
+                val a = path[range.first]; val b = path[range.last]
+                val dx = b.x - a.x; val dy = b.y - a.y
+                val length2 = (dx * dx + dy * dy).coerceAtLeast(.0001f)
+                var best = if (settings.closed && range.first == 0 && range.last == path.lastIndex) -1f else tolerance
+                var split = -1
+                for (i in range.first + 1 until range.last) {
+                    if (!settings.adaptive && !keep[i] && !settings.closed) continue
+                    val x = path[i].x - a.x; val y = path[i].y - a.y
+                    val t = ((x * dx + y * dy) / length2).coerceIn(0f, 1f)
+                    val error = hypot(x - dx * t, y - dy * t)
+                    if (error > best) { best = error; split = i }
+                }
+                if (split >= 0) {
+                    keep[split] = true
+                    if (settings.adaptive || settings.simplification > 0f) {
+                        pending.add(range.first..split)
+                        pending.add(split..range.last)
+                    }
+                } else if (settings.simplification > 0f) {
+                    for (i in range.first + 1 until range.last) keep[i] = false
+                }
+            }
+        }
+        val indices = path.indices.filter { keep[it] }
+        val nodes = indices.mapTo(mutableListOf()) { path[it] }
+        nodes.forEachIndexed { i, n ->
+            if (settings.tension <= .01f || corners[indices[i]]) return@forEachIndexed
+            val loop = settings.closed && nodes.size >= 3
+            val a = nodes.getOrNull(i - 1) ?: if (loop) nodes.last() else n
+            val b = nodes.getOrNull(i + 1) ?: if (loop) nodes.first() else n
+            val dx = (b.x - a.x) * settings.tension; val dy = (b.y - a.y) * settings.tension
+            val len = hypot(dx, dy).coerceAtLeast(.001f)
+            fun limit(neighbor: VectorGuideNode) = if (settings.correctEnds && !loop &&
+                (neighbor === nodes.first() || neighbor === nodes.last() || n === nodes.first() || n === nodes.last()))
+                min(1f, .5f * hypot(n.x - neighbor.x, n.y - neighbor.y) / len) else 1f
+            val before = limit(a); val after = limit(b)
+            n.inX = n.x - dx * before; n.inY = n.y - dy * before
+            n.outX = n.x + dx * after; n.outY = n.y + dy * after
+        }
+        return nodes
+    }
+
+    companion object {
+        fun fromJson(array: JSONArray) = GuideSamples(List(array.length()) { i ->
+            val row = array.getJSONArray(i)
+            fun coordinate(index: Int) = row.getDouble(index).toFloat().also { require(it.isFinite()) }
+            GuideSample(coordinate(0), coordinate(1), coordinate(2).coerceIn(0f, 1f), row.getLong(3),
+                if (row.isNull(4)) null else coordinate(4), if (row.isNull(5)) null else coordinate(5))
+        })
+    }
+}
+
+data class GuideStroke(val original: GuideSamples?, val settings: GuideStrokeSettings,
+    val editedSource: GuideSamples? = null, val edited: Boolean = false,
+    val originalSettings: GuideStrokeSettings = settings) {
+    val source get() = editedSource ?: requireNotNull(original)
+
+    fun toJson() = JSONObject().put("original", original?.json).put("settings", settings.toJson())
+        .put("originalSettings", originalSettings.takeIf { it != settings }?.toJson())
+        .put("editedSource", editedSource?.json).put("edited", edited)
+
+    companion object {
+        fun fromJson(json: JSONObject): GuideStroke {
+            val settings = GuideStrokeSettings.fromJson(json.getJSONObject("settings"))
+            val original = json.optJSONArray("original")?.let { GuideSamples.fromJson(it) }
+            val edited = json.optJSONArray("editedSource")?.let { GuideSamples.fromJson(it) }
+            require(original != null || edited != null)
+            return GuideStroke(original, settings, edited, json.optBoolean("edited"),
+                json.optJSONObject("originalSettings")?.let { GuideStrokeSettings.fromJson(it) } ?: settings)
+        }
+    }
+}
+
+private fun VectorGuideObject.editedSamples(): GuideSamples {
+    val path = if (closed) copy(closed = false) else this
+    return GuideSamples(path.sampleContours().first().mapIndexed { i, (x, y, pressure) ->
+        GuideSample(x, y, pressure, i.toLong())
+    })
+}
+
+internal fun VectorGuideObject.continuedStroke(segment: GuideSamples, prepend: Boolean,
+    settings: GuideStrokeSettings, pen: Boolean = false): GuideStroke {
+    fun join(base: GuideSamples): GuideSamples {
+        val old = base.points
+        val added = segment.points
+        val duration = added.last().ms
+        return GuideSamples(if (prepend) {
+            added.asReversed().map { it.copy(ms = duration - it.ms) } + old.map { it.copy(ms = it.ms + duration) }
+        } else old + added.map { it.copy(ms = it.ms + old.last().ms) })
+    }
+    val previous = stroke
+    val geometry = if (nodes.size >= 2 && (previous == null || previous.edited)) editedSamples() else previous?.source
+    val original = if (pen) previous?.original else previous?.original?.let(::join) ?: if (nodes.size == 1) segment else null
+    val merged = if (geometry == null || (!pen && geometry === previous?.original)) null else join(geometry)
+    return GuideStroke(original, settings, merged, edited = true, originalSettings = previous?.originalSettings ?: settings)
+}
+
+class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject) {
+    private val existing = guide.stroke
+    private val fromNodes = existing == null || existing.edited
+    private val base = if (fromNodes) guide.editedSamples() else requireNotNull(existing).source
+    val initial = if (fromNodes) GuideStrokeSettings(stabilization = 0f, closed = guide.closed)
+        else requireNotNull(existing).settings
+    val originalSettings = existing?.originalSettings ?: initial
+    val canRestore = existing?.original != null && (fromNodes || existing.editedSource != null || originalSettings != initial)
+    var settings = initial
+        private set
+    var restoring = false
+        private set
+    var preview = guide
+        private set
+
+    fun update(next: GuideStrokeSettings, restore: Boolean = restoring) {
+        settings = next
+        restoring = restore && canRestore
+        if (!restoring && next == initial) {
+            preview = guide
+            return
+        }
+        val source = if (restoring) requireNotNull(existing?.original) else base
+        val fitted = source.fit(next)
+        if (fitted.size < 2) {
+            preview = guide
+            return
+        }
+        val stroke = GuideStroke(existing?.original, next, source.takeUnless { it === existing?.original },
+            originalSettings = originalSettings)
+        preview = guide.copy(nodes = fitted, closed = next.closed, stroke = stroke)
+    }
+}
