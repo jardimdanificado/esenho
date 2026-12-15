@@ -13,6 +13,7 @@
  */
 
 #include "quadro.h"
+#include "quadro_brush_context.h"
 
 #ifdef __cplusplus
 extern "C" {

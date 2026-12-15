@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "quadro_brush_context.h"
 
 typedef struct {
     const char *id;
@@ -19,6 +20,7 @@ typedef struct {
     void (*render_dab)(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
     void (*stroke_end)(void);
     void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
+    w_brush_segment_fn render_segment;
 } native_brush_t;
 
 typedef struct {

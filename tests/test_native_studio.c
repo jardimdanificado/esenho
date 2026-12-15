@@ -91,7 +91,7 @@ int main(void) {
     int checked = 0;
     for (int index = 0; index < native_get_brush_count(); ++index) {
         const native_brush_t *brush = native_get_brush(index);
-        if (!strstr(brush->get_info(), "\"surface\"")) continue;
+        if (!brush->render_dab || !strstr(brush->get_info(), "\"surface\"")) continue;
         printf("%s\n", brush->id);
         check_brush(brush);
         ++checked;

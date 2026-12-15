@@ -13,6 +13,8 @@ BRUSH_PLUGINS = $(patsubst src/plugins/brushes/%.c,plugins/brushes/%.wasm,$(BRUS
 
 all: $(CORE_WASM) $(PLUGINS) plugins/manifest.json $(BRUSH_PLUGINS) plugins/brushes/manifest.json bin/quadro-svg
 
+$(CORE_WASM) bin/quadro-svg bin/test_native_svg bin/test_dynamic_dirty bin/test_symmetry_dirty bin/libesenho_brush.so bin/test_portable_brush_abi bin/test_brush_context bin/benchmark-rendering: src/plugins/brushes/parametric.c
+
 plugins/canvas.wasm: src/quadro.c $(wildcard src/include/*.h)
 	mkdir -p plugins
 	$(CLANG) $(CFLAGS) $(LDFLAGS) -o $@ $<
@@ -77,7 +79,12 @@ bin/test_portable_brush_abi: tests/test_portable_brush_abi.c android/app/src/mai
 	mkdir -p bin
 	$(NATIVE_CC) $(NATIVE_CFLAGS) -Isrc/plugins/brushes -o $@ tests/test_portable_brush_abi.c android/app/src/main/cpp/gen/brushes/brush_bristle_oil.c src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c -lm
 
-test-native: bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi
+bin/test_brush_context: tests/test_brush_context.c src/quadro.c $(wildcard src/include/*.h)
+	mkdir -p bin
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ $< src/quadro.c -lm
+
+test-native: bin/test_brush_context bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi
+	./bin/test_brush_context
 	./bin/test_viewport_filter
 	./bin/test_tip_footprint
 	./bin/test_dynamic_dirty
@@ -87,6 +94,16 @@ test-native: bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_cover
 	./bin/test_brush_realism
 	./bin/test_native_svg
 	./bin/test_portable_brush_abi
+
+bin/test_parametric_catalog: tests/test_parametric_catalog.c src/quadro.c src/plugins/brushes/parametric.c $(wildcard src/include/*.h)
+	mkdir -p bin
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -DESENHO_NATIVE_MATERIALS -DESENHO_EXTERNAL_PARAMETRIC -Isrc/plugins/brushes -o $@ $< src/quadro.c android/app/src/main/cpp/gen/brushes/brush_parametric.c -lm
+
+test-parametric: bin/test_parametric_catalog
+	node tests/test_parametric_catalog.js
+
+test-brush-jni:
+	bash scripts/test-brush-jni.sh
 
 test-brush-curves:
 	bash scripts/test-brush-curves.sh
@@ -121,7 +138,7 @@ linux:
 clean:
 	rm -rf plugins/*.wasm plugins/brushes/*.wasm plugins/manifest.json plugins/brushes/manifest.json roms bin android/.gradle android/build android/app/build android/app/src/main/assets
 
-.PHONY: all run clean native test-native test-brush-dyn test-brush-curves apk linux
+.PHONY: all run clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk linux
 
 bin/test_viewport_filter: tests/test_viewport_filter.c src/include/quadro_viewport_filter.h
 	mkdir -p bin

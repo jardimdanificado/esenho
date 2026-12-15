@@ -1,6 +1,10 @@
 package app.esenho.ui.components
 
 import androidx.compose.foundation.Canvas
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import app.esenho.nativeengine.EsenhoNativeBridge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -173,7 +177,7 @@ fun BrushDrawer(
 ) {
     var activeTab by remember {
         mutableStateOf(
-            if (engine.selectedBrush != null) BrushDrawerTab.WASM_PROCEDURAL
+            if (engine.selectedPreset == null && (engine.selectedBrush != null || engine.selectedJsBrush != null)) BrushDrawerTab.WASM_PROCEDURAL
             else BrushDrawerTab.PRESETS
         )
     }
@@ -617,7 +621,7 @@ fun CompactBrushPicker(
 ) {
     var activeTab by remember {
         mutableStateOf(
-            if (engine.selectedBrush != null || engine.selectedJsBrush != null) BrushDrawerTab.WASM_PROCEDURAL
+            if (engine.selectedPreset == null && (engine.selectedBrush != null || engine.selectedJsBrush != null)) BrushDrawerTab.WASM_PROCEDURAL
             else BrushDrawerTab.PRESETS
         )
     }
@@ -1256,7 +1260,7 @@ fun BrushPropertiesPanel(
             onClose = onClose,
             onBack = onBack,
             actions = {
-                if (preset != null) {
+                if (preset != null || brush != null) {
                     var actionsMenu by remember { mutableStateOf(false) }
                     Box {
                         IconButton(
@@ -1266,7 +1270,7 @@ fun BrushPropertiesPanel(
                             Icon(Icons.Default.MoreVert, "Ações do pincel", Modifier.size(18.dp))
                         }
                         DropdownMenu(actionsMenu, { actionsMenu = false }) {
-                            DropdownMenuItem(
+                            if (preset != null) DropdownMenuItem(
                                 text = { Text("Restaurar padrão") },
                                 onClick = {
                                     actionsMenu = false
@@ -1279,12 +1283,12 @@ fun BrushPropertiesPanel(
                                 text = { Text("Salvar como preset...") },
                                 onClick = {
                                     actionsMenu = false
-                                    presetNameInput = "${preset.name} (Cópia)"
+                                    presetNameInput = "${preset?.name ?: brush?.title} (Cópia)"
                                     saveErrorMessage = null
                                     showSavePresetDialog = true
                                 },
                             )
-                            if (preset.isCustom)
+                            if (preset?.isCustom == true)
                                 DropdownMenuItem(
                                     text = { Text("Excluir preset", color = MaterialTheme.colorScheme.error) },
                                     onClick = {
@@ -1299,7 +1303,7 @@ fun BrushPropertiesPanel(
         )
         }
 
-        if (preset != null && showSavePresetDialog) {
+        if (showSavePresetDialog) {
             AlertDialog(
                 onDismissRequest = { showSavePresetDialog = false },
                 title = { Text("Salvar Preset", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
@@ -1410,6 +1414,18 @@ fun BrushPropertiesPanel(
             } else if (section == BrushSection.BASIC) {
                 item { CommonBrushControls(engine, onBrushUpdated) }
                 if (brush != null) {
+                    item {
+                        val ink = MaterialTheme.colorScheme.onSurface
+                        val preview = remember(brushKey, tunerVersion, currentSpecificValues, engine.brushSize,
+                            engine.brushOpacity, engine.getPresetParam(4), engine.getPresetParam(5), ink) {
+                            val color = (255 shl 24) or ((ink.blue * 255).toInt() shl 16) or
+                                ((ink.green * 255).toInt() shl 8) or (ink.red * 255).toInt()
+                            if (engine.isStrokeActive) null else EsenhoNativeBridge.nativeBrushPreview(color)?.let {
+                                Bitmap.createBitmap(it, 320, 88, Bitmap.Config.ARGB_8888).asImageBitmap()
+                            }
+                        }
+                        preview?.let { Image(it, "Prévia do pincel", Modifier.fillMaxWidth().height(72.dp)) }
+                    }
                     if (brush.params.isEmpty()) {
                         item {
                             Text(

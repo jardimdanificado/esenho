@@ -32,6 +32,7 @@ file(GLOB FILTER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen/filte
 
 set(CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/esenho_jni.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/esenho_js_brush.c
     ${CMAKE_CURRENT_SOURCE_DIR}/gen/esenho_plugins_registry.c
     ${BRUSH_SOURCES}
     ${FILTER_SOURCES}
@@ -41,7 +42,7 @@ set(CORE_SOURCES
 add_library(esenho_core SHARED
     ${CORE_SOURCES}
 )
-target_compile_definitions(esenho_core PRIVATE ESENHO_NATIVE_MATERIALS)
+target_compile_definitions(esenho_core PRIVATE ESENHO_NATIVE_MATERIALS ESENHO_EXTERNAL_PARAMETRIC)
 
 # Compile flags
 target_compile_options(esenho_core PRIVATE
@@ -62,6 +63,7 @@ target_compile_options(esenho_core PRIVATE
 )
 
 target_link_libraries(esenho_core
+    esenho_script
     android
     jnigraphics
     log

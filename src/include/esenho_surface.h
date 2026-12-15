@@ -22,9 +22,9 @@ static inline float surface_yarn(float position) {
     return 1 - 4 * phase * phase;
 }
 
-static inline float surface_contact(int column, int row) {
+static inline float surface_contact_for(int surface, int column, int row) {
     float grain = surface_grain(column, row);
-    switch (esenho_surface) {
+    switch (surface) {
         case BRISTOL: return 0.93f + 0.07f * grain;
         case SULFITE: return 0.64f + 0.27f * grain + 0.09f * surface_grain(column / 3, row);
         case KRAFT: return 0.19f + 0.35f * grain + 0.46f * surface_grain(column / 9, row + column / 5);
@@ -33,7 +33,7 @@ static inline float surface_contact(int column, int row) {
         case COTTON:
         case LINEN: {
             float warp = (column + 0.5f) / 4, weft = (row + 0.5f) / 4;
-            if (esenho_surface == LINEN) {
+            if (surface == LINEN) {
                 warp = (column + surface_grain(column / 5, row / 21)) / 5;
                 weft = (row + surface_grain(column / 19, row / 3)) / 3;
             }
@@ -48,5 +48,8 @@ static inline float surface_contact(int column, int row) {
         }
         default: return 1;
     }
+}
+static inline float surface_contact(int column, int row) {
+    return surface_contact_for(esenho_surface, column, row);
 }
 #endif

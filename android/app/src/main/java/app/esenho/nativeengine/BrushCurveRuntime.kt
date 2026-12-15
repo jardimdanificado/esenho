@@ -46,7 +46,7 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         }
         if (!active) return
         prepared.forEach { (binding, _) -> bases[binding.target.id] = binding.target to base(binding.target) }
-        if (engine.selectedPreset != null) {
+        if (engine.selectedPreset != null && engine.selectedBrush == null) {
             // A response bound directly to size/flow replaces their simple pressure switches.
             listOf(1 to 39, 4 to 40, 2 to 77).forEach { (target, flag) ->
                 if (target in bases && flag !in bases) {

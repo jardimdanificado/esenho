@@ -421,6 +421,9 @@ extern void brush_origami_kaleido_stroke_begin(float x, float y, float pressure,
 extern void brush_origami_kaleido_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
 extern void brush_origami_kaleido_stroke_end(void);
 
+extern const char* brush_parametric_get_info(void);
+extern void brush_parametric_render_segment(w_brush_context_t *);
+
 extern const char* brush_particle_spray_get_info(void);
 extern void brush_particle_spray_init(int32_t w, int32_t h);
 extern void brush_particle_spray_set_param(int32_t idx, int32_t val);
@@ -1889,6 +1892,16 @@ static const native_brush_t s_brushes[] = {
         brush_origami_kaleido_stroke_begin,
         brush_origami_kaleido_render_dab,
         brush_origami_kaleido_stroke_end
+    },
+    {
+        "parametric",
+        "Parametric",
+        "Painting",
+        0.1000f,
+        2.00f,
+        120.00f,
+        brush_parametric_get_info,
+        .render_segment = brush_parametric_render_segment
     },
     {
         "particle_spray",

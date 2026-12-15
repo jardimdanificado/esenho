@@ -502,7 +502,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "soft_pencil",
@@ -557,7 +557,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "mech_pencil",
@@ -612,7 +612,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "blue_pencil",
@@ -667,7 +667,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "#458588",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "conte",
@@ -722,7 +722,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "washi_sketch",
@@ -777,7 +777,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "studio_inker",
@@ -832,7 +832,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "inker",
@@ -887,7 +887,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "gpen",
@@ -942,7 +942,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "dry_ink",
@@ -997,7 +997,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "fountain",
@@ -1052,7 +1052,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "brush_pen",
@@ -1107,7 +1107,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "precision_liner",
@@ -1162,7 +1162,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "solid_vector",
@@ -1217,7 +1217,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "oil_impasto",
@@ -1272,7 +1272,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "oil",
@@ -1327,7 +1327,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "acrylic",
@@ -1382,7 +1382,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "wet_acrylic",
@@ -1437,7 +1437,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "gouache",
@@ -1492,7 +1492,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "palette_knife",
@@ -1547,7 +1547,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "watercolor",
@@ -1602,7 +1602,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "watercolor_granulating",
@@ -1657,7 +1657,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "wet_on_wet_bloom",
@@ -1712,7 +1712,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "sumie_wash",
@@ -1767,7 +1767,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "clear_water_wash",
@@ -1822,7 +1822,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "marker",
@@ -1877,7 +1877,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "brush_marker",
@@ -1932,7 +1932,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "highlighter",
@@ -1987,7 +1987,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "charcoal",
@@ -2042,7 +2042,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "hard_charcoal",
@@ -2097,7 +2097,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "pastel",
@@ -2152,7 +2152,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "charcoal_soft",
@@ -2207,7 +2207,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "soft_airbrush",
@@ -2262,7 +2262,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "airbrush",
@@ -2317,7 +2317,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "hard_airbrush",
@@ -2372,7 +2372,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "spray",
@@ -2427,7 +2427,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "pixel",
@@ -2482,7 +2482,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "halftone",
@@ -2537,7 +2537,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "crosshatch",
@@ -2592,7 +2592,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "neon_glow",
@@ -2647,7 +2647,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "paper_texture",
@@ -2702,7 +2702,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "canvas_texture",
@@ -2757,7 +2757,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "sponge_fx",
@@ -2812,7 +2812,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "grunge_distress",
@@ -2867,7 +2867,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "stucco_plaster",
@@ -2922,7 +2922,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "tree_bark_brush",
@@ -2977,7 +2977,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "cracked_mud",
@@ -3032,7 +3032,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "vintage_engraving",
@@ -3087,7 +3087,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "smudge",
@@ -3142,7 +3142,7 @@
       "mode": 1,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "blend",
@@ -3197,7 +3197,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "rake_blend",
@@ -3252,7 +3252,7 @@
       "mode": 1,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "hard_eraser",
@@ -3307,7 +3307,7 @@
       "mode": 0,
       "eraser": 1,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "soft_eraser",
@@ -3362,7 +3362,7 @@
       "mode": 0,
       "eraser": 1,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "textured_eraser",
@@ -3417,7 +3417,7 @@
       "mode": 0,
       "eraser": 1,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "tech_pen",
@@ -3472,7 +3472,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "airbrush_continuous",
@@ -3527,7 +3527,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -3620,7 +3620,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -3713,7 +3713,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -3806,7 +3806,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -3899,7 +3899,7 @@
       "mode": 2,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -3992,7 +3992,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "wood_grain",
@@ -4047,7 +4047,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "sandpaper_grit",
@@ -4102,7 +4102,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "crackle_fissure",
@@ -4157,7 +4157,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "marble_veins",
@@ -4212,7 +4212,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "denim_fabric",
@@ -4267,7 +4267,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic"
+      "engine": "parametric"
     },
     {
       "id": "real_flex_ink",
@@ -4322,7 +4322,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_flexibility": 85,
       "realism_recovery": 45,
       "realism_size_variation": 12,
@@ -4388,7 +4388,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_flexibility": 60,
       "realism_recovery": 42,
       "realism_bristle_count": 14,
@@ -4461,7 +4461,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_flexibility": 35,
       "realism_recovery": 20,
       "realism_bristle_count": 18,
@@ -4531,7 +4531,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_size_variation": 12,
       "realism_flow_variation": 24,
       "realism_pigment_variation": 14,
@@ -4600,7 +4600,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_size_variation": 14,
       "realism_flow_variation": 25,
       "realism_pigment_variation": 25,
@@ -4667,7 +4667,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_flexibility": 20,
       "realism_recovery": 12,
       "realism_flow_variation": 8,
@@ -4731,7 +4731,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_flexibility": 45,
       "realism_recovery": 30,
       "realism_size_variation": 5,
@@ -4795,7 +4795,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "realism_flexibility": 35,
       "realism_recovery": 25,
       "realism_bristle_count": 10,
@@ -4867,7 +4867,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -4961,7 +4961,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -5061,7 +5061,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -5159,7 +5159,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -5255,7 +5255,7 @@
       "mode": 0,
       "eraser": 0,
       "color": "",
-      "engine": "classic",
+      "engine": "parametric",
       "curve_bindings": [
         {
           "target": {
@@ -5311,28 +5311,32 @@
           "min": 20,
           "max": 150,
           "default": 80,
-          "unit": "px"
+          "unit": "px",
+          "id": "Curtain Height"
         },
         {
           "name": "Solar Wind Flutter",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Solar Wind Flutter"
         },
         {
           "name": "Nitrogen Violet",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Nitrogen Violet"
         },
         {
           "name": "Ray Density",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ray Density"
         }
       ]
     },
@@ -5350,28 +5354,32 @@
           "min": 0,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluxo"
         },
         {
           "name": "Falhas da esfera",
           "min": 0,
           "max": 100,
           "default": 46,
-          "unit": "%"
+          "unit": "%",
+          "id": "Falhas da esfera"
         },
         {
           "name": "Estrias",
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Estrias"
         },
         {
           "name": "Acúmulo",
           "min": 0,
           "max": 100,
           "default": 39,
-          "unit": "%"
+          "unit": "%",
+          "id": "Acúmulo"
         }
       ]
     },
@@ -5389,28 +5397,32 @@
           "min": 20,
           "max": 150,
           "default": 70,
-          "unit": "px"
+          "unit": "px",
+          "id": "Tentacle Length"
         },
         {
           "name": "Luciferin Glow",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Luciferin Glow"
         },
         {
           "name": "Bell Undulation",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bell Undulation"
         },
         {
           "name": "Umbrella Clarity",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Umbrella Clarity"
         }
       ]
     },
@@ -5428,28 +5440,32 @@
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Setae Density"
         },
         {
           "name": "Spatula Spread",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Spatula Spread"
         },
         {
           "name": "Adhesion Grip",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Adhesion Grip"
         },
         {
           "name": "Shear Rake Angle",
           "min": 0,
           "max": 60,
           "default": 30,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Shear Rake Angle"
         }
       ]
     },
@@ -5467,21 +5483,24 @@
           "min": 0,
           "max": 100,
           "default": 69,
-          "unit": "%"
+          "unit": "%",
+          "id": "Intensidade"
         },
         {
           "name": "Coleta",
           "min": 0,
           "max": 100,
           "default": 76,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coleta"
         },
         {
           "name": "Retenção",
           "min": 0,
           "max": 100,
           "default": 71,
-          "unit": "%"
+          "unit": "%",
+          "id": "Retenção"
         }
       ]
     },
@@ -5499,28 +5518,32 @@
           "min": 6,
           "max": 32,
           "default": 18,
-          "unit": "bristles"
+          "unit": "bristles",
+          "id": "Bristle Count"
         },
         {
           "name": "Depletion Rate",
           "min": 0,
           "max": 100,
           "default": 35,
-          "unit": "%"
+          "unit": "%",
+          "id": "Depletion Rate"
         },
         {
           "name": "Wet Color Mix",
           "min": 0,
           "max": 100,
           "default": 40,
-          "unit": "%"
+          "unit": "%",
+          "id": "Wet Color Mix"
         },
         {
           "name": "Stiffness",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Stiffness"
         }
       ]
     },
@@ -5538,42 +5561,48 @@
           "min": 0,
           "max": 100,
           "default": 94,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vazão"
         },
         {
           "name": "Distância",
           "min": 0,
           "max": 100,
           "default": 86,
-          "unit": "%"
+          "unit": "%",
+          "id": "Distância"
         },
         {
           "name": "Névoa",
           "min": 0,
           "max": 100,
           "default": 45,
-          "unit": "%"
+          "unit": "%",
+          "id": "Névoa"
         },
         {
           "name": "Gotículas",
           "min": 0,
           "max": 100,
           "default": 59,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gotículas"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 130,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         },
         {
           "name": "Abertura do leque",
           "min": 8,
           "max": 80,
           "default": 25,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura do leque"
         }
       ]
     },
@@ -5591,27 +5620,31 @@
           "min": 0,
           "max": 180,
           "default": 45,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Nib Angle"
         },
         {
           "name": "Flatness",
           "min": 50,
           "max": 98,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flatness"
         },
         {
           "name": "Ink Flow",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ink Flow"
         },
         {
           "name": "Follow Stroke (0=off, 1=on)",
           "min": 0,
           "max": 1,
-          "default": 0
+          "default": 0,
+          "id": "Follow Stroke (0=off, 1=on)"
         }
       ]
     },
@@ -5629,28 +5662,32 @@
           "min": 20,
           "max": 120,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Wave Frequency"
         },
         {
           "name": "Focus Sharpness",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Focus Sharpness"
         },
         {
           "name": "Prism Dispersion",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Prism Dispersion"
         },
         {
           "name": "Deep Water Attenuation",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Deep Water Attenuation"
         }
       ]
     },
@@ -5668,28 +5705,32 @@
           "min": 1,
           "max": 5,
           "default": 2,
-          "unit": "gen"
+          "unit": "gen",
+          "id": "Simulation Steps"
         },
         {
           "name": "Spark Injection",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Spark Injection"
         },
         {
           "name": "Firing Glow",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Firing Glow"
         },
         {
           "name": "Refractory Hue",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Refractory Hue"
         }
       ]
     },
@@ -5707,28 +5748,32 @@
           "min": 20,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Roughness"
         },
         {
           "name": "Grain Cell Scale",
           "min": 1,
           "max": 4,
           "default": 2,
-          "unit": "px"
+          "unit": "px",
+          "id": "Grain Cell Scale"
         },
         {
           "name": "Valley Penetration",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Valley Penetration"
         },
         {
           "name": "Crumble Texture",
           "min": 0,
           "max": 100,
           "default": 30,
-          "unit": "%"
+          "unit": "%",
+          "id": "Crumble Texture"
         }
       ]
     },
@@ -5746,42 +5791,48 @@
           "min": 0,
           "max": 100,
           "default": 79,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluxo de tinta"
         },
         {
           "name": "Ângulo da ponta",
           "min": 0,
           "max": 180,
           "default": 145,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo da ponta"
         },
         {
           "name": "Espessura da ponta",
           "min": 8,
           "max": 60,
           "default": 25,
-          "unit": "%"
+          "unit": "%",
+          "id": "Espessura da ponta"
         },
         {
           "name": "Absorção do papel",
           "min": 0,
           "max": 100,
           "default": 62,
-          "unit": "%"
+          "unit": "%",
+          "id": "Absorção do papel"
         },
         {
           "name": "Fibras do feltro",
           "min": 0,
           "max": 100,
           "default": 20,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fibras do feltro"
         },
         {
           "name": "Desgaste da carga",
           "min": 0,
           "max": 100,
           "default": 12,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste da carga"
         }
       ]
     },
@@ -5799,28 +5850,32 @@
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Molten Smear"
         },
         {
           "name": "Chromatic Aberration",
           "min": 0,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chromatic Aberration"
         },
         {
           "name": "Holo Iridescence",
           "min": 0,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Holo Iridescence"
         },
         {
           "name": "Metallic Specular",
           "min": 0,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Metallic Specular"
         }
       ]
     },
@@ -5838,28 +5893,32 @@
           "min": 0,
           "max": 100,
           "default": 45,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Tooth"
         },
         {
           "name": "Pigment Load",
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Pigment Load"
         },
         {
           "name": "Point Hardness",
           "min": 0,
           "max": 100,
           "default": 35,
-          "unit": "%"
+          "unit": "%",
+          "id": "Point Hardness"
         },
         {
           "name": "Paper Grain Scale",
           "min": 1,
           "max": 8,
           "default": 2,
-          "unit": "px"
+          "unit": "px",
+          "id": "Paper Grain Scale"
         }
       ]
     },
@@ -5877,28 +5936,32 @@
           "min": 2,
           "max": 30,
           "default": 12,
-          "unit": "px"
+          "unit": "px",
+          "id": "Ray Split Distance"
         },
         {
           "name": "Optic Axis Angle",
           "min": 0,
           "max": 180,
           "default": 45,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Optic Axis Angle"
         },
         {
           "name": "Polarization Split",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Polarization Split"
         },
         {
           "name": "Cleavage Gloss",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Cleavage Gloss"
         }
       ]
     },
@@ -5916,28 +5979,32 @@
           "min": 2,
           "max": 8,
           "default": 5,
-          "unit": "axes"
+          "unit": "axes",
+          "id": "Branch Density"
         },
         {
           "name": "Facet Sharpness",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Facet Sharpness"
         },
         {
           "name": "Ice Opacity",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ice Opacity"
         },
         {
           "name": "Prism Shimmer",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Prism Shimmer"
         }
       ]
     },
@@ -5955,28 +6022,32 @@
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ink Flow"
         },
         {
           "name": "Nib Angle",
           "min": 0,
           "max": 180,
           "default": 45,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Nib Angle"
         },
         {
           "name": "Nib Flexibility",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Nib Flexibility"
         },
         {
           "name": "Paper Feathering",
           "min": 0,
           "max": 100,
           "default": 18,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Feathering"
         }
       ]
     },
@@ -5994,56 +6065,64 @@
           "min": 0,
           "max": 100,
           "default": 96,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de tinta"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 42,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Separação das cerdas",
           "min": 0,
           "max": 100,
           "default": 32,
-          "unit": "%"
+          "unit": "%",
+          "id": "Separação das cerdas"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 110,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         },
         {
           "name": "Segunda cor · R",
           "min": 0,
           "max": 255,
           "default": 255,
-          "unit": ""
+          "unit": "",
+          "id": "Segunda cor · R"
         },
         {
           "name": "Segunda cor · G",
           "min": 0,
           "max": 255,
           "default": 181,
-          "unit": ""
+          "unit": "",
+          "id": "Segunda cor · G"
         },
         {
           "name": "Segunda cor · B",
           "min": 0,
           "max": 255,
           "default": 49,
-          "unit": ""
+          "unit": "",
+          "id": "Segunda cor · B"
         },
         {
           "name": "Transição",
           "min": 0,
           "max": 100,
           "default": 46,
-          "unit": "%"
+          "unit": "%",
+          "id": "Transição"
         }
       ]
     },
@@ -6061,28 +6140,32 @@
           "min": 6,
           "max": 28,
           "default": 12,
-          "unit": "px"
+          "unit": "px",
+          "id": "Scale Pitch"
         },
         {
           "name": "3D Relief Depth",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "3D Relief Depth"
         },
         {
           "name": "Dorsal Ridge",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dorsal Ridge"
         },
         {
           "name": "Reptilian Sheen",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Reptilian Sheen"
         }
       ]
     },
@@ -6100,28 +6183,32 @@
           "min": 0,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paint Load"
         },
         {
           "name": "Bristle Separation",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bristle Separation"
         },
         {
           "name": "Color Pickup",
           "min": 0,
           "max": 100,
           "default": 12,
-          "unit": "%"
+          "unit": "%",
+          "id": "Color Pickup"
         },
         {
           "name": "Paint Depletion",
           "min": 0,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paint Depletion"
         }
       ]
     },
@@ -6139,42 +6226,48 @@
           "min": 0,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluxo de tinta"
         },
         {
           "name": "Ângulo da ponta",
           "min": 0,
           "max": 180,
           "default": 160,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo da ponta"
         },
         {
           "name": "Espessura da ponta",
           "min": 8,
           "max": 60,
           "default": 21,
-          "unit": "%"
+          "unit": "%",
+          "id": "Espessura da ponta"
         },
         {
           "name": "Absorção do papel",
           "min": 0,
           "max": 100,
           "default": 16,
-          "unit": "%"
+          "unit": "%",
+          "id": "Absorção do papel"
         },
         {
           "name": "Fibras do feltro",
           "min": 0,
           "max": 100,
           "default": 88,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fibras do feltro"
         },
         {
           "name": "Desgaste da carga",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste da carga"
         }
       ]
     },
@@ -6192,28 +6285,32 @@
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Drying Texture"
         },
         {
           "name": "Edge Deposit",
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Edge Deposit"
         },
         {
           "name": "Paper Grain",
           "min": 0,
           "max": 100,
           "default": 42,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Grain"
         },
         {
           "name": "Pigment Load",
           "min": 10,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Pigment Load"
         }
       ]
     },
@@ -6231,28 +6328,32 @@
           "min": 10,
           "max": 120,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Corona Reach"
         },
         {
           "name": "Streamer Density",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Streamer Density"
         },
         {
           "name": "Ozone Violet Glow",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ozone Violet Glow"
         },
         {
           "name": "Spark Energy",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Spark Energy"
         }
       ]
     },
@@ -6270,28 +6371,32 @@
           "min": 0,
           "max": 100,
           "default": 100,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vazão"
         },
         {
           "name": "Distância",
           "min": 0,
           "max": 100,
           "default": 97,
-          "unit": "%"
+          "unit": "%",
+          "id": "Distância"
         },
         {
           "name": "Névoa",
           "min": 0,
           "max": 100,
           "default": 58,
-          "unit": "%"
+          "unit": "%",
+          "id": "Névoa"
         },
         {
           "name": "Gotículas",
           "min": 0,
           "max": 100,
           "default": 74,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gotículas"
         }
       ]
     },
@@ -6309,28 +6414,32 @@
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ink Flow"
         },
         {
           "name": "Nib Angle",
           "min": 0,
           "max": 180,
           "default": 45,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Nib Angle"
         },
         {
           "name": "Nib Width Ratio",
           "min": 10,
           "max": 100,
           "default": 30,
-          "unit": "%"
+          "unit": "%",
+          "id": "Nib Width Ratio"
         },
         {
           "name": "Paper Feathering",
           "min": 0,
           "max": 100,
           "default": 12,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Feathering"
         }
       ]
     },
@@ -6348,28 +6457,32 @@
           "min": 4,
           "max": 24,
           "default": 10,
-          "unit": "px"
+          "unit": "px",
+          "id": "Domain Pitch"
         },
         {
           "name": "Wall Angle",
           "min": 45,
           "max": 180,
           "default": 90,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Wall Angle"
         },
         {
           "name": "Barkhausen Jitter",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Barkhausen Jitter"
         },
         {
           "name": "Polarization Contrast",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Polarization Contrast"
         }
       ]
     },
@@ -6387,28 +6500,32 @@
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Magnetic Field"
         },
         {
           "name": "Spike Sharpness",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Spike Sharpness"
         },
         {
           "name": "Surface Tension",
           "min": 10,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Surface Tension"
         },
         {
           "name": "Metallic Specular",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Metallic Specular"
         }
       ]
     },
@@ -6426,28 +6543,32 @@
           "min": 8,
           "max": 36,
           "default": 24,
-          "unit": "fibers"
+          "unit": "fibers",
+          "id": "Fiber Count"
         },
         {
           "name": "Core Brightness",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Core Brightness"
         },
         {
           "name": "Chromatic Leakage",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chromatic Leakage"
         },
         {
           "name": "Bundle Spread",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bundle Spread"
         }
       ]
     },
@@ -6465,28 +6586,32 @@
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vorticity Swirl"
         },
         {
           "name": "Fluid Viscosity",
           "min": 0,
           "max": 100,
           "default": 20,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluid Viscosity"
         },
         {
           "name": "Turbulence",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Turbulence"
         },
         {
           "name": "Dye Density",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dye Density"
         }
       ]
     },
@@ -6504,35 +6629,40 @@
           "min": 0,
           "max": 100,
           "default": 92,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluxo"
         },
         {
           "name": "Flexão da pena",
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexão da pena"
         },
         {
           "name": "Absorção",
           "min": 0,
           "max": 100,
           "default": 40,
-          "unit": "%"
+          "unit": "%",
+          "id": "Absorção"
         },
         {
           "name": "Alimentação capilar",
           "min": 0,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Alimentação capilar"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 147,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         }
       ]
     },
@@ -6550,28 +6680,32 @@
           "min": 1,
           "max": 10,
           "default": 5,
-          "unit": "depth"
+          "unit": "depth",
+          "id": "Voltage Branching"
         },
         {
           "name": "Arc Jitter / Chaos",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Arc Jitter / Chaos"
         },
         {
           "name": "Core Intensity",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Core Intensity"
         },
         {
           "name": "Ground Attraction",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ground Attraction"
         }
       ]
     },
@@ -6589,28 +6723,32 @@
           "min": 4,
           "max": 24,
           "default": 8,
-          "unit": "px"
+          "unit": "px",
+          "id": "Macroblock Size"
         },
         {
           "name": "Mosh Vector Drift",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mosh Vector Drift"
         },
         {
           "name": "Chroma Aberration",
           "min": 0,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chroma Aberration"
         },
         {
           "name": "Bit-Crush Quantize",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bit-Crush Quantize"
         }
       ]
     },
@@ -6628,28 +6766,32 @@
           "min": 0,
           "max": 100,
           "default": 95,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paint Load"
         },
         {
           "name": "Bristle Separation",
           "min": 0,
           "max": 100,
           "default": 25,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bristle Separation"
         },
         {
           "name": "Color Pickup",
           "min": 0,
           "max": 100,
           "default": 18,
-          "unit": "%"
+          "unit": "%",
+          "id": "Color Pickup"
         },
         {
           "name": "Paint Depletion",
           "min": 0,
           "max": 100,
           "default": 18,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paint Depletion"
         }
       ]
     },
@@ -6667,28 +6809,32 @@
           "min": -4,
           "max": 8,
           "default": 2,
-          "unit": ""
+          "unit": "",
+          "id": "Grafite 4H (-4) a 8B (+8)"
         },
         {
           "name": "Textura do papel",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Textura do papel"
         },
         {
           "name": "Desgaste da ponta",
           "min": 0,
           "max": 100,
           "default": 58,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste da ponta"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 115,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         }
       ]
     },
@@ -6706,28 +6852,32 @@
           "min": 0,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Tooth"
         },
         {
           "name": "Graphite Load",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Graphite Load"
         },
         {
           "name": "Lead Hardness",
           "min": 0,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Lead Hardness"
         },
         {
           "name": "Paper Grain Scale",
           "min": 1,
           "max": 8,
           "default": 2,
-          "unit": "px"
+          "unit": "px",
+          "id": "Paper Grain Scale"
         }
       ]
     },
@@ -6745,28 +6895,32 @@
           "min": -4,
           "max": 8,
           "default": 5,
-          "unit": ""
+          "unit": "",
+          "id": "Grafite 4H (-4) a 8B (+8)"
         },
         {
           "name": "Textura do papel",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Textura do papel"
         },
         {
           "name": "Desgaste da ponta",
           "min": 0,
           "max": 100,
           "default": 58,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste da ponta"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 115,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         }
       ]
     },
@@ -6784,28 +6938,32 @@
           "min": 10,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Einstein Radius"
         },
         {
           "name": "Mass Compactness",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mass Compactness"
         },
         {
           "name": "Photon Sphere Glow",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Photon Sphere Glow"
         },
         {
           "name": "Gravitational Redshift",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gravitational Redshift"
         }
       ]
     },
@@ -6823,28 +6981,32 @@
           "min": 4,
           "max": 100,
           "default": 36,
-          "unit": "px"
+          "unit": "px",
+          "id": "Drip Length"
         },
         {
           "name": "Gravity",
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gravity"
         },
         {
           "name": "Paint Load",
           "min": 10,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paint Load"
         },
         {
           "name": "Drip Spread",
           "min": 0,
           "max": 100,
           "default": 35,
-          "unit": "%"
+          "unit": "%",
+          "id": "Drip Spread"
         }
       ]
     },
@@ -6862,28 +7024,32 @@
           "min": 1,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Relief Depth"
         },
         {
           "name": "Sculpt Softness",
           "min": 0,
           "max": 100,
           "default": 48,
-          "unit": "%"
+          "unit": "%",
+          "id": "Sculpt Softness"
         },
         {
           "name": "Light Direction",
           "min": 0,
           "max": 359,
           "default": 315,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Light Direction"
         },
         {
           "name": "Surface Grain",
           "min": 0,
           "max": 100,
           "default": 20,
-          "unit": "%"
+          "unit": "%",
+          "id": "Surface Grain"
         }
       ]
     },
@@ -6901,28 +7067,32 @@
           "min": 20,
           "max": 150,
           "default": 65,
-          "unit": "nm"
+          "unit": "nm",
+          "id": "Film Thickness"
         },
         {
           "name": "Grating Frequency",
           "min": 20,
           "max": 120,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Grating Frequency"
         },
         {
           "name": "Iridescence Saturation",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Iridescence Saturation"
         },
         {
           "name": "Foil Reflectivity",
           "min": 0,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Foil Reflectivity"
         }
       ]
     },
@@ -6940,28 +7110,32 @@
           "min": 3,
           "max": 16,
           "default": 6,
-          "unit": "px"
+          "unit": "px",
+          "id": "Lenticular Pitch"
         },
         {
           "name": "Parallax Disparity",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Parallax Disparity"
         },
         {
           "name": "Channel Contrast",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Channel Contrast"
         },
         {
           "name": "Depth Layer",
           "min": 1,
           "max": 4,
           "default": 2,
-          "unit": "plane"
+          "unit": "plane",
+          "id": "Depth Layer"
         }
       ]
     },
@@ -6979,28 +7153,32 @@
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de tinta"
         },
         {
           "name": "Raspagem",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Raspagem"
         },
         {
           "name": "Relevo",
           "min": 0,
           "max": 100,
           "default": 86,
-          "unit": "%"
+          "unit": "%",
+          "id": "Relevo"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 125,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         }
       ]
     },
@@ -7018,42 +7196,48 @@
           "min": 0,
           "max": 100,
           "default": 92,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de tinta"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 61,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Separação das cerdas",
           "min": 0,
           "max": 100,
           "default": 59,
-          "unit": "%"
+          "unit": "%",
+          "id": "Separação das cerdas"
         },
         {
           "name": "Mistura",
           "min": 0,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura"
         },
         {
           "name": "Relevo",
           "min": 0,
           "max": 100,
           "default": 82,
-          "unit": "%"
+          "unit": "%",
+          "id": "Relevo"
         },
         {
           "name": "Cerdas",
           "min": 4,
           "max": 48,
           "default": 29,
-          "unit": ""
+          "unit": "",
+          "id": "Cerdas"
         }
       ]
     },
@@ -7071,28 +7255,32 @@
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Film Iridescence"
         },
         {
           "name": "Membrane Clarity",
           "min": 20,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Membrane Clarity"
         },
         {
           "name": "Specular Glint",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Specular Glint"
         },
         {
           "name": "Color Rings",
           "min": 1,
           "max": 8,
           "default": 4,
-          "unit": "bands"
+          "unit": "bands",
+          "id": "Color Rings"
         }
       ]
     },
@@ -7110,21 +7298,24 @@
           "min": 0,
           "max": 100,
           "default": 56,
-          "unit": "%"
+          "unit": "%",
+          "id": "Remoção"
         },
         {
           "name": "Textura do papel",
           "min": 0,
           "max": 100,
           "default": 74,
-          "unit": "%"
+          "unit": "%",
+          "id": "Textura do papel"
         },
         {
           "name": "Aderência",
           "min": 0,
           "max": 100,
           "default": 38,
-          "unit": "%"
+          "unit": "%",
+          "id": "Aderência"
         }
       ]
     },
@@ -7142,28 +7333,32 @@
           "min": 4,
           "max": 24,
           "default": 10,
-          "unit": "px"
+          "unit": "px",
+          "id": "Lobe Scale"
         },
         {
           "name": "Algal Vibrance",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Algal Vibrance"
         },
         {
           "name": "Apothecia Discs",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Apothecia Discs"
         },
         {
           "name": "Cortex Texture",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Cortex Texture"
         }
       ]
     },
@@ -7181,28 +7376,32 @@
           "min": 30,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Reflectivity"
         },
         {
           "name": "Meniscus Bulge",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Meniscus Bulge"
         },
         {
           "name": "Fresnel Rim",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fresnel Rim"
         },
         {
           "name": "Horizon Contrast",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Horizon Contrast"
         }
       ]
     },
@@ -7220,28 +7419,32 @@
           "min": 0,
           "max": 4,
           "default": 0,
-          "unit": ""
+          "unit": "",
+          "id": "Mode (0:Push 1:Bloat 2:Pinch 3:CW 4:CCW)"
         },
         {
           "name": "Strength",
           "min": 5,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Strength"
         },
         {
           "name": "Falloff",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Falloff"
         },
         {
           "name": "Pressure Sensitivity",
           "min": 0,
           "max": 1,
           "default": 1,
-          "unit": ""
+          "unit": "",
+          "id": "Pressure Sensitivity"
         }
       ]
     },
@@ -7259,28 +7462,32 @@
           "min": 20,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fissure Width"
         },
         {
           "name": "Magma Heat",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Magma Heat"
         },
         {
           "name": "Crust Roughness",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Crust Roughness"
         },
         {
           "name": "Glow Radiance",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Glow Radiance"
         }
       ]
     },
@@ -7298,28 +7505,32 @@
           "min": 1,
           "max": 8,
           "default": 4,
-          "unit": "coils"
+          "unit": "coils",
+          "id": "Helical Columns"
         },
         {
           "name": "Magnetic Flux Density",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Magnetic Flux Density"
         },
         {
           "name": "Toroidal Field Mix",
           "min": 10,
           "max": 90,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Toroidal Field Mix"
         },
         {
           "name": "Induction Radiance",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Induction Radiance"
         }
       ]
     },
@@ -7337,28 +7548,32 @@
           "min": 20,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Cloaking Radius"
         },
         {
           "name": "Negative Index N",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Negative Index N"
         },
         {
           "name": "Evanescent Glow",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Evanescent Glow"
         },
         {
           "name": "Transmittance",
           "min": 30,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Transmittance"
         }
       ]
     },
@@ -7376,28 +7591,32 @@
           "min": 20,
           "max": 150,
           "default": 75,
-          "unit": "px"
+          "unit": "px",
+          "id": "Ionization Trail"
         },
         {
           "name": "Fireball Heat",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fireball Heat"
         },
         {
           "name": "Spallation Sparks",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Spallation Sparks"
         },
         {
           "name": "Shock Cone Width",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Shock Cone Width"
         }
       ]
     },
@@ -7415,28 +7634,32 @@
           "min": 2,
           "max": 10,
           "default": 4,
-          "unit": "px"
+          "unit": "px",
+          "id": "Weave Pitch"
         },
         {
           "name": "Twist Angle",
           "min": 1,
           "max": 25,
           "default": 8,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Twist Angle"
         },
         {
           "name": "Silk Luster",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Silk Luster"
         },
         {
           "name": "Moiré Contrast",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Moiré Contrast"
         }
       ]
     },
@@ -7454,28 +7677,32 @@
           "min": 16,
           "max": 64,
           "default": 32,
-          "unit": "tips"
+          "unit": "tips",
+          "id": "Active Spores"
         },
         {
           "name": "Chemotaxis Attraction",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chemotaxis Attraction"
         },
         {
           "name": "Branching Rate",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Branching Rate"
         },
         {
           "name": "Bioluminescent Glow",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bioluminescent Glow"
         }
       ]
     },
@@ -7493,28 +7720,32 @@
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gas Cloud Density"
         },
         {
           "name": "Dark Dust Lanes",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dark Dust Lanes"
         },
         {
           "name": "Protostar Sparks",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "stars"
+          "unit": "stars",
+          "id": "Protostar Sparks"
         },
         {
           "name": "O-III Teal vs H-Alpha",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "O-III Teal vs H-Alpha"
         }
       ]
     },
@@ -7532,28 +7763,32 @@
           "min": 1,
           "max": 5,
           "default": 2,
-          "unit": "px"
+          "unit": "px",
+          "id": "Trace Width"
         },
         {
           "name": "Via Pad Density",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Via Pad Density"
         },
         {
           "name": "Neon Radiance",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Neon Radiance"
         },
         {
           "name": "Grid Pitch",
           "min": 4,
           "max": 16,
           "default": 8,
-          "unit": "px"
+          "unit": "px",
+          "id": "Grid Pitch"
         }
       ]
     },
@@ -7571,28 +7806,32 @@
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Core Intensity"
         },
         {
           "name": "Glow Spread",
           "min": 10,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Glow Spread"
         },
         {
           "name": "Additive Luminosity",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Additive Luminosity"
         },
         {
           "name": "Color Saturation",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Color Saturation"
         }
       ]
     },
@@ -7610,28 +7849,32 @@
           "min": 4,
           "max": 16,
           "default": 8,
-          "unit": "folds"
+          "unit": "folds",
+          "id": "Symmetry Fold (N)"
         },
         {
           "name": "Hyperbolic Warp",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Hyperbolic Warp"
         },
         {
           "name": "Origami Crease",
           "min": 0,
           "max": 90,
           "default": 45,
-          "unit": "deg"
+          "unit": "deg",
+          "id": "Origami Crease"
         },
         {
           "name": "Crystal Bloom",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Crystal Bloom"
         }
       ]
     },
@@ -7649,28 +7892,32 @@
           "min": 10,
           "max": 80,
           "default": 35,
-          "unit": "part"
+          "unit": "part",
+          "id": "Particle Density"
         },
         {
           "name": "Splatter Jitter",
           "min": 0,
           "max": 100,
           "default": 30,
-          "unit": "%"
+          "unit": "%",
+          "id": "Splatter Jitter"
         },
         {
           "name": "Droplet Size",
           "min": 1,
           "max": 4,
           "default": 2,
-          "unit": "px"
+          "unit": "px",
+          "id": "Droplet Size"
         },
         {
           "name": "Flow Accumulation",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flow Accumulation"
         }
       ]
     },
@@ -7688,28 +7935,32 @@
           "min": 20,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Eyespot Diameter"
         },
         {
           "name": "Barbule Density",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Barbule Density"
         },
         {
           "name": "Photonic Vibrance",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Photonic Vibrance"
         },
         {
           "name": "Bronze Halo",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bronze Halo"
         }
       ]
     },
@@ -7727,27 +7978,31 @@
           "min": 1,
           "max": 8,
           "default": 1,
-          "unit": "px"
+          "unit": "px",
+          "id": "Pixel Grid Size"
         },
         {
           "name": "Bayer Matrix (0=2x2,1=4x4,2=8x8)",
           "min": 0,
           "max": 2,
-          "default": 1
+          "default": 1,
+          "id": "Bayer Matrix (0=2x2,1=4x4,2=8x8)"
         },
         {
           "name": "Density Bias",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Density Bias"
         },
         {
           "name": "Contrast",
           "min": 20,
           "max": 150,
           "default": 100,
-          "unit": "%"
+          "unit": "%",
+          "id": "Contrast"
         }
       ]
     },
@@ -7765,28 +8020,32 @@
           "min": 2,
           "max": 12,
           "default": 6,
-          "unit": "filaments"
+          "unit": "filaments",
+          "id": "Streamer Count"
         },
         {
           "name": "Filament Jitter",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Filament Jitter"
         },
         {
           "name": "Electrode Glow",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Electrode Glow"
         },
         {
           "name": "Touch Hotspot",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Touch Hotspot"
         }
       ]
     },
@@ -7804,42 +8063,48 @@
           "min": 0,
           "max": 100,
           "default": 100,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluxo de tinta"
         },
         {
           "name": "Ângulo da ponta",
           "min": 0,
           "max": 180,
           "default": 168,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo da ponta"
         },
         {
           "name": "Espessura da ponta",
           "min": 8,
           "max": 60,
           "default": 15,
-          "unit": "%"
+          "unit": "%",
+          "id": "Espessura da ponta"
         },
         {
           "name": "Absorção do papel",
           "min": 0,
           "max": 100,
           "default": 24,
-          "unit": "%"
+          "unit": "%",
+          "id": "Absorção do papel"
         },
         {
           "name": "Fibras do feltro",
           "min": 0,
           "max": 100,
           "default": 10,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fibras do feltro"
         },
         {
           "name": "Desgaste da carga",
           "min": 0,
           "max": 100,
           "default": 6,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste da carga"
         }
       ]
     },
@@ -7857,28 +8122,32 @@
           "min": 0,
           "max": 100,
           "default": 83,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de pó"
         },
         {
           "name": "Granulação",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Granulação"
         },
         {
           "name": "Mistura",
           "min": 0,
           "max": 100,
           "default": 44,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 119,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         }
       ]
     },
@@ -7896,28 +8165,32 @@
           "min": 3,
           "max": 12,
           "default": 6,
-          "unit": "folds"
+          "unit": "folds",
+          "id": "Mirror Slices"
         },
         {
           "name": "Chamber Zoom",
           "min": 50,
           "max": 200,
           "default": 100,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chamber Zoom"
         },
         {
           "name": "Seam Bevel Glow",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Seam Bevel Glow"
         },
         {
           "name": "Mirror Rotation",
           "min": 0,
           "max": 100,
           "default": 45,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mirror Rotation"
         }
       ]
     },
@@ -7935,28 +8208,32 @@
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Singularity Mass"
         },
         {
           "name": "Accretion Plasma",
           "min": 0,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Accretion Plasma"
         },
         {
           "name": "Spacetime Vortex",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Spacetime Vortex"
         },
         {
           "name": "Doppler Beaming",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Doppler Beaming"
         }
       ]
     },
@@ -7973,28 +8250,32 @@
           "name": "Orbital Type (0=s,1=p,2=d,3=hyb)",
           "min": 0,
           "max": 3,
-          "default": 2
+          "default": 2,
+          "id": "Orbital Type (0=s,1=p,2=d,3=hyb)"
         },
         {
           "name": "Cloud Density",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Cloud Density"
         },
         {
           "name": "Stochastic Hits",
           "min": 0,
           "max": 100,
           "default": 40,
-          "unit": "dots"
+          "unit": "dots",
+          "id": "Stochastic Hits"
         },
         {
           "name": "Phase Glow",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Phase Glow"
         }
       ]
     },
@@ -8012,28 +8293,32 @@
           "min": 2,
           "max": 15,
           "default": 6,
-          "unit": "tracks"
+          "unit": "tracks",
+          "id": "Particle Rate"
         },
         {
           "name": "Alpha vs Beta Mix",
           "min": 10,
           "max": 90,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Alpha vs Beta Mix"
         },
         {
           "name": "Vapor Density",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vapor Density"
         },
         {
           "name": "Bragg Peak Bloom",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bragg Peak Bloom"
         }
       ]
     },
@@ -8051,28 +8336,32 @@
           "min": 0,
           "max": 3,
           "default": 0,
-          "unit": "mode"
+          "unit": "mode",
+          "id": "Pattern Type (0=Coral 1=Spots 2=Mitosis 3=Waves)"
         },
         {
           "name": "Simulation Speed",
           "min": 1,
           "max": 10,
           "default": 6,
-          "unit": "iter"
+          "unit": "iter",
+          "id": "Simulation Speed"
         },
         {
           "name": "Pattern Scale",
           "min": 10,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Pattern Scale"
         },
         {
           "name": "Seed Deposition",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Seed Deposition"
         }
       ]
     },
@@ -8090,28 +8379,32 @@
           "min": 0,
           "max": 100,
           "default": 88,
-          "unit": "%"
+          "unit": "%",
+          "id": "Fluxo"
         },
         {
           "name": "Absorção",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Absorção"
         },
         {
           "name": "Textura do papel",
           "min": 0,
           "max": 100,
           "default": 18,
-          "unit": "%"
+          "unit": "%",
+          "id": "Textura do papel"
         },
         {
           "name": "Acúmulo",
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Acúmulo"
         }
       ]
     },
@@ -8129,28 +8422,32 @@
           "min": 4,
           "max": 24,
           "default": 10,
-          "unit": "px"
+          "unit": "px",
+          "id": "Ripple Pitch"
         },
         {
           "name": "Slope Relief",
           "min": 20,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Slope Relief"
         },
         {
           "name": "Grain Texture",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Grain Texture"
         },
         {
           "name": "Dune Warmth",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dune Warmth"
         }
       ]
     },
@@ -8168,28 +8465,32 @@
           "min": 10,
           "max": 100,
           "default": 50,
-          "unit": "grãos"
+          "unit": "grãos",
+          "id": "Grain Density"
         },
         {
           "name": "Gravity Tumble",
           "min": 0,
           "max": 80,
           "default": 35,
-          "unit": "px"
+          "unit": "px",
+          "id": "Gravity Tumble"
         },
         {
           "name": "Shade Variation",
           "min": 0,
           "max": 60,
           "default": 25,
-          "unit": "%"
+          "unit": "%",
+          "id": "Shade Variation"
         },
         {
           "name": "Tumble Spread",
           "min": 10,
           "max": 100,
           "default": 40,
-          "unit": "%"
+          "unit": "%",
+          "id": "Tumble Spread"
         }
       ]
     },
@@ -8207,28 +8508,32 @@
           "min": 0,
           "max": 100,
           "default": 96,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de tinta"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 67,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Separação das cerdas",
           "min": 0,
           "max": 100,
           "default": 22,
-          "unit": "%"
+          "unit": "%",
+          "id": "Separação das cerdas"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 163,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         }
       ]
     },
@@ -8246,28 +8551,32 @@
           "min": 0,
           "max": 100,
           "default": 96,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vazão"
         },
         {
           "name": "Distância",
           "min": 0,
           "max": 100,
           "default": 49,
-          "unit": "%"
+          "unit": "%",
+          "id": "Distância"
         },
         {
           "name": "Névoa",
           "min": 0,
           "max": 100,
           "default": 38,
-          "unit": "%"
+          "unit": "%",
+          "id": "Névoa"
         },
         {
           "name": "Gotículas",
           "min": 0,
           "max": 100,
           "default": 44,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gotículas"
         }
       ]
     },
@@ -8285,28 +8594,32 @@
           "min": 20,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vein Density"
         },
         {
           "name": "Peristaltic Pulse",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Peristaltic Pulse"
         },
         {
           "name": "Chemotactic Reach",
           "min": 10,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chemotactic Reach"
         },
         {
           "name": "Vein Viscosity",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vein Viscosity"
         }
       ]
     },
@@ -8324,28 +8637,32 @@
           "min": 20,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ring Diameter"
         },
         {
           "name": "Torus Thickness",
           "min": 10,
           "max": 80,
           "default": 35,
-          "unit": "%"
+          "unit": "%",
+          "id": "Torus Thickness"
         },
         {
           "name": "Vortex Swirl",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vortex Swirl"
         },
         {
           "name": "Dissipation",
           "min": 10,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dissipation"
         }
       ]
     },
@@ -8363,28 +8680,32 @@
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Tooth"
         },
         {
           "name": "Chalk Load",
           "min": 0,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Chalk Load"
         },
         {
           "name": "Stick Hardness",
           "min": 0,
           "max": 100,
           "default": 20,
-          "unit": "%"
+          "unit": "%",
+          "id": "Stick Hardness"
         },
         {
           "name": "Paper Grain Scale",
           "min": 1,
           "max": 8,
           "default": 3,
-          "unit": "px"
+          "unit": "px",
+          "id": "Paper Grain Scale"
         }
       ]
     },
@@ -8402,28 +8723,32 @@
           "min": 20,
           "max": 150,
           "default": 80,
-          "unit": "px"
+          "unit": "px",
+          "id": "Loop Arch Height"
         },
         {
           "name": "Plasma Heat",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Plasma Heat"
         },
         {
           "name": "Flux Filaments",
           "min": 2,
           "max": 12,
           "default": 6,
-          "unit": "tubes"
+          "unit": "tubes",
+          "id": "Flux Filaments"
         },
         {
           "name": "Footpoint Kernel",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Footpoint Kernel"
         }
       ]
     },
@@ -8441,28 +8766,32 @@
           "min": 20,
           "max": 120,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Acoustic Frequency"
         },
         {
           "name": "Flash Brilliance",
           "min": 20,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flash Brilliance"
         },
         {
           "name": "Bubble Density",
           "min": 10,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bubble Density"
         },
         {
           "name": "Shock Rings",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Shock Rings"
         }
       ]
     },
@@ -8480,28 +8809,32 @@
           "min": 1,
           "max": 8,
           "default": 3,
-          "unit": "mode"
+          "unit": "mode",
+          "id": "Harmonic Mode M"
         },
         {
           "name": "Harmonic Mode N",
           "min": 1,
           "max": 8,
           "default": 5,
-          "unit": "mode"
+          "unit": "mode",
+          "id": "Harmonic Mode N"
         },
         {
           "name": "Nodal Sharpness",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Nodal Sharpness"
         },
         {
           "name": "Plate Damping",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Plate Damping"
         }
       ]
     },
@@ -8519,28 +8852,32 @@
           "min": 0,
           "max": 100,
           "default": 62,
-          "unit": "%"
+          "unit": "%",
+          "id": "Vazão"
         },
         {
           "name": "Distância",
           "min": 0,
           "max": 100,
           "default": 90,
-          "unit": "%"
+          "unit": "%",
+          "id": "Distância"
         },
         {
           "name": "Névoa",
           "min": 0,
           "max": 100,
           "default": 38,
-          "unit": "%"
+          "unit": "%",
+          "id": "Névoa"
         },
         {
           "name": "Gotículas",
           "min": 0,
           "max": 100,
           "default": 14,
-          "unit": "%"
+          "unit": "%",
+          "id": "Gotículas"
         }
       ]
     },
@@ -8558,35 +8895,40 @@
           "min": 0,
           "max": 100,
           "default": 88,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de tinta"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Separação das cerdas",
           "min": 0,
           "max": 100,
           "default": 52,
-          "unit": "%"
+          "unit": "%",
+          "id": "Separação das cerdas"
         },
         {
           "name": "Desgaste da carga",
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste da carga"
         },
         {
           "name": "Dispersão",
           "min": 0,
           "max": 100,
           "default": 68,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dispersão"
         }
       ]
     },
@@ -8604,28 +8946,32 @@
           "min": 6,
           "max": 28,
           "default": 12,
-          "unit": "px"
+          "unit": "px",
+          "id": "Vortex Lattice Pitch"
         },
         {
           "name": "Singularity Sharpness",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Singularity Sharpness"
         },
         {
           "name": "Quantum Circulation",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Quantum Circulation"
         },
         {
           "name": "Condensate Coherence",
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Condensate Coherence"
         }
       ]
     },
@@ -8643,28 +8989,32 @@
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Shock Sharpness"
         },
         {
           "name": "RT Instability Fingers",
           "min": 4,
           "max": 24,
           "default": 12,
-          "unit": "lobes"
+          "unit": "lobes",
+          "id": "RT Instability Fingers"
         },
         {
           "name": "Ejecta Turbulence",
           "min": 10,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ejecta Turbulence"
         },
         {
           "name": "Synchrotron Glow",
           "min": 10,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Synchrotron Glow"
         }
       ]
     },
@@ -8682,28 +9032,32 @@
           "min": 20,
           "max": 100,
           "default": 80,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ignition Heat"
         },
         {
           "name": "Heat Diffusion",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Heat Diffusion"
         },
         {
           "name": "Carbon Charring",
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carbon Charring"
         },
         {
           "name": "Ember Sparks",
           "min": 0,
           "max": 100,
           "default": 75,
-          "unit": "%"
+          "unit": "%",
+          "id": "Ember Sparks"
         }
       ]
     },
@@ -8721,28 +9075,32 @@
           "min": 3,
           "max": 20,
           "default": 8,
-          "unit": "px"
+          "unit": "px",
+          "id": "Contour Interval"
         },
         {
           "name": "Terrain Roughness",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Terrain Roughness"
         },
         {
           "name": "Line Sharpness",
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Line Sharpness"
         },
         {
           "name": "Slope Shading",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Slope Shading"
         }
       ]
     },
@@ -8760,28 +9118,32 @@
           "min": 6,
           "max": 48,
           "default": 20,
-          "unit": "cells"
+          "unit": "cells",
+          "id": "Cell Density"
         },
         {
           "name": "Border Thickness",
           "min": 1,
           "max": 10,
           "default": 3,
-          "unit": "px"
+          "unit": "px",
+          "id": "Border Thickness"
         },
         {
           "name": "3D Facet Bevel",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "3D Facet Bevel"
         },
         {
           "name": "Border Style (0=Lead 1=Gold 2=Frost)",
           "min": 0,
           "max": 2,
           "default": 0,
-          "unit": "mode"
+          "unit": "mode",
+          "id": "Border Style (0=Lead 1=Gold 2=Frost)"
         }
       ]
     },
@@ -8799,28 +9161,32 @@
           "min": 10,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Water Load"
         },
         {
           "name": "Coffee-Ring Fringe",
           "min": 0,
           "max": 100,
           "default": 55,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coffee-Ring Fringe"
         },
         {
           "name": "Granulation",
           "min": 0,
           "max": 100,
           "default": 40,
-          "unit": "%"
+          "unit": "%",
+          "id": "Granulation"
         },
         {
           "name": "Bleed Spread",
           "min": 0,
           "max": 50,
           "default": 25,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bleed Spread"
         }
       ]
     },
@@ -8838,28 +9204,32 @@
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Paper Tooth"
         },
         {
           "name": "Wax Load",
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Wax Load"
         },
         {
           "name": "Stick Hardness",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Stick Hardness"
         },
         {
           "name": "Paper Grain Scale",
           "min": 1,
           "max": 8,
           "default": 3,
-          "unit": "px"
+          "unit": "px",
+          "id": "Paper Grain Scale"
         }
       ]
     },
@@ -8877,35 +9247,40 @@
           "min": 0,
           "max": 100,
           "default": 94,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga de cera"
         },
         {
           "name": "Atrito",
           "min": 0,
           "max": 100,
           "default": 82,
-          "unit": "%"
+          "unit": "%",
+          "id": "Atrito"
         },
         {
           "name": "Desgaste",
           "min": 0,
           "max": 100,
           "default": 84,
-          "unit": "%"
+          "unit": "%",
+          "id": "Desgaste"
         },
         {
           "name": "Ângulo",
           "min": 0,
           "max": 180,
           "default": 136,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo"
         },
         {
           "name": "Arraste de cor",
           "min": 0,
           "max": 100,
           "default": 28,
-          "unit": "%"
+          "unit": "%",
+          "id": "Arraste de cor"
         }
       ]
     },
@@ -8923,27 +9298,31 @@
           "min": 20,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Bone Radiopacity"
         },
         {
           "name": "Soft Tissue Envelope",
           "min": 10,
           "max": 100,
           "default": 60,
-          "unit": "%"
+          "unit": "%",
+          "id": "Soft Tissue Envelope"
         },
         {
           "name": "Emulsion Grain",
           "min": 0,
           "max": 100,
           "default": 45,
-          "unit": "%"
+          "unit": "%",
+          "id": "Emulsion Grain"
         },
         {
           "name": "Fluoroscopy Invert",
           "min": 0,
           "max": 1,
-          "default": 0
+          "default": 0,
+          "id": "Fluoroscopy Invert"
         }
       ]
     },
@@ -8961,42 +9340,48 @@
           "min": 0,
           "max": 100,
           "default": 92,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 86,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 34,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 84,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 12,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 25,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9014,42 +9399,48 @@
           "min": 0,
           "max": 100,
           "default": 87,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 58,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 81,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 64,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 32,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 42,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9067,42 +9458,48 @@
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 48,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 97,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 63,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 28,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 35,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9120,42 +9517,48 @@
           "min": 0,
           "max": 100,
           "default": 63,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 32,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 94,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 26,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 38,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 38,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9173,42 +9576,48 @@
           "min": 0,
           "max": 100,
           "default": 98,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 97,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 50,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 92,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 18,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 14,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9226,42 +9635,48 @@
           "min": 0,
           "max": 100,
           "default": 94,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 40,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 95,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 18,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 8,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 29,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9279,42 +9694,48 @@
           "min": 0,
           "max": 100,
           "default": 100,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Flexibilidade",
           "min": 0,
           "max": 100,
           "default": 69,
-          "unit": "%"
+          "unit": "%",
+          "id": "Flexibilidade"
         },
         {
           "name": "Abertura",
           "min": 0,
           "max": 100,
           "default": 91,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abertura"
         },
         {
           "name": "Coesão capilar",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Coesão capilar"
         },
         {
           "name": "Feixes de cerdas",
           "min": 2,
           "max": 48,
           "default": 36,
-          "unit": ""
+          "unit": "",
+          "id": "Feixes de cerdas"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 48,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9332,28 +9753,32 @@
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Viscosidade",
           "min": 0,
           "max": 100,
           "default": 40,
-          "unit": "%"
+          "unit": "%",
+          "id": "Viscosidade"
         },
         {
           "name": "Dispersão",
           "min": 0,
           "max": 100,
           "default": 88,
-          "unit": "%"
+          "unit": "%",
+          "id": "Dispersão"
         },
         {
           "name": "Impulso",
           "min": 0,
           "max": 100,
           "default": 70,
-          "unit": "%"
+          "unit": "%",
+          "id": "Impulso"
         }
       ]
     },
@@ -9371,28 +9796,32 @@
           "min": 0,
           "max": 100,
           "default": 72,
-          "unit": "%"
+          "unit": "%",
+          "id": "Depósito de metal"
         },
         {
           "name": "Abrasividade",
           "min": 0,
           "max": 100,
           "default": 61,
-          "unit": "%"
+          "unit": "%",
+          "id": "Abrasividade"
         },
         {
           "name": "Polimento",
           "min": 0,
           "max": 100,
           "default": 76,
-          "unit": "%"
+          "unit": "%",
+          "id": "Polimento"
         },
         {
           "name": "Tom metálico",
           "min": 0,
           "max": 100,
           "default": 85,
-          "unit": "%"
+          "unit": "%",
+          "id": "Tom metálico"
         }
       ]
     },
@@ -9410,28 +9839,32 @@
           "min": 0,
           "max": 100,
           "default": 94,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Capilaridade",
           "min": 0,
           "max": 100,
           "default": 65,
-          "unit": "%"
+          "unit": "%",
+          "id": "Capilaridade"
         },
         {
           "name": "Absorção",
           "min": 0,
           "max": 100,
           "default": 45,
-          "unit": "%"
+          "unit": "%",
+          "id": "Absorção"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 7,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9449,28 +9882,32 @@
           "min": 0,
           "max": 100,
           "default": 83,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Porosidade",
           "min": 0,
           "max": 100,
           "default": 66,
-          "unit": "%"
+          "unit": "%",
+          "id": "Porosidade"
         },
         {
           "name": "Compressão",
           "min": 0,
           "max": 100,
           "default": 58,
-          "unit": "%"
+          "unit": "%",
+          "id": "Compressão"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 53,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9488,35 +9925,40 @@
           "min": 0,
           "max": 100,
           "default": 95,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Passo da malha (px)",
           "min": 2,
           "max": 14,
           "default": 4,
-          "unit": ""
+          "unit": "",
+          "id": "Passo da malha (px)"
         },
         {
           "name": "Filamentos",
           "min": 0,
           "max": 100,
           "default": 49,
-          "unit": "%"
+          "unit": "%",
+          "id": "Filamentos"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 23,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         },
         {
           "name": "Ângulo do rodo",
           "min": 0,
           "max": 180,
           "default": 73,
-          "unit": "°"
+          "unit": "°",
+          "id": "Ângulo do rodo"
         }
       ]
     },
@@ -9534,28 +9976,32 @@
           "min": 0,
           "max": 100,
           "default": 84,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Maciez",
           "min": 0,
           "max": 100,
           "default": 58,
-          "unit": "%"
+          "unit": "%",
+          "id": "Maciez"
         },
         {
           "name": "Espessura",
           "min": 0,
           "max": 100,
           "default": 44,
-          "unit": "%"
+          "unit": "%",
+          "id": "Espessura"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 46,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     },
@@ -9573,28 +10019,32 @@
           "min": 0,
           "max": 100,
           "default": 92,
-          "unit": "%"
+          "unit": "%",
+          "id": "Carga"
         },
         {
           "name": "Plasticidade",
           "min": 0,
           "max": 100,
           "default": 78,
-          "unit": "%"
+          "unit": "%",
+          "id": "Plasticidade"
         },
         {
           "name": "Espessura",
           "min": 0,
           "max": 100,
           "default": 86,
-          "unit": "%"
+          "unit": "%",
+          "id": "Espessura"
         },
         {
           "name": "Mistura na ponta",
           "min": 0,
           "max": 100,
           "default": 68,
-          "unit": "%"
+          "unit": "%",
+          "id": "Mistura na ponta"
         }
       ]
     }

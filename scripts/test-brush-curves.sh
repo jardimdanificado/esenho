@@ -16,6 +16,8 @@ cd "$curve_repo_root"
 JAVA_HOME="$curve_java_home" "$curve_kotlinc" -nowarn -jvm-target 17 \
   -classpath "$curve_test_dir:$curve_json_jar" -include-runtime -d "$curve_test_dir/runtime-tests.jar" \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveModels.kt \
+  android/app/src/main/java/app/esenho/nativeengine/BrushRealism.kt \
+  android/app/src/main/java/app/esenho/nativeengine/BrushPresetModels.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveLibrary.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveRuntime.kt \
   tests/kotlin/BrushCurveRuntimeTest.kt

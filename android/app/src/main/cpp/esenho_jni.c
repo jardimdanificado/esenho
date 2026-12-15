@@ -293,6 +293,40 @@ static float g_brush_size = 14.0f;
 static float g_last_dab_x = 0.0f;
 static float g_last_dab_y = 0.0f;
 
+/* The properties panel samples the selected v1 kernel between strokes. Keep
+ * its pixels and relief private, including on brushes with long trails. */
+JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeBrushPreview(
+        JNIEnv *env, jobject self, jint color) {
+    const native_brush_t *b = g_current_brush;
+    if (!b || !b->render_dab || g_procedural_last_ns) return NULL;
+    enum { W = 320, H = 88, N = W * H };
+    uint32_t *pixels = calloc(N, sizeof(uint32_t)+1);
+    if (!pixels) return NULL;
+    uint8_t *relief = (uint8_t *)(pixels+N);
+    float radius = fminf(32, g_brush_size*.5f);
+    float spacing = g_procedural_spacing > 0 ? g_procedural_spacing : b->default_spacing;
+    float step = fmaxf(2, radius * 2 * spacing);
+    float opacity = g_procedural_flow * g_procedural_opacity;
+    if (b->stroke_begin) b->stroke_begin(36, 44, .5f, 0, 0, color, 0);
+    for (float x = 36; x <= W-36; x += step) {
+        float t = (x - 36) / (W - 72);
+        if (b->set_context) b->set_context(0, 0, 0, relief, opacity);
+        b->render_dab(pixels, W, H, x, 44 - 12*sinf(t*6.28f), radius,
+            g_brush_accept_pressure ? .35f + .65f*sinf(t*3.14f) : 1,
+            g_brush_accept_angle ? -17*cosf(t*6.28f) : 0, g_brush_accept_speed ? 240 : 0, color, 0);
+    }
+    if (b->stroke_end) b->stroke_end();
+    if (b->set_context) b->set_context(0, 0, 0, NULL, 1);
+    for (int i = 0; i < N; ++i) {
+        uint32_t p = pixels[i];
+        pixels[i] = ((uint32_t)((p >> 24)*opacity+.5f) << 24) | ((p & 255) << 16) | (p & 0xff00) | ((p >> 16) & 255);
+    }
+    jintArray result = (*env)->NewIntArray(env, N);
+    if (result) (*env)->SetIntArrayRegion(env, result, 0, N, (const jint *)pixels);
+    free(pixels);
+    return result;
+}
+
 // ── Native C Undo / Redo Stack (Fast Raw Memory Snapshots) ──
 #define MAX_UNDO_DEPTH 24
 typedef struct {
@@ -537,6 +571,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSelectBrush(
 
     if (b) {
         g_current_brush = b;
+        g_procedural_last_ns = 0;
         refresh_procedural_inputs();
         if (b->init) {
             b->init(get_width(), get_height());
@@ -578,7 +613,19 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
     jint color, jint eraser, jint pressure, jint tilt_x, jint tilt_y) {
     int stroke_pressure = mapped_pressure(pressure);
 
-    if (g_current_brush && g_current_brush->render_dab) {
+    if (g_current_brush && g_current_brush->render_segment) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        int64_t ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
+        float dt = g_procedural_last_ns ? (float)(ns - g_procedural_last_ns) * 1e-9f : 0;
+        if (g_stroke_replay) dt = fmaxf(.001f, hypotf(x0 - x1, y0 - y1) / 240.f);
+        g_procedural_last_ns = state == 2 ? 0 : ns;
+        w_brush_dispatch_segment(g_current_brush->render_segment, state, x0, y0, x1, y1,
+            color, eraser, stroke_pressure, tilt_x, tilt_y, dt);
+        return;
+    }
+
+    if (g_current_brush && g_current_brush->render_dab && !w_brush_is_fill()) {
         int active = w_layer_get_active();
         uint32_t *pixels = w_layer_get_pixels(active);
         int cw = get_width();

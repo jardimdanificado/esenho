@@ -118,6 +118,19 @@ class EsenhoStorageManager(private val context: Context) {
 
     // ── Custom Presets Persistence ──
 
+    private val jsBrushFile get() = File(context.filesDir, "esenho_js_brushes.json")
+
+    fun saveJsBrushes(brushes: List<JsProceduralBrushDef>) =
+        atomicWrite(jsBrushFile, JSONArray(brushes.map { it.toJson() }).toString())
+
+    fun loadJsBrushes(): List<JsProceduralBrushDef> {
+        val text = safeRead(jsBrushFile) ?: return emptyList()
+        val array = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let { JsProceduralBrushDef.fromJson(it) }
+        }.distinctBy { it.id }
+    }
+
     fun saveCustomPresets(presets: List<BrushPresetModel>): Boolean {
         return try {
             val jsonArray = JSONArray()
