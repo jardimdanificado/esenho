@@ -294,6 +294,119 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     println("Desktop guide sections ($name): collapsed options, relevant controls, whole-row toggles, state preservation and scrolling passed")
 }
 
+internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val matrix = app.esenho.desktop.graphics.Matrix(view.transformMatrix)
+    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Picking").put("id", "guide-picking")), false)
+    engine.brushSize = 100f
+    engine.brushOpacity = 1f
+    engine.currentColor = 0xff19568b.toInt()
+    val style = checkNotNull(GuideAppearance.capture(engine))
+    ctrl.showAuxiliaries = true
+    ctrl.nodeAdditiveSelect = false
+    ctrl.guideAdditiveSelect = false
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(250)
+    clickGuideControl(window, "Guia: Editar Nós")
+    check(ctrl.tool == VectorGuideTool.NODES)
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    // Test setup puts one document pixel on one screen pixel in both window sizes.
+    view.transformMatrix.reset()
+    view.transformMatrix.postTranslate(x - view.editorBounds.left - engine.width / 2f,
+        y - view.editorBounds.top - engine.height / 2f)
+    view.updateInverseMatrix()
+    fun guide(offset: Int, color: Int): VectorGuideObject {
+        val p = floatArrayOf(x - 70f - view.editorBounds.left, y + offset - view.editorBounds.top,
+            x + 70f - view.editorBounds.left, y + offset - view.editorBounds.top)
+        view.inverseMatrix.mapPoints(p)
+        return VectorGuideObject(name = if (offset < 0) "Azul" else "Coral", closed = false,
+            appearance = style.copy(color = color), nodes = mutableListOf(
+                VectorGuideNode(p[0], p[1], type = VectorGuideNodeType.SMOOTH),
+                VectorGuideNode(p[2], p[3], type = VectorGuideNodeType.SMOOTH)))
+    }
+    val first = guide(-70, 0xff19568b.toInt())
+    val second = guide(70, 0xffd65345.toInt())
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(listOf(first, second))
+    engine.selectVectorGuide(first.id)
+    engine.notifyVectorGuidesChanged()
+    view.invalidate()
+    delay(250)
+    fun screen(dx: Float, dy: Float): Pair<Int, Int> {
+        val p = floatArrayOf(dx, dy)
+        view.transformMatrix.mapPoints(p)
+        return (p[0] + view.editorBounds.left).toInt() to (p[1] + view.editorBounds.top).toInt()
+    }
+    fun white(image: java.awt.image.BufferedImage, point: Pair<Int, Int>): Boolean {
+        val color = image.getRGB(point.first, point.second)
+        return (0..16 step 8).all { (color ushr it and 255) > 235 }
+    }
+    suspend fun checkNodes(suffix: String, selectedGuide: VectorGuideObject?) {
+        val output = File("desktop/build/ui-guide-picking-$suffix-$name.png")
+        delay(150)
+        captureEditor(window, output)
+        val image = ImageIO.read(output)
+        for (g in listOf(first, second)) {
+            val point = screen(g.nodes.first().x, g.nodes.first().y)
+            check(white(image, point) == (g === selectedGuide)) { "Nodes rendered outside the selected guide ($name/$suffix)" }
+        }
+    }
+    checkNodes("first", first)
+    val painted = checkNotNull(second.paintImage(engine))
+    val midX = (second.nodes.first().x + second.nodes.last().x) / 2f
+    val edgeY = (0 until painted.bitmap.height).first {
+        painted.bitmap.getPixel(midX.toInt() - painted.x, it) ushr 24 > 32
+    } + painted.y + 2f
+    check(second.nodes.first().y - edgeY > 18f)
+    val edge = screen(midX, edgeY)
+    val before = engine.vectorGuides.map { it.toJson().toString() }
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    clickEditor(window, edge.first, edge.second)
+    check(engine.selectedVectorGuideId == second.id && ctrl.selectedNodeIndices.isEmpty())
+    checkNodes("second", second)
+    clickGuideControl(window, "Ocultar linhas e nós")
+    check(!ctrl.showAuxiliaries)
+    val firstCenter = screen((first.nodes.first().x + first.nodes.last().x) / 2f, first.nodes.first().y)
+    clickEditor(window, firstCenter.first, firstCenter.second)
+    check(engine.selectedVectorGuideId == first.id && ctrl.selectedNodeIndices.isEmpty())
+    checkNodes("hidden", null)
+    check(engine.vectorGuides.map { it.toJson().toString() } == before && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    clickGuideControl(window, "Guia: Mover/Escalar/Rotacionar")
+    check(ctrl.tool == VectorGuideTool.TRANSFORM)
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    suspend fun mouse(id: Int, dx: Int, dy: Int) {
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(),
+            if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK,
+            edge.first + dx, edge.second + dy, if (drag) 0 else 1, false, if (drag) 0 else 1))
+        delay(50)
+    }
+    val original = second.nodes.map { it.copy() }
+    mouse(MouseEvent.MOUSE_PRESSED, 0, 0)
+    mouse(MouseEvent.MOUSE_DRAGGED, 20, 12)
+    mouse(MouseEvent.MOUSE_RELEASED, 20, 12)
+    check(engine.selectedVectorGuideId == second.id && second.nodes == original.map { it.copy().apply { move(20f, 12f) } })
+    captureEditor(window, File("desktop/build/ui-guide-picking-moved-$name.png"))
+    checkNotNull(desktopUiTestCommand)("undo")
+    check(engine.vectorGuides.last().nodes == original)
+    clickEditor(window, x, y + 210)
+    check(engine.selectedVectorGuideId == null)
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(saved)
+    engine.selectVectorGuide(selected)
+    ctrl.showAuxiliaries = true
+    view.transformMatrix.set(matrix)
+    view.updateInverseMatrix()
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop picking UI ($name): painted edges, selected nodes, hidden auxiliaries, move, undo and blank selection passed")
+}
+
 internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)

@@ -11,9 +11,14 @@ import javax.swing.JOptionPane
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test") }
+    if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
+        failure.printStackTrace()
+        kotlin.system.exitProcess(1)
+    }
     if (args.contains("--smoke-test")) {
         smokeTest()
-        return
+        kotlin.system.exitProcess(0)
     }
     val guideTest = args.contains("--guide-ui-test")
     val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || guideTest
@@ -51,6 +56,7 @@ fun main(args: Array<String>) {
                         exerciseGuidePush(window, "wide")
                         exerciseGuideRedraw(window, "wide")
                         exerciseGuideTopology(window, "wide")
+                        exerciseGuidePicking(window, "wide")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 900.dp)
                         kotlinx.coroutines.delay(900)
                         exerciseGuidePopup(window, "narrow")
@@ -60,6 +66,7 @@ fun main(args: Array<String>) {
                         exerciseGuidePush(window, "narrow")
                         exerciseGuideRedraw(window, "narrow")
                         exerciseGuideTopology(window, "narrow")
+                        exerciseGuidePicking(window, "narrow")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 520.dp)
                         kotlinx.coroutines.delay(900)
                         exerciseGuidePopupSections(window, "short")
