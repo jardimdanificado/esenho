@@ -6,6 +6,11 @@ import app.esenho.nativeengine.*
 import app.esenho.scripting.*
 import app.esenho.ui.EsenhoCanvasView
 import app.esenho.ui.components.brushLibrary
+import app.esenho.ui.components.presetEntries
+import app.esenho.ui.components.availableSliderParameters
+import app.esenho.ui.components.writeQuickChoice
+import app.esenho.ui.components.quickChoiceValue
+import app.esenho.ui.components.QuickParameterKind
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -190,9 +195,12 @@ private fun brushWaterTest(engine: EsenhoEngine) {
     })""")
     check(engine.saveJsBrush(probe))
     val library = engine.brushLibrary()
-    check(library.size == engine.presetCatalog.size + engine.brushCatalog.size + engine.jsBrushCatalog.size)
+    check(library.size == engine.brushCatalog.size + engine.jsBrushCatalog.size)
+    check(library.single { it.id == "brush:parametric" }.name == "Paramétrico")
+    check(engine.presetCatalog.count { it.engine == "parametric" && !it.isCustom } == 77)
+    check(library.none { it.id.startsWith("preset:") })
     check(library.distinctBy { it.id }.size == library.size)
-    val neon = library.filter { it.matches("Neon Glow", "Luz & FX", null) }
+    val neon = (library + engine.presetEntries("parametric")).filter { it.matches("Neon Glow", "Luz & FX", null) }
     check(neon.map { it.id }.toSet() == setOf("preset:neon_glow", "brush:neon_glow"))
     for (entry in neon) check(entry.select(engine) && engine.activeBrushId == entry.id)
     val key = "js:${probe.id}"
@@ -215,7 +223,74 @@ private fun brushWaterTest(engine: EsenhoEngine) {
     }
     check(engine.undo() && engine.getRenderBitmap()!!.getPixel(48, 48) == before)
     engine.deleteJsBrush(probe.id)
+    brushPresetTest(engine)
     println("Desktop brushes: ARGB preview, water-only preset, JS sampling and undo OK")
+}
+
+private fun brushPresetTest(engine: EsenhoEngine) {
+    check(engine.selectPresetById("pencil"))
+    val original = engine.presetCatalog.single { it.id == "pencil" }.flow
+    engine.setPresetParam(4, 9)
+    val copy = engine.saveCurrentPresetAsCustom("Cópia HB")
+    check(copy.flow == 9 && engine.presetCatalog.single { it.id == "pencil" }.flow == original)
+    val blank = engine.createPreset("Exemplo")
+    check(blank.engine == "parametric" && blank.flow == 100 && blank.pressureSize == 0)
+    engine.setPresetParam(4, 63)
+    check(engine.saveCurrentPresetAsCustom(blank.name, replace = true).id == blank.id)
+    check(runCatching { engine.createPreset("Exemplo") }.isFailure)
+    val json = engine.exportPresetJson()
+    check(runCatching { engine.importPresetJson(org.json.JSONObject(json).put("texture_scale", 0).toString()) }.isFailure)
+    check(runCatching { engine.importPresetJson(org.json.JSONObject(json).put("custom_shape_asset", "unknown").toString()) }.isFailure)
+    val imported = engine.importPresetJson(json)
+    check(imported.flow == 63 && engine.deleteCustomPreset(imported.id))
+    check(engine.selectBrushById("liquify_warp"))
+    check(runCatching { engine.importPresetJson(json) }.isFailure)
+    val mode = availableSliderParameters(engine).single { it.kind == QuickParameterKind.CHOICE }
+    check(mode.options.size == 5)
+    writeQuickChoice(engine, mode.paramId, "3")
+    val variant = engine.saveCurrentPresetAsCustom("Exemplo")
+    check(engine.selectBrushById("parametric") && engine.activeLibraryId == "brush:parametric")
+    check(engine.selectPresetById(variant.id) && quickChoiceValue(engine, mode.paramId) == "3")
+    val invalid = org.json.JSONObject(engine.exportPresetJson())
+    invalid.getJSONObject("plugin_state").getJSONObject("liveParams").put("5", -10)
+    check(runCatching { engine.importPresetJson(invalid.toString()) }.isFailure)
+    check(engine.selectPresetById("pixel_dither:blocks"))
+    check(engine.selectedBrush!!.params.take(2).map { it.currentVal } == listOf(4, 0))
+    check(engine.selectPresetById("pixel_dither:fine"))
+    check(engine.selectedBrush!!.params.take(2).map { it.currentVal } == listOf(1, 2))
+    val js = JsProceduralBrushDef(params = org.json.JSONObject("""{"${'$'}brush":{
+        "editor":{"groups":[{"id":"basic","controls":[1,2,4,5,"tip","texture"]}]},
+        "params":[{"id":"count","type":"select","options":["A","B"]}],
+        "presets":{"items":[{"id":"test","name":"Teste","parameters":{"count":1}}],"default":"test"}
+    }}"""), code = """({renderDab(s,x,y){if(s.params.count!==0) throw Error('JS preset');s.setPixel(x,y,0xff123456)}})""")
+    check(engine.saveJsBrush(js) && engine.selectJsBrush(js.id))
+    check(engine.selectedJsBrush!!.params.getInt("count") == 1)
+    engine.selectBaseBrush()
+    check(engine.selectedPreset == null && engine.selectJsBrush(js.id) && engine.selectedPreset == null)
+    writeQuickChoice(engine, -3001, "square")
+    writeQuickChoice(engine, -3002, "paper")
+    engine.setPresetParam(4, 83)
+    check(quickChoiceValue(engine, -3001) == "square" && quickChoiceValue(engine, -3002) == "paper")
+    engine.setBrushCustomParam(0, 0)
+    val jsPreset = engine.saveCurrentPresetAsCustom("Exemplo")
+    val saved = engine.storageManager.loadCustomPresets()
+    check(saved.single { it.id == blank.id }.flow == 63)
+    for (preset in listOf(variant, jsPreset)) engine.selectPreset(saved.single { it.id == preset.id })
+    check(engine.activeLibraryId == "js:${js.id}" && engine.selectedJsBrush!!.params.getInt("count") == 0)
+    check(quickChoiceValue(engine, -3001) == "square" && quickChoiceValue(engine, -3002) == "paper" && engine.getPresetParam(4) == 83)
+    engine.onTouchDown(35f, 35f, 1f)
+    val partial = EsenhoNativeBridge.nativePickColor(35, 35, 0)
+    engine.onTouchUp(35f, 35f, 1f)
+    check((partial ushr 24) in 211..212) { "JS flow 83%: ${partial.toUInt().toString(16)}" }
+    engine.setPresetParam(4, 100)
+    engine.onTouchDown(40f, 40f, 1f)
+    engine.onTouchUp(40f, 40f, 1f)
+    check(engine.jsBrushRuntime.error == null && EsenhoNativeBridge.nativePickColor(40, 40, 0) == 0xff123456.toInt())
+    check(engine.deleteCustomPreset(jsPreset.id) && engine.activeLibraryId == "js:${js.id}")
+    val sibling = engine.createPreset("Outro")
+    check(engine.deleteJsBrush(js.id) && engine.storageManager.loadCustomPresets().none { it.id == sibling.id })
+    for (preset in listOf(copy, blank, variant)) check(engine.deleteCustomPreset(preset.id))
+    println("Desktop presets: isolated edits, defaults, JSON, C choices, JS rendering and persistence OK")
 }
 
 /**

@@ -38,7 +38,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Cell Density\",\"min\":6,\"max\":48,\"default\":20,\"unit\":\"cells\"},"
             "{\"name\":\"Border Thickness\",\"min\":1,\"max\":10,\"default\":3,\"unit\":\"px\"},"
             "{\"name\":\"3D Facet Bevel\",\"min\":0,\"max\":100,\"default\":70,\"unit\":\"%\"},"
-            "{\"name\":\"Border Style (0=Lead 1=Gold 2=Frost)\",\"min\":0,\"max\":2,\"default\":0,\"unit\":\"mode\"}"
+            "{\"name\":\"Border Style (0=Lead 1=Gold 2=Frost)\",\"label\":\"Borda\",\"type\":\"select\",\"options\":[\"Chumbo\",\"Ouro\",\"Gelo\"],\"min\":0,\"max\":2,\"default\":0,\"unit\":\"mode\"}"
         "]"
     "}";
 }

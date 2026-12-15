@@ -266,6 +266,25 @@ JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeJsB
     close_brush(&live);
 }
 
+/* A response curve changes only the current stroke's copy of surface.params. */
+JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeJsBrushSetParam(
+        JNIEnv *env, jobject self, jstring name, jint value) {
+    if (!live.js || live.error[0]) return;
+    if (!name) {
+        live.spacing = fminf(1, fmaxf(.02f, value * .01f));
+        return;
+    }
+    JS_UpdateStackTop(live.rt);
+    live.deadline = now_seconds() + .015;
+    const char *key = (*env)->GetStringUTFChars(env, name, NULL);
+    if (!key) return;
+    JSValue params = JS_GetPropertyStr(live.js, live.surface, "params");
+    if (JS_IsException(params) || JS_SetPropertyStr(live.js, params, key, JS_NewInt32(live.js, value)) < 0)
+        exception_text(&live);
+    JS_FreeValue(live.js, params);
+    (*env)->ReleaseStringUTFChars(env, name, key);
+}
+
 JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeJsBrushSegment(
         JNIEnv *env, jobject self, jint phase, jfloat x, jfloat y, jfloat pressure, jint tx, jint ty, jint color, jboolean erase) {
     if (!live.js) return NULL;

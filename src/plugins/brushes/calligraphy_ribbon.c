@@ -30,7 +30,7 @@ W_EXPORT const char* w_brush_get_info(void) {
             "{\"name\":\"Nib Angle\",\"min\":0,\"max\":180,\"default\":45,\"unit\":\"deg\"},"
             "{\"name\":\"Flatness\",\"min\":50,\"max\":98,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Ink Flow\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
-            "{\"name\":\"Follow Stroke (0=off, 1=on)\",\"min\":0,\"max\":1,\"default\":0}"
+            "{\"name\":\"Follow Stroke (0=off, 1=on)\",\"label\":\"Seguir traço\",\"type\":\"toggle\",\"min\":0,\"max\":1,\"default\":0}"
         "]"
     "}";
 }

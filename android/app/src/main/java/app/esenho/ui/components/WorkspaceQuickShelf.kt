@@ -55,7 +55,7 @@ fun WorkspaceQuickShelf(
             engine.brushCatalog.size,
             engine.jsBrushesRevision,
         ) {
-            val catalog = engine.brushLibrary()
+            val catalog = engine.presetEntries() + engine.brushLibrary()
             if (brushesRecent) {
                 val byId = catalog.associateBy { it.id }
                 engine.recentBrushIds.mapNotNull { byId[it] }
@@ -66,7 +66,7 @@ fun WorkspaceQuickShelf(
         else
             engine.palettes.firstOrNull { it.id == engine.activePaletteId }?.colors
                 ?: engine.palettes.firstOrNull()?.colors.orEmpty()
-    val selected = engine.activeBrushId
+    val selected = engine.activeBrushId?.takeIf { id -> brushes.any { it.id == id } } ?: engine.activeLibraryId
     val colorScroll = rememberLazyListState()
     val brushScroll = rememberLazyListState()
     // Keep the active brush visible so a tap always shows a visible result.

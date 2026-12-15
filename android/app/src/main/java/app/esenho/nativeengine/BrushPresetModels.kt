@@ -11,7 +11,69 @@ data class BrushParamModel(
     val unit: String,
     var currentVal: Int,
     val id: String = name,
-)
+    val label: String = name,
+    val type: String = "slider",
+    val options: List<String> = emptyList(),
+    val group: String = "basic",
+) {
+    companion object {
+        fun fromJson(p: JSONObject): BrushParamModel {
+            val name = p.optString("name", p.optString("label", p.optString("id")))
+            val id = p.optString("id", name)
+            val type = p.optString("type", "slider")
+            require(id.isNotBlank() && name.isNotBlank() && type in setOf("slider", "select", "toggle", "color")) {
+                "Parâmetro inválido: $id"
+            }
+            val options = p.optJSONArray("options")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+            val min = if (type == "slider") p.optInt("min", 0) else 0
+            val max = when (type) {
+                "select" -> options.lastIndex
+                "toggle" -> 1
+                "color" -> 0xffffff
+                else -> p.optInt("max", 100)
+            }
+            require(max > min) { "Intervalo inválido: $id" }
+            val value = p.optInt("default", if (type == "slider") 50 else 0).coerceIn(min, max)
+            return BrushParamModel(name, min, max, value, p.optString("unit", "%"), value, id,
+                p.optString("label", name), type, options, p.optString("group", "basic"))
+        }
+    }
+}
+
+data class BrushEditorGroup(val id: String, val label: String, val controls: List<String>)
+
+data class BrushEditor(
+    val groups: List<BrushEditorGroup> = emptyList(),
+    val presets: JSONObject = JSONObject(),
+) {
+    val enabled get() = presets.optBoolean("enabled", true)
+    val canCreate get() = enabled && presets.optBoolean("allowCreate", true)
+    val canDuplicate get() = enabled && presets.optBoolean("allowDuplicate", true)
+    val curated get() = presets.optString("source") == "curated"
+    val defaultId get() = presets.optString("default")
+    fun hasControl(name: String) = groups.any { name in it.controls }
+
+    companion object {
+        fun fromJson(json: JSONObject, params: List<BrushParamModel>, js: Boolean): BrushEditor {
+            val groups = mutableListOf<BrushEditorGroup>()
+            val declared = json.optJSONObject("editor")?.optJSONArray("groups")
+            if (declared != null) for (i in 0 until declared.length()) {
+                val group = declared.getJSONObject(i)
+                val id = group.getString("id")
+                require(id.isNotBlank() && groups.none { it.id == id }) { "Grupo inválido: $id" }
+                val controls = group.optJSONArray("controls")
+                groups += BrushEditorGroup(id, group.optString("label", id),
+                    List(controls?.length() ?: 0) { controls!!.get(it).toString() })
+            }
+            if (groups.isEmpty()) groups += BrushEditorGroup("basic", "Básico",
+                if (js) listOf("surface", "1", "2", "4", "5") else listOf("surface", "1", "2", "4", "19", "5", "20"))
+            for (id in params.map { it.group }.distinct()) {
+                if (groups.none { it.id == id }) groups += BrushEditorGroup(id, id, emptyList())
+            }
+            return BrushEditor(groups, json.optJSONObject("presets") ?: JSONObject())
+        }
+    }
+}
 
 private fun presetEngine(id: String) = when (id.lowercase()) {
     "", "default", "classic", "dynamic", "mypaint" -> "parametric"
@@ -81,6 +143,37 @@ data class BrushPresetModel(
     var realismConfig: JSONObject = JSONObject(),
     var curveBindings: List<BrushParameterCurve> = emptyList()
 ) {
+    fun editableCopy() = copy(
+        dynamicConfig = JSONObject(dynamicConfig.toString()),
+        realismConfig = JSONObject(realismConfig.toString()),
+        pluginState = pluginState?.let { JSONObject(it.toString()) },
+        curveBindings = curveBindings.toList(),
+    )
+
+    fun validateSettings(model: BrushModel) {
+        require(size in 1..100 && spacing in 1..100 && roundness in 1..100 && tolerance in 0..255 &&
+            angle in 0..360 && angleJitter in 0..360 && texAngle in 0..360 && textureScale in 10..300 &&
+            textureContrast in 0..200 && taperIn in 0..200 && taperOut in 0..200 && fade in 0..2000 &&
+            dabBlend in 0..5 && mode in 0..2 && texMode in 0..255 && shape.isNotBlank() &&
+            listOf(opacity, hardness, flow, smoothing, midpoint, scatter, grain, velocity, sizeJitter, opacityJitter,
+                colorJitter, smudge, wetness, depletion, colorPickup, water, bleed, granulation, fringe, impasto,
+                dryingRate).all { it in 0..100 } &&
+            listOf(autoRotate, subpixel, pressureSize, pressureFlow, tiltAngle, buildup, eraser, pigmentMode,
+                texScaleWithSize).all { it in 0..1 }) { "Parâmetros fora do intervalo" }
+        val state = pluginState ?: return
+        val live = state.optJSONObject("liveParams")
+        require(state.optDouble("size", size.toDouble()) in 1.0..100.0 &&
+            state.optDouble("opacity", opacity / 100.0) in 0.0..1.0 &&
+            (live?.optInt("5", spacing) ?: spacing) in 1..100 &&
+            listOf("4", "19", "20").all { (live?.optInt(it, 0) ?: 0) in 0..100 }) { "Ajustes do pincel inválidos" }
+        val values = state.optJSONObject("parameters")
+        val positional = state.optJSONArray("params")
+        model.params.forEachIndexed { index, param ->
+            val value = values?.optInt(param.id, param.defaultVal) ?: positional?.optInt(index, param.defaultVal) ?: param.defaultVal
+            require(value in param.min..param.max) { "Parâmetro fora do intervalo: ${param.label}" }
+        }
+    }
+
     fun toJson(): JSONObject {
         val obj = JSONObject()
         obj.put("id", id)
@@ -238,13 +331,59 @@ data class BrushModel(
     val minRadius: Float,
     val maxRadius: Float,
     val params: List<BrushParamModel>,
-    val curveBindings: List<BrushParameterCurve> = emptyList()
+    val curveBindings: List<BrushParameterCurve> = emptyList(),
+    val editor: BrushEditor = BrushEditor(),
 ) {
+    companion object {
+        fun fromJson(json: JSONObject, id: String, title: String, curves: List<BrushParameterCurve> = emptyList(),
+                     spacing: Float = .08f): BrushModel {
+            val array = json.optJSONArray("params") ?: JSONArray()
+            val params = List(array.length()) { BrushParamModel.fromJson(array.getJSONObject(it)) }
+            require(params.distinctBy { it.id }.size == params.size) { "IDs de parâmetros repetidos" }
+            return BrushModel(id, title, json.optString("category", "Geral"), spacing,
+                json.optDouble("minRadius", 2.0).toFloat(), json.optDouble("maxRadius", 150.0).toFloat(),
+                params, curves, BrushEditor.fromJson(json, params, id.startsWith("js:")))
+        }
+    }
+
+    fun builtinPresets(): List<BrushPresetModel> {
+        val entries = editor.presets.optJSONArray("items") ?: return emptyList()
+        val result = List(entries.length()) { index ->
+            val item = entries.getJSONObject(index)
+            val key = item.getString("id")
+            require(key.isNotBlank() && ':' !in key) { "ID de preset inválido" }
+            val settings = defaultPreset(item.getString("name"), item)
+            settings.validateSettings(this)
+            settings.copy(id = "$id:$key", isCustom = false, category = item.optString("category", category))
+        }
+        require(result.distinctBy { it.id }.size == result.size) { "IDs de presets repetidos" }
+        require(editor.defaultId.isBlank() || result.any { it.id == "$id:${editor.defaultId}" }) { "Preset padrão inexistente" }
+        return result
+    }
+
+    fun defaultPreset(name: String, item: JSONObject = JSONObject()): BrushPresetModel {
+        val defaults = editor.presets.optJSONObject("defaults") ?: JSONObject()
+        val data = JSONObject(defaults.toString())
+        item.keys().forEach { key -> data.put(key, item.get(key)) }
+        val base = BrushPresetModel.fromJson(data).copy(name = name, engine = id, isCustom = true)
+        if (editor.curated) return base
+        val values = JSONObject()
+        params.forEach { p ->
+            val fallback = defaults.optJSONObject("parameters")?.optInt(p.id, p.defaultVal) ?: p.defaultVal
+            values.put(p.id, item.optJSONObject("parameters")?.optInt(p.id, fallback) ?: fallback)
+        }
+        val live = JSONObject().put("4", base.flow).put("19", base.smoothing).put("20", base.midpoint)
+            .put("5", data.optInt("spacing", (spacing * 100 + .5f).toInt()))
+        val state = JSONObject().put("parameters", values).put("size", base.size)
+            .put("opacity", base.opacity / 100.0).put("liveParams", live)
+        return base.copy(pluginState = state, curveBindings = if (data.has("curve_bindings")) base.curveBindings else curveBindings)
+    }
+
     fun withSettings(saved: JSONObject?): BrushModel {
         val values = saved?.optJSONArray("params")
         val named = saved?.optJSONObject("parameters")
         return copy(params = params.mapIndexed { index, param ->
-            val value = named?.optInt(param.id, param.defaultVal)
+            val value = named?.optInt(param.id, named.optInt(param.name, param.defaultVal))
                 ?: values?.optInt(index, param.defaultVal) ?: param.defaultVal
             param.copy(currentVal = value.coerceIn(param.min, param.max))
         })

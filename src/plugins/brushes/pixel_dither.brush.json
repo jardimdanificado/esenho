@@ -1,0 +1,8 @@
+{
+  "presets": {
+    "items": [
+      {"id":"fine", "name":"Retícula fina", "parameters":{"grid":1, "matrix":2}},
+      {"id":"blocks", "name":"Blocos de pixel", "parameters":{"grid":4, "matrix":0}}
+    ]
+  }
+}

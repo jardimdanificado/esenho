@@ -45,6 +45,9 @@ for (const source of [...brushFiles, ...studioBrushes]) {
     }
   }
 
+  // Large declarations can live next to the kernel instead of in an escaped C literal.
+  const manifest = path.join(rootDir, 'src/plugins/brushes', `${name}.brush.json`);
+  if (fs.existsSync(manifest)) info = { ...info, ...JSON.parse(fs.readFileSync(manifest, 'utf8')) };
   if (info.strokeContext) contextBrushes.add(name);
   if (info.contextVersion === 2) segmentBrushes.add(name);
   if (info.previewInk) inkPreviews.add(name);
@@ -74,8 +77,15 @@ ${implementation}
 
   fs.writeFileSync(path.join(cppGenDir, 'brushes', `brush_${name}.c`), wrapperContent);
 
-  const params = (info.params || []).map(p => ({ ...p, id: p.id || p.name }));
+  const params = (info.params || []).map(p => ({ ...p, id: p.id || p.name || p.label }));
   if (new Set(params.map(p => p.id)).size !== params.length) throw Error(`Duplicate parameter ID: ${name}`);
+  for (const p of params) {
+    if (!p.id || !['slider', 'toggle', 'select', 'color'].includes(p.type || 'slider')) throw Error(`Invalid parameter in ${name}`);
+    if (p.type === 'select' && (!Array.isArray(p.options) || p.options.length < 2 ||
+        (p.min ?? 0) !== 0 || (p.max ?? p.options.length - 1) !== p.options.length - 1)) {
+      throw Error(`Invalid options: ${name}.${p.id}`);
+    }
+  }
   brushEntries.push({
     id: name,
     cId: name,
@@ -84,7 +94,9 @@ ${implementation}
     spacing: info.spacing || 0.1,
     minRadius: info.minRadius || 2,
     maxRadius: info.maxRadius || 120,
-    params
+    params,
+    ...(info.editor ? { editor: info.editor } : {}),
+    ...(info.presets ? { presets: info.presets } : {})
   });
 }
 
@@ -135,6 +147,8 @@ for (const ffile of filterFiles) {
 }
 
 // 3. Process Curated Brush Presets from src/presets_data.js
+const curatedOwner = brushEntries.find(b => b.presets?.source === 'curated');
+if (!curatedOwner) throw Error('Missing owner of curated presets');
 const presetsPath = path.join(rootDir, 'src/presets_data.js');
 let presetEntries = [];
 if (fs.existsSync(presetsPath)) {
@@ -281,7 +295,7 @@ if (fs.existsSync(presetsPath)) {
           mode: v.mode || 0,
           eraser: v.eraser ? 1 : 0,
           color: v.color || '',
-          engine: 'parametric',
+          engine: curatedOwner.id,
           ...(v.curve_bindings ? {curve_bindings: v.curve_bindings} : {}),
           ...Object.fromEntries(realismParameters.filter(param => v[param.key] != null).map(param => [param.key, v[param.key]])),
           ...Object.fromEntries(Object.entries(v).filter(([key]) => key.startsWith('dyn_') || key.startsWith('mypaint_') || key.startsWith('pressure_')))
@@ -289,7 +303,7 @@ if (fs.existsSync(presetsPath)) {
       }
     }
   } catch (err) {
-    console.error('Error parsing presets_data.js:', err);
+    throw new Error('Error parsing presets_data.js', { cause: err });
   }
 }
 console.log(`Processing ${presetEntries.length} curated presets...`);
@@ -349,7 +363,7 @@ let regC = `/* Auto-generated Plugin Registry Implementation */
 // Forward declarations for brushes
 ${brushEntries.map(b => segmentBrushes.has(b.id) ? `
 extern const char* brush_${b.cId}_get_info(void);
-extern void brush_${b.cId}_render_segment(w_brush_context_t *);
+extern void brush_${b.cId}_render_segment(w_brush_context_t *);${b.params.length ? `\nextern void brush_${b.cId}_set_param(int32_t idx, int32_t val);` : ''}
 ` : `
 extern const char* brush_${b.cId}_get_info(void);
 extern void brush_${b.cId}_init(int32_t w, int32_t h);
@@ -374,7 +388,7 @@ ${brushEntries.map(b => `    {
         ${Number(b.minRadius).toFixed(2)}f,
         ${Number(b.maxRadius).toFixed(2)}f,
         brush_${b.cId}_get_info,
-        ${segmentBrushes.has(b.id) ? `.render_segment = brush_${b.cId}_render_segment` : `brush_${b.cId}_init,
+        ${segmentBrushes.has(b.id) ? `${b.params.length ? `.set_param = brush_${b.cId}_set_param, ` : ''}.render_segment = brush_${b.cId}_render_segment` : `brush_${b.cId}_init,
         brush_${b.cId}_set_param,
         brush_${b.cId}_stroke_begin,
         brush_${b.cId}_render_dab,
@@ -434,7 +448,7 @@ const metadata = {
   proceduralCurveBindings: require('../src/brush_curve_brushes.json'),
   realismParameters,
   presets: presetEntries,
-  brushes: brushEntries.filter(b => b.id !== 'parametric'),
+  brushes: brushEntries,
   filters: filterEntries
 };
 

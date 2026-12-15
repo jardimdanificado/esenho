@@ -1,4 +1,4 @@
-# Brushes no Android
+# Brushes no Android e no Linux
 
 O Android compila os plugins em C pelo NDK. O mesmo fonte de um plugin pode
 ser compilado para WASM. Nesse caso o host precisa reconhecer a versão da API
@@ -16,6 +16,74 @@ ID do plugin. `plugin_state.parameters` guarda valores por ID e `params` mantém
 a representação posicional antiga. Defina `id` estável para cada parâmetro do
 plugin antes de mudar o nome exibido. Na ausência de `id`, o nome é a chave.
 O favorito e as curvas de `preset:<id>` são independentes de `brush:<id>`.
+
+Na biblioteca, **Paramétrico** reúne 77 presets de fábrica. A busca geral,
+os favoritos e os recentes também abrem presets diretamente. Em **Completo**,
+o seletor filtra os presets do pincel ativo por nome, grupo e favoritos.
+O botão **+** cria um preset com os padrões declarados pelo pincel. No menu,
+**Salvar como preset** duplica os ajustes em uso e **Salvar alterações**
+atualiza o preset pessoal selecionado. Os originais permanecem intactos.
+
+Os presets pessoais ficam em `esenho_custom_presets.json` na pasta privada
+do aplicativo. A importação e exportação pelo menu usam texto JSON. O pincel
+de destino deve ter o mesmo ID. O JSON guarda os ajustes e as referências
+às curvas, sem incluir o código JS, a biblioteca de curvas ou os arquivos de
+imagem. Pontas e texturas pessoais precisam existir no catálogo local.
+
+## Declaração do editor e dos presets
+
+O aplicativo monta os controles e cuida da persistência. O pincel declara os
+parâmetros, os grupos e os presets iniciais. Em C, use o JSON retornado por
+`w_brush_get_info()` ou um arquivo `<id>.brush.json` ao lado do fonte. O gerador
+substitui cada campo de primeiro nível presente nesse arquivo. A ordem de
+`params` corresponde ao índice de `w_brush_set_param`. Um host que carrega
+diretamente um módulo WASM precisa ler o arquivo complementar por conta própria.
+
+Em JS, coloque a declaração na chave `$brush` do campo de parâmetros JSON.
+As demais chaves continuam disponíveis em `surface.params`. Este exemplo
+configura o pincel de partículas do editor JS. Para C, use o conteúdo do
+objeto `$brush` diretamente na declaração do plugin.
+
+```json
+{
+  "$brush": {
+    "params": [
+      {"id":"count", "label":"Partículas", "min":1, "max":32, "default":6, "unit":""},
+      {"id":"pattern", "label":"Distribuição", "type":"select", "options":["Anel", "Disco"]}
+    ],
+    "editor": {
+      "groups":[{"id":"basic", "label":"Traço", "controls":[1, 2, 4, 5, "color"]}]
+    },
+    "presets": {
+      "defaults":{"size":20, "parameters":{"count":6}},
+      "default":"dense",
+      "items":[{"id":"dense", "name":"Anel denso", "parameters":{"count":18, "pattern":0}}]
+    }
+  }
+}
+```
+
+`surface.params.count` e `surface.params.pattern` recebem os valores atuais.
+O código do pincel define o efeito de cada parâmetro. O exemplo de partículas
+já lê `count`. Para variar a distribuição, o autor precisa ler `pattern` em
+`renderDab`. O campo `$brush` fica reservado ao editor.
+
+| Campo | Interpretação |
+| --- | --- |
+| `type` | `slider` inteiro por padrão, `toggle` 0 ou 1, `select` com índice a partir de 0, `color` RGB inteiro de 24 bits |
+| `group` | Grupo do parâmetro, `basic` por padrão. Os parâmetros aparecem após os controles compartilhados do grupo. |
+| `controls` | 1 tamanho, 2 opacidade, 4 fluxo, 5 espaçamento em porcentagem. Em C também há 19 suavização e 20 ponto médio. |
+| Controles por nome | `surface`, `color`, `tip`, `texture`, `curves`, `dry` e `diffuse`. O renderizador precisa usar os recursos selecionados. |
+| `presets.items` | Cada ID local é único dentro do pincel e não contém `:`. A chave `default` seleciona um desses IDs. |
+| `presets.defaults` | Valores para um preset novo e para os campos omitidos pelos presets de fábrica. |
+| Permissões em `presets` | `enabled`, `allowCreate`, `allowDuplicate` e `allowImport` começam ativos. `allowImport` controla as duas ações de JSON. |
+
+Sem declaração, o aplicativo fornece os controles comuns e o gerenciador de
+presets. Consulte [Pixel Dither](../src/plugins/brushes/pixel_dither.brush.json)
+para dois presets locais de um plugin C. O [Paramétrico](../src/plugins/brushes/parametric.brush.json)
+usa `source: "curated"` para manter os IDs históricos de [presets_data.js](../src/presets_data.js),
+incluindo os aliases `inker` e `airbrush`. Os controles `pressureCurve` e
+`realism` usam a configuração de pintura desse motor.
 
 ## Plugins C
 

@@ -2336,6 +2336,51 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
     if (phase == 2) active = 0;
 }
 
+/* The caller supplies six zeroed words per pixel. Only the tip and texture
+ * images are borrowed from the document. Never start a recorded stroke here. */
+void w_brush_preview_segment(w_brush_segment_fn render, uint32_t *buffer, int w, int h, uint32_t color) {
+    int n = w*h;
+    union { uint64_t alignment; uint8_t data[4096]; } state = {0};
+    w_realism_state_t material = {.tangent_x = 1, .seed = 42};
+    w_brush_config_t config = brush_config;
+    config.type = W_MODE_DRAW;
+    config.symmetry = 0;
+    uint8_t *maps = (uint8_t *)(buffer + 5*n);
+    w_brush_context_t c = {
+        .version = W_BRUSH_CONTEXT_VERSION, .bytes = sizeof(c), .color = color,
+        .config = &config, .realism = realism_params, .material_state = &material,
+        .realism_enabled = realism_enabled, .realism_coverage_enabled = realism_coverage_enabled,
+#ifdef ESENHO_NATIVE_MATERIALS
+        .surface = esenho_surface,
+#endif
+        .target = {buffer, w, h}, .tip = brush_image(config.shape),
+        .dual_tip = brush_image(config.dual_shape), .texture = g_texture,
+        .coverage = {1, buffer+n, buffer+2*n, buffer+3*n, maps},
+        .scratch = buffer+4*n, .scratch_pixels = n, .water = maps+n, .height = maps+2*n,
+        .clip_width = w, .clip_height = h, .state = state.data, .state_bytes = sizeof(state.data),
+        .random_state = 42, .dirty_x0 = w, .dirty_y0 = h, .dirty_x1 = -1, .dirty_y1 = -1,
+    };
+    for (int i = 0; i <= 32; i++) {
+        float t = i / 32.f;
+        c.phase = i == 0 ? 0 : i == 32 ? 2 : 1;
+        c.x = w * (.12f + .76f*t);
+        c.y = h * (.5f + 3.f*t*(1.f-t)*(t-.5f));
+        c.pressure = .35f + 2.6f*t*(1.f-t);
+        c.pressure_milli = (int)(c.pressure * 1000);
+        if (!i) { c.previous_x = c.x; c.previous_y = c.y; }
+        c.dt = i ? .016f : 0;
+        c.elapsed += c.dt;
+        float dx = c.x-c.previous_x, dy = c.y-c.previous_y;
+        float length = __builtin_sqrtf(dx*dx + dy*dy);
+        c.speed = i ? length/c.dt : 0;
+        c.direction_deg = i ? w_atan2f(dy, dx)*57.2957795f : 0;
+        c.distance += length;
+        render(&c);
+        c.previous_x = c.x;
+        c.previous_y = c.y;
+    }
+}
+
 /* Existing vector, path and portable callers keep the established ABI. */
 W_EXPORT void w_brush_stroke_ext_f(int32_t state, float x0, float y0, float x1, float y1, uint32_t color, int32_t eraser, int32_t pressure, int32_t tilt_x, int32_t tilt_y) {
     w_brush_dispatch_segment(brush_parametric_render_segment, state, x0, y0, x1, y1,

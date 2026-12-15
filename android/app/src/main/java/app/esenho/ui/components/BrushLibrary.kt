@@ -30,11 +30,15 @@ internal data class LibraryBrush(
 }
 
 // Keep qualified IDs and shelf order stable even when two engines use the same name.
-internal fun EsenhoEngine.brushLibrary(): List<LibraryBrush> = buildList {
+internal fun EsenhoEngine.presetEntries(owner: String? = null): List<LibraryBrush> = buildList {
     for (p in presetCatalog) {
+        if (owner != null && p.engine != owner) continue
         val group = if (p.isCustom) CUSTOM_BRUSHES else brushGroup(p.id, p.category)
         add(LibraryBrush("preset:${p.id}", p.name, group, p.category))
     }
+}
+
+internal fun EsenhoEngine.brushLibrary(): List<LibraryBrush> = buildList {
     for (b in brushCatalog) {
         add(LibraryBrush("brush:${b.id}", b.title, brushGroup(b.id, b.category), b.category))
     }

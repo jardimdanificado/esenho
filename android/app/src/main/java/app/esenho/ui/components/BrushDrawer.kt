@@ -7,7 +7,6 @@ import app.esenho.nativeengine.EsenhoNativeBridge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.esenho.R
 import app.esenho.nativeengine.BrushPresetModel
+import app.esenho.nativeengine.BrushModel
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.JsProceduralBrushDef
 
@@ -73,20 +73,24 @@ fun CompactBrushPicker(
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     var showJsBrushEditor by remember { mutableStateOf(false) }
     var editingJsBrush by remember { mutableStateOf<JsProceduralBrushDef?>(null) }
+    var deletingJsBrush by remember { mutableStateOf<JsProceduralBrushDef?>(null) }
     val library = remember(engine, revision, engine.jsBrushesRevision) {
-        engine.brushLibrary().sortedWith(compareBy<LibraryBrush> { it.group != CUSTOM_BRUSHES }
+        val curated = engine.brushCatalog.filter { it.editor.curated }.map { "brush:${it.id}" }.toSet()
+        engine.brushLibrary().sortedWith(compareBy<LibraryBrush> { it.id !in curated }.thenBy { it.group != CUSTOM_BRUSHES }
             .thenBy { it.group }.thenBy { it.name.lowercase() })
     }
     val categories = remember(library) { listOf(null) + library.map { it.group }.distinct() }
     val category = selectedCategory?.takeIf { it in categories }
-    val filtered = remember(library, searchQuery, category, favoritesOnly, favoriteBrushIds) {
+    val filtered = remember(library, revision, engine.jsBrushesRevision, searchQuery, category, favoritesOnly, favoriteBrushIds) {
         val query = searchQuery.trim()
-        library.filter { it.matches(query, category, if (favoritesOnly) favoriteBrushIds else null) }
+        val entries = if (favoritesOnly || query.isNotBlank()) library + engine.presetEntries() else library
+        entries.filter { it.matches(query, category, if (favoritesOnly) favoriteBrushIds else null) }
     }
+    val highlighted = engine.activeBrushId?.takeIf { id -> filtered.any { it.id == id } } ?: engine.activeLibraryId
     val listState = rememberLazyListState()
     LaunchedEffect(searchQuery, category, favoritesOnly) {
         val activeIndex = if (searchQuery.isBlank() && category == null && !favoritesOnly) {
-            filtered.indexOfFirst { it.id == engine.activeBrushId }
+            filtered.indexOfFirst { it.id == engine.activeLibraryId }
         } else 0
         listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
     }
@@ -184,20 +188,42 @@ fun CompactBrushPicker(
             items(filtered, key = { it.id }) { brush ->
                 BrushItemCard(
                     brush = brush,
-                    isSelected = engine.activeBrushId == brush.id,
+                    isSelected = brush.id == highlighted,
                     isFavorite = brush.id in favoriteBrushIds,
                     onFavoriteClick = { onToggleFavorite(brush.id) },
-                    onClick = { if (brush.select(engine)) onBrushUpdated() },
+                    onClick = {
+                        if (brush.select(engine)) {
+                            onBrushUpdated()
+                            if (brush.id == engine.activeLibraryId && engine.selectedPreset != null) onTune()
+                        }
+                    },
                     onTuneClick = onTune,
                     onEdit = { editingJsBrush = it; showJsBrushEditor = true },
-                    onDelete = {
-                        engine.deleteJsBrush(it.id)
-                        if (brush.id in favoriteBrushIds && it !in engine.jsBrushCatalog) onToggleFavorite(brush.id)
-                        onBrushUpdated()
-                    },
+                    onDelete = { deletingJsBrush = it },
                 )
             }
         }
+    }
+    deletingJsBrush?.let { script ->
+        val owner = "js:${script.id}"
+        val presets = engine.presetEntries(owner)
+        var failed by remember(script.id) { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { deletingJsBrush = null }, title = { Text("Excluir ${script.title}?") }, text = {
+            Text(when {
+                failed -> "Não foi possível excluir o pincel."
+                presets.isEmpty() -> "Esta ação não pode ser desfeita."
+                presets.size == 1 -> "O preset deste pincel também será excluído."
+                else -> "Os ${presets.size} presets deste pincel também serão excluídos."
+            })
+        }, confirmButton = {
+            TextButton(onClick = {
+                if (engine.deleteJsBrush(script.id)) {
+                    (presets.map { it.id } + owner).filter { it in favoriteBrushIds }.forEach(onToggleFavorite)
+                    deletingJsBrush = null
+                    onBrushUpdated()
+                } else failed = true
+            }) { Text("Excluir") }
+        }, dismissButton = { TextButton(onClick = { deletingJsBrush = null }) { Text("Cancelar") } })
     }
     if (showJsBrushEditor) {
         JsProceduralBrushDialog(
@@ -314,18 +340,6 @@ private fun BrushItemCard(
     }
 }
 
-enum class PresetTunerTab(val title: String) {
-    COMMON("Geral"),
-    SPECIFIC("Pincel"),
-    CURVES("Curvas"),
-    TIP("Ponta"),
-    DYNAMICS("Dinâmica"),
-    TEXTURE("Textura"),
-    PHYSICS("Física"),
-    REALISM("Realismo"),
-    JITTER("Jitter"),
-}
-
 /** Grouped sections of the brush properties editor. */
 enum class BrushSection(val title: String) {
     BASIC("Básico"),
@@ -439,7 +453,6 @@ internal fun CompactOptionDropdown(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrushPropertiesPanel(
     engine: EsenhoEngine,
@@ -447,701 +460,78 @@ fun BrushPropertiesPanel(
     onBrushUpdated: () -> Unit,
     onBack: () -> Unit,
     requestedSection: BrushSection? = null,
+    favoriteBrushIds: Set<String>,
+    onToggleFavorite: (String) -> Unit,
 ) {
-    val brush = engine.selectedBrush
-    val brushKey = engine.activeBrushId
-    var section by remember(brushKey) { mutableStateOf(BrushSection.BASIC) }
-    LaunchedEffect(requestedSection) {
-        if (requestedSection != null) section = requestedSection
-    }
-    // Only the parametric kernel consumes the tip, dynamics, texture and paint settings.
-    val sections =
-        when {
-            brush != null -> listOf(BrushSection.BASIC)
-            preset != null ->
-                listOf(
-                    BrushSection.BASIC,
-                    BrushSection.SHAPE,
-                    BrushSection.DYNAMICS,
-                    BrushSection.TEXTURE,
-                    BrushSection.PAINT,
-                )
-            else -> listOf(BrushSection.BASIC)
-        }
-    val sectionTabs =
-        when (section) {
-            BrushSection.BASIC -> listOf(PresetTunerTab.COMMON)
-            BrushSection.SHAPE -> listOf(PresetTunerTab.TIP)
-            BrushSection.DYNAMICS -> listOf(PresetTunerTab.DYNAMICS, PresetTunerTab.JITTER)
-            BrushSection.TEXTURE -> listOf(PresetTunerTab.TEXTURE)
-            BrushSection.PAINT -> listOf(PresetTunerTab.PHYSICS, PresetTunerTab.REALISM)
-            BrushSection.CURVES -> listOf(PresetTunerTab.CURVES)
-        }
-    var tunerVersion by remember(brushKey) { mutableIntStateOf(0) }
-    val currentSpecificValues = brush?.params?.map { it.currentVal }.orEmpty()
-    val specificValues = remember(brushKey, tunerVersion, currentSpecificValues) { currentSpecificValues }
-    var showSavePresetDialog by remember { mutableStateOf(false) }
-    var presetNameInput by remember { mutableStateOf("") }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var saveErrorMessage by remember { mutableStateOf<String?>(null) }
-
-    val updateParam: (Int, Int) -> Unit = { id, value ->
-        engine.setPresetParam(id, value)
-        tunerVersion++
-        onBrushUpdated()
-    }
-
+    val model = engine.activeModel ?: return
+    val groups = model.editor.groups
+    var selected by remember(model.id, requestedSection) { mutableStateOf(requestedSection?.name?.lowercase()) }
+    val group = groups.find { it.id == selected } ?: groups.first()
+    var revision by remember { mutableIntStateOf(0) }
+    val update = { revision++; onBrushUpdated() }
+    val configs = availableSliderParameters(engine).associateBy { it.paramId }
+    val state = key(model.id, group.id) { rememberLazyListState() }
     Column(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-        Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar à lista", Modifier.size(18.dp))
+        key(model.id) {
+            PresetToolbar(engine, model, preset, favoriteBrushIds, onToggleFavorite, onBack, update)
+        }
+        if (groups.size > 1) WorkspaceSectionTabs(groups.map { it.label }, groups.indexOf(group)) {
+            selected = groups[it].id
+        }
+        LazyColumn(state = state, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (group == groups.first() && engine.selectedJsBrush == null) item {
+                val ink = MaterialTheme.colorScheme.onSurface
+                val preview = remember(engine.activeBrushId, revision, model, engine.brushSize, engine.brushOpacity, ink) {
+                    val color = (255 shl 24) or ((ink.blue * 255).toInt() shl 16) or
+                        ((ink.green * 255).toInt() shl 8) or (ink.red * 255).toInt()
+                    if (engine.isStrokeActive) null else EsenhoNativeBridge.nativeBrushPreview(color)?.let {
+                        Bitmap.createBitmap(it, 320, 88, Bitmap.Config.ARGB_8888).asImageBitmap()
+                    }
+                }
+                preview?.let { Image(it, "Prévia do pincel", Modifier.fillMaxWidth().height(64.dp)) }
             }
-            Text(engine.activeBrushDisplayName, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            key(brushKey) {
-                if (preset != null || brush != null) {
-                    var actionsMenu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(
-                            onClick = { actionsMenu = true },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(Icons.Default.MoreVert, "Ações do pincel", Modifier.size(18.dp))
+            for (control in group.controls) {
+                when (control) {
+                    "surface" -> item {
+                        CompactOptionDropdown("Superfície", engine.drawingSurface.toString(),
+                            engine.surfaceNames.mapIndexed { i, name -> i.toString() to name }) {
+                            engine.selectSurface(it.toInt()); update()
                         }
-                        DropdownMenu(actionsMenu, { actionsMenu = false }) {
-                            if (preset != null) DropdownMenuItem(
-                                text = { Text("Restaurar padrão") },
-                                onClick = {
-                                    actionsMenu = false
-                                    engine.resetPresetToDefaults()
-                                    tunerVersion++
-                                    onBrushUpdated()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Salvar como preset...") },
-                                onClick = {
-                                    actionsMenu = false
-                                    presetNameInput = "${preset?.name ?: brush?.title} (Cópia)"
-                                    saveErrorMessage = null
-                                    showSavePresetDialog = true
-                                },
-                            )
-                            if (preset?.isCustom == true)
-                                DropdownMenuItem(
-                                    text = { Text("Excluir preset", color = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        actionsMenu = false
-                                        showDeleteConfirmDialog = true
-                                    },
-                                )
+                    }
+                    "dry", "diffuse" -> item {
+                        val dry = control == "dry"
+                        TextButton(onClick = {
+                            if (dry) engine.dryPaintWater() else engine.diffusePaintWater()
+                            update()
+                        }, modifier = Modifier.fillMaxWidth().height(32.dp), contentPadding = PaddingValues(0.dp)) {
+                            Icon(if (dry) Icons.Default.WbSunny else Icons.Default.WaterDrop, null, Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (dry) "Secar" else "Difundir")
                         }
+                    }
+                    "realism" -> engine.realismParameters.groupBy { it.group }.forEach { (title, params) ->
+                        item { Text(title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall) }
+                        for (p in params) configs[p.id]?.let { config -> item { ParameterEditor(engine, config, update) } }
+                    }
+                    "curves" -> item { BrushCurvesPanel(engine, update) }
+                    "color" -> item { BrushColor("Cor", engine.currentColor) { engine.currentColor = it; update() } }
+                    else -> {
+                        val id = when (control) {
+                            "tip" -> SHAPE_PARAMETER
+                            "texture" -> TEXTURE_PARAMETER
+                            "pressureCurve" -> PRESSURE_CURVE_PARAMETER
+                            else -> control.toIntOrNull()
+                        }
+                        configs[id]?.let { config -> item { ParameterEditor(engine, config, update) } }
                     }
                 }
             }
-        }
-
-        if (showSavePresetDialog) {
-            AlertDialog(
-                onDismissRequest = { showSavePresetDialog = false },
-                title = { Text("Salvar Preset", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column {
-                        Text(
-                            text = "Digite um nome para o preset com as configurações atuais:",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = presetNameInput,
-                            onValueChange = {
-                                presetNameInput = it
-                                saveErrorMessage = null
-                            },
-                            label = { Text("Nome do Preset") },
-                            isError = saveErrorMessage != null,
-                            supportingText =
-                                if (saveErrorMessage != null) {
-                                    {
-                                        Text(
-                                            saveErrorMessage!!,
-                                            color = MaterialTheme.colorScheme.error,
-                                            fontSize = 11.sp,
-                                        )
-                                    }
-                                } else null,
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                        onClick = {
-                            val trimmed = presetNameInput.trim()
-                            if (trimmed.isEmpty()) {
-                                saveErrorMessage = "O nome do preset não pode ser vazio"
-                                return@Button
-                            }
-                            try {
-                                engine.saveCurrentPresetAsCustom(trimmed)
-                                tunerVersion++
-                                onBrushUpdated()
-                                showSavePresetDialog = false
-                            } catch (e: Exception) {
-                                saveErrorMessage = e.message ?: "Erro ao salvar preset"
-                            }
-                        }
-                    ) {
-                        Text("Salvar")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showSavePresetDialog = false }) { Text("Cancelar") }
-                },
-            )
-        }
-
-        if (preset != null && showDeleteConfirmDialog) {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirmDialog = false },
-                title = { Text("Excluir Preset?", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-                text = {
-                    Text(
-                        text =
-                            "Deseja realmente excluir o preset '${preset.name}'? Esta ação removerá o arquivo salvo.",
-                        fontSize = 13.sp,
-                    )
-                },
-                confirmButton = {
-                    Button(shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                        onClick = {
-                            engine.deleteCustomPreset(preset.id)
-                            tunerVersion++
-                            onBrushUpdated()
-                            showDeleteConfirmDialog = false
-                        },
-                        colors =
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error
-                            ),
-                    ) {
-                        Text("Excluir")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirmDialog = false }) { Text("Cancelar") }
-                },
-            )
-        }
-
-        val sectionIndex = sections.indexOf(section).coerceAtLeast(0)
-        WorkspaceSectionTabs(
-            labels = sections.map { it.title },
-            active = sectionIndex,
-            onSelect = { idx -> section = sections[idx] },
-        )
-
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (section == BrushSection.CURVES) {
-                item { BrushCurvesPanel(engine, onBrushUpdated) }
-            } else if (section == BrushSection.BASIC) {
-                item { CommonBrushControls(engine, onBrushUpdated) }
-                if (brush != null) {
-                    item {
-                        val ink = MaterialTheme.colorScheme.onSurface
-                        val preview = remember(brushKey, tunerVersion, currentSpecificValues, engine.brushSize,
-                            engine.brushOpacity, engine.getPresetParam(4), engine.getPresetParam(5), ink) {
-                            val color = (255 shl 24) or ((ink.blue * 255).toInt() shl 16) or
-                                ((ink.green * 255).toInt() shl 8) or (ink.red * 255).toInt()
-                            if (engine.isStrokeActive) null else EsenhoNativeBridge.nativeBrushPreview(color)?.let {
-                                Bitmap.createBitmap(it, 320, 88, Bitmap.Config.ARGB_8888).asImageBitmap()
-                            }
-                        }
-                        preview?.let { Image(it, "Prévia do pincel", Modifier.fillMaxWidth().height(72.dp)) }
-                    }
-                    if (brush.params.isEmpty()) {
-                        item {
-                            Text(
-                                "Este pincel não possui ajustes específicos.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    items(brush.params.size, key = { "$brushKey:$it" }) { index ->
-                        val param = brush.params[index]
-                        TunerSliderCard(
-                            trackingId = PROCEDURAL_PARAM_BASE + index,
-                            label = param.name,
-                            value = specificValues[index].toFloat(),
-                            range = param.min.toFloat()..param.max.toFloat(),
-                            unit = param.unit,
-                            onValueChange = {
-                                engine.setBrushCustomParam(index, it.toInt())
-                                tunerVersion++
-                                onBrushUpdated()
-                            },
-                        )
-                    }
-                }
-            } else if (preset != null) {
-                sectionTabs.forEach { tunerTab ->
-                when (tunerTab) {
-                    PresetTunerTab.COMMON, PresetTunerTab.SPECIFIC, PresetTunerTab.CURVES -> Unit
-                    PresetTunerTab.REALISM -> {
-                        engine.realismParameters.groupBy { it.group }.forEach { (group, parameters) ->
-                            item { Text(group, style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
-                            parameters.forEach { param ->
-                                item(key = "realism_${param.id}") {
-                                    val value = engine.getPresetParam(param.id)
-                                    when {
-                                        param.isSwitch -> TunerSwitchCard(param.label, value != 0,
-                                            { updateParam(param.id, if (it) 1 else 0) }, trackingId = param.id)
-                                        param.options.isNotEmpty() -> CompactOptionDropdown(param.label, value.toString(),
-                                            param.options.mapIndexed { index, name -> index.toString() to name }, trackingId = param.id) {
-                                                updateParam(param.id, it.toInt())
-                                            }
-                                        else -> TunerSliderCard(label = param.label, value = value.toFloat(),
-                                            range = param.min.toFloat()..param.max.toFloat(), unit = param.unit,
-                                            trackingId = param.id, onValueChange = { updateParam(param.id, it.toInt()) })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    PresetTunerTab.TIP -> {
-                        item {
-                            TunerSliderCard(
-                                trackingId = 3,
-                                label = "Dureza da Borda",
-                                value = preset.hardness.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(3, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 7,
-                                label = "Arredondamento / Aspecto",
-                                value = preset.roundness.toFloat(),
-                                range = 1f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(7, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 6,
-                                label = "Ângulo de Rotação",
-                                value = preset.angle.toFloat(),
-                                range = 0f..360f,
-                                unit = "°",
-                                onValueChange = { updateParam(6, it.toInt()) },
-                            )
-                        }
-                        item {
-                            val currentShape =
-                                preset.shape.ifBlank {
-                                    when (preset.shapeId) {
-                                        1 -> "square"
-                                        2 -> "chisel"
-                                        else -> "circle"
-                                    }
-                                }
-                            CompactOptionDropdown(
-                                trackingId = SHAPE_PARAMETER,
-                                title = "Formato da ponta",
-                                selectedKey = currentShape,
-                                options = BUILTIN_SHAPES,
-                                onSelected = { key ->
-                                    engine.setPresetShape(key)
-                                    tunerVersion++
-                                    onBrushUpdated()
-                                },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 32,
-                                label = "Anti-Aliasing Subpixel",
-                                checked = preset.subpixel == 1,
-                                onCheckedChange = { updateParam(32, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            CompactOptionDropdown(
-                                trackingId = 31,
-                                title = "Mesclagem dos dabs",
-                                selectedKey = preset.dabBlend.toString(),
-                                options =
-                                    DAB_BLEND_NAMES.mapIndexed { index, name ->
-                                        index.toString() to name
-                                    },
-                                onSelected = { key -> updateParam(31, key.toInt()) },
-                            )
-                        }
-                    }
-
-                    PresetTunerTab.DYNAMICS -> {
-                        item { DynamicPressureControls(preset, engine, onBrushUpdated) }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 22,
-                                label = "Auto-rotação na trajetória",
-                                checked = preset.autoRotate == 1,
-                                onCheckedChange = { updateParam(22, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 39,
-                                label = "Pressão controla tamanho",
-                                checked = preset.pressureSize == 1,
-                                onCheckedChange = { updateParam(39, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 40,
-                                label = "Pressão controla fluxo",
-                                checked = preset.pressureFlow == 1,
-                                onCheckedChange = { updateParam(40, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 41,
-                                label = "Inclinação controla ângulo",
-                                checked = preset.tiltAngle == 1,
-                                onCheckedChange = { updateParam(41, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 42,
-                                label = "Acúmulo contínuo",
-                                checked = preset.buildup == 1,
-                                onCheckedChange = { updateParam(42, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 23,
-                                label = "Sensibilidade à velocidade",
-                                value = preset.velocity.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(23, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 24,
-                                label = "Afilamento de entrada",
-                                value = preset.taperIn.toFloat(),
-                                range = 0f..200f,
-                                unit = "px",
-                                onValueChange = { updateParam(24, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 25,
-                                label = "Afilamento de saída",
-                                value = preset.taperOut.toFloat(),
-                                range = 0f..200f,
-                                unit = "px",
-                                onValueChange = { updateParam(25, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 26,
-                                label = "Desvanecimento",
-                                value = preset.fade.toFloat(),
-                                range = 0f..2000f,
-                                unit = "px",
-                                onValueChange = { updateParam(26, it.toInt()) },
-                            )
-                        }
-                    }
-
-                    PresetTunerTab.TEXTURE -> {
-                        item {
-                            val selectedTexture =
-                                if (preset.texMode == 0) "none" else preset.texture.ifBlank { "none" }
-                            CompactOptionDropdown(
-                                trackingId = TEXTURE_PARAMETER,
-                                title = "Textura",
-                                selectedKey = selectedTexture,
-                                options = BUILTIN_TEXTURES,
-                                onSelected = { key ->
-                                    engine.setPresetTexture(key)
-                                    tunerVersion++
-                                    onBrushUpdated()
-                                },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 12,
-                                label = "Intensidade do Grão",
-                                value = preset.grain.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(12, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 17,
-                                label = "Escala da Textura",
-                                value = preset.textureScale.toFloat(),
-                                range = 10f..300f,
-                                unit = "%",
-                                onValueChange = { updateParam(17, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 21,
-                                label = "Contraste da Textura",
-                                value = preset.textureContrast.toFloat(),
-                                range = 0f..200f,
-                                unit = "%",
-                                onValueChange = { updateParam(21, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 16,
-                                label = "Ângulo da Textura",
-                                value = preset.texAngle.toFloat(),
-                                range = 0f..360f,
-                                unit = "°",
-                                onValueChange = { updateParam(16, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 57,
-                                label = "Escalar textura com o tamanho",
-                                checked = preset.texScaleWithSize == 1,
-                                onCheckedChange = { updateParam(57, if (it) 1 else 0) },
-                            )
-                        }
-                    }
-
-                    PresetTunerTab.PHYSICS -> {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        engine.dryPaintWater()
-                                        onBrushUpdated()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                    modifier = Modifier.weight(1f).height(28.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.WbSunny,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Secar", fontSize = 11.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        engine.diffusePaintWater()
-                                        onBrushUpdated()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                    modifier = Modifier.weight(1f).height(28.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.WaterDrop,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Difundir", fontSize = 11.sp)
-                                }
-                            }
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 50,
-                                label = "Carga de água",
-                                value = preset.water.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(50, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 51,
-                                label = "Sangria / difusão",
-                                value = preset.bleed.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(51, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 52,
-                                label = "Granulação de Pigmento",
-                                value = preset.granulation.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(52, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 53,
-                                label = "Borda escura (fringe)",
-                                value = preset.fringe.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(53, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 11,
-                                label = "Umidade",
-                                value = preset.wetness.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(11, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 10,
-                                label = "Força do esfregaço",
-                                value = preset.smudge.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(10, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 33,
-                                label = "Desgaste de tinta",
-                                value = preset.depletion.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(33, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 34,
-                                label = "Coleta de cor",
-                                value = preset.colorPickup.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(34, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 55,
-                                label = "Relevo / Impasto",
-                                value = preset.impasto.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(55, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSwitchCard(
-                                trackingId = 54,
-                                label = "Mistura subtrativa de pigmento",
-                                checked = preset.pigmentMode == 1,
-                                onCheckedChange = { updateParam(54, if (it) 1 else 0) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 56,
-                                label = "Evaporação / secagem",
-                                value = preset.dryingRate.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(56, it.toInt()) },
-                            )
-                        }
-                    }
-
-                    PresetTunerTab.JITTER -> {
-                        item {
-                            TunerSliderCard(
-                                trackingId = 8,
-                                label = "Dispersão de dabs",
-                                value = preset.scatter.toFloat(),
-                                range = 0f..100f,
-                                unit = "",
-                                onValueChange = { updateParam(8, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 27,
-                                label = "Variação de tamanho",
-                                value = preset.sizeJitter.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(27, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 28,
-                                label = "Variação de ângulo",
-                                value = preset.angleJitter.toFloat(),
-                                range = 0f..360f,
-                                unit = "°",
-                                onValueChange = { updateParam(28, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 29,
-                                label = "Variação de opacidade",
-                                value = preset.opacityJitter.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(29, it.toInt()) },
-                            )
-                        }
-                        item {
-                            TunerSliderCard(
-                                trackingId = 30,
-                                label = "Variação de cor",
-                                value = preset.colorJitter.toFloat(),
-                                range = 0f..100f,
-                                unit = "%",
-                                onValueChange = { updateParam(30, it.toInt()) },
-                            )
-                        }
-                    }
-                }
+            model.params.forEachIndexed { index, param ->
+                if (param.group == group.id) item {
+                    if (param.type == "color") BrushColor(param.label, param.currentVal or 0xff000000.toInt()) {
+                        engine.setBrushCustomParam(index, it and 0xffffff); update()
+                    } else configs[PROCEDURAL_PARAM_BASE + index]?.let { ParameterEditor(engine, it, update) }
                 }
             }
         }
@@ -1149,46 +539,177 @@ fun BrushPropertiesPanel(
 }
 
 @Composable
-private fun CommonBrushControls(engine: EsenhoEngine, onBrushUpdated: () -> Unit) {
-    var version by remember(engine.selectedPreset?.id, engine.selectedBrush?.id) { mutableIntStateOf(0) }
-    val controls = listOf(
-        Triple(1, "Tamanho", "px"),
-        Triple(2, "Opacidade", "%"),
-        Triple(4, "Fluxo", "%"),
-        Triple(19, "Estabilização", "%"),
-        Triple(5, "Espaçamento", "%"),
-        Triple(20, "Curvatura do traço", "%"),
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val surface = remember(version, engine.drawingSurface) { engine.drawingSurface }
-        CompactOptionDropdown("Superfície", surface.toString(),
-            engine.surfaceNames.mapIndexed { index, name -> index.toString() to name }) {
-            engine.selectSurface(it.toInt())
-            version++
-            onBrushUpdated()
+private fun BrushColor(label: String, value: Int, onChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { open = true }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+        Box(Modifier.size(24.dp).background(Color(value), CircleShape))
+    }
+    if (open) ColorStudioModal(initialColor = value, recentColors = emptyList(), onColorChanged = onChange, onDismiss = { open = false })
+}
+
+@Composable
+private fun ParameterEditor(engine: EsenhoEngine, config: SliderParamConfig, update: () -> Unit) {
+    val id = config.paramId
+    when (config.kind) {
+        QuickParameterKind.CHOICE -> CompactOptionDropdown(config.label, quickChoiceValue(engine, id), config.options, id) {
+            writeQuickChoice(engine, id, it); update()
         }
-        controls.forEach { (id, label, unit) ->
-            val value = remember(version, engine.getPresetParam(id)) {
-                engine.getPresetParam(id).toFloat()
+        QuickParameterKind.SWITCH -> TunerSwitchCard(config.label, readSliderParameter(engine, id) != 0f, {
+            writeSliderParameter(engine, id, if (it) 1f else 0f); update()
+        }, id)
+        QuickParameterKind.SLIDER -> TunerSliderCard(config.label, readSliderParameter(engine, id),
+            config.minVal..config.maxVal, config.unit, { writeSliderParameter(engine, id, it); update() }, trackingId = id)
+    }
+}
+
+private enum class PresetAction { NEW, COPY, UPDATE, DELETE, IMPORT, EXPORT }
+
+@Composable
+private fun PresetToolbar(
+    engine: EsenhoEngine, model: BrushModel, preset: BrushPresetModel?, favorites: Set<String>,
+    onFavorite: (String) -> Unit, onBack: () -> Unit, update: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<PresetAction?>(null) }
+    val policy = model.editor
+    Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar à lista", Modifier.size(18.dp))
+        }
+        Text(model.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (policy.canCreate) IconButton(onClick = { action = PresetAction.NEW }, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Default.Add, "Novo preset", Modifier.size(18.dp))
+        }
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.MoreVert, "Ações do pincel", Modifier.size(18.dp))
             }
-            TunerSliderCard(
-                trackingId = id,
-                label = label,
-                value = value,
-                range = when (id) {
-                    1 -> 1f..100f
-                    5 -> (if (engine.selectedBrush != null) 2f else 1f)..100f
-                    else -> 0f..100f
-                },
-                unit = unit,
-                onValueChange = {
-                    engine.setPresetParam(id, it.toInt())
-                    version++
-                    onBrushUpdated()
-                },
-            )
+            DropdownMenu(menu, { menu = false }) {
+                if (policy.canCreate) DropdownMenuItem(text = { Text("Novo preset...") }, onClick = { menu = false; action = PresetAction.NEW })
+                if (policy.canDuplicate) DropdownMenuItem(text = { Text("Salvar como preset...") }, onClick = { menu = false; action = PresetAction.COPY })
+                if (preset?.isCustom == true) DropdownMenuItem(text = { Text("Salvar alterações") }, onClick = { menu = false; action = PresetAction.UPDATE })
+                DropdownMenuItem(text = { Text(if (preset?.isCustom == true) "Reverter alterações" else "Restaurar padrão") },
+                    onClick = { menu = false; engine.resetPresetToDefaults(); update() })
+                if (policy.enabled && policy.presets.optBoolean("allowImport", true)) {
+                    DropdownMenuItem(text = { Text("Importar JSON...") }, onClick = { menu = false; action = PresetAction.IMPORT })
+                    DropdownMenuItem(text = { Text("Exportar JSON...") }, onClick = { menu = false; action = PresetAction.EXPORT })
+                }
+                if (preset?.isCustom == true) DropdownMenuItem(text = { Text("Excluir preset", color = MaterialTheme.colorScheme.error) },
+                    onClick = { menu = false; action = PresetAction.DELETE })
+            }
         }
     }
+    if (policy.enabled) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).height(34.dp).background(MaterialTheme.colorScheme.surfaceVariant,
+            RoundedCornerShape(WorkspaceStyle.ItemRadius)).clickable { picker = true }.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(preset?.name ?: "Padrão", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.ArrowDropDown, "Escolher preset", Modifier.size(18.dp))
+        }
+        engine.activeBrushId?.let { id ->
+            IconButton(onClick = { onFavorite(id) }, modifier = Modifier.size(34.dp)) {
+                Icon(if (id in favorites) Icons.Default.Star else Icons.Default.StarBorder, "Favoritar preset", Modifier.size(18.dp))
+            }
+        }
+    }
+    if (picker) PresetPicker(engine, model, favorites, onFavorite, { picker = false }, update)
+    action?.let { op ->
+        val title = when (op) {
+            PresetAction.NEW -> "Novo preset"
+            PresetAction.COPY -> "Salvar Preset"
+            PresetAction.UPDATE -> "Salvar alterações?"
+            PresetAction.DELETE -> "Excluir preset?"
+            PresetAction.IMPORT -> "Importar preset"
+            PresetAction.EXPORT -> "Exportar preset"
+        }
+        var input by remember(op) { mutableStateOf(when (op) {
+            PresetAction.COPY -> "${preset?.name ?: model.title} (Cópia)"
+            PresetAction.EXPORT -> engine.exportPresetJson()
+            else -> ""
+        }) }
+        var error by remember(op) { mutableStateOf<String?>(null) }
+        AlertDialog(onDismissRequest = { action = null }, title = { Text(title) }, text = {
+            Column {
+                when (op) {
+                    PresetAction.DELETE, PresetAction.UPDATE -> Text(preset?.name.orEmpty())
+                    PresetAction.IMPORT, PresetAction.EXPORT -> OutlinedTextField(input, { input = it; error = null },
+                        readOnly = op == PresetAction.EXPORT, label = { Text("JSON") }, maxLines = 9)
+                    else -> OutlinedTextField(input, { input = it; error = null }, singleLine = true, label = { Text("Nome do preset") })
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        }, confirmButton = {
+            TextButton(onClick = {
+                try {
+                    when (op) {
+                        PresetAction.NEW -> engine.createPreset(input)
+                        PresetAction.COPY -> engine.saveCurrentPresetAsCustom(input)
+                        PresetAction.UPDATE -> engine.saveCurrentPresetAsCustom(preset!!.name, preset.category, replace = true)
+                        PresetAction.DELETE -> {
+                            check(engine.deleteCustomPreset(preset!!.id)) { "Não foi possível excluir o preset" }
+                            if ("preset:${preset.id}" in favorites) onFavorite("preset:${preset.id}")
+                        }
+                        PresetAction.IMPORT -> engine.importPresetJson(input)
+                        PresetAction.EXPORT -> Unit
+                    }
+                    action = null
+                    update()
+                } catch (e: Exception) { error = e.message ?: "Não foi possível salvar" }
+            }) { Text(when (op) {
+                PresetAction.DELETE -> "Excluir"
+                PresetAction.EXPORT -> "Fechar"
+                PresetAction.IMPORT -> "Importar"
+                else -> "Salvar"
+            }) }
+        }, dismissButton = { if (op != PresetAction.EXPORT) TextButton(onClick = { action = null }) { Text("Cancelar") } })
+    }
+}
+
+@Composable
+private fun PresetPicker(engine: EsenhoEngine, model: BrushModel, favorites: Set<String>,
+    onFavorite: (String) -> Unit, dismiss: () -> Unit, update: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf<String?>(null) }
+    var stars by remember { mutableStateOf(false) }
+    val entries = engine.presetEntries(model.id)
+    val groups = entries.map { it.group }.distinct().sorted()
+    val results = entries.filter { it.matches(query.trim(), group, if (stars) favorites else null) }
+        .sortedBy { it.group != CUSTOM_BRUSHES }
+    AlertDialog(onDismissRequest = dismiss, title = { Text(model.title) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(query, { query = it }, Modifier.weight(1f), label = { Text("Buscar preset") }, singleLine = true)
+                IconButton(onClick = { stars = !stars }) {
+                    Icon(if (stars) Icons.Default.Star else Icons.Default.StarBorder, "Somente favoritos")
+                }
+            }
+            if (groups.size > 1) WorkspaceSectionTabs(listOf("Todos") + groups, groups.indexOf(group) + 1) {
+                group = groups.getOrNull(it - 1)
+            }
+            key(group, query, stars) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    if (!model.editor.curated && query.isBlank() && !stars && group == null) item {
+                        TextButton(onClick = { engine.selectBaseBrush(); update(); dismiss() }) { Text("Padrão") }
+                    }
+                    items(results, key = { it.id }) { entry ->
+                        Row(Modifier.fillMaxWidth().clickable { if (entry.select(engine)) { update(); dismiss() } },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (entry.id == engine.activeBrushId) Icon(Icons.Default.Check, "Ativo", Modifier.size(18.dp))
+                            Text(entry.name, Modifier.weight(1f).padding(6.dp), style = MaterialTheme.typography.bodyMedium)
+                            IconButton(onClick = { onFavorite(entry.id) }) {
+                                Icon(if (entry.id in favorites) Icons.Default.Star else Icons.Default.StarBorder, "Favoritar", Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    if (results.isEmpty() && (stars || query.isNotBlank())) item { Text("Nenhum preset encontrado.") }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = dismiss) { Text("Fechar") } })
 }
 
 @Composable
@@ -1241,71 +762,6 @@ fun TunerSliderCard(
     }
 }
 
-@Composable
-private fun DynamicPressureControls(
-    preset: BrushPresetModel,
-    engine: EsenhoEngine,
-    onBrushUpdated: () -> Unit,
-) {
-    val options =
-        listOf(
-            "linear" to "Linear",
-            "soft" to "Suave",
-            "hard" to "Firme",
-            "s-curve" to "Curva S",
-            "0.5" to "Gamma 0,5",
-            "0.75" to "Gamma 0,75",
-            "1.25" to "Gamma 1,25",
-            "1.5" to "Gamma 1,5",
-            "2" to "Gamma 2",
-        )
-    var curve by
-        remember(preset.id, preset.dynamicConfig.optString("pressure_curve", "linear")) {
-            mutableStateOf(preset.dynamicConfig.optString("pressure_curve", "linear"))
-        }
-    var minimum by
-        remember(preset.id, preset.dynamicConfig.optInt("pressure_min", 0)) {
-            mutableFloatStateOf(preset.dynamicConfig.optInt("pressure_min", 0).toFloat())
-        }
-    var maximum by
-        remember(preset.id, preset.dynamicConfig.optInt("pressure_max", 100)) {
-            mutableFloatStateOf(preset.dynamicConfig.optInt("pressure_max", 100).toFloat())
-        }
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text("Resposta da pressão", style = MaterialTheme.typography.titleSmall)
-        CompactOptionDropdown("Curva", curve, options, trackingId = PRESSURE_CURVE_PARAMETER) {
-            curve = it
-            engine.setPressureResponse(curve, minimum.toInt(), maximum.toInt())
-            onBrushUpdated()
-        }
-        TunerSliderCard(
-            "Pressão mínima",
-            minimum,
-            0f..99f,
-            "%",
-            {
-                minimum = it.coerceAtMost(maximum - 1f)
-                engine.setPressureResponse(curve, minimum.toInt(), maximum.toInt())
-                onBrushUpdated()
-            },
-            trackingId = -2001,
-        )
-        TunerSliderCard(
-            "Pressão máxima",
-            maximum,
-            1f..100f,
-            "%",
-            {
-                maximum = it.coerceAtLeast(minimum + 1f)
-                engine.setPressureResponse(curve, minimum.toInt(), maximum.toInt())
-                onBrushUpdated()
-            },
-            trackingId = -2002,
-        )
-    }
-}
-
-/** Text action sized like the editor bars, without Material's 40 dp padding. */
 @Composable
 internal fun CompactTextButton(
     text: String,

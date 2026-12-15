@@ -1,0 +1,20 @@
+{
+  "title": "Paramétrico",
+  "category": "Paint",
+  "presets": {
+    "source": "curated",
+    "default": "pencil",
+    "allowCreate": true,
+    "allowDuplicate": true,
+    "defaults": {"shape":"circle", "texture":"none", "size":16, "opacity":100, "hardness":100, "flow":100, "spacing":5, "pressure_size":0, "pressure_flow":0}
+  },
+  "editor": {
+    "groups": [
+      {"id":"basic", "label":"Básico", "controls":["surface", 1, 2, 4, 19, 5, 20]},
+      {"id":"shape", "label":"Forma", "controls":[3, 7, 6, "tip", 32, 31, 22]},
+      {"id":"dynamics", "label":"Dinâmica", "controls":[39, 40, 41, 42, "pressureCurve", -2001, -2002, 23, 24, 25, 26, 8, 27, 28, 29, 30]},
+      {"id":"texture", "label":"Textura", "controls":["texture", 12, 17, 21, 16, 57]},
+      {"id":"paint", "label":"Tinta", "controls":["dry", "diffuse", 50, 51, 52, 53, 11, 10, 33, 34, 55, 54, 56, "realism"]}
+    ]
+  }
+}

@@ -163,7 +163,13 @@ class NativeScriptExtendedApi(private val e: EsenhoEngine, private val canvas: E
         "brush.shape" -> { e.setPresetShape(a.getString("name")); null }
         "brush.texture" -> { e.setPresetTexture(a.getString("name")); null }
         "brush.reset" -> { e.resetPresetToDefaults(); null }
-        "brush.save" -> e.saveCurrentPresetAsCustom(a.getString("name"),a.optString("category","Personalizado")).let { it.toJson().put("id","preset:${it.id}") }
+        "brush.save" -> {
+            val name = a.getString("name")
+            val current = e.selectedPreset
+            val replace = current?.isCustom == true && current.name.equals(name.trim(), true)
+            e.saveCurrentPresetAsCustom(name, a.optString("category", "Personalizado"), a.optBoolean("replace", replace))
+                .let { it.toJson().put("id", "preset:${it.id}") }
+        }
         "brush.remove" -> e.deleteCustomPreset(a.getString("id").removePrefix("preset:"))
         "brush.pressure" -> { e.setPressureResponse(a.optString("curve","linear"),a.optInt("min",0),a.optInt("max",100)); null }
         "brush.asset" -> when (a.optString("source","selection") to a.getString("kind")) {
