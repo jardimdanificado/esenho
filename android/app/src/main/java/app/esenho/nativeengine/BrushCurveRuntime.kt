@@ -14,7 +14,7 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
     private var lastTiltY = 0
     private var lastEventAt = 0.0
     val active get() = prepared.isNotEmpty()
-    val needsTimeTicks get() = prepared.any { it.first.input == "time" } &&
+    val needsTimeTicks get() = engine.selectedBrush?.id?.startsWith("js:") != true && prepared.any { it.first.input == "time" } &&
         (effective(42, engine.getPresetParam(42)) == 1 || prepared.any { it.first.target.id == 42 && it.first.input == "time" })
     fun effective(id: Int, fallback: Int): Int = values[id]?.roundToInt() ?: fallback
 
@@ -26,7 +26,7 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
             brush?.id, target.id, name)
     }
     fun base(target: BrushCurveTarget): Float {
-        val p = engine.selectedPreset
+        val p = engine.brushSettings
         return when {
             target.id >= 10000 -> engine.selectedBrush?.params?.getOrNull(target.id - 10000)?.currentVal?.toFloat() ?: target.min
             target.id == -3001 -> target.options.indexOf(p?.shape ?: "circle").coerceAtLeast(0).toFloat()
@@ -122,8 +122,12 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         val id = target.id
         when {
             id >= 10000 -> engine.selectedBrush?.params?.getOrNull(id - 10000)?.let {
-                EsenhoNativeBridge.nativeSetBrushParam(id - 10000, value.roundToInt().coerceIn(it.min, it.max))
+                val bounded = value.roundToInt().coerceIn(it.min, it.max)
+                if (engine.selectedBrush?.id?.startsWith("js:") == true) EsenhoNativeBridge.nativeJsBrushSetParam(it.id, bounded)
+                else EsenhoNativeBridge.nativeSetBrushParam(id - 10000, bounded)
             }
+            id == 5 && engine.selectedBrush?.id?.startsWith("js:") == true ->
+                EsenhoNativeBridge.nativeJsBrushSetParam(null, value.roundToInt())
             id == -3001 -> {
                 val key = target.options.getOrNull(value.roundToInt()) ?: return
                 val slot = EsenhoNativeBridge.nativeSelectShape(key)
@@ -161,7 +165,7 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         values.clear()
         bases.values.forEach { (target, value) ->
             when (target.id) {
-                -3001 -> EsenhoNativeBridge.nativeBrushSetParam(14, engine.selectedPreset?.shapeId ?: 0)
+                -3001 -> EsenhoNativeBridge.nativeBrushSetParam(14, engine.brushSettings?.shapeId ?: 0)
                 -3002 -> engine.restoreCurveTexture()
                 else -> send(target, value)
             }

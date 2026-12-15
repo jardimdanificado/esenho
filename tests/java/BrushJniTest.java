@@ -12,6 +12,7 @@ class EsenhoNativeBridge {
     static native void nativeBrushSetProceduralOpacity(float opacity);
     static native int[] nativeBrushPreview(int color);
     static native byte[] nativeJsBrushBegin(byte[] source, byte[] params, float spacing);
+    static native void nativeJsBrushSetParam(String name, int value);
     static native byte[] nativeJsBrushSegment(int phase, float x, float y, float pressure, int tx, int ty, int color, boolean erase);
     static native byte[] nativeJsBrushPreview(byte[] code, byte[] params, int[] pixels);
     static native void nativeJsBrushCancel();
@@ -45,6 +46,12 @@ class EsenhoNativeBridge {
         assert nativePickColor(28,25,0) == 0xff00ff00;
         check(nativeJsBrushBegin(code, params, .25f));
         nativeJsBrushCancel();
+        check(nativeJsBrushBegin("({renderDab(s){s.setPixel(7,7,s.params.ink)}})".getBytes(), params, .25f));
+        nativeJsBrushSetParam("ink", 0xff654321);
+        nativeJsBrushSetParam(null, 10);
+        check(nativeJsBrushSegment(0, 20, 25, 1, 0, 0, 0, false));
+        check(nativeJsBrushSegment(2, 20, 25, 1, 0, 0, 0, false));
+        assert nativePickColor(7,7,0) == 0xff654321;
         assert nativeSelectBrush("parametric");
         for (String id : args) {
             assert nativeSelectBrush(id) : id;

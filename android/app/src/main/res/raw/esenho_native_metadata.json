@@ -5641,6 +5641,8 @@
         },
         {
           "name": "Follow Stroke (0=off, 1=on)",
+          "label": "Seguir traço",
+          "type": "toggle",
           "min": 0,
           "max": 1,
           "default": 0,
@@ -7416,6 +7418,15 @@
       "params": [
         {
           "name": "Mode (0:Push 1:Bloat 2:Pinch 3:CW 4:CCW)",
+          "label": "Modo",
+          "type": "select",
+          "options": [
+            "Empurrar",
+            "Inflar",
+            "Contrair",
+            "Girar à direita",
+            "Girar à esquerda"
+          ],
           "min": 0,
           "max": 4,
           "default": 0,
@@ -7440,6 +7451,7 @@
         },
         {
           "name": "Pressure Sensitivity",
+          "type": "toggle",
           "min": 0,
           "max": 1,
           "default": 1,
@@ -7879,6 +7891,117 @@
       ]
     },
     {
+      "id": "parametric",
+      "cId": "parametric",
+      "title": "Paramétrico",
+      "category": "Paint",
+      "spacing": 0.1,
+      "minRadius": 2,
+      "maxRadius": 120,
+      "params": [],
+      "editor": {
+        "groups": [
+          {
+            "id": "basic",
+            "label": "Básico",
+            "controls": [
+              "surface",
+              1,
+              2,
+              4,
+              19,
+              5,
+              20
+            ]
+          },
+          {
+            "id": "shape",
+            "label": "Forma",
+            "controls": [
+              3,
+              7,
+              6,
+              "tip",
+              32,
+              31,
+              22
+            ]
+          },
+          {
+            "id": "dynamics",
+            "label": "Dinâmica",
+            "controls": [
+              39,
+              40,
+              41,
+              42,
+              "pressureCurve",
+              -2001,
+              -2002,
+              23,
+              24,
+              25,
+              26,
+              8,
+              27,
+              28,
+              29,
+              30
+            ]
+          },
+          {
+            "id": "texture",
+            "label": "Textura",
+            "controls": [
+              "texture",
+              12,
+              17,
+              21,
+              16,
+              57
+            ]
+          },
+          {
+            "id": "paint",
+            "label": "Tinta",
+            "controls": [
+              "dry",
+              "diffuse",
+              50,
+              51,
+              52,
+              53,
+              11,
+              10,
+              33,
+              34,
+              55,
+              54,
+              56,
+              "realism"
+            ]
+          }
+        ]
+      },
+      "presets": {
+        "source": "curated",
+        "default": "pencil",
+        "allowCreate": true,
+        "allowDuplicate": true,
+        "defaults": {
+          "shape": "circle",
+          "texture": "none",
+          "size": 16,
+          "opacity": 100,
+          "hardness": 100,
+          "flow": 100,
+          "spacing": 5,
+          "pressure_size": 0,
+          "pressure_flow": 0
+        }
+      }
+    },
+    {
       "id": "particle_spray",
       "cId": "particle_spray",
       "title": "Particle Airbrush Splatter",
@@ -7974,19 +8097,27 @@
       "maxRadius": 80,
       "params": [
         {
+          "id": "grid",
           "name": "Pixel Grid Size",
+          "label": "Tamanho do pixel",
           "min": 1,
           "max": 8,
           "default": 1,
-          "unit": "px",
-          "id": "Pixel Grid Size"
+          "unit": "px"
         },
         {
+          "id": "matrix",
           "name": "Bayer Matrix (0=2x2,1=4x4,2=8x8)",
+          "label": "Matriz Bayer",
+          "type": "select",
+          "options": [
+            "2x2",
+            "4x4",
+            "8x8"
+          ],
           "min": 0,
           "max": 2,
-          "default": 1,
-          "id": "Bayer Matrix (0=2x2,1=4x4,2=8x8)"
+          "default": 1
         },
         {
           "name": "Density Bias",
@@ -8004,7 +8135,27 @@
           "unit": "%",
           "id": "Contrast"
         }
-      ]
+      ],
+      "presets": {
+        "items": [
+          {
+            "id": "fine",
+            "name": "Retícula fina",
+            "parameters": {
+              "grid": 1,
+              "matrix": 2
+            }
+          },
+          {
+            "id": "blocks",
+            "name": "Blocos de pixel",
+            "parameters": {
+              "grid": 4,
+              "matrix": 0
+            }
+          }
+        ]
+      }
     },
     {
       "id": "plasma_ball_arc",
@@ -8248,6 +8399,14 @@
       "params": [
         {
           "name": "Orbital Type (0=s,1=p,2=d,3=hyb)",
+          "label": "Orbital",
+          "type": "select",
+          "options": [
+            "s",
+            "p",
+            "d",
+            "Híbrido"
+          ],
           "min": 0,
           "max": 3,
           "default": 2,
@@ -8333,6 +8492,14 @@
       "params": [
         {
           "name": "Pattern Type (0=Coral 1=Spots 2=Mitosis 3=Waves)",
+          "label": "Padrão",
+          "type": "select",
+          "options": [
+            "Coral",
+            "Manchas",
+            "Mitose",
+            "Ondas"
+          ],
           "min": 0,
           "max": 3,
           "default": 0,
@@ -9139,6 +9306,13 @@
         },
         {
           "name": "Border Style (0=Lead 1=Gold 2=Frost)",
+          "label": "Borda",
+          "type": "select",
+          "options": [
+            "Chumbo",
+            "Ouro",
+            "Gelo"
+          ],
           "min": 0,
           "max": 2,
           "default": 0,
@@ -9319,6 +9493,7 @@
         },
         {
           "name": "Fluoroscopy Invert",
+          "type": "toggle",
           "min": 0,
           "max": 1,
           "default": 0,

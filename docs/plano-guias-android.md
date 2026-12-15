@@ -1,0 +1,102 @@
+# Evolução das guias no Esenho para Android
+
+Planejamento de implementação. As caixas representam trabalho futuro.
+
+O artista escolhe um pincel, ativa **Renderizar** e desenha com **Traço vetorial**. Ao levantar a caneta, pode corrigir a curva e afinar as pontas. Ao esconder os nós, vê a pintura que vai exportar. A guia continua disponível para orientar o desenho e para aplicar o traço na camada ativa.
+
+O trabalho fica nas guias, no canvas e nos controles existentes. Ficam fora do escopo outro aplicativo, espaço de trabalho, tipo de camada, pilha de efeitos e rigging.
+
+## Ordem de entrega
+
+| Etapa | Primeiro resultado que o artista pode testar | Depende de |
+| --- | --- | --- |
+| 1. Aparência | Mover uma curva pintada, reabrir o projeto e exportar a imagem | Guias existentes |
+| 2. Pincel | Ajustar o último traço sem perder o gesto original | Captura do gesto antes de simplificar |
+| 3. Edição local | Corrigir um trecho com a caneta sem mover nó por nó | Geometria e pressão da etapa 2 |
+| 4. Uso diário | Reutilizar ajustes e editar várias guias de uma vez | Propriedades definidas nas etapas anteriores |
+
+Cada etapa entrega um fluxo utilizável. A primeira versão para avaliação termina em **1A**. Os padrões abaixo são propostas para testar no aparelho.
+
+## 1. Aparência própria
+
+### 1A. Uma pincelada visível do desenho à exportação
+
+- [ ] Adicionar **Aparência** ao controle atual da guia. **Renderizar** começa desligado em projetos antigos e em novas instalações. Na ferramenta Traço, permitir criar as próximas guias com a aparência do pincel atual.
+- [ ] Começar com traço paramétrico. Ao ativar, guardar uma cópia dos parâmetros, curvas, ponta, textura, cor, tamanho, opacidade, fluxo e semente necessários para reproduzi-lo. **Atualizar do pincel atual** substitui essa cópia de forma explícita. Trocar ou editar o preset global mantém os traços anteriores intactos.
+- [ ] Renderizar em uma superfície isolada. Reutilizar a amostragem da curva e as métricas de progresso, comprimento e curvatura. A prévia e a recomposição devem preservar a camada ativa, seleção, pincel global e histórico.
+- [ ] Compor as aparências visíveis acima da pintura raster, na ordem das guias, respeitando a visibilidade das pastas. Compartilhar a composição entre tela e exportação de imagem. Manter nós, alças, linhas auxiliares e prévia técnica de hachura exclusivos da tela.
+- [ ] Separar **ocultar auxiliares**, **desligar aparência** e **ocultar objeto**. A primeira opção limpa a tela, a segunda preserva a guia de construção e a terceira esconde ambas as partes.
+- [ ] Salvar os campos opcionais no projeto, duplicar com aparência independente e registrar uma ação por edição concluída. Desfazer um ajuste contínuo deve restaurar o valor inicial de uma vez.
+- [ ] Preservar **Aplicar na camada** com o pincel atual nas guias comuns. Para uma guia renderizada, propor aplicar a aparência guardada e desligar sua renderização após sucesso, mantendo a guia editável. Desfazer restaura pixels e aparência juntos. Em caso de falha, manter ambos intactos.
+
+**Teste de entrega.** Desenhar um traço semitransparente, trocar o pincel global, mover um nó, ocultar auxiliares, salvar, reabrir e exportar em PNG. Conferir cor, textura, transparência e ausência do traço antigo. Aplicar sobre uma camada transparente no topo e desfazer. A opacidade deve permanecer igual, sem traço duplicado. Em camadas inferiores, vale a ordem de composição da camada de destino.
+
+### 1B. Ampliar as aparências
+
+- [ ] Incluir preenchimento sólido e hachura com os padrões existentes. Testar vazados, recorte, espaçamento e semente fixa.
+- [ ] Adicionar inversão de direção e opção de escalar a espessura ao transformar a guia. Preservar a orientação de textura e das pontas ao continuar pela extremidade inicial.
+- [ ] Manter borracha, smudge e lente como operações aplicadas à camada. Para pincéis sem reprodução fiel, indicar a limitação e manter disponível o fluxo atual de aplicação. Avaliar plugins C e JS separadamente.
+
+**Teste de entrega.** Duplicar uma hachura, editar a cópia e reabrir o projeto. O original mantém a mesma distribuição e continua editável.
+
+## 2. Pincel de guias e ajuste do último traço
+
+### 2A. Preservar o gesto e controlar a curva
+
+- [ ] Guardar posição, tempo relativo e pressão antes da estabilização e do descarte por distância. Conservar as amostras originais separadas dos nós Bézier e das configurações usadas para gerá-los. Guardar o ponto de soltura para evitar que a curva termine antes da caneta.
+- [ ] Separar estabilização durante o gesto de suavização final. Manter tensão, espaçamento manual e fechamento automático. Acrescentar simplificação, amostragem adaptativa, preservação de cantos e correção das extremidades.
+- [ ] Preservar mudanças de pressão mesmo em trechos retos com poucos nós. Usar distância ao longo da curva para relacionar pressão e geometria.
+- [ ] Oferecer **Ajustar último traço** no popup atual. Recalcular sempre a partir das amostras originais. Confirmar registra uma edição, cancelar restaura a curva anterior. Alterar o último traço só muda os próximos se o artista escolher usar os ajustes como padrão.
+- [ ] Após edição manual de nós ou de um trecho, usar a geometria editada nas correções seguintes. Voltar ao gesto original passa a ser uma ação explícita e reversível. Guias antigas continuam editáveis a partir dos nós disponíveis.
+
+**Teste de entrega.** Desenhar uma linha com canto, uma curva curta e uma reta com pico de pressão. Aumentar a simplificação, voltar ao valor inicial e comparar com a primeira versão, inclusive após reabrir. Mover um nó e conferir que ajustar a espessura preserva essa correção.
+
+### 2B. Pressão, pontas e continuidade
+
+- [ ] Oferecer pressão real, fixa ou simulada por velocidade, com mínimo, máximo, influência, inversão e suavização independente. Reaproveitar as curvas dinâmicas do pincel e evitar aplicar a mesma resposta à pressão duas vezes.
+- [ ] Controlar comprimento e intensidade do afinamento em cada ponta. Oferecer perfis natural, uniforme, crescente, decrescente, duas pontas e centro fino. Em contornos fechados, desativar o afinamento das extremidades.
+- [ ] Oferecer **Novo traço** e **Continuar** com tolerância de união em unidades de tela, indicação da extremidade candidata e preferência lembrada. Preservar o comportamento atual de continuação como padrão inicial. Em **Novo traço**, nunca unir por proximidade.
+- [ ] Mostrar a prévia do pincel durante o gesto. Na soltura, atualizar a curva final sem duplicar a última marca. Permitir ocultar os auxiliares durante o desenho.
+
+**Teste de entrega.** Desenhar hachuras próximas em dois níveis de zoom, continuar uma curva por cada ponta e testar o afinamento em linhas curtas. Repetir com caneta e dedo. Verificar que a troca de perfil preserva a pressão gravada.
+
+## 3. Edição artística local
+
+Usar a seleção existente para delimitar as guias afetadas. Começar com uma guia selecionada. Compartilhar raio, intensidade e influência da pressão entre as ferramentas em que esses controles fizerem sentido.
+
+- [ ] **Suavizar e simplificar** apenas dentro da região pincelada, preservando os limites e os cantos protegidos.
+- [ ] **Espessura** para engrossar e afinar localmente, mantendo a pressão original e a trajetória.
+- [ ] **Empurrar** para deslocar nós e alças com influência decrescente até a borda do pincel.
+- [ ] **Redesenhar trecho** para substituir o intervalo entre dois pontos da mesma curva. Destacar o trecho antes de confirmar e preservar o restante.
+- [ ] **Cortar e unir** para remover um intervalo ou ligar extremidades abertas. Preservar a aparência nas partes cortadas. Se duas guias tiverem aparências diferentes, mostrar qual será usada antes da união.
+
+**Teste de entrega.** Corrigir uma curva ao lado de outra, cortar um contorno fechado e unir dois segmentos. Conferir que guias vizinhas e bloqueadas permanecem intactas. Cancelar e desfazer cada gesto, verificando alças, pressão e aparência.
+
+## 4. Uso diário e interface
+
+- [ ] Organizar o popup existente em Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Exibir controles relevantes conforme a ferramenta. Deixar as opções avançadas recolhidas.
+- [ ] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido.
+- [ ] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente.
+- [ ] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios.
+- [ ] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas deve permitir conservar a cor e o pincel escolhidos.
+
+**Teste de entrega.** Selecionar três guias de cores distintas, alterar só a espessura e desfazer uma vez. Reutilizar o comportamento do pincel em outro projeto. Conferir o popup em tela pequena com o teclado aberto.
+
+## Integração e verificação
+
+| Área | Ponto de partida no Android | Atenção durante a implementação |
+| --- | --- | --- |
+| Dados e projeto | `VectorGuideModels.kt`, `EsenhoProjectIO.kt` | Campos opcionais, recursos do pincel e abertura de arquivos antigos |
+| Gesto | `VectorGuideController.kt` | Capturar antes de `fitSmoothBezierNodes`, tratar cancelamento e continuação |
+| Pintura | `VectorGuideApplicator.kt`, `BrushCurveRuntime.kt` | Separar a geração das marcas da escrita na camada ativa |
+| Composição | `EsenhoEngine.kt`, `EsenhoCanvasView.kt`, `NativeExportDialog.kt` | Testar resolução integral e prévia reduzida. Conferir também exportação por script e quadros que usam a composição |
+| Interface | `VectorGuideControls.kt`, `GuidesCompactBar.kt`, `LayerDrawer.kt` | Compartilhar os mesmos valores entre barra, popup e propriedades da guia |
+
+### Verificações em cada entrega
+
+- [ ] Comparar um projeto antigo e outro sem guias antes e depois da mudança. Conferir desenho raster, encaixe, seleção, aplicação e exportação.
+- [ ] Automatizar casos de geometria, pressão e serialização com gestos gravados. Para o motor, verificar repetibilidade, isolamento da camada e transparência. Usar `make test-brush-curves` e `make test-brush-jni` como regressão complementar.
+- [ ] Medir no mesmo aparelho tempo por quadro, memória, tamanho do projeto e custo de desfazer com 1, 50 e 200 traços. Registrar a referência antes das mudanças. O histórico atual serializa a lista de guias por edição. Evitar replicar amostras e texturas imutáveis a cada ajuste.
+- [ ] Reutilizar o resultado de guias inalteradas. Ao mover um traço, atualizar a região antiga e a nova, incluindo a largura do pincel. Evitar um bitmap do documento inteiro por guia. Testar zoom, rotação, recorte e redimensionamento.
+
+**Primeiro passo técnico.** Reproduzir uma curva paramétrica semitransparente em uma superfície isolada e comparar com a mesma curva aplicada em uma camada vazia. Verificar se os pixels coincidem e se a camada ativa, o pincel e o histórico ficaram intactos. Esse teste orienta a implementação de 1A.

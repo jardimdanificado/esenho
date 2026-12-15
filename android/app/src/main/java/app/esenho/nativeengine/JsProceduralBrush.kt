@@ -10,6 +10,20 @@ data class JsProceduralBrushDef(
     var spacing: Float = 0.12f,
     val params: JSONObject = JSONObject(),
 ) {
+    fun model(): BrushModel {
+        val declaration = params.optJSONObject("\$brush") ?: JSONObject()
+        val model = BrushModel.fromJson(declaration, "js:$id", title, spacing = spacing)
+        require(!model.editor.curated) { "Fonte de presets reservada" }
+        return model
+    }
+
+    fun valuesFor(model: BrushModel): JSONObject {
+        val values = JSONObject(params.toString())
+        values.remove("\$brush")
+        model.params.forEach { values.put(it.id, it.currentVal) }
+        return values
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("title", title)
@@ -69,14 +83,14 @@ val JS_BRUSH_PRESETS = listOf(
  */
 class JsProceduralBrushRuntime(private val engine: EsenhoEngine) {
     private fun JsProceduralBrushDef.source() = "(\n$code\n)".toByteArray()
-    private fun JsProceduralBrushDef.values() = params.toString().toByteArray()
+    private fun JsProceduralBrushDef.values() = if (params.has("\$brush")) valuesFor(model()).toString().toByteArray()
+        else params.toString().toByteArray()
     var error: String? = null
         private set
 
-    fun beginStroke(brush: JsProceduralBrushDef, x: Float, y: Float, pressure: Float, tx: Int, ty: Int) {
+    fun beginStroke(brush: JsProceduralBrushDef) {
         EsenhoNativeBridge.nativeBrushSetType(0)
         error = EsenhoNativeBridge.nativeJsBrushBegin(brush.source(), brush.values(), brush.spacing)?.decodeToString()
-        segment(0, x, y, pressure, tx, ty)
     }
 
     fun segment(phase: Int, x: Float, y: Float, pressure: Float, tx: Int, ty: Int) {

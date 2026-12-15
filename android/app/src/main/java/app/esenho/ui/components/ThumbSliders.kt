@@ -48,6 +48,7 @@ data class SliderParamConfig(
     val unit: String,
     val kind: QuickParameterKind = QuickParameterKind.SLIDER,
     val options: List<Pair<String, String>> = emptyList(),
+    val label: String = name,
 )
 
 private val STANDARD_SLIDER_PARAMS =
@@ -84,11 +85,11 @@ internal val PRESSURE_CURVE_OPTIONS = listOf(
 )
 private val EXTRA_SLIDER_PARAMS = listOf(
     Triple(16, "Ângulo da Textura", 360f), Triple(23, "Velocidade", 100f),
-    Triple(24, "Afinar Início", 100f), Triple(25, "Afinar Final", 100f), Triple(26, "Desvanecimento", 100f),
+    Triple(24, "Afinar Início", 200f), Triple(25, "Afinar Final", 200f), Triple(26, "Desvanecimento", 2000f),
     Triple(33, "Desgaste de Tinta", 100f), Triple(34, "Captura de Cor", 100f),
     Triple(50, "Carga de Água", 100f), Triple(51, "Sangramento", 100f), Triple(52, "Granulação", 100f),
     Triple(53, "Borda Escura", 100f), Triple(55, "Impasto", 100f), Triple(56, "Secagem", 100f),
-).map { (id, label, max) -> SliderParamConfig(id, label, label.take(8), 0f, max, if (id == 16) "°" else "%") }
+).map { (id, label, max) -> SliderParamConfig(id, label, label.take(8), 0f, max, when (id) { 16 -> "°"; in 24..26 -> "px"; else -> "%" }) }
 private val SWITCH_PARAMS = listOf(
     22 to "Auto-Rotação", 32 to "Anti-Aliasing Subpixel", 39 to "Pressão Controla Tamanho",
     40 to "Pressão Controla Fluxo", 41 to "Inclinação Controla Ângulo", 42 to "Acumular Tinta",
@@ -121,11 +122,19 @@ internal fun availableSliderParameters(engine: EsenhoEngine): List<SliderParamCo
             when { param.isSwitch -> QuickParameterKind.SWITCH; param.options.isNotEmpty() -> QuickParameterKind.CHOICE; else -> QuickParameterKind.SLIDER },
             param.options.mapIndexed { index, name -> index.toString() to name })
     }
-    return STANDARD_SLIDER_PARAMS.filter { it.paramId in COMMON_PROCEDURAL_PARAMS }
-        .map { if (it.paramId == 5) it.copy(minVal = 2f) else it } +
-        brush.params.mapIndexed { index, param ->
-            SliderParamConfig(PROCEDURAL_PARAM_BASE + index, param.name, param.name.take(7),
-                param.min.toFloat(), param.max.toFloat().coerceAtLeast(param.min + 1f), param.unit)
+    val common = if (engine.selectedJsBrush != null) setOf(1, 2, 4, 5) else COMMON_PROCEDURAL_PARAMS
+    val images = CHOICE_PARAMS.filter {
+        (it.paramId == SHAPE_PARAMETER && brush.editor.hasControl("tip")) ||
+            (it.paramId == TEXTURE_PARAMETER && brush.editor.hasControl("texture"))
+    }
+    return STANDARD_SLIDER_PARAMS.filter { it.paramId in common }
+        .map { if (it.paramId == 5) it.copy(minVal = 2f) else it } + images +
+        brush.params.mapIndexedNotNull { index, param ->
+            if (param.type == "color") return@mapIndexedNotNull null
+            SliderParamConfig(PROCEDURAL_PARAM_BASE + index, param.name, param.label.take(7),
+                param.min.toFloat(), param.max.toFloat(), param.unit,
+                when (param.type) { "toggle" -> QuickParameterKind.SWITCH; "select" -> QuickParameterKind.CHOICE; else -> QuickParameterKind.SLIDER },
+                param.options.mapIndexed { i, label -> i.toString() to label }, param.label)
         }
 }
 
@@ -185,10 +194,10 @@ internal fun resolvedQuickParameter(setting: SideSliderSetting, engine: EsenhoEn
 }
 
 internal fun quickChoiceValue(engine: EsenhoEngine, id: Int): String = when (id) {
-    SHAPE_PARAMETER -> engine.selectedPreset?.shape?.ifBlank { "circle" } ?: "circle"
-    TEXTURE_PARAMETER -> engine.selectedPreset?.let { if (it.texMode == 0) "none" else it.texture } ?: "none"
+    SHAPE_PARAMETER -> engine.brushSettings?.shape?.ifBlank { "circle" } ?: "circle"
+    TEXTURE_PARAMETER -> engine.brushSettings?.let { if (it.texMode == 0) "none" else it.texture } ?: "none"
     PRESSURE_CURVE_PARAMETER -> engine.selectedPreset?.dynamicConfig?.optString("pressure_curve", "linear") ?: "linear"
-    else -> engine.getPresetParam(id).toString()
+    else -> readSliderParameter(engine, id).toInt().toString()
 }
 internal fun writeQuickChoice(engine: EsenhoEngine, id: Int, key: String) {
     when (id) {
@@ -197,7 +206,7 @@ internal fun writeQuickChoice(engine: EsenhoEngine, id: Int, key: String) {
         PRESSURE_CURVE_PARAMETER -> engine.setPressureResponse(key,
             engine.selectedPreset?.dynamicConfig?.optInt("pressure_min", 0) ?: 0,
             engine.selectedPreset?.dynamicConfig?.optInt("pressure_max", 100) ?: 100)
-        else -> key.toIntOrNull()?.let { engine.setPresetParam(id, it) }
+        else -> key.toIntOrNull()?.let { writeSliderParameter(engine, id, it.toFloat()) }
     }
 }
 
@@ -251,6 +260,8 @@ fun QuickParameterSliders(
                 onBrushUpdated = { onParameterChanged(-1, false) },
                 onBack = { onQuickTabChange(0) },
                 requestedSection = requestedBrushSection,
+                favoriteBrushIds = favoriteBrushIds,
+                onToggleFavorite = onToggleFavorite,
             )
         } else if (quickTab == 3) {
             Column(
@@ -341,7 +352,7 @@ private fun QuickParameterRow(
         return
     }
     if (config.kind == QuickParameterKind.CHOICE) {
-        CompactOptionDropdown(title = config.name, selectedKey = quickChoiceValue(engine, config.paramId), options = config.options,
+        CompactOptionDropdown(title = config.label, selectedKey = quickChoiceValue(engine, config.paramId), options = config.options,
             onSelected = {
                 writeQuickChoice(engine, config.paramId, it)
                 localRevision++

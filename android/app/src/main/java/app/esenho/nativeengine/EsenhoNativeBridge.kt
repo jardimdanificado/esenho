@@ -46,6 +46,7 @@ object EsenhoNativeBridge {
     external fun nativeJsBrushSegment(phase: Int, x: Float, y: Float, pressure: Float, tiltX: Int, tiltY: Int,
         color: Int, eraser: Boolean): ByteArray?
     external fun nativeJsBrushCancel()
+    external fun nativeJsBrushSetParam(name: String?, value: Int)
     external fun nativeJsBrushPreview(source: ByteArray, params: ByteArray, pixels: IntArray): ByteArray?
     external fun nativeGetBrushInfo(idx: Int): String
     external fun nativeSelectBrush(brushId: String?): Boolean

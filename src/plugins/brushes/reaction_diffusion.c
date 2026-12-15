@@ -39,7 +39,7 @@ const char* w_brush_get_info(void) {
         "\"minRadius\":6,"
         "\"maxRadius\":160,"
         "\"params\":["
-            "{\"name\":\"Pattern Type (0=Coral 1=Spots 2=Mitosis 3=Waves)\",\"min\":0,\"max\":3,\"default\":0,\"unit\":\"mode\"},"
+            "{\"name\":\"Pattern Type (0=Coral 1=Spots 2=Mitosis 3=Waves)\",\"label\":\"Padrão\",\"type\":\"select\",\"options\":[\"Coral\",\"Manchas\",\"Mitose\",\"Ondas\"],\"min\":0,\"max\":3,\"default\":0,\"unit\":\"mode\"},"
             "{\"name\":\"Simulation Speed\",\"min\":1,\"max\":10,\"default\":6,\"unit\":\"iter\"},"
             "{\"name\":\"Pattern Scale\",\"min\":10,\"max\":100,\"default\":50,\"unit\":\"%\"},"
             "{\"name\":\"Seed Deposition\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"}"

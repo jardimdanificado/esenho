@@ -1898,8 +1898,8 @@ static const native_brush_t s_brushes[] = {
     },
     {
         "parametric",
-        "Parametric",
-        "Painting",
+        "Paramétrico",
+        "Paint",
         0.1000f,
         2.00f,
         120.00f,

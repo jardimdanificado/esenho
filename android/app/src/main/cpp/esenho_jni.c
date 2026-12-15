@@ -293,43 +293,48 @@ static float g_brush_size = 14.0f;
 static float g_last_dab_x = 0.0f;
 static float g_last_dab_y = 0.0f;
 
-/* The properties panel samples the selected v1 kernel between strokes. Keep
+/* The properties panel samples the selected kernel between strokes. Keep
  * its pixels and relief private, including on brushes with long trails. */
 JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeBrushPreview(
         JNIEnv *env, jobject self, jint color) {
     const native_brush_t *b = g_current_brush;
-    if (!b || !b->render_dab || g_procedural_last_ns) return NULL;
+    if (!b || (!b->render_dab && !b->render_segment) || g_procedural_last_ns) return NULL;
     enum { W = 320, H = 88, N = W * H };
-    uint32_t *pixels = calloc(N, sizeof(uint32_t) * (b->preview_ink ? 2 : 1) + 1);
+    uint32_t *pixels = calloc(N, b->render_segment ? 6*sizeof(uint32_t) : sizeof(uint32_t)*(b->preview_ink ? 2 : 1)+1);
     if (!pixels) return NULL;
-    uint32_t *before = pixels + N;
-    uint8_t *relief = (uint8_t *)(before + (b->preview_ink ? N : 0));
-    // Alternating ink and gaps reveal pickup, erasure and displacement.
-    if (b->preview_ink) {
-        for (int y = 10; y < H - 10; ++y) {
-            for (int x = 16; x < W - 16; ++x) {
-                if ((x - 16) % 18 < 12) before[y*W+x] = color;
+    float opacity = 1;
+    if (b->render_segment) {
+        w_brush_preview_segment(b->render_segment, pixels, W, H, color);
+    } else {
+        uint32_t *before = pixels + N;
+        uint8_t *relief = (uint8_t *)(before + (b->preview_ink ? N : 0));
+        // Alternating ink and gaps reveal pickup, erasure and displacement.
+        if (b->preview_ink) {
+            for (int y = 10; y < H - 10; ++y) {
+                for (int x = 16; x < W - 16; ++x) {
+                    if ((x - 16) % 18 < 12) before[y*W+x] = color;
+                }
             }
+            memcpy(pixels, before, N * sizeof(*pixels));
         }
-        memcpy(pixels, before, N * sizeof(*pixels));
-    }
-    float radius = fminf(32, g_brush_size*.5f);
-    float spacing = g_procedural_spacing > 0 ? g_procedural_spacing : b->default_spacing;
-    float step = fmaxf(2, radius * 2 * spacing);
-    float opacity = g_procedural_flow * g_procedural_opacity;
-    if (b->stroke_begin) b->stroke_begin(36, 44, .5f, 0, 0, color, 0);
-    for (float x = 36; x <= W-36; x += step) {
-        float t = (x - 36) / (W - 72);
-        if (b->set_context) b->set_context(0, 0, 0, relief, opacity);
-        b->render_dab(pixels, W, H, x, 44 - 12*sinf(t*6.28f), radius,
-            g_brush_accept_pressure ? .35f + .65f*sinf(t*3.14f) : 1,
-            g_brush_accept_angle ? -17*cosf(t*6.28f) : 0, g_brush_accept_speed ? 240 : 0, color, 0);
-    }
-    if (b->stroke_end) b->stroke_end();
-    if (b->set_context) b->set_context(0, 0, 0, NULL, 1);
-    if (b->preview_ink) {
-        w_brush_apply_coverage(pixels, before, N, (uint32_t)(opacity * 255 + .5f));
-        opacity = 1;
+        float radius = fminf(32, g_brush_size*.5f);
+        float spacing = g_procedural_spacing > 0 ? g_procedural_spacing : b->default_spacing;
+        float step = fmaxf(2, radius * 2 * spacing);
+        opacity = g_procedural_flow * g_procedural_opacity;
+        if (b->stroke_begin) b->stroke_begin(36, 44, .5f, 0, 0, color, 0);
+        for (float x = 36; x <= W-36; x += step) {
+            float t = (x - 36) / (W - 72);
+            if (b->set_context) b->set_context(0, 0, 0, relief, opacity);
+            b->render_dab(pixels, W, H, x, 44 - 12*sinf(t*6.28f), radius,
+                g_brush_accept_pressure ? .35f + .65f*sinf(t*3.14f) : 1,
+                g_brush_accept_angle ? -17*cosf(t*6.28f) : 0, g_brush_accept_speed ? 240 : 0, color, 0);
+        }
+        if (b->stroke_end) b->stroke_end();
+        if (b->set_context) b->set_context(0, 0, 0, NULL, 1);
+        if (b->preview_ink) {
+            w_brush_apply_coverage(pixels, before, N, (uint32_t)(opacity * 255 + .5f));
+            opacity = 1;
+        }
     }
     for (int i = 0; i < N; ++i) {
         uint32_t p = pixels[i];

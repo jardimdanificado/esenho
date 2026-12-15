@@ -16,7 +16,7 @@ class EsenhoStorageManager(private val file: File) {
     }
 }
 data class TestPreset(val shape: String = "circle", val texture: String = "none", val shapeId: Int = 17, val dynamicConfig: JSONObject = JSONObject())
-data class TestParameter(val name: String, val min: Int = 0, val max: Int = 100, val currentVal: Int = 78)
+data class TestParameter(val name: String, val min: Int = 0, val max: Int = 100, val currentVal: Int = 78, val id: String = name)
 data class TestKernel(val id: String, val params: List<TestParameter>)
 enum class ToolMode { BRUSH, ERASER }
 class EsenhoEngine(val storage: EsenhoStorageManager) {
@@ -25,6 +25,7 @@ class EsenhoEngine(val storage: EsenhoStorageManager) {
     val currentColor = 0xff336699.toInt()
     val brushCurves = BrushCurveLibrary(storage)
     var selectedPreset: TestPreset? = TestPreset()
+    val brushSettings get() = selectedPreset
     var selectedBrush: TestKernel? = null
     var brushSize = 14f
     var brushOpacity = .8f
@@ -42,6 +43,7 @@ object EsenhoNativeBridge {
     val parameters = mutableMapOf<Int, Int>()
     val kernel = mutableMapOf<Int, Int>()
     fun nativeSetBrushParam(id: Int, value: Int) { kernel[id] = value }
+    fun nativeJsBrushSetParam(name: String?, value: Int) { error("Unexpected JS parameter: $name") }
     fun nativeBrushSetParam(id: Int, value: Int) { parameters[id] = value }
     fun nativeBrushSetSize(value: Float) { size = value }
     fun nativeBrushSetProceduralOpacity(value: Float) { opacity = value }

@@ -116,6 +116,7 @@ static inline uint32_t w_brush_random(w_brush_context_t *c) {
 }
 
 typedef void (*w_brush_segment_fn)(w_brush_context_t *);
+void w_brush_preview_segment(w_brush_segment_fn render, uint32_t *buffer, int w, int h, uint32_t color);
 int w_brush_is_fill(void);
 void w_brush_set_seed(uint32_t seed);
 void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,

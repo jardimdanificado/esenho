@@ -42,7 +42,8 @@ fun JsProceduralBrushDialog(
     var title by remember { mutableStateOf(initial?.title ?: "Pincel JS ${engine.jsBrushCatalog.size + 1}") }
     var code by remember { mutableStateOf(initial?.code ?: DEFAULT_JS_BRUSH_CODE) }
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
-    var parameters by remember { mutableStateOf(initial?.params?.toString() ?: "{}") }
+    var parameters by remember { mutableStateOf(initial?.params?.toString() ?:
+        """{"${'$'}brush":{"params":[{"id":"count","label":"Partículas","min":1,"max":32,"default":6,"unit":""}]}}""") }
     var previewError by remember(code, parameters) { mutableStateOf<String?>(null) }
     var validatedParams by remember(code, parameters) { mutableStateOf<JSONObject?>(null) }
 
@@ -54,8 +55,16 @@ fun JsProceduralBrushDialog(
             preview = null
             return@LaunchedEffect
         }
+        val def = JsProceduralBrushDef(title = title, code = code, params = params)
+        try {
+            def.model().builtinPresets()
+        } catch (e: Exception) {
+            previewError = e.message ?: "Declaração de pincel inválida"
+            preview = null
+            return@LaunchedEffect
+        }
         val (pixels, err) = withContext(Dispatchers.Default) {
-            engine.jsBrushRuntime.evaluatePreview(JsProceduralBrushDef(title = title, code = code, params = params))
+            engine.jsBrushRuntime.evaluatePreview(def)
         }
         preview = Bitmap.createBitmap(pixels, 200, 140, Bitmap.Config.ARGB_8888).asImageBitmap()
         previewError = err
