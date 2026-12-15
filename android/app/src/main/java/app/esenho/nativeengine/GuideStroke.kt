@@ -15,11 +15,13 @@ data class GuideStrokeSettings(
     val preserveCorners: Boolean = false,
     val correctEnds: Boolean = true,
     val closed: Boolean = false,
+    val dynamics: GuideDynamics = GuideDynamics(),
 ) {
     fun toJson() = JSONObject().put("stabilization", stabilization).put("smoothing", smoothing)
         .put("simplification", simplification).put("tension", tension).put("manualSpacing", manualSpacing)
         .put("spacing", spacing).put("adaptive", adaptive).put("preserveCorners", preserveCorners)
         .put("correctEnds", correctEnds).put("closed", closed)
+        .put("dynamics", dynamics.toJson())
 
     companion object {
         fun fromJson(json: JSONObject): GuideStrokeSettings {
@@ -28,7 +30,8 @@ data class GuideStrokeSettings(
             return GuideStrokeSettings(value("stabilization", .25f, high = .95f), value("smoothing", 0f),
                 value("simplification", 0f), value("tension", 1f / 6f, high = .35f), json.optBoolean("manualSpacing"),
                 value("spacing", 24f, 4f, 250f), json.optBoolean("adaptive"), json.optBoolean("preserveCorners"),
-                json.optBoolean("correctEnds", true), json.optBoolean("closed"))
+                json.optBoolean("correctEnds", true), json.optBoolean("closed"),
+                json.optJSONObject("dynamics")?.let { GuideDynamics.fromJson(it) } ?: GuideDynamics())
         }
     }
 }
@@ -64,21 +67,22 @@ class GuideSamples(val points: List<GuideSample>) {
     }
 
     // Map by arc length, adding narrow pressure peaks even between two geometry samples.
-    fun applyPressure(line: MutableList<Triple<Float, Float, Float>>) {
+    fun applyPressure(line: MutableList<Triple<Float, Float, Float>>, dynamics: GuideDynamics = GuideDynamics()) {
         val d = distances
         if (d.last() <= 0f || line.size < 2) return
         val lengths = FloatArray(line.size)
         for (i in 1..line.lastIndex) lengths[i] = lengths[i - 1] +
             hypot(line[i].first - line[i - 1].first, line[i].second - line[i - 1].second)
         if (lengths.last() <= 0f) return
+        val values = dynamics.pressures(points, d)
         val out = ArrayList<Triple<Float, Float, Float>>(line.size)
         var j = 1
         var previous = 0f
         line.forEachIndexed { i, pt ->
             val at = lengths[i] / lengths.last() * d.last()
             while (j < points.lastIndex && d[j] < at) {
-                val p = points[j].pressure
-                if (d[j] > previous && (p - points[j - 1].pressure) * (points[j + 1].pressure - p) < 0f) {
+                val p = values[j]
+                if (d[j] > previous && (p - values[j - 1]) * (values[j + 1] - p) < 0f) {
                     val a = line[i - 1]
                     val t = (d[j] - previous) / (at - previous)
                     out.add(Triple(a.first + (pt.first - a.first) * t, a.second + (pt.second - a.second) * t, p))
@@ -86,8 +90,8 @@ class GuideSamples(val points: List<GuideSample>) {
                 j++
             }
             val t = ((at - d[j - 1]) / (d[j] - d[j - 1]).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
-            val a = points[j - 1].pressure
-            out.add(Triple(pt.first, pt.second, a + (points[j].pressure - a) * t))
+            val a = values[j - 1]
+            out.add(Triple(pt.first, pt.second, a + (values[j] - a) * t))
             previous = at
         }
         line.clear()
@@ -224,7 +228,7 @@ data class GuideStroke(val original: GuideSamples?, val settings: GuideStrokeSet
 
 private fun VectorGuideObject.editedSamples(): GuideSamples {
     val path = if (closed) copy(closed = false) else this
-    return GuideSamples(path.sampleContours().first().mapIndexed { i, (x, y, pressure) ->
+    return GuideSamples(path.sampleContours(rawPressure = true).first().mapIndexed { i, (x, y, pressure) ->
         GuideSample(x, y, pressure, i.toLong())
     })
 }
@@ -250,7 +254,8 @@ class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject) {
     private val existing = guide.stroke
     private val fromNodes = existing == null || existing.edited
     private val base = if (fromNodes) guide.editedSamples() else requireNotNull(existing).source
-    val initial = if (fromNodes) GuideStrokeSettings(stabilization = 0f, closed = guide.closed)
+    val initial = if (fromNodes) GuideStrokeSettings(stabilization = 0f, closed = guide.closed,
+        dynamics = existing?.settings?.dynamics ?: GuideDynamics())
         else requireNotNull(existing).settings
     val originalSettings = existing?.originalSettings ?: initial
     val canRestore = existing?.original != null && (fromNodes || existing.editedSource != null || originalSettings != initial)
@@ -269,6 +274,12 @@ class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject) {
             return
         }
         val source = if (restoring) requireNotNull(existing?.original) else base
+        if (!restoring && next.copy(dynamics = initial.dynamics) == initial) {
+            val stroke = existing?.copy(settings = existing.settings.copy(dynamics = next.dynamics))
+                ?: GuideStroke(null, next, base, edited = true)
+            preview = guide.copy(nodes = guide.nodes.toMutableList(), stroke = stroke)
+            return
+        }
         val fitted = source.fit(next)
         if (fitted.size < 2) {
             preview = guide

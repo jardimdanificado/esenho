@@ -342,7 +342,7 @@ data class VectorGuideObject(
     }
 
     /** Samples each contour into dense points (with interpolated pressure) for brush stroking. */
-    fun sampleContours(stepPx: Float = 2f, includePressure: Boolean = true): List<List<Triple<Float, Float, Float>>> {
+    fun sampleContours(stepPx: Float = 2f, includePressure: Boolean = true, rawPressure: Boolean = false): List<List<Triple<Float, Float, Float>>> {
         val step = stepPx.coerceAtLeast(0.5f)
         val result = mutableListOf<List<Triple<Float, Float, Float>>>()
         for (contour in contours()) {
@@ -356,31 +356,35 @@ data class VectorGuideObject(
                 continue
             }
             val pressure = if (includePressure && pts === nodes) stroke?.source else null
+            val dynamics = if (rawPressure) GuideDynamics() else stroke?.settings?.dynamics ?: GuideDynamics()
+            var closingPressure: Pair<Float, Float>? = null
             for (i in 0 until segCount) {
                 val a = pts[i]
                 val b = pts[(i + 1) % pts.size]
                 if (i == pts.lastIndex && pressure != null) {
                     // The automatic closing segment was never drawn with the pen.
                     out.add(Triple(a.x, a.y, a.pressure))
-                    pressure.applyPressure(out)
+                    pressure.applyPressure(out, dynamics)
+                    closingPressure = out.last().third to out.first().third
                     out.removeAt(out.lastIndex)
                 }
                 val approxLen = hypot(b.x - a.x, b.y - a.y) +
                     hypot(a.outX - a.x, a.outY - a.y) +
                     hypot(b.inX - b.x, b.inY - b.y)
-                val steps = ceil(approxLen / step).toInt().coerceIn(1, 512)
+                val steps = ceil(approxLen / step).toInt().coerceIn(if (pressure != null && dynamics.shapesWidth) 2 else 1, 512)
                 for (s in 0 until steps) {
                     val t = s.toFloat() / steps
                     val u = 1f - t
                     val px = u * u * u * a.x + 3f * u * u * t * a.outX + 3f * u * t * t * b.inX + t * t * t * b.x
                     val py = u * u * u * a.y + 3f * u * u * t * a.outY + 3f * u * t * t * b.inY + t * t * t * b.y
-                    val pr = a.pressure + (b.pressure - a.pressure) * t
+                    val pr = closingPressure?.let { it.first + (it.second - it.first) * t }
+                        ?: (a.pressure + (b.pressure - a.pressure) * t)
                     out.add(Triple(px, py, pr))
                 }
             }
             val endNode = if (contour.closed) pts.first() else pts.last()
-            out.add(Triple(endNode.x, endNode.y, endNode.pressure))
-            if (!contour.closed) pressure?.applyPressure(out)
+            out.add(Triple(endNode.x, endNode.y, closingPressure?.second ?: endNode.pressure))
+            if (!contour.closed) pressure?.applyPressure(out, dynamics)
             result.add(out)
         }
         return result

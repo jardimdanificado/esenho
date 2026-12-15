@@ -289,8 +289,13 @@ class EsenhoEngine(
         pressure: Int,
         tiltX: Int = 0,
         tiltY: Int = 0,
+        widthScale: Float? = null,
     ) {
         curveRuntime.applyAt(x, y)
+        if (widthScale != null) {
+            val size = curveRuntime.effective(1, brushSize.roundToInt())
+            EsenhoNativeBridge.nativeBrushSetSize((size * widthScale).roundToInt().coerceIn(1, 100).toFloat())
+        }
         EsenhoNativeBridge.nativeStrokeExt(
             state, x, y, previousX, previousY,
             nativeCurveStrokeColor(), eraser, pressure, tiltX, tiltY,
@@ -4696,15 +4701,23 @@ class EsenhoEngine(
     }
 
     internal fun drawGuidePaint(canvas: Canvas, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false) {
-        for (stored in vectorGuides) {
-            val guide = if (preview) vectorGuideController.displayGuide(stored) else stored
-            if (!guide.rendersAppearance || !guide.visible || !isVectorGuideGroupVisible(guide.id)) continue
-            val image = guide.paintImage(this) ?: continue
+        fun draw(guide: VectorGuideObject) {
+            if (!guide.rendersAppearance || !guide.visible || !isVectorGuideGroupVisible(guide.id)) return
+            val image = guide.paintImage(this) ?: return
             val bmp = image.bitmap
             if (sx == 1f && sy == 1f) canvas.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), null)
             else canvas.drawBitmap(bmp, null, RectF(image.x * sx, image.y * sy,
                 (image.x + bmp.width) * sx, (image.y + bmp.height) * sy), Paint(Paint.FILTER_BITMAP_FLAG))
         }
+        var draft = if (preview) vectorGuideController.paintPreview() else null
+        for (stored in vectorGuides) {
+            val replacement = draft
+            if (replacement != null && replacement.id == stored.id) {
+                draw(replacement)
+                draft = null
+            } else draw(if (preview) vectorGuideController.displayGuide(stored) else stored)
+        }
+        draft?.let(::draw)
     }
 
     internal fun rasterBitmap(viewScale: Float = 1f): Bitmap? {

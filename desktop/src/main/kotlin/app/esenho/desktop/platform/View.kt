@@ -76,6 +76,8 @@ class MotionEvent(
         const val ACTION_CANCEL = 3
         const val ACTION_POINTER_DOWN = 5
         const val ACTION_POINTER_UP = 6
+        const val ACTION_HOVER_MOVE = 7
+        const val ACTION_HOVER_EXIT = 10
         const val AXIS_TILT = 25
         const val TOOL_TYPE_FINGER = 1
         const val TOOL_TYPE_STYLUS = 2
@@ -201,6 +203,8 @@ open class View(val context: Context, attrs: AttributeSet? = null, style: Int = 
 
     open fun onTouchEvent(event: MotionEvent) = false
 
+    open fun onHoverEvent(event: MotionEvent) = false
+
     /** No input batching on desktop; kept so shared editor code compiles. */
     fun requestUnbufferedDispatch(event: MotionEvent) {}
 
@@ -303,6 +307,15 @@ fun <T : View> DesktopCanvasView(factory: (Context) -> T, modifier: Modifier = M
                                     continue
                                 }
                                 val native = event.nativeEvent as? MouseEvent
+                                if (!pressed && (event.type == PointerEventType.Move || event.type == PointerEventType.Exit)) {
+                                    if (view is app.esenho.ui.EsenhoCanvasView &&
+                                        view.engine?.vectorGuideController?.tool == app.esenho.nativeengine.VectorGuideTool.DRAW) {
+                                        val action = if (event.type == PointerEventType.Exit) MotionEvent.ACTION_HOVER_EXIT
+                                            else MotionEvent.ACTION_HOVER_MOVE
+                                        view.onHoverEvent(MotionEvent(action, change.position.x, change.position.y))
+                                    }
+                                    continue
+                                }
                                 val modifiers = native?.modifiersEx ?: 0
                                 val id =
                                     when (event.type) {
