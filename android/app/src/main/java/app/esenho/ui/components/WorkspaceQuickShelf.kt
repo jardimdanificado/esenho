@@ -66,7 +66,7 @@ fun WorkspaceQuickShelf(
         else
             engine.palettes.firstOrNull { it.id == engine.activePaletteId }?.colors
                 ?: engine.palettes.firstOrNull()?.colors.orEmpty()
-    val selected = engine.activeBrushId?.takeIf { id -> brushes.any { it.id == id } } ?: engine.activeLibraryId
+    val selected = brushes.selectedId(engine)
     val colorScroll = rememberLazyListState()
     val brushScroll = rememberLazyListState()
     // Keep the active brush visible so a tap always shows a visible result.
@@ -194,14 +194,7 @@ fun WorkspaceQuickShelf(
                                         MaterialTheme.colorScheme.primaryContainer
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                 )
-                                .clickable {
-                                    val picked = brush.select(engine)
-                                    // A tap must always produce a visible result. If the entry
-                                    // points at a brush that no longer exists, open the drawer
-                                    // instead of doing nothing.
-                                    if (!picked) onOpenCurrentBrush()
-                                    onChanged()
-                                }
+                                .clickable { brush.onTap(engine, brushes, onChanged, onOpenCurrentBrush) }
                                 .semantics { contentDescription = "Usar pincel ${brush.name}" }
                                 .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
