@@ -15,9 +15,10 @@ fun main(args: Array<String>) {
         smokeTest()
         return
     }
-    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test")
+    val guideTest = args.contains("--guide-ui-test")
+    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || guideTest
     System.setProperty("esenho.uiSmoke", uiTest.toString())
-    if (uiTest) {
+    if (uiTest && !guideTest) {
         // Every run starts from the compact default layout, not from the previous test leftovers.
         File(Context().filesDir, "esenho_workspace.json").delete()
         File(Context().filesDir, "esenho_session_state.json").delete()
@@ -31,7 +32,7 @@ fun main(args: Array<String>) {
                     object : WindowExceptionHandler {
                         override fun onException(throwable: Throwable) {
                             throwable.printStackTrace()
-                            if (args.contains("--ui-smoke-test") || args.contains("--shelf-test"))
+                            if (uiTest)
                                 kotlin.system.exitProcess(1)
                             defaultErrors.exceptionHandler(window).onException(throwable)
                         }
@@ -40,7 +41,13 @@ fun main(args: Array<String>) {
         }
         CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides errors) {
             Window(onCloseRequest = ::exitApplication, title = "Esenho", state = state) {
-                if (args.contains("--shelf-test")) {
+                if (guideTest) {
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(3000)
+                        exerciseGuideBrush(window)
+                        exitApplication()
+                    }
+                } else if (args.contains("--shelf-test")) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
                         exerciseBrushShelf(window)

@@ -144,9 +144,11 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
     var high = style.pressureMax
     var pressureCurve = style.pressureCurve
     val metrics = GuideMetrics(lines)
+    val width = stroke?.settings?.dynamics?.takeIf { !hatch && !closed && it.shapesWidth }
     lines.forEachIndexed { lineIndex, line ->
         val path = metrics.path(lineIndex)
         line.forEachIndexed { i, pt ->
+            var size = style.params[1]
             if (style.curves.isNotEmpty()) {
                 path.at(i, inputs::setGuideMetrics)
                 if (i == 0) inputs.begin(pt.x, pt.y, pt.pressure, 0f, 0f, 0.0)
@@ -166,6 +168,7 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
                         -2001 -> low = value
                         -2002 -> high = value
                         -2003 -> pressureCurve = option ?: style.pressureCurve
+                        1 -> size = value
                         -3001 -> if (option != null) change(14, engine.guideAsset(option, "", false))
                         -3002 -> if (option != null) {
                             change(18, engine.guideAsset(option, "", true)); change(13, if (option == "none") 0 else 1)
@@ -174,6 +177,11 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
                     }
                 }
             }
+            if (width != null && lineIndex == 0) {
+                val t = path.lengths[i] / path.lengths.last().coerceAtLeast(.001f)
+                size = (size * width.widthAt(t)).roundToInt()
+            }
+            if (width != null || 1 in targets) change(1, size)
             points[index * 4] = pt.x; points[index * 4 + 1] = pt.y
             points[index * 4 + 2] = mappedPressure(pt.pressure, low, high, pressureCurve)
             points[index * 4 + 3] = if (i == 0) 0f else 1f

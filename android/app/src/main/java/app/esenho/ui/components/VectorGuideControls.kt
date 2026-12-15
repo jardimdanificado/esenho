@@ -140,6 +140,7 @@ private fun LabeledWorkspaceSlider(
     valueText: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    finished: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -151,6 +152,7 @@ private fun LabeledWorkspaceSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
+            onValueChangeFinished = finished,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -271,7 +273,65 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
 }
 
 @Composable
+private fun GuideDynamicsControls(settings: GuideStrokeSettings, tips: Boolean, update: (GuideStrokeSettings) -> Unit) {
+    val latest by rememberUpdatedState(settings)
+    val change by rememberUpdatedState(update)
+    val d = settings.dynamics
+    fun adjust(set: GuideDynamics.() -> GuideDynamics) = change(latest.copy(dynamics = latest.dynamics.set()))
+    @Composable
+    fun percent(label: String, value: Float, set: GuideDynamics.(Float) -> GuideDynamics) {
+        LabeledWorkspaceSlider(label, "${(value * 100).roundToInt()}%", value, 0f..1f) { adjust { set(it) } }
+    }
+    if (!tips) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            GuidePressure.entries.forEach { mode ->
+                WorkspaceChoiceChip(d.pressure == mode, { adjust { copy(pressure = mode) } },
+                    { Text(mode.label, style = MaterialTheme.typography.labelMedium) })
+            }
+        }
+        if (d.pressure == GuidePressure.FIXED) percent("Pressão fixa", d.fixed) { copy(fixed = it) }
+        else percent("Suavizar pressão", d.smoothing) { copy(smoothing = it) }
+        percent("Mínimo", d.minimum) { copy(minimum = it.coerceAtMost(maximum)) }
+        percent("Máximo", d.maximum) { copy(maximum = it.coerceAtLeast(minimum)) }
+        percent("Influência", d.influence) { copy(influence = it) }
+        GuideOption("Inverter pressão", d.inverted, true) { adjust { copy(inverted = it) } }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Perfil", style = MaterialTheme.typography.labelMedium)
+        Box {
+            var expanded by remember { mutableStateOf(false) }
+            CompactPillSelector(d.profile.label, "Perfil de espessura") { expanded = true }
+            DropdownMenu(expanded, { expanded = false }) {
+                GuideProfile.entries.forEach { profile ->
+                    DropdownMenuItem(text = { Text(profile.label) }, onClick = {
+                        expanded = false
+                        adjust { copy(profile = profile) }
+                    })
+                }
+            }
+        }
+    }
+    percent("Comprimento inicial", d.startLength) { copy(startLength = it) }
+    if (d.startLength > 0f) percent("Afinamento inicial", d.startAmount) { copy(startAmount = it) }
+    percent("Comprimento final", d.endLength) { copy(endLength = it) }
+    if (d.endLength > 0f) percent("Afinamento final", d.endAmount) { copy(endAmount = it) }
+}
+
+@Composable
 private fun StrokeSettingsControls(settings: GuideStrokeSettings, update: (GuideStrokeSettings) -> Unit) {
+    var page by remember { mutableIntStateOf(0) }
+    val section = if (settings.closed && page == 2) 0 else page
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf("Desenho", "Pressão", "Pontas").forEachIndexed { i, title ->
+            WorkspaceChoiceChip(section == i, { page = i }, { Text(title, style = MaterialTheme.typography.labelMedium) },
+                enabled = i != 2 || !settings.closed)
+        }
+    }
+    if (section != 0) {
+        GuideDynamicsControls(settings, section == 2, update)
+        return
+    }
     val latest by rememberUpdatedState(settings)
     val change by rememberUpdatedState(update)
     @Composable
@@ -299,6 +359,10 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     val ctrl = engine.vectorGuideController
     var edit by remember { mutableStateOf<GuideStrokeAdjustment?>(null) }
     var settings by remember { mutableStateOf(ctrl.drawSettings) }
+    var render by remember { mutableStateOf(ctrl.drawWithAppearance) }
+    var join by remember { mutableStateOf(ctrl.continueStroke) }
+    var radius by remember { mutableFloatStateOf(ctrl.joinRadius) }
+    var hide by remember { mutableStateOf(ctrl.hideWhileDrawing) }
     var useAsDefault by remember { mutableStateOf(false) }
     val session = edit
     DisposableEffect(ctrl) {
@@ -320,13 +384,27 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                     Text(if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) "Ajustar último traço" else "Ajustar traço selecionado")
                 }
             }
-            GuideOption("Renderizar novos traços", ctrl.drawWithAppearance, GuideAppearance.supported(engine) || ctrl.drawWithAppearance) {
+            GuideOption("Renderizar novos traços", render, GuideAppearance.supported(engine) || render) {
+                render = it
                 ctrl.drawWithAppearance = it
                 onChanged()
             }
             if (!GuideAppearance.supported(engine)) {
                 Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
             }
+            GuideOption("Ocultar guias ao pintar", hide, true) { hide = it; ctrl.hideWhileDrawing = it }
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Novo traço", "Continuar").forEachIndexed { i, label ->
+                    WorkspaceChoiceChip(join == (i == 1), {
+                        join = i == 1
+                        ctrl.continueStroke = join
+                        onChanged()
+                    }, { Text(label, style = MaterialTheme.typography.labelMedium) }, Modifier.weight(1f))
+                }
+            }
+            if (join) LabeledWorkspaceSlider("Raio de união", "${radius.roundToInt()} dp", radius, 2f..48f,
+                finished = { ctrl.joinRadius = radius }) { radius = it }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
         } else {
             Text(session.guide.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

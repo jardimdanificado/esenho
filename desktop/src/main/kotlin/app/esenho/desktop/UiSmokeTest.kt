@@ -3,6 +3,9 @@ package app.esenho.desktop
 import java.awt.Component
 import java.awt.Container
 import java.io.File
+import java.awt.event.MouseEvent
+import app.esenho.nativeengine.*
+import kotlinx.coroutines.delay
 import javax.imageio.ImageIO
 import org.jetbrains.skia.Image
 import org.jetbrains.skiko.SkiaLayer
@@ -65,6 +68,41 @@ fun captureEditor(window: java.awt.Window, output: File) {
     output.parentFile?.mkdirs()
     ImageIO.write(result, "png", output)
     println("Desktop UI screenshot: ${output.absolutePath} (${layers.size} render buffers)")
+}
+
+suspend fun exerciseGuideBrush(window: java.awt.Window) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Guia").put("id", "guide-test")), false)
+    engine.brushSize = 32f
+    engine.currentColor = 0xff19568b.toInt()
+    ctrl.drawWithAppearance = true
+    ctrl.hideWhileDrawing = true
+    ctrl.drawSettings = GuideStrokeSettings(dynamics = GuideDynamics(profile = GuideProfile.TIPS))
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(600)
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    suspend fun mouse(id: Int, dx: Int, dy: Int) {
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        val mask = if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mask, x + dx, y + dy,
+            if (drag) 0 else 1, false, if (drag) 0 else 1))
+        delay(30)
+    }
+    mouse(MouseEvent.MOUSE_PRESSED, -150, 0)
+    for (i in 1..24) mouse(MouseEvent.MOUSE_DRAGGED, -150 + i * 12, (55 * kotlin.math.sin(i / 4.0)).toInt())
+    delay(400)
+    captureEditor(window, File("desktop/build/ui-guide-preview.png"))
+    check(ctrl.paintPreview()?.cachedPaint != null && engine.vectorGuides.isEmpty())
+    mouse(MouseEvent.MOUSE_RELEASED, 138, -15)
+    delay(400)
+    check(engine.vectorGuides.single().rendersAppearance && ctrl.paintPreview() == null)
+    captureEditor(window, File("desktop/build/ui-guide-stroke.png"))
+    clickEditor(window, 210, target.height - 180)
+    captureEditor(window, File("desktop/build/ui-guide-popup.png"))
 }
 
 suspend fun exerciseDesktopCanvas(window: java.awt.Window) {

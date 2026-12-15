@@ -767,8 +767,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine) {
         val ctrl = eng.vectorGuideController
-        if (!ctrl.showAuxiliaries && ctrl.draftGuide == null) return
         val draft = ctrl.draftGuide
+        if (ctrl.tool == VectorGuideTool.DRAW && draft?.rendersAppearance == true &&
+            (!ctrl.showAuxiliaries || ctrl.hideWhileDrawing)) return
+        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null) return
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
@@ -880,6 +882,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (draft != null) {
             canvas.drawPath(draft.toPath(), vectorGuideSelectedPaint)
         }
+        ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorGuideSelectedPaint) }
         val mRect = ctrl.marqueeRect
         if (mRect != null) {
             canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
@@ -1125,6 +1128,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
             }
         }
+        return true
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        val ctrl = engine?.vectorGuideController
+        if (ctrl?.tool != VectorGuideTool.DRAW) return super.onHoverEvent(event)
+        val (x, y) = mapToCanvas(event.x, event.y)
+        if (ctrl.hover(x, y, currentViewScale(), event.actionMasked == MotionEvent.ACTION_HOVER_EXIT)) invalidate()
         return true
     }
 

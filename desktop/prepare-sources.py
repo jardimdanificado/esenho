@@ -38,6 +38,12 @@ for src in base.rglob('*'):
             "toggleTools" -> { toggleTools() }
             "color" -> { activePanel = WorkspacePanel.COLOR; refreshState(false) }
             "layers" -> activePanel = WorkspacePanel.LAYERS
+            "guideBrush" -> {
+                activePanel = null
+                engine.vectorGuideController.tool = VectorGuideTool.DRAW
+                vectorGuideBarVisible = true
+                refreshState(false)
+            }
             "layersBar" -> {
                 activePanel = null
                 animationBarVisible = false
