@@ -403,8 +403,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var virtualMouseEnabled by remember { mutableStateOf(false) }
     var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
-    var brushPresetRequest by remember { mutableIntStateOf(0) }
-    var brushPropertiesRequest by remember { mutableIntStateOf(0) }
     var documentTab by remember { mutableIntStateOf(0) }
     var showAssistMenu by remember { mutableStateOf(false) }
 
@@ -835,7 +833,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         }
     }
     BackHandler(enabled = activePanel != null && scriptSession == null && !markingScriptPivot) { activePanel = null }
-    LaunchedEffect(activePanel, showSelectMenu, showWorkspaceActions, brushPropertiesRequest) {
+    LaunchedEffect(activePanel, showSelectMenu, showWorkspaceActions) {
         quickSlidersOpen = false
         canvasViewRef?.previewBrushSize = 0f
     }
@@ -1243,6 +1241,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         quickSlidersTab = quickSlidersTab,
                         onQuickSlidersTabChange = { quickSlidersTab = it },
                         quickSlidersCurveParamId = quickSlidersCurveParamId,
+                        requestedBrushSection = brushSectionRequest,
                         favoriteBrushIds = favoriteBrushIds,
                         onToggleFavorite = { id ->
                             val updated = favoriteBrushIds.toMutableSet().apply { if (!add(id)) remove(id) }

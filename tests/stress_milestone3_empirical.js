@@ -497,7 +497,9 @@ runTest('8.5: BrushDrawer.kt custom preset tuner and category verification', () 
   const code = fs.readFileSync(brushDrawerKt, 'utf8');
   assert.ok(code.includes('Salvar Preset'), 'Missing Salvar Preset button');
   assert.ok(code.includes('saveCurrentPresetAsCustom'), 'Missing saveCurrentPresetAsCustom call');
-  assert.ok(code.includes('Personalizados'), 'Missing Personalizados category chip');
+  const library = fs.readFileSync(path.join(path.dirname(brushDrawerKt), 'BrushLibrary.kt'), 'utf8');
+  assert.ok(library.includes('CUSTOM_BRUSHES = "Personalizados"'), 'Missing Personalizados category');
+  assert.ok(code.includes('engine.brushLibrary()'), 'Picker must use the shared brush library');
 });
 
 console.log('\n======================================================================');

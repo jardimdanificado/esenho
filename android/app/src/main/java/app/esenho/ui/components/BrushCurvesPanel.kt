@@ -105,7 +105,7 @@ private fun CurveWindow(title: String, onDismiss: () -> Unit, content: @Composab
 
 @Composable
 fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter: Int? = null) {
-    val key = engine.selectedPreset?.let { "preset:${it.id}" } ?: engine.selectedBrush?.let { "brush:${it.id}" } ?: "classic"
+    val key = engine.activeBrushId
     var version by remember(key) { mutableIntStateOf(0) }
     val libraryRevision = engine.brushCurves.revision + version
     val configs = availableSliderParameters(engine).filter { engine.supportsCurveTarget(curveTarget(engine, it)) }

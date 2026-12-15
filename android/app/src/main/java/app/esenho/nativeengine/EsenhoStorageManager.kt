@@ -419,7 +419,9 @@ class EsenhoStorageManager(private val context: Context) {
             buildSet {
                 for (i in 0 until arr.length()) {
                     val id = arr.optString(i)
-                    if (id.startsWith("preset:") || id.startsWith("brush:")) add(BrushPresetAliases.canonicalToolId(id))
+                    if (id.startsWith("preset:") || id.startsWith("brush:") || id.startsWith("js:")) {
+                        add(BrushPresetAliases.canonicalToolId(id))
+                    }
                 }
             }
         } catch (e: Exception) {

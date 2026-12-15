@@ -221,6 +221,7 @@ fun QuickParameterSliders(
     favoriteBrushIds: Set<String> = emptySet(),
     onToggleFavorite: (String) -> Unit = {},
     focusCurveParamId: Int? = null,
+    requestedBrushSection: BrushSection? = null,
 ) {
     val visibleSettings = relevantQuickSliders(engine, settings)
     val listState = rememberLazyListState()
@@ -241,15 +242,15 @@ fun QuickParameterSliders(
                 revision = revision,
                 onToggleFavorite = onToggleFavorite,
                 onBrushUpdated = { onParameterChanged(-1, false) },
+                onTune = { onQuickTabChange(2) },
             )
         } else if (quickTab == 2) {
             BrushPropertiesPanel(
                 engine = engine,
                 preset = engine.selectedPreset,
                 onBrushUpdated = { onParameterChanged(-1, false) },
-                onBack = {},
-                onClose = {},
-                showHeader = false,
+                onBack = { onQuickTabChange(0) },
+                requestedSection = requestedBrushSection,
             )
         } else if (quickTab == 3) {
             Column(
