@@ -45,6 +45,7 @@ fun main(args: Array<String>) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
                         exerciseGuideBrush(window)
+                        exerciseGuidePopupSections(window, "wide")
                         exerciseGuideRefinement(window, "wide")
                         exerciseGuideWidth(window, "wide")
                         exerciseGuidePush(window, "wide")
@@ -53,11 +54,15 @@ fun main(args: Array<String>) {
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 900.dp)
                         kotlinx.coroutines.delay(900)
                         exerciseGuidePopup(window, "narrow")
+                        exerciseGuidePopupSections(window, "narrow")
                         exerciseGuideRefinement(window, "narrow")
                         exerciseGuideWidth(window, "narrow")
                         exerciseGuidePush(window, "narrow")
                         exerciseGuideRedraw(window, "narrow")
                         exerciseGuideTopology(window, "narrow")
+                        state.size = androidx.compose.ui.unit.DpSize(560.dp, 520.dp)
+                        kotlinx.coroutines.delay(900)
+                        exerciseGuidePopupSections(window, "short")
                         exitApplication()
                     }
                 } else if (args.contains("--shelf-test")) {

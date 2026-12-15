@@ -102,7 +102,7 @@ suspend fun exerciseGuideBrush(window: java.awt.Window) {
     check(engine.vectorGuides.single().rendersAppearance && ctrl.paintPreview() == null)
     captureEditor(window, File("desktop/build/ui-guide-stroke.png"))
     awaitGuideControl(window, "Traço")
-    clickGuideControl(window, "Traço")
+    clickGuideControl(window, "Propriedades do pincel vetorial")
     awaitGuideControl(window, "Pincel vetorial")
     captureEditor(window, File("desktop/build/ui-guide-popup.png"))
     exerciseGuidePopup(window, "wide")
@@ -153,12 +153,13 @@ private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
 internal suspend fun exerciseGuidePopup(window: java.awt.Window, name: String) {
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
     val ctrl = engine.vectorGuideController
-    if (guideControl(window, "Pincel vetorial") == null) clickGuideControl(window, "Traço")
+    if (guideControl(window, "Pincel vetorial") == null) clickGuideControl(window, "Propriedades do pincel vetorial")
+    clickGuideControl(window, "Comportamento")
     clickGuideControl(window, "Novo traço")
     check(!ctrl.continueStroke)
     clickGuideControl(window, "Continuar")
     check(ctrl.continueStroke)
-    clickGuideControl(window, "Pressão")
+    clickGuideControl(window, "Pressão e espessura")
     clickGuideControl(window, "Fixa")
     check(ctrl.drawSettings.dynamics.pressure == GuidePressure.FIXED)
     captureEditor(window, File("desktop/build/ui-guide-pressure-$name.png"))
@@ -166,12 +167,14 @@ internal suspend fun exerciseGuidePopup(window: java.awt.Window, name: String) {
     check(ctrl.adjustment != null) { "Adjust stroke did not open an adjustment session" }
     val before = engine.vectorGuides.single().toJson().toString()
     val token = EsenhoNativeBridge.nativePeekUndoToken()
-    clickGuideControl(window, "Pressão")
+    clickGuideControl(window, "Pressão e espessura")
     clickGuideControl(window, "Velocidade")
     check(ctrl.adjustment!!.settings.dynamics.pressure == GuidePressure.SPEED)
     check(engine.vectorGuides.single().toJson().toString() == before)
     captureEditor(window, File("desktop/build/ui-guide-adjust-$name.png"))
-    clickGuideControl(window, "Pontas")
+    clickGuideControl(window, "Extremidades")
+    awaitGuideControl(window, "Comprimento inicial")
+    clickGuideControl(window, "Pressão e espessura")
     clickGuideControl(window, "Duas pontas")
     clickGuideControl(window, "Uniforme")
     check(ctrl.adjustment!!.settings.dynamics.profile == GuideProfile.UNIFORM)
@@ -179,15 +182,116 @@ internal suspend fun exerciseGuidePopup(window: java.awt.Window, name: String) {
     clickGuideControl(window, "Cancelar")
     check(ctrl.adjustment == null && engine.vectorGuides.single().toJson().toString() == before)
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
-    clickGuideControl(window, "Traço")
+    clickGuideControl(window, "Propriedades do pincel vetorial")
     clickGuideControl(window, "Ajustar último traço")
-    clickGuideControl(window, "Pressão")
+    clickGuideControl(window, "Pressão e espessura")
     clickGuideControl(window, "Fixa")
     clickGuideControl(window, "Confirmar")
     check(ctrl.adjustment == null && engine.vectorGuides.single().stroke!!.settings.dynamics.pressure == GuidePressure.FIXED)
     check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
     checkNotNull(desktopUiTestCommand)("guideBrush")
     println("Desktop guide UI ($name): popup, pressure, new/continue, cancellation, confirmation and undo passed")
+}
+
+internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val savedSettings = ctrl.drawSettings
+    val savedJoin = ctrl.continueStroke
+    val savedRender = ctrl.drawWithAppearance
+    val savedHide = ctrl.hideWhileDrawing
+    val savedAuxiliaries = ctrl.showAuxiliaries
+    val settings = savedSettings.copy(closed = false, adaptive = true, manualSpacing = true, spacing = 37f,
+        tension = .24f, dynamics = savedSettings.dynamics.copy(pressure = GuidePressure.REAL,
+            minimum = .1f, maximum = .9f, influence = .8f, inverted = true, startLength = .2f, endLength = .15f))
+    ctrl.drawSettings = settings
+    ctrl.continueStroke = true; ctrl.drawWithAppearance = true; ctrl.hideWhileDrawing = false; ctrl.showAuxiliaries = true
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    val before = engine.vectorGuides.map { it.toJson().toString() }
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    clickGuideControl(window, "Propriedades do pincel vetorial")
+    for (section in listOf("Desenho", "Pressão e espessura", "Extremidades", "Comportamento", "Aparência", "Visualização"))
+        awaitGuideControl(window, section)
+    check(guideControl(window, "Tensão") == null && guideControl(window, "Espaçamento manual") == null)
+    captureEditor(window, File("desktop/build/ui-guide-sections-default-$name.png"))
+    clickGuideControl(window, "Avançados")
+    awaitGuideControl(window, "Tensão")
+    awaitGuideControl(window, "Distância entre nós")
+    if (name != "short") {
+        clickGuideControl(window, "Amostragem adaptativa")
+        check(!ctrl.drawSettings.adaptive)
+        clickGuideControl(window, "Amostragem adaptativa")
+        clickGuideControl(window, "Espaçamento manual")
+        check(!ctrl.drawSettings.manualSpacing && guideControl(window, "Distância entre nós") == null)
+        clickGuideControl(window, "Espaçamento manual")
+    }
+    check(ctrl.drawSettings == settings)
+    clickGuideControl(window, "Avançados")
+    check(guideControl(window, "Tensão") == null)
+    clickGuideControl(window, "Pressão e espessura")
+    check(guideControl(window, "Estabilizador") == null && guideControl(window, "Mínimo") == null)
+    clickGuideControl(window, "Avançados")
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val advanced = checkNotNull(awaitGuideControl(window, "Avançados").accessibleComponent)
+    val origin = target.locationOnScreen
+    val scrollX = advanced.locationOnScreen.x - origin.x + advanced.size.width / 2
+    val scrollY = advanced.locationOnScreen.y - origin.y + advanced.size.height / 2
+    suspend fun scroll(amount: Int) {
+        target.dispatchEvent(java.awt.event.MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL,
+            System.currentTimeMillis(), 0, scrollX, scrollY, 0, false,
+            java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, amount))
+        delay(200)
+    }
+    if (name == "short") scroll(4)
+    clickGuideControl(window, "Inverter pressão")
+    check(!ctrl.drawSettings.dynamics.inverted)
+    clickGuideControl(window, "Inverter pressão")
+    check(ctrl.drawSettings == settings)
+    captureEditor(window, File("desktop/build/ui-guide-sections-advanced-$name.png"))
+    if (name == "short") scroll(-10)
+    clickGuideControl(window, "Avançados")
+    clickGuideControl(window, "Extremidades")
+    awaitGuideControl(window, "Comprimento inicial")
+    check(guideControl(window, "Afinamento inicial") == null)
+    clickGuideControl(window, "Corrigir extremidades")
+    check(ctrl.drawSettings.correctEnds != settings.correctEnds)
+    clickGuideControl(window, "Corrigir extremidades")
+    clickGuideControl(window, "Comportamento")
+    clickGuideControl(window, "Novo traço")
+    check(!ctrl.continueStroke && guideControl(window, "Raio de união") == null)
+    clickGuideControl(window, "Continuar")
+    awaitGuideControl(window, "Raio de união")
+    clickGuideControl(window, "Fechar caminho")
+    check(ctrl.drawSettings.closed && guideControl(window, "Extremidades") == null)
+    clickGuideControl(window, "Pressão e espessura")
+    check(guideControl(window, "Perfil de espessura") == null)
+    clickGuideControl(window, "Comportamento")
+    clickGuideControl(window, "Fechar caminho")
+    awaitGuideControl(window, "Extremidades")
+    clickGuideControl(window, "Aparência")
+    clickGuideControl(window, "Renderizar novos traços")
+    check(!ctrl.drawWithAppearance)
+    clickGuideControl(window, "Renderizar novos traços")
+    clickGuideControl(window, "Visualização")
+    clickGuideControl(window, "Linhas e nós visíveis")
+    check(!ctrl.showAuxiliaries)
+    clickGuideControl(window, "Linhas e nós visíveis")
+    clickGuideControl(window, "Ocultar guias ao pintar")
+    check(ctrl.hideWhileDrawing)
+    clickGuideControl(window, "Ocultar guias ao pintar")
+    captureEditor(window, File("desktop/build/ui-guide-sections-visibility-$name.png"))
+    check(ctrl.drawSettings == settings && engine.vectorGuides.map { it.toJson().toString() } == before)
+    check(EsenhoNativeBridge.nativePeekUndoToken() == token)
+    clickEditor(window, target.width - 16, 72)
+    delay(150)
+    check(guideControl(window, "Pincel vetorial") == null)
+    ctrl.drawSettings = savedSettings; ctrl.continueStroke = savedJoin; ctrl.drawWithAppearance = savedRender
+    ctrl.hideWhileDrawing = savedHide; ctrl.showAuxiliaries = savedAuxiliaries
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop guide sections ($name): collapsed options, relevant controls, whole-row toggles, state preservation and scrolling passed")
 }
 
 internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: String) {
@@ -457,6 +561,8 @@ internal suspend fun exerciseGuidePush(window: java.awt.Window, name: String) {
     clickGuideControl(window, "Suavizar")
     clickGuideControl(window, "Empurrar")
     check(ctrl.refineSettings.mode == GuideRefineMode.PUSH)
+    check(guideControl(window, "Proteger cantos") == null)
+    clickGuideControl(window, "Avançados")
     awaitGuideControl(window, "Proteger cantos")
     captureEditor(window, File("desktop/build/ui-guide-push-popup-$name.png"))
     clickEditor(window, x, y - 160)
