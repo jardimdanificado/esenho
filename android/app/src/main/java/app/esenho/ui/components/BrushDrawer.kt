@@ -1906,6 +1906,13 @@ private fun CommonBrushControls(engine: EsenhoEngine, onBrushUpdated: () -> Unit
         Triple(20, "Curvatura do traço", "%"),
     )
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val surface = remember(version, engine.drawingSurface) { engine.drawingSurface }
+        CompactOptionDropdown("Superfície", surface.toString(),
+            engine.surfaceNames.mapIndexed { index, name -> index.toString() to name }) {
+            engine.selectSurface(it.toInt())
+            version++
+            onBrushUpdated()
+        }
         controls.forEach { (id, label, unit) ->
             val value = remember(version, engine.getPresetParam(id)) {
                 engine.getPresetParam(id).toFloat()

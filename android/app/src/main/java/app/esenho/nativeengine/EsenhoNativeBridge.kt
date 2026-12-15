@@ -11,6 +11,7 @@ object EsenhoNativeBridge {
     }
 
     external fun nativeInit(width: Int, height: Int)
+    external fun nativeSetSurface(surface: Int)
     external fun nativeResize(width: Int, height: Int)
     external fun nativeBeginLayerUpdate()
     external fun nativeEndLayerUpdate()

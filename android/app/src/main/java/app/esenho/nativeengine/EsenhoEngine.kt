@@ -443,6 +443,17 @@ class EsenhoEngine(
 ) {
 
     private val rasterUiPreferences = context.getSharedPreferences("esenho_raster_preferences", Context.MODE_PRIVATE)
+    val surfaceNames = listOf("Original", "Bristol liso", "Sulfite", "Kraft", "Papel jornal",
+        "Papel pastel", "Tela de algodão", "Tela de linho", "Papelão", "Madeira")
+    var drawingSurface = rasterUiPreferences.getInt("drawing_surface", 0).coerceIn(surfaceNames.indices)
+        private set
+
+    fun selectSurface(index: Int) {
+        if (index !in surfaceNames.indices) return
+        drawingSurface = index
+        EsenhoNativeBridge.nativeSetSurface(index)
+        rasterUiPreferences.edit().putInt("drawing_surface", index).apply()
+    }
 
     // Catalogs
     val recentBrushIds = mutableListOf<String>().apply {
@@ -1585,6 +1596,7 @@ class EsenhoEngine(
         nextRasterGroupId = 1
         currentAnimationTick = 0
         EsenhoNativeBridge.nativeInit(width, height)
+        EsenhoNativeBridge.nativeSetSurface(drawingSurface)
         customBrushAssetSlots.clear()
         renderBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 

@@ -9,6 +9,7 @@
 #include <time.h>
 #include "quadro.h"
 #include "quadro_brush_coverage.h"
+#include "esenho_surface.h"
 #include "esenho_plugins_registry.h"
 
 #define TAG "EsenhoNative"
@@ -54,6 +55,11 @@ static int g_brush_accept_tilt = 1;
 static int g_brush_accept_angle = 1;
 static int g_brush_accept_speed = 1;
 static int g_brush_uses_height;
+static int g_brush_uses_surface;
+
+JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSetSurface(JNIEnv *env, jobject thiz, jint surface) {
+    esenho_surface = surface >= ORIGINAL && surface <= WOOD ? surface : ORIGINAL;
+}
 
 JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeBrushSetPressureMap(JNIEnv *env, jobject thiz, jint min, jint max, jint curve, jfloat gamma) {
     g_pressure_min = min < 0 ? 0 : (min > 99 ? 99 : min);
@@ -141,6 +147,7 @@ static void procedural_reach_box(float x0, float y0, float x1, float y1, float r
 
 static int procedural_capture_region(uint32_t *pixels, int cw,
     int x0, int y0, int x1, int y1) {
+    if (x1 < x0 || y1 < y0) return 1;
     int rw = x1 - x0 + 1, rh = y1 - y0 + 1;
     size_t need = (size_t)rw * (size_t)rh;
     if (need > g_procedural_before_capacity) {
@@ -157,7 +164,7 @@ static int procedural_capture_region(uint32_t *pixels, int cw,
 }
 
 static void procedural_apply_region(uint32_t *pixels, int cw,
-    int x0, int y0, int x1, int y1, uint32_t coverage) {
+    int x0, int y0, int x1, int y1, uint32_t coverage, int textured) {
     int rw = x1 - x0 + 1;
     size_t row_bytes = (size_t)rw * sizeof(uint32_t);
     for (int y = y0; y <= y1; ++y) {
@@ -166,7 +173,15 @@ static void procedural_apply_region(uint32_t *pixels, int cw,
         /* Most rows in a large capture box are untouched; memcmp skips them
          * with vectorized compares instead of a per-pixel branch. */
         if (memcmp(row, before, row_bytes) == 0) continue;
-        w_brush_apply_coverage(row, before, (size_t)rw, coverage);
+        if (!textured) {
+            w_brush_apply_coverage(row, before, (size_t)rw, coverage);
+        } else {
+            for (int offset = 0; offset < rw; ++offset) {
+                if (row[offset] == before[offset]) continue;
+                uint32_t contact = (uint32_t)(coverage * surface_contact(x0 + offset, y) + 0.5f);
+                row[offset] = w_brush_mix_coverage(before[offset], row[offset], contact);
+            }
+        }
     }
 }
 
@@ -178,6 +193,7 @@ static void refresh_procedural_inputs(void) {
     g_brush_accept_angle = procedural_accepts("angle");
     g_brush_accept_speed = procedural_accepts("speed");
     g_brush_uses_height = g_current_brush && g_current_brush->set_context && procedural_accepts("heightMap");
+    g_brush_uses_surface = g_current_brush && g_current_brush->set_context && procedural_accepts("surface");
 }
 
 static void render_procedural_dab(uint32_t *pixels, int cw, int ch, float x, float y, float radius,
@@ -576,6 +592,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
         if (radius < 0.5f) radius = 0.5f;
         uint32_t procedural_color = (uint32_t)color;
         uint32_t coverage = (uint32_t)(g_procedural_opacity * g_procedural_flow * 255.0f + 0.5f);
+        int textured = esenho_surface && !eraser && !g_brush_uses_surface;
+        int capture = coverage < 255 || textured;
         /* Capture only the region this segment can touch. Whole-layer copies
          * cost ~8 MB per move event on a phone screen at partial opacity. */
         int box_x0 = 0, box_y0 = 0, box_x1 = -1, box_y1 = -1;
@@ -589,6 +607,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
         /* Radial symmetry used to mark the whole layer, so keep a wider margin
          * there; other modes keep the original tight radius+4 dirty box. */
         float dirty_reach = (g_procedural_symmetry == 4) ? reach : radius + 4.0f;
+        if (g_brush_uses_surface) reach = dirty_reach = radius + 4.0f;
 
         float spacing = g_procedural_spacing >= 0.0f ? g_procedural_spacing : g_current_brush->default_spacing;
         if (spacing < 0.02f) spacing = 0.05f;
@@ -605,7 +624,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                     procedural_color, eraser);
             }
             procedural_reach_box(x1, y1, x1, y1, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
-            if (coverage < 255) {
+            if (capture) {
                 procedural_reach_box(x1, y1, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                 if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
             }
@@ -621,7 +640,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
 
             if (dist >= step) {
                 procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
-                if (coverage < 255) {
+                if (capture) {
                     procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                     if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
                 }
@@ -669,8 +688,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
             w_invalidate_layers();
             g_procedural_last_ns = 0;
         }
-        if (coverage < 255 && box_x1 >= box_x0 && box_y1 >= box_y0) {
-            procedural_apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage);
+        if (capture && box_x1 >= box_x0 && box_y1 >= box_y0) {
+            procedural_apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage, textured);
             w_invalidate_layers();
         }
         return;

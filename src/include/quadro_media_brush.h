@@ -2,6 +2,9 @@
 #define QUADRO_MEDIA_BRUSH_H
 
 #include "quadro_brush_plugin.h"
+#ifdef ESENHO_NATIVE_MATERIALS
+#include "esenho_pigment.h"
+#endif
 
 enum {
     BALLPOINT, ROLLERBALL, FOUNTAIN, SUMI, LETTERING, GRAPHITE, SIDE_LEAD,
@@ -46,8 +49,12 @@ static void media_deposit(MediaDab *dab, int index, uint32_t paint, float amount
 }
 
 static uint32_t media_mix(uint32_t paint, uint32_t pickup, float amount) {
+#ifdef ESENHO_NATIVE_MATERIALS
+    return pigment_mix(paint, pickup, amount);
+#else
     int percent = (int)(100 * media_unit(amount) + 0.5f);
     return (w_brush_blend_pigment(pickup, paint, percent) & 0xffffffu) | (paint & 0xff000000u);
+#endif
 }
 
 static uint32_t media_sample(MediaDab *dab, float px, float py) {
@@ -108,6 +115,9 @@ W_EXPORT void w_brush_render_dab(uint32_t *pixels, int32_t width, int32_t height
     float dx = cx - stroke->last_x, dy = cy - stroke->last_y;
     float step = w_sqrtf(dx * dx + dy * dy);
     if (!stroke->started || step > 2 * radius + 2) {
+#ifdef ESENHO_NATIVE_MATERIALS
+        stroke->started = 0;
+#endif
         dx = dy = step = 0;
         stroke->charge = 1;
         stroke->residue = stroke->distance = stroke->bend_x = stroke->bend_y = 0;
