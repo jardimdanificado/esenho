@@ -5,6 +5,9 @@ import app.esenho.nativeengine.JsProceduralBrushDef
 
 internal const val CUSTOM_BRUSHES = "Personalizados"
 
+internal fun List<LibraryBrush>.selectedId(engine: EsenhoEngine): String? =
+    engine.activeBrushId?.takeIf { active -> any { it.id == active } } ?: engine.activeLibraryId
+
 internal data class LibraryBrush(
     val id: String,
     val name: String,
@@ -17,6 +20,11 @@ internal data class LibraryBrush(
             (favorites == null || id in favorites) &&
             (query.isBlank() || name.contains(query, true) || group.contains(query, true) ||
                 category.contains(query, true) || id.substringAfter(':').contains(query, true))
+
+    fun onTap(engine: EsenhoEngine, visible: List<LibraryBrush>, onSelected: () -> Unit, onTune: () -> Unit) {
+        if (id == visible.selectedId(engine)) onTune()
+        else if (select(engine)) onSelected()
+    }
 
     fun select(engine: EsenhoEngine): Boolean {
         val key = id.substringAfter(':')

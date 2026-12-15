@@ -86,7 +86,7 @@ fun CompactBrushPicker(
         val entries = if (favoritesOnly || query.isNotBlank()) library + engine.presetEntries() else library
         entries.filter { it.matches(query, category, if (favoritesOnly) favoriteBrushIds else null) }
     }
-    val highlighted = engine.activeBrushId?.takeIf { id -> filtered.any { it.id == id } } ?: engine.activeLibraryId
+    val highlighted = filtered.selectedId(engine)
     val listState = rememberLazyListState()
     LaunchedEffect(searchQuery, category, favoritesOnly) {
         val activeIndex = if (searchQuery.isBlank() && category == null && !favoritesOnly) {
@@ -191,12 +191,7 @@ fun CompactBrushPicker(
                     isSelected = brush.id == highlighted,
                     isFavorite = brush.id in favoriteBrushIds,
                     onFavoriteClick = { onToggleFavorite(brush.id) },
-                    onClick = {
-                        if (brush.select(engine)) {
-                            onBrushUpdated()
-                            if (brush.id == engine.activeLibraryId && engine.selectedPreset != null) onTune()
-                        }
-                    },
+                    onClick = { brush.onTap(engine, filtered, onBrushUpdated, onTune) },
                     onTuneClick = onTune,
                     onEdit = { editingJsBrush = it; showJsBrushEditor = true },
                     onDelete = { deletingJsBrush = it },

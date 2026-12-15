@@ -1272,12 +1272,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 refreshState()
                             },
                             onOpenCurrentBrush = {
-                                if (quickSlidersOpen && quickSlidersTab == 2) {
-                                    quickSlidersOpen = false
-                                } else {
-                                    quickSlidersTab = 2
-                                    quickSlidersOpen = true
-                                }
+                                quickSlidersTab = 2
+                                quickSlidersOpen = true
                             },
                             onColor = {
                                 activePanel =

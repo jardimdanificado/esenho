@@ -280,6 +280,21 @@ private fun brushWaterTest(engine: EsenhoEngine) {
     check(neon.map { it.id }.toSet() == setOf("preset:neon_glow", "brush:neon_glow"))
     for (entry in neon) check(entry.select(engine) && engine.activeBrushId == entry.id)
     val key = "js:${probe.id}"
+    for (id in listOf("brush:liquify_warp", "brush:parametric", key, "preset:pencil", "preset:studio_inker")) {
+        val visible = if (id.startsWith("preset:")) engine.presetEntries() else library
+        val item = visible.single { it.id == id }
+        var selections = 0
+        var openings = 0
+        fun tap() = item.onTap(engine, visible, { selections++ }, { openings++ })
+        tap()
+        check(selections == 1 && openings == 0) { "First tap should only select $id" }
+        val preset = engine.selectedPreset
+        val brush = engine.selectedBrush
+        tap()
+        check(selections == 1 && openings == 1 && engine.selectedPreset === preset && engine.selectedBrush === brush) {
+            "Second tap should open parameters without reloading $id"
+        }
+    }
     val favorites = engine.storageManager.loadFavoriteBrushes()
     check(engine.storageManager.saveFavoriteBrushes(favorites + key))
     val saved = engine.storageManager.loadFavoriteBrushes()
