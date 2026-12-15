@@ -294,18 +294,19 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     private fun findOpenEndpoint(x: Float, y: Float, hitR: Float): Pair<VectorGuideObject, Boolean>? {
-        val candidates = buildList {
-            activeGuide()?.let { add(it) }
-            engine.vectorGuides.asReversed().forEach { if (it.id != activeGuide()?.id) add(it) }
-        }
-        for (g in candidates) {
+        var closest: Pair<VectorGuideObject, Boolean>? = null
+        var distance = hitR
+        for (g in engine.vectorGuides.asReversed()) {
             if (g.closed || !engine.isVectorGuideVisible(g.id) || g.locked || g.nodes.isEmpty()) continue
-            val last = g.nodes.last()
-            if (hypot(x - last.x, y - last.y) <= hitR) return g to false
-            val first = g.nodes.first()
-            if (hypot(x - first.x, y - first.y) <= hitR) return g to true
+            for ((first, node) in listOf(false to g.nodes.last(), true to g.nodes.first())) {
+                val d = hypot(x - node.x, y - node.y)
+                if (d <= hitR && (closest == null || d < distance)) {
+                    closest = g to first
+                    distance = d
+                }
+            }
         }
-        return null
+        return closest
     }
 
     fun activeGuide(): VectorGuideObject? = engine.selectedVectorGuide()
@@ -605,7 +606,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 isMarqueeSelecting = false
                 marqueeRect = null
                 val cur = activeGuide()
-                if (cur != null && !cur.locked && cur.visible) {
+                if (showAuxiliaries && cur != null && !cur.locked && engine.isVectorGuideVisible(cur.id)) {
                     val all = cur.allNodes()
                     fun nearestAnchor(radius: Float): Int? = all.indices.minByOrNull { idx ->
                         hypot(all[idx].x - x, all[idx].y - y)
@@ -680,7 +681,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     }
                 } else {
                     isMarqueeSelecting = true
-                    marqueeRect = RectF(x, y, x, y)
+                    marqueeRect = if (showAuxiliaries) RectF(x, y, x, y) else null
                 }
                 engine.notifyVectorGuidesChanged()
             }
@@ -732,7 +733,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     return
                 }
                 val cur = activeGuide()
-                if (cur != null && !cur.locked && cur.visible && cur.nodes.isNotEmpty()) {
+                if (showAuxiliaries && cur != null && !cur.locked && engine.isVectorGuideVisible(cur.id) && cur.nodes.isNotEmpty()) {
                     val b = transformTargetBounds(cur)
                     transformBounds = RectF(b)
                     val rotX = b.centerX()
@@ -755,7 +756,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             val opp = corners[(hitCorner + 2) % 4]
                             transformPivotX = opp.first
                             transformPivotY = opp.second
-                        } else if (b.contains(x, y) || hitTestGuide(x, y, hitR)?.id == cur.id) {
+                        } else if (selectedNodeIndices.size >= 2 && b.contains(x, y)) {
                             transformHandle = 0
                         }
                     }
@@ -778,6 +779,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         transformAccumAngleRad = 0f
                         transformAppliedAngleRad = 0f
                         gestureBefore = engine.beginVectorGuideUndoSnapshot()
+                    } else {
+                        engine.selectVectorGuide(null)
+                        selectedNodeIndices.clear()
+                        selectedNodeIndex = -1
+                        isDragging = false
                     }
                 }
             }
@@ -871,7 +877,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.NODES -> {
                 if (isMarqueeSelecting) {
-                    marqueeRect = RectF(
+                    if (marqueeRect != null) marqueeRect = RectF(
                         min(startX, x), min(startY, y),
                         max(startX, x), max(startY, y),
                     )
@@ -881,7 +887,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         nodeDragStarted = true
                     }
                     val g = activeGuide() ?: return
-                    if (g.locked || selectedNodeIndex < 0) return
+                    if (g.locked || !engine.isVectorGuideVisible(g.id) || selectedNodeIndex < 0) return
                     val nodes = g.allNodes()
                     if (selectedNodeIndex !in nodes.indices) return
                     val n = nodes[selectedNodeIndex]
@@ -938,8 +944,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
 
             VectorGuideTool.TRANSFORM -> {
+                if (transformHandle < 0) return
+                if (!nodeDragStarted) {
+                    if (hypot(x - startX, y - startY) < nodeDragSlop) return
+                    nodeDragStarted = true
+                }
                 val g = activeGuide() ?: return
-                if (g.locked) return
+                if (g.locked || !engine.isVectorGuideVisible(g.id)) return
                 val targets = transformTargetNodes(g)
                 when (transformHandle) {
                     0 -> {
@@ -1156,7 +1167,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     marqueeRect = null
                     if (box != null && (box.width() >= 6f || box.height() >= 6f)) {
                         val cur = activeGuide()
-                        if (cur != null) {
+                        if (cur != null && !cur.locked && engine.isVectorGuideVisible(cur.id)) {
                             if (!nodeAdditiveSelect) selectedNodeIndices.clear()
                             cur.allNodes().forEachIndexed { idx, n ->
                                 if (box.contains(n.x, n.y)) {
@@ -1165,13 +1176,14 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                                 }
                             }
                         }
-                    } else {
+                    } else if (box != null || hypot(x - startX, y - startY) <= nodeDragSlop) {
                         val hit = hitTestGuide(x, y, gestureHitRadius)
                         if (hit != null) {
                             engine.selectVectorGuide(hit.id, additive = guideAdditiveSelect)
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
                         } else if (!nodeAdditiveSelect && !guideAdditiveSelect) {
+                            engine.selectVectorGuide(null)
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
                         }
@@ -1267,18 +1279,36 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
-        for (g in engine.vectorGuides.asReversed()) {
-            if (!engine.isVectorGuideVisible(g.id) || g.locked) continue
+        val guides = engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && !it.locked }
+        // Prefer the visible topmost pixel, then a small screen-space margin around it.
+        for (tolerance in listOf(0f, HandleMetrics.dp(3f, lastViewScale))) for (g in guides) {
+            if (g.paintImage(engine)?.containsPaint(x, y, tolerance) == true) return g
+        }
+        if (!showAuxiliaries) return null
+        for (g in guides) {
             val b = g.bounds()
             val expanded = RectF(b.left - hitR, b.top - hitR, b.right + hitR, b.bottom + hitR)
             if (!expanded.contains(x, y)) continue
-            val samples = g.sampleContours(4f, includePressure = false)
+            val samples = g.sampleContours(min(4f, hitR * .5f), includePressure = false)
             for (poly in samples) {
-                for ((px, py, _) in poly) {
-                    if (hypot(px - x, py - y) <= hitR) return g
+                if (poly.size == 1 && hypot(poly[0].first - x, poly[0].second - y) <= hitR) return g
+                for (i in 1..poly.lastIndex) {
+                    val a = poly[i - 1]; val b = poly[i]
+                    val dx = b.first - a.first; val dy = b.second - a.second
+                    val t = (((x - a.first) * dx + (y - a.second) * dy) / (dx * dx + dy * dy).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
+                    if (hypot(a.first + dx * t - x, a.second + dy * t - y) <= hitR) return g
                 }
             }
-            if (g.closed && b.contains(x, y)) return g
+            if (!g.rendersAppearance && g.closed && b.contains(x, y)) {
+                var winding = 0
+                for (poly in samples) for (i in 1..poly.lastIndex) {
+                    val a = poly[i - 1]; val b = poly[i]
+                    val side = (b.first - a.first) * (y - a.second) - (x - a.first) * (b.second - a.second)
+                    if (a.second <= y && b.second > y && side > 0f) winding++
+                    if (a.second > y && b.second <= y && side < 0f) winding--
+                }
+                if (if (g.evenOdd) winding % 2 != 0 else winding != 0) return g
+            }
         }
         return null
     }

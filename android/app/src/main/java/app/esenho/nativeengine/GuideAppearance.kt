@@ -65,7 +65,28 @@ data class GuideAppearance(
 }
 
 internal class GuidePaintImage(val bitmap: Bitmap, val x: Int, val y: Int, val style: GuideAppearance,
-    val documentWidth: Int, val documentHeight: Int, val mode: VectorGuideApplyMode, val fill: VectorGuideFillConfig)
+    val documentWidth: Int, val documentHeight: Int, val mode: VectorGuideApplyMode, val fill: VectorGuideFillConfig) {
+    fun containsPaint(px: Float, py: Float, tolerance: Float): Boolean {
+        val cx = px - x; val cy = py - y
+        val left = floor(cx - tolerance).toInt().coerceAtLeast(0)
+        val top = floor(cy - tolerance).toInt().coerceAtLeast(0)
+        val right = floor(cx + tolerance).toInt().coerceAtMost(bitmap.width - 1)
+        val bottom = floor(cy + tolerance).toInt().coerceAtMost(bitmap.height - 1)
+        if (left > right || top > bottom) return false
+        if (tolerance == 0f) return bitmap.getPixel(left, top) ushr 24 != 0
+        val width = right - left + 1; val height = bottom - top + 1
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, left, top, width, height)
+        for (j in 0 until height) for (i in 0 until width) {
+            if (pixels[j * width + i] ushr 24 == 0) continue
+            // Distance to the pixel square keeps the tolerance in screen units at high zoom.
+            val dx = maxOf(left + i - cx, 0f, cx - left - i - 1f)
+            val dy = maxOf(top + j - cy, 0f, cy - top - j - 1f)
+            if (dx * dx + dy * dy <= tolerance * tolerance) return true
+        }
+        return false
+    }
+}
 
 private fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String): Float {
     val low = min.coerceIn(0, 99) / 100f
