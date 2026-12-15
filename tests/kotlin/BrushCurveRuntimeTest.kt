@@ -20,6 +20,9 @@ data class TestParameter(val name: String, val min: Int = 0, val max: Int = 100,
 data class TestKernel(val id: String, val params: List<TestParameter>)
 enum class ToolMode { BRUSH, ERASER }
 class EsenhoEngine(val storage: EsenhoStorageManager) {
+    val width = 800
+    val height = 600
+    val currentColor = 0xff336699.toInt()
     val brushCurves = BrushCurveLibrary(storage)
     var selectedPreset: TestPreset? = TestPreset()
     var selectedBrush: TestKernel? = null
@@ -53,6 +56,24 @@ private fun near(actual: Float, expected: Float) { check(kotlin.math.abs(actual-
 fun main(args: Array<String>) {
     val root = File(args[0]); val file = File(args[1], "library.json")
     val metadata = JSONObject(File(root, "android/app/src/main/res/raw/esenho_native_metadata.json").readText())
+    val catalog = metadata.getJSONArray("presets")
+    for (index in 0 until catalog.length()) {
+        val preset = BrushPresetModel.fromJson(catalog.getJSONObject(index))
+        val restored = BrushPresetModel.fromJson(JSONObject(preset.toJson().toString()))
+        check(restored.id == preset.id && restored.engine == "parametric" && restored.curveBindings == preset.curveBindings)
+    }
+    val old = JSONObject().put("engine", "classic").put("custom_shape_asset", "tip").put("custom_texture_asset", "grain")
+    val migrated = BrushPresetModel.fromJson(BrushPresetModel.fromJson(old).toJson())
+    check(migrated.engine == "parametric" && migrated.customShapeAsset == "tip" && migrated.customTextureAsset == "grain")
+    val kernel = BrushModel("neon_glow", "Glow", "Effects", .1f, 1f, 50f, listOf(
+        BrushParamModel("Light", 0, 100, 50, "%", 50, "light"), BrushParamModel("Halo", 0, 100, 50, "%", 50, "halo")))
+    val named = JSONObject().put("parameters", JSONObject().put("halo", 85).put("light", 15))
+    val variant = migrated.copy(engine = kernel.id, pluginState = named)
+    val a = kernel.withSettings(BrushPresetModel.fromJson(variant.toJson()).pluginState)
+    val b = kernel.withSettings(JSONObject().put("params", JSONArray().put(30).put(110)))
+    check(a.params.map { it.currentVal } == listOf(15, 85) && b.params.map { it.currentVal } == listOf(30, 100))
+    a.params[0].currentVal = 99
+    check(kernel.params[0].currentVal == 50 && b.params[0].currentVal == 30)
     val storage = EsenhoStorageManager(file)
     val engine = EsenhoEngine(storage)
     engine.brushCurves.installBuiltins(metadata.getJSONArray("responseCurves"))
@@ -65,18 +86,18 @@ fun main(args: Array<String>) {
     val runtime = BrushCurveRuntime(engine)
     runtime.begin(0f, 0f, .5f, 0, 0)
     runtime.applyAt(0f, 0f)
-    near(EsenhoNativeBridge.size, 20.8f)
+    near(EsenhoNativeBridge.size, 14f * .2f)
     near(engine.brushSize, 14f)
     check(EsenhoNativeBridge.parameters[39] == 0)
     val edited = user.copy(points = listOf(0f to .25f, 1f to .25f))
     check(engine.brushCurves.save(edited))
     runtime.applyAt(10f, 0f)
-    near(EsenhoNativeBridge.size, 20.8f) // An in-progress stroke keeps its compiled curves.
+    near(EsenhoNativeBridge.size, 14f * .2f) // An in-progress stroke keeps its compiled curves.
     runtime.end()
     near(EsenhoNativeBridge.size, 14f)
     check(EsenhoNativeBridge.parameters[39] == 1)
     runtime.begin(0f, 0f, .5f, 0, 0); runtime.applyAt(0f, 0f)
-    near(EsenhoNativeBridge.size, 5.95f)
+    near(EsenhoNativeBridge.size, 1f) // 14 * .2 * .25 is below the slider minimum.
     runtime.end()
 
     val restored = BrushCurveLibrary(EsenhoStorageManager(file))

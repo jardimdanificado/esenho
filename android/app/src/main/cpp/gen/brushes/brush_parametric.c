@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for parametric */
+#define w_brush_get_info brush_parametric_get_info
+#define w_brush_get_inputs brush_parametric_get_inputs
+#define w_brush_init brush_parametric_init
+#define w_brush_set_param brush_parametric_set_param
+#define w_brush_stroke_begin brush_parametric_stroke_begin
+#define w_brush_stroke_end brush_parametric_stroke_end
+#define w_brush_render_dab brush_parametric_render_dab
+#define w_brush_render_segment brush_parametric_render_segment
+
+#include "parametric.c"

@@ -546,7 +546,7 @@ static inline int w_material_grain(int x, int y, int seed, int base, int depth, 
 }
 
 /** Texture masking: samples uploaded texture buffer or procedural grain/patterns with angle & scale */
-static inline uint32_t w_sample_texture(int mode, int x, int y, int tex_angle, int tex_scale, int tex_contrast, uint32_t base_a) {
+static inline uint32_t w_sample_texture_image(wframebuffer_t texture, int mode, int x, int y, int tex_angle, int tex_scale, int tex_contrast, uint32_t base_a) {
     if (base_a == 0) return 0;
     if (tex_scale <= 0) tex_scale = 100;
 
@@ -565,10 +565,10 @@ static inline uint32_t w_sample_texture(int mode, int x, int y, int tex_angle, i
         ty = (ty * 100) / tex_scale;
     }
 
-    if (g_texture.pixels && g_texture.width > 0 && g_texture.height > 0) {
-        int gx = w_pos_mod(tx, g_texture.width);
-        int gy = w_pos_mod(ty, g_texture.height);
-        uint32_t p = g_texture.pixels[gy * g_texture.width + gx];
+    if (texture.pixels && texture.width > 0 && texture.height > 0) {
+        int gx = w_pos_mod(tx, texture.width);
+        int gy = w_pos_mod(ty, texture.height);
+        uint32_t p = texture.pixels[gy * texture.width + gx];
         uint32_t lum = ((p & 0xFF) * 299 + ((p >> 8) & 0xFF) * 587 + ((p >> 16) & 0xFF) * 114) / 1000;
         uint32_t ta = (p >> 24) & 0xFF;
         int factor = DIV255(lum * ta);
@@ -993,6 +993,10 @@ static inline uint32_t w_sample_texture(int mode, int x, int y, int tex_angle, i
         mod_a = DIV255(base_a * (uint32_t)factor);
     }
     return mod_a;
+}
+
+static inline uint32_t w_sample_texture(int mode, int x, int y, int angle, int scale, int contrast, uint32_t alpha) {
+    return w_sample_texture_image(g_texture, mode, x, y, angle, scale, contrast, alpha);
 }
 
 /* =========================================================================

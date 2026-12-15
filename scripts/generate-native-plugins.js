@@ -20,6 +20,7 @@ console.log(`Processing ${brushFiles.length} brushes...`);
 
 const brushEntries = [];
 const contextBrushes = new Set();
+const segmentBrushes = new Set();
 const studioBrushes = require('./native-studio-brushes');
 
 for (const source of [...brushFiles, ...studioBrushes]) {
@@ -44,6 +45,7 @@ for (const source of [...brushFiles, ...studioBrushes]) {
   }
 
   if (info.strokeContext) contextBrushes.add(name);
+  if (info.contextVersion === 2) segmentBrushes.add(name);
   const implementation = studio ? `#define MEDIA_TOOL STUDIO_${name.toUpperCase()}
 #define STUDIO_BUNDLES ${info.inputs.includes('bristles') ? 1 : 0}
 #define MEDIA_EXTRA_INPUTS (W_BRUSH_INPUT_COLOR${info.inputs.includes('tilt') ? ' | W_BRUSH_INPUT_TILT' : ''})
@@ -63,13 +65,15 @@ W_EXPORT const char *w_brush_get_info(void) {
 #define w_brush_set_param brush_${name}_set_param
 #define w_brush_stroke_begin brush_${name}_stroke_begin
 #define w_brush_stroke_end brush_${name}_stroke_end
-#define w_brush_render_dab brush_${name}_render_dab${info.strokeContext ? `\n#define w_brush_set_context brush_${name}_set_context` : ''}
+#define w_brush_render_dab brush_${name}_render_dab${info.strokeContext ? `\n#define w_brush_set_context brush_${name}_set_context` : ''}${segmentBrushes.has(name) ? `\n#define w_brush_render_segment brush_${name}_render_segment` : ''}
 
 ${implementation}
 `;
 
   fs.writeFileSync(path.join(cppGenDir, 'brushes', `brush_${name}.c`), wrapperContent);
 
+  const params = (info.params || []).map(p => ({ ...p, id: p.id || p.name }));
+  if (new Set(params.map(p => p.id)).size !== params.length) throw Error(`Duplicate parameter ID: ${name}`);
   brushEntries.push({
     id: name,
     cId: name,
@@ -78,7 +82,7 @@ ${implementation}
     spacing: info.spacing || 0.1,
     minRadius: info.minRadius || 2,
     maxRadius: info.maxRadius || 120,
-    params: info.params || []
+    params
   });
 }
 
@@ -275,7 +279,7 @@ if (fs.existsSync(presetsPath)) {
           mode: v.mode || 0,
           eraser: v.eraser ? 1 : 0,
           color: v.color || '',
-          engine: v.engine || 'classic',
+          engine: 'parametric',
           ...(v.curve_bindings ? {curve_bindings: v.curve_bindings} : {}),
           ...Object.fromEntries(realismParameters.filter(param => v[param.key] != null).map(param => [param.key, v[param.key]])),
           ...Object.fromEntries(Object.entries(v).filter(([key]) => key.startsWith('dyn_') || key.startsWith('mypaint_') || key.startsWith('pressure_')))
@@ -295,6 +299,7 @@ let headerContent = `/* Auto-generated Plugin Registry Header */
 
 #include <stdint.h>
 #include <stddef.h>
+#include "quadro_brush_context.h"
 
 typedef struct {
     const char *id;
@@ -310,6 +315,7 @@ typedef struct {
     void (*render_dab)(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
     void (*stroke_end)(void);
     void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
+    w_brush_segment_fn render_segment;
 } native_brush_t;
 
 typedef struct {
@@ -338,7 +344,10 @@ let regC = `/* Auto-generated Plugin Registry Implementation */
 #include <string.h>
 
 // Forward declarations for brushes
-${brushEntries.map(b => `
+${brushEntries.map(b => segmentBrushes.has(b.id) ? `
+extern const char* brush_${b.cId}_get_info(void);
+extern void brush_${b.cId}_render_segment(w_brush_context_t *);
+` : `
 extern const char* brush_${b.cId}_get_info(void);
 extern void brush_${b.cId}_init(int32_t w, int32_t h);
 extern void brush_${b.cId}_set_param(int32_t idx, int32_t val);
@@ -362,11 +371,11 @@ ${brushEntries.map(b => `    {
         ${Number(b.minRadius).toFixed(2)}f,
         ${Number(b.maxRadius).toFixed(2)}f,
         brush_${b.cId}_get_info,
-        brush_${b.cId}_init,
+        ${segmentBrushes.has(b.id) ? `.render_segment = brush_${b.cId}_render_segment` : `brush_${b.cId}_init,
         brush_${b.cId}_set_param,
         brush_${b.cId}_stroke_begin,
         brush_${b.cId}_render_dab,
-        brush_${b.cId}_stroke_end${contextBrushes.has(b.id) ? `,\n        brush_${b.cId}_set_context` : ''}
+        brush_${b.cId}_stroke_end${contextBrushes.has(b.id) ? `,\n        brush_${b.cId}_set_context` : ''}`}
     },`).join('\n')}
 };
 
@@ -422,7 +431,7 @@ const metadata = {
   proceduralCurveBindings: require('../src/brush_curve_brushes.json'),
   realismParameters,
   presets: presetEntries,
-  brushes: brushEntries,
+  brushes: brushEntries.filter(b => b.id !== 'parametric'),
   filters: filterEntries
 };
 

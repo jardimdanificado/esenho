@@ -15,7 +15,7 @@ static int realism_coverage_enabled = 0;
 static float realism_dab_radius = 1;
 static float realism_base_moisture = 0;
 static float realism_bristle_shift[48], realism_bristle_ink[48];
-typedef struct {
+typedef struct w_realism_state {
     float last_x, last_y, distance, contact, bend_x, bend_y, wear;
     float tangent_x, tangent_y;
     uint32_t seed;

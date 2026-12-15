@@ -1,6 +1,9 @@
 package app.esenho.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -25,7 +27,7 @@ import app.esenho.nativeengine.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Interactive JS Procedural Brush editor with live dab preview on Android & Desktop.
@@ -39,16 +41,25 @@ fun JsProceduralBrushDialog(
 ) {
     var title by remember { mutableStateOf(initial?.title ?: "Pincel JS ${engine.jsBrushCatalog.size + 1}") }
     var code by remember { mutableStateOf(initial?.code ?: DEFAULT_JS_BRUSH_CODE) }
-    var previewCmds by remember { mutableStateOf<List<JSONArray>>(emptyList()) }
-    var previewError by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var parameters by remember { mutableStateOf(initial?.params?.toString() ?: "{}") }
+    var previewError by remember(code, parameters) { mutableStateOf<String?>(null) }
+    var validatedParams by remember(code, parameters) { mutableStateOf<JSONObject?>(null) }
 
-    LaunchedEffect(code) {
+    LaunchedEffect(code, parameters) {
         delay(220L)
-        val (cmds, err) = withContext(Dispatchers.Default) {
-            engine.jsBrushRuntime.evaluatePreview(JsProceduralBrushDef(title = title, code = code), 200, 140)
+        val params = runCatching { JSONObject(parameters) }.getOrNull()
+        if (params == null) {
+            previewError = "Parâmetros JSON inválidos"
+            preview = null
+            return@LaunchedEffect
         }
-        previewCmds = cmds
+        val (pixels, err) = withContext(Dispatchers.Default) {
+            engine.jsBrushRuntime.evaluatePreview(JsProceduralBrushDef(title = title, code = code, params = params))
+        }
+        preview = Bitmap.createBitmap(pixels, 200, 140, Bitmap.Config.ARGB_8888).asImageBitmap()
         previewError = err
+        if (err == null) validatedParams = params
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -92,35 +103,15 @@ fun JsProceduralBrushDialog(
                 Box(
                     Modifier.fillMaxWidth().height(140.dp).background(Color(0xFF141419), RoundedCornerShape(8.dp)),
                 ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val sx = size.width / 200f
-                        val sy = size.height / 140f
-                        previewCmds.forEach { cmd ->
-                            when (cmd.optString(0)) {
-                                "c" -> drawCircle(
-                                    color = Color(0xFFFFD166).copy(alpha = cmd.optDouble(5, 1.0).toFloat().coerceIn(0f, 1f)),
-                                    radius = (cmd.optDouble(3, 1.0).toFloat() * sx).coerceAtLeast(1f),
-                                    center = Offset(cmd.optDouble(1, 0.0).toFloat() * sx, cmd.optDouble(2, 0.0).toFloat() * sy),
-                                )
-                                "l" -> drawLine(
-                                    color = Color(0xFFFFD166).copy(alpha = cmd.optDouble(7, 1.0).toFloat().coerceIn(0f, 1f)),
-                                    start = Offset(cmd.optDouble(1, 0.0).toFloat() * sx, cmd.optDouble(2, 0.0).toFloat() * sy),
-                                    end = Offset(cmd.optDouble(3, 0.0).toFloat() * sx, cmd.optDouble(4, 0.0).toFloat() * sy),
-                                    strokeWidth = (cmd.optDouble(5, 1.0).toFloat() * sx).coerceAtLeast(1f),
-                                )
-                                "p" -> drawCircle(
-                                    color = Color(0xFFFFD166).copy(alpha = cmd.optDouble(4, 1.0).toFloat().coerceIn(0f, 1f)),
-                                    radius = 1.5f,
-                                    center = Offset(cmd.optDouble(1, 0.0).toFloat() * sx, cmd.optDouble(2, 0.0).toFloat() * sy),
-                                )
-                            }
-                        }
-                    }
+                    preview?.let { Image(it, null, Modifier.fillMaxSize()) }
                 }
 
                 previewError?.let { err ->
                     Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+
+                OutlinedTextField(parameters, { parameters = it }, label = { Text("Parâmetros JSON") },
+                    modifier = Modifier.fillMaxWidth(), maxLines = 3)
 
                 OutlinedTextField(
                     value = code,
@@ -133,12 +124,17 @@ fun JsProceduralBrushDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
+                    Button(enabled = validatedParams != null, onClick = {
+                        val params = validatedParams ?: return@Button
                         val saved = (initial ?: JsProceduralBrushDef()).copy(
                             title = title.trim().ifBlank { "Pincel JS" },
                             code = code,
+                            params = params,
                         )
-                        engine.saveJsBrush(saved)
+                        if (!engine.saveJsBrush(saved)) {
+                            previewError = "Não foi possível salvar o pincel"
+                            return@Button
+                        }
                         engine.selectJsBrush(saved.id)
                         onSaved(saved)
                         onDismiss()
