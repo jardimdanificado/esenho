@@ -1,0 +1,156 @@
+package app.esenho.nativeengine
+
+import android.graphics.Bitmap
+import kotlin.math.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Persist parameter IDs and asset names, never native slots or live preset references.
+data class GuideAppearance(
+    val name: String, val color: Int, val params: List<Int>, val surface: Int, val seed: Int,
+    val shape: String, val texture: String, val customShape: String, val customTexture: String,
+    val pressureMin: Int, val pressureMax: Int, val pressureCurve: String,
+    val curves: List<Pair<BrushParameterCurve, SavedBrushCurve>>, val enabled: Boolean = true,
+) {
+    fun toJson() = JSONObject().put("name", name).put("color", color).put("params", JSONArray(params))
+        .put("surface", surface).put("seed", seed).put("enabled", enabled)
+        .put("shape", shape).put("texture", texture).put("customShape", customShape).put("customTexture", customTexture)
+        .put("pressureMin", pressureMin).put("pressureMax", pressureMax).put("pressureCurve", pressureCurve)
+        .put("curves", JSONArray().also { array -> curves.forEach { (binding, curve) ->
+            array.put(binding.toJson().put("curve", curve.toJson()))
+        } })
+
+    companion object {
+        fun supported(engine: EsenhoEngine) = engine.activeModel?.id == "parametric" && engine.selectedJsBrush == null
+
+        fun capture(engine: EsenhoEngine): GuideAppearance? {
+            if (!supported(engine)) return null
+            val preset = engine.brushSettings ?: return null
+            val config = preset.dynamicConfig
+            val curves = engine.brushCurves.bindings.filter { it.enabled && engine.supportsCurveTarget(it.target) }
+                .mapNotNull { b -> engine.brushCurves.curves.find { it.id == b.curveId }?.let { b to it } }
+            val params = List(78) { if (it == 14 || it == 18) 0 else engine.getPresetParam(it) }
+            return GuideAppearance(engine.activeBrushDisplayName, engine.currentColor, params, engine.drawingSurface,
+                kotlin.random.Random.nextInt(), preset.shape, preset.texture, preset.customShapeAsset, preset.customTextureAsset,
+                config.optInt("pressure_min", 0), config.optInt("pressure_max", 100), config.optString("pressure_curve", "linear"), curves)
+        }
+
+        fun fromJson(json: JSONObject): GuideAppearance {
+            val params = json.getJSONArray("params")
+            val curves = json.optJSONArray("curves") ?: JSONArray()
+            return GuideAppearance(json.getString("name"), json.getInt("color"), List(78) { params.optInt(it) },
+                json.optInt("surface").coerceIn(0, 9), json.getInt("seed"), json.optString("shape", "circle"),
+                json.optString("texture", "none"), json.optString("customShape"), json.optString("customTexture"),
+                json.optInt("pressureMin"), json.optInt("pressureMax", 100), json.optString("pressureCurve", "linear"),
+                List(curves.length()) { curves.getJSONObject(it).let { entry ->
+                    BrushParameterCurve.fromJson(entry) to SavedBrushCurve.fromJson(entry.getJSONObject("curve"))
+                } }, json.optBoolean("enabled", true))
+        }
+    }
+}
+
+internal class GuideStrokeImage(val bitmap: Bitmap, val x: Int, val y: Int, val style: GuideAppearance,
+    val documentWidth: Int, val documentHeight: Int)
+
+private fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String): Float {
+    val low = min.coerceIn(0, 99) / 100f
+    val high = max.coerceIn(min.coerceIn(0, 99) + 1, 100) / 100f
+    val p = (((pressure * 1000).roundToInt().coerceIn(1, 1000) / 1000f - low) / (high - low)).coerceIn(0f, 1f)
+    val mapped = when (curve) {
+        "soft" -> p.pow(.6f)
+        "hard" -> p.pow(1.8f)
+        "s-curve", "sigmoid" -> p * p * (3 - 2 * p)
+        else -> curve.toFloatOrNull()?.takeIf { it.isFinite() }?.let { p.pow(it.coerceIn(.05f, 8f)) } ?: p
+    }
+    return (mapped * 1000).roundToInt().toFloat()
+}
+
+internal fun VectorGuideObject.strokeImage(engine: EsenhoEngine, applyToLayer: Boolean = false): GuideStrokeImage? {
+    val style = appearance?.takeIf { rendersStroke } ?: return null
+    if (!applyToLayer) paintedStroke?.let { if (it.style === style && it.documentWidth == engine.width && it.documentHeight == engine.height) return it }
+    val lines = sampleContours().map { line -> line.map { VectorGuideApplicator.StrokePoint(it.first, it.second, it.third) } }
+    if (lines.isEmpty()) return null
+    val params = style.params.toIntArray()
+    val inputs = BrushCurveInputs().apply { setCanvasAndColor(engine.width.toFloat(), engine.height.toFloat(), style.color) }
+    val points = FloatArray(lines.sumOf { it.size + 1 } * 4)
+    val changes = ArrayList<Int>()
+    var index = 0
+    var maxSize = 1
+    var maxScatter = 0
+    fun change(id: Int, value: Int) {
+        val v = when (id) {
+            1 -> value.coerceIn(1, 100).also { maxSize = max(maxSize, it) }
+            8 -> value.coerceIn(0, 200).also { maxScatter = max(maxScatter, it) }
+            5, 17 -> value.coerceIn(1, 500)
+            else -> value
+        }
+        if (index != 0 && params[id] == v) return
+        params[id] = v
+        changes.add(index); changes.add(id); changes.add(v)
+    }
+    change(18, engine.guideAsset(style.texture, style.customTexture, true))
+    change(14, engine.guideAsset(style.shape, style.customShape, false))
+    for (id in 1..77) if (id !in 14..15 && id != 18 && id !in 35..38 && id !in 43..49) change(id, params[id])
+    val targets = style.curves.map { it.first.target.id }
+    for ((id, flag) in listOf(1 to 39, 4 to 40, 2 to 77)) if (id in targets && flag !in targets) change(flag, 0)
+    var low = style.pressureMin
+    var high = style.pressureMax
+    var pressureCurve = style.pressureCurve
+    val metrics = GuideMetrics(lines)
+    lines.forEachIndexed { lineIndex, line ->
+        val path = metrics.path(lineIndex)
+        line.forEachIndexed { i, pt ->
+            if (style.curves.isNotEmpty()) {
+                path.at(i, inputs::setGuideMetrics)
+                if (i == 0) inputs.begin(pt.x, pt.y, pt.pressure, 0f, 0f, 0.0)
+                else inputs.event(pt.x, pt.y, pt.pressure, 0f, 0f, path.lengths[i] / 240.0)
+                inputs.dab(pt.x, pt.y)
+                for ((binding, curve) in style.curves) {
+                    val target = binding.target
+                    val id = target.id
+                    val base = when (id) {
+                        -2001 -> style.pressureMin
+                        -2002 -> style.pressureMax
+                        else -> style.params.getOrNull(id) ?: 0
+                    }
+                    val value = binding.evaluate(inputs, curve, base.toFloat()).roundToInt()
+                    val option = target.options.getOrNull(value)
+                    when (id) {
+                        -2001 -> low = value
+                        -2002 -> high = value
+                        -2003 -> pressureCurve = option ?: style.pressureCurve
+                        -3001 -> if (option != null) change(14, engine.guideAsset(option, "", false))
+                        -3002 -> if (option != null) {
+                            change(18, engine.guideAsset(option, "", true)); change(13, if (option == "none") 0 else 1)
+                        }
+                        in 1..13, 16, 17, in 19..34, in 39..42, in 50..77 -> change(id, value)
+                    }
+                }
+            }
+            points[index * 4] = pt.x; points[index * 4 + 1] = pt.y
+            points[index * 4 + 2] = mappedPressure(pt.pressure, low, high, pressureCurve)
+            points[index * 4 + 3] = if (i == 0) 0f else 1f
+            index++
+        }
+        points.copyInto(points, index * 4, (index - 1) * 4, index * 4)
+        points[index++ * 4 + 3] = 2f
+    }
+    val padding = maxSize * (2f + maxScatter / 100f) + 4f
+    val x = floor(metrics.minX - padding).toInt().coerceAtLeast(0)
+    val y = floor(metrics.minY - padding).toInt().coerceAtLeast(0)
+    val w = ceil(metrics.maxX + padding).toInt().coerceAtMost(engine.width) - x
+    val h = ceil(metrics.maxY + padding).toInt().coerceAtMost(engine.height) - y
+    if (w <= 0 || h <= 0) return null
+    for (i in points.indices step 4) {
+        points[i] = points[i] - x; points[i + 1] = points[i + 1] - y
+    }
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    if (!EsenhoNativeBridge.nativeGuideStroke(bitmap, engine.toNativeColor(style.color), style.seed, style.surface,
+            points, changes.toIntArray(), if (applyToLayer) x else -1, y)) {
+        bitmap.recycle()
+        return null
+    }
+    return GuideStrokeImage(bitmap, x, y, style, engine.width, engine.height).also {
+        if (applyToLayer) bitmap.recycle() else paintedStroke = it
+    }
+}

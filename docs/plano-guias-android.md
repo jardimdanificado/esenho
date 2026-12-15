@@ -1,6 +1,6 @@
 # Evolução das guias no Esenho para Android
 
-Planejamento de implementação. As caixas representam trabalho futuro.
+As caixas marcadas indicam recursos implementados. A validação no aparelho fica registrada separadamente.
 
 O artista escolhe um pincel, ativa **Renderizar** e desenha com **Traço vetorial**. Ao levantar a caneta, pode corrigir a curva e afinar as pontas. Ao esconder os nós, vê a pintura que vai exportar. A guia continua disponível para orientar o desenho e para aplicar o traço na camada ativa.
 
@@ -21,13 +21,15 @@ Cada etapa entrega um fluxo utilizável. A primeira versão para avaliação ter
 
 ### 1A. Uma pincelada visível do desenho à exportação
 
-- [ ] Adicionar **Aparência** ao controle atual da guia. **Renderizar** começa desligado em projetos antigos e em novas instalações. Na ferramenta Traço, permitir criar as próximas guias com a aparência do pincel atual.
-- [ ] Começar com traço paramétrico. Ao ativar, guardar uma cópia dos parâmetros, curvas, ponta, textura, cor, tamanho, opacidade, fluxo e semente necessários para reproduzi-lo. **Atualizar do pincel atual** substitui essa cópia de forma explícita. Trocar ou editar o preset global mantém os traços anteriores intactos.
-- [ ] Renderizar em uma superfície isolada. Reutilizar a amostragem da curva e as métricas de progresso, comprimento e curvatura. A prévia e a recomposição devem preservar a camada ativa, seleção, pincel global e histórico.
-- [ ] Compor as aparências visíveis acima da pintura raster, na ordem das guias, respeitando a visibilidade das pastas. Compartilhar a composição entre tela e exportação de imagem. Manter nós, alças, linhas auxiliares e prévia técnica de hachura exclusivos da tela.
-- [ ] Separar **ocultar auxiliares**, **desligar aparência** e **ocultar objeto**. A primeira opção limpa a tela, a segunda preserva a guia de construção e a terceira esconde ambas as partes.
-- [ ] Salvar os campos opcionais no projeto, duplicar com aparência independente e registrar uma ação por edição concluída. Desfazer um ajuste contínuo deve restaurar o valor inicial de uma vez.
-- [ ] Preservar **Aplicar na camada** com o pincel atual nas guias comuns. Para uma guia renderizada, propor aplicar a aparência guardada e desligar sua renderização após sucesso, mantendo a guia editável. Desfazer restaura pixels e aparência juntos. Em caso de falha, manter ambos intactos.
+- [x] Ativar **Renderizar traço** nos parâmetros da guia ou no inspetor de camadas. Na ferramenta Traço, **Renderizar novos traços** usa a aparência do pincel atual. Ambas as opções começam desligadas.
+- [x] Guardar os parâmetros, curvas, referências de ponta e textura, cor, tamanho, opacidade, fluxo e semente do pincel paramétrico. **Atualizar do pincel atual** substitui essa cópia explicitamente. Imagens personalizadas ainda dependem dos arquivos locais do dispositivo.
+- [x] Renderizar em uma superfície isolada. Reutilizar a amostragem da curva e as métricas de progresso, comprimento e curvatura.
+- [x] Compor as aparências visíveis acima da pintura raster, na ordem das guias, respeitando a visibilidade das pastas. Compartilhar a composição entre tela e exportação de imagem. Manter nós, alças, linhas auxiliares e prévia técnica de hachura exclusivos da tela.
+- [x] Separar **ocultar linhas e nós**, **desligar aparência** e **ocultar objeto**. A primeira opção limpa a tela, a segunda preserva a guia de construção e a terceira esconde ambas as partes.
+- [x] Salvar os campos opcionais no projeto, duplicar com aparência independente e registrar uma ação por edição concluída. Os controles de tamanho, opacidade e fluxo confirmam o valor ao soltar.
+- [x] Preservar **Aplicar na camada** com o pincel atual nas guias comuns. Para uma guia renderizada, aplicar a aparência guardada e desligar sua renderização após sucesso, mantendo a guia editável. Desfazer restaura pixels e aparência juntos.
+
+O teste `guideAppearanceTest` do editor desktop compara os pixels de uma pincelada paramétrica com os da aplicação raster. Também cobre mudança do pincel global, deslocamento, reabertura, PNG, duplicação, visibilidade, bloqueio de alfa e desfazer/refazer. A interação com caneta e o consumo de memória em documentos grandes ainda precisam de validação em aparelho Android.
 
 **Teste de entrega.** Desenhar um traço semitransparente, trocar o pincel global, mover um nó, ocultar auxiliares, salvar, reabrir e exportar em PNG. Conferir cor, textura, transparência e ausência do traço antigo. Aplicar sobre uma camada transparente no topo e desfazer. A opacidade deve permanecer igual, sem traço duplicado. Em camadas inferiores, vale a ordem de composição da camada de destino.
 

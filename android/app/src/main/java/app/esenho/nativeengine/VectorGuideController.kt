@@ -59,6 +59,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     var drawStabilization: Float = 0.25f
     var drawTension: Float = 1f / 6f
     var drawAutoClose: Boolean = false
+    var drawWithAppearance: Boolean = false
+    var showAuxiliaries: Boolean = true
     private var drawSmoothX: Float = 0f
     private var drawSmoothY: Float = 0f
     private var continuingGuideId: String? = null
@@ -815,6 +817,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             name = "Traço ${engine.vectorGuides.size + 1}",
                             closed = drawAutoClose,
                             nodes = fitted,
+                            appearance = if (drawWithAppearance) GuideAppearance.capture(engine) else null,
                         )
                         engine.addVectorGuide(g)
                     }

@@ -499,6 +499,8 @@ class EsenhoEngine(
     }
 
     private data class VectorGuideEdit(
+        val serial: Long,
+        val paintedLayer: Int?,
         val before: List<org.json.JSONObject>,
         val beforeSelectedId: String?,
         var after: List<org.json.JSONObject>,
@@ -517,12 +519,14 @@ class EsenhoEngine(
     internal fun recordVectorGuideEdit(
         before: Pair<List<org.json.JSONObject>, String?>,
         beforeFolderMembership: Map<String, List<String>> = captureVectorGuideFolderMembership(),
+        token: Long = pushUndoSnapshot(),
+        paintedLayer: Int? = null,
     ) {
         val (afterList, afterSel) = captureVectorGuideState()
         val afterFolderMembership = captureVectorGuideFolderMembership()
-        val token = pushUndoSnapshot()
         if (token != 0L) {
             vectorGuideHistory[token] = VectorGuideEdit(
+                undoSnapshotSerial, paintedLayer,
                 before.first,
                 before.second,
                 afterList,
@@ -551,6 +555,9 @@ class EsenhoEngine(
             group.vectorGuideIds.addAll(ids.filter { id -> vectorGuides.any { it.id == id } })
         }
         selectedVectorGuideId = targetSel
+        selectedVectorGuideIds.clear()
+        targetSel?.let { selectedVectorGuideIds.add(it) }
+        edit.paintedLayer?.let { captureCurrentFrame(it) }
         vectorGuideController.penGuideId = null
         vectorGuideController.selectedNodeIndex = -1
         vectorGuideController.selectedNodeIndices.clear()
@@ -662,8 +669,50 @@ class EsenhoEngine(
         return addVectorGuide(combined)
     }
 
+    fun setGuideAppearance(guide: VectorGuideObject, style: GuideAppearance) {
+        if (guide.locked || guide.appearance == style || vectorGuides.none { it === guide }) return
+        val before = captureVectorGuideState()
+        guide.appearance = style
+        guide.paintedStroke = null
+        recordVectorGuideEdit(before)
+        vectorGuidesRevision++
+    }
+
+    internal fun guideAsset(name: String, custom: String, texture: Boolean): Int {
+        if (custom.isBlank()) return EsenhoNativeBridge.nativeGuideAsset(name, texture)
+        return customBrushAssetSlots[custom] ?: storageManager.loadCustomBrushAsset(custom)?.let { image ->
+            try {
+                EsenhoNativeBridge.nativeCreateBrushAsset(image).takeIf { it >= 0 }?.also { customBrushAssetSlots[custom] = it }
+            } finally { image.recycle() }
+        } ?: if (texture) -1 else 0
+    }
+
     fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
         val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
+        if (guide.rendersStroke) {
+            if (guide.locked || layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
+            val before = captureVectorGuideState()
+            val folders = captureVectorGuideFolderMembership()
+            val token = pushUndoSnapshot()
+            if (token == 0L) return false
+            if (guide.strokeImage(this, applyToLayer = true) == null) {
+                EsenhoNativeBridge.nativeCancelStroke()
+                return false
+            }
+            if (keepGuide) {
+                guide.appearance = guide.appearance?.copy(enabled = false)
+                guide.paintedStroke = null
+            } else {
+                vectorGuides.remove(guide)
+                rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
+                selectedVectorGuideIds.remove(id)
+                if (selectedVectorGuideId == id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
+            }
+            captureCurrentFrame()
+            recordVectorGuideEdit(before, folders, token, activeLayerIndex)
+            vectorGuidesRevision++
+            return true
+        }
         val ok = VectorGuideApplicator.applyToActiveLayer(this, guide)
         if (ok && !keepGuide) {
             removeVectorGuide(id)
@@ -676,10 +725,7 @@ class EsenhoEngine(
         if (targets.isEmpty()) return false
         var anyOk = false
         for (g in targets) {
-            if (VectorGuideApplicator.applyToActiveLayer(this, g)) anyOk = true
-        }
-        if (anyOk && !keepGuide) {
-            targets.forEach { removeVectorGuide(it.id) }
+            if (applyVectorGuide(g.id, keepGuide)) anyOk = true
         }
         return anyOk
     }
@@ -981,7 +1027,7 @@ class EsenhoEngine(
                 }
             }
         }
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     // State
@@ -1340,6 +1386,7 @@ class EsenhoEngine(
         canvasGuides.clear()
         rulerGuides.clear()
         vectorGuides.clear()
+        vectorGuideHistory.clear()
         selectedVectorGuideId = null
         vectorGuidesRevision++
         snapGuideIndices.clear()
@@ -1386,7 +1433,7 @@ class EsenhoEngine(
             if(background != Color.TRANSPARENT) EsenhoNativeBridge.nativeDrawRect(0,0,w,h,toNativeColor(background))
             captureCurrentFrame(base)
             selectLayer(drawing)
-            getRenderBitmap()
+            rasterBitmap()
         }
     }
 
@@ -2361,7 +2408,7 @@ class EsenhoEngine(
         val ok = EsenhoNativeBridge.nativeApplyFilter(filter.id, p1, p2)
         if (ok) {
             captureCurrentFrame()
-            getRenderBitmap()
+            rasterBitmap()
         }
         return ok
     }
@@ -2372,7 +2419,7 @@ class EsenhoEngine(
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeLayerAdjustHsv(activeLayerIndex, hue, saturationPercent, valuePercent)
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     // ── Layer Operations ──
@@ -2557,7 +2604,7 @@ class EsenhoEngine(
                 if (layerVisible && isRasterLayerGroupVisible(layerId) && celVisible) 1 else 0
             )
         }
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     private fun syncNativeLayerOrderFromRasterGroups() {
@@ -2613,7 +2660,7 @@ class EsenhoEngine(
             EsenhoNativeBridge.nativeLayerSetVisible(layerId, if (layerVisible && celVisible) 1 else 0)
         }
         syncNativeLayerOrderFromRasterGroups()
-        getRenderBitmap()
+        rasterBitmap()
         vectorGuidesRevision++
     }
 
@@ -2661,7 +2708,7 @@ class EsenhoEngine(
             if (token != 0L) recordLayerAddHistory(token, added, previousActive, previousTick, groupsBefore)
             added
         }
-        if (idx >= 0) getRenderBitmap()
+        if (idx >= 0) rasterBitmap()
         return idx
     }
 
@@ -2806,7 +2853,7 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeLayerSetOpacity(idx, baseOpacity * celOpacity / 255)
         finishRasterLayerEdit(pending.second, closeOpacityEdit = commitUndo)
         syncLayers()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun setLayerVisible(idx: Int, visible: Boolean) {
@@ -3072,14 +3119,14 @@ class EsenhoEngine(
 
     fun dryPaintWater() {
         EsenhoNativeBridge.nativeDryAllWater()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun diffusePaintWater(steps: Int = 1) {
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeStepWaterDiffusion(steps.coerceIn(1, 16))
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     /** Compatibility alias. Raster dimensions belong to the full project. */
@@ -3300,7 +3347,7 @@ class EsenhoEngine(
         pushUndoSnapshot()
         animationFrames.getOrNull(currentFrameIndex)?.bitmap?.eraseColor(Color.TRANSPARENT)
         EsenhoNativeBridge.nativeLayerClear(activeLayerIndex)
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun getOnionSkinPrevBitmap(): Bitmap? {
@@ -3337,7 +3384,7 @@ class EsenhoEngine(
 
     // ── Drawing & Touch Execution ──
 
-    private fun toNativeColor(color: Int): Int {
+    internal fun toNativeColor(color: Int): Int {
         val a = (color ushr 24) and 0xFF
         val r = (color ushr 16) and 0xFF
         val g = (color ushr 8) and 0xFF
@@ -3623,7 +3670,7 @@ class EsenhoEngine(
                 lassoPoints.add(Pair(x.toInt(), y.toInt()))
                 emitCurveStroke(2, x, y, lastX, lastY, nativeCol, 0, 1000, 0, 0)
                 lassoPoints.clear()
-                getRenderBitmap()
+                rasterBitmap()
             }
             ToolMode.LINE -> {
                 EsenhoNativeBridge.nativeDrawLine(strokeStartX.toInt(), strokeStartY.toInt(), x.toInt(), y.toInt(), nativeCol)
@@ -3652,7 +3699,7 @@ class EsenhoEngine(
                 val rw = abs(x - strokeStartX).toInt()
                 val rh = abs(y - strokeStartY).toInt()
                 if (rw > 0 && rh > 0) EsenhoNativeBridge.nativeEraseRect(rx, ry, rw, rh)
-                getRenderBitmap()
+                rasterBitmap()
             }
             ToolMode.ERASE_ELLIPSE -> {
                 val cx = ((strokeStartX + x) / 2f).roundToInt()
@@ -3660,7 +3707,7 @@ class EsenhoEngine(
                 val rx = (abs(x - strokeStartX) / 2f).roundToInt()
                 val ry = (abs(y - strokeStartY) / 2f).roundToInt()
                 if (rx > 0 && ry > 0) EsenhoNativeBridge.nativeEraseEllipse(cx, cy, rx, ry)
-                getRenderBitmap()
+                rasterBitmap()
             }
             ToolMode.SELECT_RECT -> {
                 val rx = Math.min(strokeStartX, x).toInt()
@@ -3835,7 +3882,7 @@ class EsenhoEngine(
             commitStrokeHistory()
         }
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun selectRect(x: Int, y: Int, w: Int, h: Int, op: SelectionOp = selectionOp) {
@@ -3932,7 +3979,7 @@ class EsenhoEngine(
 
         clearSelectionBrushState()
         updateSelectionInfo()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     private fun restoreSelectionBrushOriginal() {
@@ -3987,14 +4034,14 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeSelectFeather(radius.coerceIn(1, 16))
         selectionPath = null
         updateSelectionInfo()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun clearSelectedPixels() {
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeClearSelectedPixels()
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun fillSelection(color: Int = currentColor): Boolean {
@@ -4024,7 +4071,7 @@ class EsenhoEngine(
             pushUndoSnapshot()
             EsenhoNativeBridge.nativeLayerDrawBitmap(activeLayerIndex, fillBitmap, left, top, fillWidth, fillHeight)
             captureCurrentFrame()
-            getRenderBitmap()
+            rasterBitmap()
             return true
         } finally {
             fillBitmap.recycle()
@@ -4073,7 +4120,7 @@ class EsenhoEngine(
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeClearSelectedPixels()
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
         return true
     }
 
@@ -4088,7 +4135,7 @@ class EsenhoEngine(
         selectionPath = null
         updateSelectionInfo()
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
         return true
     }
 
@@ -4098,28 +4145,28 @@ class EsenhoEngine(
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeLayerFlipH(layerIdx)
         captureCurrentFrame(layerIdx)
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun flipLayerV(layerIdx: Int = activeLayerIndex) {
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeLayerFlipV(layerIdx)
         captureCurrentFrame(layerIdx)
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun flipCanvasH() {
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeCanvasFlipH()
         captureAllCurrentFrames()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun flipCanvasV() {
         pushUndoSnapshot()
         EsenhoNativeBridge.nativeCanvasFlipV()
         captureAllCurrentFrames()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun importImageToLayer(bitmap: Bitmap, addNewLayer: Boolean = true): Int {
@@ -4144,7 +4191,7 @@ class EsenhoEngine(
         }
         syncLayers()
         captureCurrentFrame(targetLayer)
-        getRenderBitmap()
+        rasterBitmap()
         return targetLayer
     }
 
@@ -4230,6 +4277,7 @@ class EsenhoEngine(
         redoLayerDeleteTokens.toList().forEach(::releaseLayerDeleteHistory)
         redoLayerAddTokens.toList().forEach(::releaseLayerAddHistory)
         undoSnapshotSerial++
+        vectorGuideHistory.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
         groupEdits.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
         layerResizeHistory.filterValues { undoSnapshotSerial - it.snapshotSerial >= maxUndoSteps }
             .keys.toList().forEach(::releaseResizeHistory)
@@ -4282,7 +4330,7 @@ class EsenhoEngine(
         if (redo) redoLayerOrderTokens.remove(token) else redoLayerOrderTokens.add(token)
         val positions = layers.mapIndexed { index, layer -> layer.id to index }.toMap()
         rasterLayerGroups.values.forEach { group -> group.layerIds.sortBy { positions[it] ?: Int.MAX_VALUE } }
-        getRenderBitmap()
+        rasterBitmap()
         return true
     }
 
@@ -4305,7 +4353,7 @@ class EsenhoEngine(
         )
         syncLayers()
         if (redo) redoRasterLayerTokens.remove(token) else redoRasterLayerTokens.add(token)
-        getRenderBitmap()
+        rasterBitmap()
         return true
     }
 
@@ -4538,13 +4586,13 @@ class EsenhoEngine(
             lassoPoints.clear()
             updateSelectionInfo()
         }
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun undo(): Boolean {
         transformState?.let { state ->
             val changed = state.undo()
-            if (changed) getRenderBitmap()
+            if (changed) rasterBitmap()
             return changed
         }
         val pendingToken = EsenhoNativeBridge.nativePeekUndoToken()
@@ -4565,7 +4613,7 @@ class EsenhoEngine(
                 !restoreRasterLayerHistory(token, redo = false) &&
                 !restoreCelTimelineHistory(token, redo = false) &&
                 !restoreAnimationStructureHistory(token, redo = false)) captureCurrentFrame()
-            getRenderBitmap()
+            rasterBitmap()
         }
         return token != 0L
     }
@@ -4573,7 +4621,7 @@ class EsenhoEngine(
     fun redo(): Boolean {
         transformState?.let { state ->
             val changed = state.redo()
-            if (changed) getRenderBitmap()
+            if (changed) rasterBitmap()
             return changed
         }
         val pendingToken = EsenhoNativeBridge.nativePeekRedoToken()
@@ -4601,7 +4649,7 @@ class EsenhoEngine(
                 !restoreRasterLayerHistory(token, redo = true) &&
                 !restoreCelTimelineHistory(token, redo = true) &&
                 !restoreAnimationStructureHistory(token, redo = true)) captureCurrentFrame()
-            getRenderBitmap()
+            rasterBitmap()
         }
         return token != 0L
     }
@@ -4614,7 +4662,7 @@ class EsenhoEngine(
             EsenhoNativeBridge.nativeDrawRect(0, 0, width, height, toNativeColor(Color.WHITE))
         }
         captureCurrentFrame()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun render(targetBitmap: Bitmap): Boolean {
@@ -4629,6 +4677,25 @@ class EsenhoEngine(
     }
 
     fun getRenderBitmap(viewScale: Float = 1f): Bitmap? {
+        val base = rasterBitmap(viewScale) ?: return null
+        if (vectorGuides.none { it.rendersStroke && it.visible && isVectorGuideGroupVisible(it.id) }) return base
+        val result = base.copy(Bitmap.Config.ARGB_8888, true) ?: return null
+        drawGuidePaint(Canvas(result), base.width.toFloat() / width, base.height.toFloat() / height)
+        return result
+    }
+
+    internal fun drawGuidePaint(canvas: Canvas, sx: Float = 1f, sy: Float = 1f) {
+        for (guide in vectorGuides) {
+            if (!guide.rendersStroke || !guide.visible || !isVectorGuideGroupVisible(guide.id)) continue
+            val image = guide.strokeImage(this) ?: continue
+            val bmp = image.bitmap
+            if (sx == 1f && sy == 1f) canvas.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), null)
+            else canvas.drawBitmap(bmp, null, RectF(image.x * sx, image.y * sy,
+                (image.x + bmp.width) * sx, (image.y + bmp.height) * sy), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+    }
+
+    internal fun rasterBitmap(viewScale: Float = 1f): Bitmap? {
         // Reduce by area before the platform applies the remaining fractional
         // zoom. Keep source texels at least half a screen pixel wide.
         var divisor = 1
@@ -4768,7 +4835,7 @@ class EsenhoEngine(
                 }
                 clearSelection()
                 currentTool = ToolMode.TRANSFORM
-                getRenderBitmap()
+                rasterBitmap()
                 return true
             }
         }
@@ -4853,7 +4920,7 @@ class EsenhoEngine(
         transformSelectionBackup = null
         clearSelection()
         currentTool = ToolMode.TRANSFORM
-        getRenderBitmap()
+        rasterBitmap()
         return true
     }
 
@@ -4910,7 +4977,7 @@ class EsenhoEngine(
             state.release()
             transformState = null
             currentTool = ToolMode.BRUSH
-            getRenderBitmap()
+            rasterBitmap()
         }
     }
 
@@ -4963,45 +5030,45 @@ class EsenhoEngine(
             state.release()
             transformState = null
             currentTool = ToolMode.BRUSH
-            getRenderBitmap()
+            rasterBitmap()
         }
     }
 
     fun flipTransformH() {
         transformState?.flipHorizontal()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun flipTransformV() {
         transformState?.flipVertical()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun rotateTransform90() {
         transformState?.rotate90()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun rotateTransformBy(degrees: Float) {
         val state = transformState ?: return
         val center = state.getCenter()
         state.rotate(degrees, center.x, center.y)
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun resetTransform() {
         transformState?.reset()
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun centerTransform() {
         transformState?.centerOnCanvas(width, height)
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     fun fitTransformToCanvas() {
         transformState?.fitToCanvas(width, height)
-        getRenderBitmap()
+        rasterBitmap()
     }
 
     val canUndo: Boolean get() = transformState?.canUndo ?: EsenhoNativeBridge.nativeCanUndo()

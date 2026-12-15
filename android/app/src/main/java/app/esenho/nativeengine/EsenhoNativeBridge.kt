@@ -42,6 +42,9 @@ object EsenhoNativeBridge {
     // Brush Selection & Dynamic Parameters
     external fun nativeGetBrushCount(): Int
     external fun nativeBrushPreview(color: Int): IntArray?
+    external fun nativeGuideAsset(key: String, texture: Boolean): Int
+    external fun nativeGuideStroke(bitmap: Bitmap, color: Int, seed: Int, surface: Int,
+        points: FloatArray, changes: IntArray, applyX: Int, applyY: Int): Boolean
     external fun nativeJsBrushBegin(source: ByteArray, params: ByteArray, spacing: Float): ByteArray?
     external fun nativeJsBrushSegment(phase: Int, x: Float, y: Float, pressure: Float, tiltX: Int, tiltY: Int,
         color: Int, eraser: Boolean): ByteArray?

@@ -2,6 +2,16 @@ package app.esenho.nativeengine
 
 import kotlin.math.roundToInt
 
+internal fun BrushParameterCurve.evaluate(inputs: BrushCurveInputs, curve: SavedBrushCurve, base: Float): Float {
+    val y = curve.evaluator.valueAt(inputs.value(input, scale, repeat, target.id))
+    return if (target.kind == "slider" && base != 0f) {
+        (base * (low + (high - low) * y)).coerceIn(target.min, target.max)
+    } else {
+        BrushResponseCurve.mapOutput(y, low.coerceIn(0f, 1f), high.coerceIn(0f, 1f),
+            target.min, target.max, target.kind != "slider")
+    }
+}
+
 /** Transient modulation writes to the renderer, never to preset/favorite values. */
 internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
     private val inputs = BrushCurveInputs()
@@ -93,22 +103,8 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         val changed = mutableListOf<BrushCurveTarget>()
         prepared.forEach { (binding, curve) ->
             val target = binding.target
-            val input = inputs.value(binding.input, binding.scale, binding.repeat, target.id)
-            val curveY = curve.evaluator.valueAt(input)
             val baseVal = bases[target.id]?.second ?: base(target)
-            var output = if (target.kind == "slider" && baseVal != 0f) {
-                val factor = binding.low + (binding.high - binding.low) * curveY
-                (baseVal * factor).coerceIn(target.min, target.max)
-            } else {
-                BrushResponseCurve.mapOutput(
-                    curveY,
-                    binding.low.coerceIn(0f, 1f),
-                    binding.high.coerceIn(0f, 1f),
-                    target.min,
-                    target.max,
-                    target.kind != "slider",
-                )
-            }
+            var output = binding.evaluate(inputs, curve, baseVal)
             if (target.id >= 0 && target.id != 1) output = output.roundToInt().toFloat()
             if (values[target.id] != output) {
                 values[target.id] = output
