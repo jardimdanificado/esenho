@@ -21,6 +21,7 @@ typedef struct {
     void (*stroke_end)(void);
     void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
     w_brush_segment_fn render_segment;
+    int preview_ink;
 } native_brush_t;
 
 typedef struct {

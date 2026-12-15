@@ -1140,7 +1140,8 @@ static const native_brush_t s_brushes[] = {
         brush_blending_stump_stroke_begin,
         brush_blending_stump_render_dab,
         brush_blending_stump_stroke_end,
-        brush_blending_stump_set_context
+        brush_blending_stump_set_context,
+        .preview_ink = 1
     },
     {
         "bristle_oil",
@@ -1709,7 +1710,8 @@ static const native_brush_t s_brushes[] = {
         brush_kneaded_eraser_stroke_begin,
         brush_kneaded_eraser_render_dab,
         brush_kneaded_eraser_stroke_end,
-        brush_kneaded_eraser_set_context
+        brush_kneaded_eraser_set_context,
+        .preview_ink = 1
     },
     {
         "lichen_symbiosis",
@@ -1751,7 +1753,8 @@ static const native_brush_t s_brushes[] = {
         brush_liquify_warp_set_param,
         brush_liquify_warp_stroke_begin,
         brush_liquify_warp_render_dab,
-        brush_liquify_warp_stroke_end
+        brush_liquify_warp_stroke_end,
+        .preview_ink = 1
     },
     {
         "magma_crust_tectonic",

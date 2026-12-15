@@ -9,6 +9,7 @@ class EsenhoNativeBridge {
     static native int nativePickColor(int x, int y, int composite);
     static native boolean nativeSelectBrush(String name);
     static native void nativeBrushSetParam(int id, int value);
+    static native void nativeBrushSetProceduralOpacity(float opacity);
     static native int[] nativeBrushPreview(int color);
     static native byte[] nativeJsBrushBegin(byte[] source, byte[] params, float spacing);
     static native byte[] nativeJsBrushSegment(int phase, float x, float y, float pressure, int tx, int ty, int color, boolean erase);
@@ -49,7 +50,15 @@ class EsenhoNativeBridge {
             assert nativeSelectBrush(id) : id;
             int[] sample = nativeBrushPreview(0xff808080);
             assert sample != null && sample.length == 320*88 : id;
-            if (id.equals("bristle_oil")) assert Arrays.stream(sample).anyMatch(p -> p != 0);
+            assert Arrays.stream(sample).anyMatch(p -> (p >>> 24) != 0) : "Empty preview: " + id;
+            if (id.equals("blending_stump") || id.equals("kneaded_eraser") || id.equals("liquify_warp")) {
+                nativeBrushSetProceduralOpacity(0f);
+                int[] ink = nativeBrushPreview(0xff808080);
+                nativeBrushSetProceduralOpacity(1f);
+                assert Arrays.stream(ink).anyMatch(p -> p == 0xff808080) : id;
+                assert !Arrays.equals(ink, sample) : "No visible brush effect: " + id;
+                assert ink[0] == 0 && sample[0] == 0 : id;
+            }
         }
         assert nativePickColor(1,1,0) == 0xffff0000;
         System.out.println("QuickJS lifecycle, maps, preview isolation, timeout and " + args.length + " procedural previews passed");

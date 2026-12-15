@@ -21,6 +21,7 @@ console.log(`Processing ${brushFiles.length} brushes...`);
 const brushEntries = [];
 const contextBrushes = new Set();
 const segmentBrushes = new Set();
+const inkPreviews = new Set();
 const studioBrushes = require('./native-studio-brushes');
 
 for (const source of [...brushFiles, ...studioBrushes]) {
@@ -46,6 +47,7 @@ for (const source of [...brushFiles, ...studioBrushes]) {
 
   if (info.strokeContext) contextBrushes.add(name);
   if (info.contextVersion === 2) segmentBrushes.add(name);
+  if (info.previewInk) inkPreviews.add(name);
   const implementation = studio ? `#define MEDIA_TOOL STUDIO_${name.toUpperCase()}
 #define STUDIO_BUNDLES ${info.inputs.includes('bristles') ? 1 : 0}
 #define MEDIA_EXTRA_INPUTS (W_BRUSH_INPUT_COLOR${info.inputs.includes('tilt') ? ' | W_BRUSH_INPUT_TILT' : ''})
@@ -316,6 +318,7 @@ typedef struct {
     void (*stroke_end)(void);
     void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
     w_brush_segment_fn render_segment;
+    int preview_ink;
 } native_brush_t;
 
 typedef struct {
@@ -375,7 +378,7 @@ ${brushEntries.map(b => `    {
         brush_${b.cId}_set_param,
         brush_${b.cId}_stroke_begin,
         brush_${b.cId}_render_dab,
-        brush_${b.cId}_stroke_end${contextBrushes.has(b.id) ? `,\n        brush_${b.cId}_set_context` : ''}`}
+        brush_${b.cId}_stroke_end${contextBrushes.has(b.id) ? `,\n        brush_${b.cId}_set_context` : ''}`}${inkPreviews.has(b.id) ? `,\n        .preview_ink = 1` : ''}
     },`).join('\n')}
 };
 

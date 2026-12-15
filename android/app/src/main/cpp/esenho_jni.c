@@ -300,9 +300,19 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
     const native_brush_t *b = g_current_brush;
     if (!b || !b->render_dab || g_procedural_last_ns) return NULL;
     enum { W = 320, H = 88, N = W * H };
-    uint32_t *pixels = calloc(N, sizeof(uint32_t)+1);
+    uint32_t *pixels = calloc(N, sizeof(uint32_t) * (b->preview_ink ? 2 : 1) + 1);
     if (!pixels) return NULL;
-    uint8_t *relief = (uint8_t *)(pixels+N);
+    uint32_t *before = pixels + N;
+    uint8_t *relief = (uint8_t *)(before + (b->preview_ink ? N : 0));
+    // Alternating ink and gaps reveal pickup, erasure and displacement.
+    if (b->preview_ink) {
+        for (int y = 10; y < H - 10; ++y) {
+            for (int x = 16; x < W - 16; ++x) {
+                if ((x - 16) % 18 < 12) before[y*W+x] = color;
+            }
+        }
+        memcpy(pixels, before, N * sizeof(*pixels));
+    }
     float radius = fminf(32, g_brush_size*.5f);
     float spacing = g_procedural_spacing > 0 ? g_procedural_spacing : b->default_spacing;
     float step = fmaxf(2, radius * 2 * spacing);
@@ -317,6 +327,10 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
     }
     if (b->stroke_end) b->stroke_end();
     if (b->set_context) b->set_context(0, 0, 0, NULL, 1);
+    if (b->preview_ink) {
+        w_brush_apply_coverage(pixels, before, N, (uint32_t)(opacity * 255 + .5f));
+        opacity = 1;
+    }
     for (int i = 0; i < N; ++i) {
         uint32_t p = pixels[i];
         pixels[i] = ((uint32_t)((p >> 24)*opacity+.5f) << 24) | ((p & 255) << 16) | (p & 0xff00) | ((p >> 16) & 255);
