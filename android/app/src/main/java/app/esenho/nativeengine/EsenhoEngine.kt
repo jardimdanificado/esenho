@@ -290,10 +290,12 @@ class EsenhoEngine(
         tiltX: Int = 0,
         tiltY: Int = 0,
         widthScale: Float? = null,
+        uniformWidth: Boolean = false,
     ) {
         curveRuntime.applyAt(x, y)
         if (widthScale != null) {
             val size = curveRuntime.effective(1, brushSize.roundToInt())
+            if (uniformWidth) EsenhoNativeBridge.nativeBrushSetParam(39, 0)
             EsenhoNativeBridge.nativeBrushSetSize((size * widthScale).roundToInt().coerceIn(1, 100).toFloat())
         }
         EsenhoNativeBridge.nativeStrokeExt(

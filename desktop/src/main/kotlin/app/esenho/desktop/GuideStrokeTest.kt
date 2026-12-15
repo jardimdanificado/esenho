@@ -9,6 +9,8 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     engine.createDocument(240, 180, Color.TRANSPARENT)
     engine.guideSnapConfig.snapEnabled = false
     val ctrl = engine.vectorGuideController
+    ctrl.continueStroke = true
+    ctrl.joinRadius = 18f
     ctrl.tool = VectorGuideTool.DRAW
     ctrl.drawWithAppearance = false
     val defaults = GuideStrokeSettings(stabilization = 0f)

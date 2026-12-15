@@ -145,6 +145,7 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
     var pressureCurve = style.pressureCurve
     val metrics = GuideMetrics(lines)
     val width = stroke?.settings?.dynamics?.takeIf { !hatch && !closed && it.shapesWidth }
+    val uniform = width?.profile == GuideProfile.UNIFORM
     lines.forEachIndexed { lineIndex, line ->
         val path = metrics.path(lineIndex)
         line.forEachIndexed { i, pt ->
@@ -176,6 +177,9 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
                         in 1..13, 16, 17, in 19..34, in 39..42, in 50..77 -> change(id, value)
                     }
                 }
+            }
+            if (uniform) {
+                change(39, 0)
             }
             if (width != null && lineIndex == 0) {
                 val t = path.lengths[i] / path.lengths.last().coerceAtLeast(.001f)

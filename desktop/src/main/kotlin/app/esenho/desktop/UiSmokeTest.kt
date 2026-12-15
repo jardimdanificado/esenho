@@ -101,8 +101,82 @@ suspend fun exerciseGuideBrush(window: java.awt.Window) {
     delay(400)
     check(engine.vectorGuides.single().rendersAppearance && ctrl.paintPreview() == null)
     captureEditor(window, File("desktop/build/ui-guide-stroke.png"))
-    clickEditor(window, 210, target.height - 180)
+    awaitGuideControl(window, "Traço")
+    clickGuideControl(window, "Traço")
+    awaitGuideControl(window, "Pincel vetorial")
     captureEditor(window, File("desktop/build/ui-guide-popup.png"))
+    exerciseGuidePopup(window, "wide")
+}
+
+private fun guideControl(window: java.awt.Window, name: String): javax.accessibility.AccessibleContext? {
+    fun find(accessible: javax.accessibility.Accessible): javax.accessibility.AccessibleContext? {
+        val ctx = accessible.accessibleContext ?: return null
+        if (ctx.accessibleName == name) return ctx
+        for (i in 0 until ctx.accessibleChildrenCount) {
+            ctx.getAccessibleChild(i)?.let { find(it) }?.let { return it }
+        }
+        return null
+    }
+    return find(window)
+}
+
+private suspend fun awaitGuideControl(window: java.awt.Window, name: String): javax.accessibility.AccessibleContext {
+    repeat(20) {
+        guideControl(window, name)?.let { return it }
+        delay(50)
+    }
+    error("Guide popup did not expose control: $name")
+}
+
+private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
+    val component = checkNotNull(awaitGuideControl(window, name).accessibleComponent)
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val point = component.locationOnScreen
+    val origin = target.locationOnScreen
+    val x = point.x - origin.x + component.size.width / 2
+    val y = point.y - origin.y + component.size.height / 2
+    check(x in 0 until target.width && y in 0 until target.height) { "$name is outside the visible window" }
+    clickEditor(window, x, y)
+}
+
+internal suspend fun exerciseGuidePopup(window: java.awt.Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val ctrl = engine.vectorGuideController
+    if (guideControl(window, "Pincel vetorial") == null) clickGuideControl(window, "Traço")
+    clickGuideControl(window, "Novo traço")
+    check(!ctrl.continueStroke)
+    clickGuideControl(window, "Continuar")
+    check(ctrl.continueStroke)
+    clickGuideControl(window, "Pressão")
+    clickGuideControl(window, "Fixa")
+    check(ctrl.drawSettings.dynamics.pressure == GuidePressure.FIXED)
+    captureEditor(window, File("desktop/build/ui-guide-pressure-$name.png"))
+    clickGuideControl(window, "Ajustar último traço")
+    check(ctrl.adjustment != null) { "Adjust stroke did not open an adjustment session" }
+    val before = engine.vectorGuides.single().toJson().toString()
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    clickGuideControl(window, "Pressão")
+    clickGuideControl(window, "Velocidade")
+    check(ctrl.adjustment!!.settings.dynamics.pressure == GuidePressure.SPEED)
+    check(engine.vectorGuides.single().toJson().toString() == before)
+    captureEditor(window, File("desktop/build/ui-guide-adjust-$name.png"))
+    clickGuideControl(window, "Pontas")
+    clickGuideControl(window, "Duas pontas")
+    clickGuideControl(window, "Uniforme")
+    check(ctrl.adjustment!!.settings.dynamics.profile == GuideProfile.UNIFORM)
+    captureEditor(window, File("desktop/build/ui-guide-tips-$name.png"))
+    clickGuideControl(window, "Cancelar")
+    check(ctrl.adjustment == null && engine.vectorGuides.single().toJson().toString() == before)
+    check(EsenhoNativeBridge.nativePeekUndoToken() == token)
+    clickGuideControl(window, "Traço")
+    clickGuideControl(window, "Ajustar último traço")
+    clickGuideControl(window, "Pressão")
+    clickGuideControl(window, "Fixa")
+    clickGuideControl(window, "Confirmar")
+    check(ctrl.adjustment == null && engine.vectorGuides.single().stroke!!.settings.dynamics.pressure == GuidePressure.FIXED)
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    println("Desktop guide UI ($name): popup, pressure, new/continue, cancellation, confirmation and undo passed")
 }
 
 suspend fun exerciseDesktopCanvas(window: java.awt.Window) {

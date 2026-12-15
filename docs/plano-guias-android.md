@@ -59,10 +59,16 @@ O teste `guideStrokeTest` cobre uma reta com pico de pressão reduzida a dois n�
 
 ### 2B. Pressão, pontas e continuidade
 
-- [ ] Oferecer pressão real, fixa ou simulada por velocidade, com mínimo, máximo, influência, inversão e suavização independente. Reaproveitar as curvas dinâmicas do pincel e evitar aplicar a mesma resposta à pressão duas vezes.
-- [ ] Controlar comprimento e intensidade do afinamento em cada ponta. Oferecer perfis natural, uniforme, crescente, decrescente, duas pontas e centro fino. Em contornos fechados, desativar o afinamento das extremidades.
-- [ ] Oferecer **Novo traço** e **Continuar** com tolerância de união em unidades de tela, indicação da extremidade candidata e preferência lembrada. Preservar o comportamento atual de continuação como padrão inicial. Em **Novo traço**, nunca unir por proximidade.
-- [ ] Mostrar a prévia do pincel durante o gesto. Na soltura, atualizar a curva final sem duplicar a última marca. Permitir ocultar os auxiliares durante o desenho.
+- [x] Oferecer pressão real, fixa ou simulada por velocidade, com mínimo, máximo, influência, inversão e suavização independente. Reaproveitar as curvas dinâmicas do pincel e evitar aplicar a mesma resposta à pressão duas vezes.
+- [x] Controlar comprimento e intensidade do afinamento em cada ponta. Oferecer perfis natural, uniforme, crescente, decrescente, duas pontas e centro fino. Em contornos fechados, desativar o afinamento das extremidades.
+- [x] Oferecer **Novo traço** e **Continuar** com tolerância de união em unidades de tela, indicação da extremidade candidata e preferência lembrada. Preservar o comportamento atual de continuação como padrão inicial. Em **Novo traço**, nunca unir por proximidade.
+- [x] Mostrar a prévia do pincel durante o gesto. Na soltura, atualizar a curva final sem duplicar a última marca. Permitir ocultar os auxiliares durante o desenho.
+
+O perfil **Uniforme** desliga a resposta simples de tamanho à pressão, preservando pressão para fluxo e opacidade e as curvas explícitas do pincel. Os comprimentos de afinamento são frações do traço completo e permanecem independentes quando as regiões das pontas se sobrepõem.
+
+O teste `guideDynamicsTest` cobre pressão fixa, velocidade, limites, inversão e suavização; preservação das amostras ao trocar perfis; edição manual de nós, reabertura e aplicação na camada. Compara a prévia com o resultado da soltura, verifica cancelamento, continuação por ambas as pontas e separação de novos traços em zoom de 0,5 e 4. Também compara os pixels do perfil uniforme na guia e na camada, convertendo o formato de alfa, e verifica que a pressão do pincel volta ao estado anterior após a aplicação.
+
+O comando `./desktop/run.sh --guide-ui-test` abre o editor Kotlin Desktop e usa eventos de mouse para desenhar, abrir o popup e alterar pressão e perfil. Os controles são localizados pela árvore de acessibilidade; cancelamento, confirmação e desfazer são verificados em janelas de 1440 e 560 pixels de largura. Capturas ficam em `desktop/build/ui-guide-*.png`. Em 15/12/2026 passaram esse teste, `--smoke-test`, `make test-brush-curves`, `make test-brush-jni` e `:app:assembleDebug`. A interação com caneta e dedo no Android e o desempenho da prévia em traços longos continuam pendentes de validação em aparelho.
 
 **Teste de entrega.** Desenhar hachuras próximas em dois níveis de zoom, continuar uma curva por cada ponta e testar o afinamento em linhas curtas. Repetir com caneta e dedo. Verificar que a troca de perfil preserva a pressão gravada.
 

@@ -63,14 +63,12 @@ data class GuideDynamics(
         }
         for (i in values.indices) {
             val input = if (inverted) 1f - values[i] else values[i]
-            values[i] = if (profile == GuideProfile.UNIFORM) 1f else
-                minimum + (maximum - minimum) * ((1f - influence) + influence * input)
+            values[i] = minimum + (maximum - minimum) * ((1f - influence) + influence * input)
         }
         return values
     }
 
-    val shapesWidth get() = startLength > 0f || endLength > 0f ||
-        (profile != GuideProfile.NATURAL && profile != GuideProfile.UNIFORM)
+    val shapesWidth get() = startLength > 0f || endLength > 0f || profile != GuideProfile.NATURAL
 
     // Width is applied after the brush's size curve, independently of flow and opacity.
     fun widthAt(t: Float): Float {
@@ -83,7 +81,6 @@ data class GuideDynamics(
         }
         fun tip(distance: Float, length: Float, amount: Float) =
             if (distance >= length || length <= 0f) 1f else 1f - amount * (1f - distance / length)
-        val scale = max(1f, startLength + endLength)
-        return shape * tip(t * scale, startLength, startAmount) * tip((1f - t) * scale, endLength, endAmount)
+        return shape * tip(t, startLength, startAmount) * tip(1f - t, endLength, endAmount)
     }
 }
