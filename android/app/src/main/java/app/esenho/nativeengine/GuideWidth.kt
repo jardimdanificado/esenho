@@ -59,7 +59,7 @@ class GuideWidthProfile private constructor(val points: List<GuideWidthPoint>) {
     companion object {
         internal fun fromPoints(points: List<GuideWidthPoint>): GuideWidthProfile? {
             require(points.size >= 2 && points.first().at == 0f && points.last().at == 1f)
-            require(points.all { it.at.isFinite() && it.at in 0f..1f && it.scale.isFinite() && it.scale in .1f..4f })
+            require(points.all { it.at.isFinite() && it.at in 0f..1f && it.scale.isFinite() && it.scale in 0f..4f })
             require(points.zipWithNext().all { (a, b) -> a.at < b.at })
             if (points.all { abs(it.scale - 1f) < .000001f }) return null
             val compact = mutableListOf<GuideWidthPoint>()

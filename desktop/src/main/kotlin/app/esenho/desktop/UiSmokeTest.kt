@@ -273,6 +273,98 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     println("Desktop refinement UI ($name): smooth, simplify, radius cursor, preview, release and undo/redo passed")
 }
 
+internal suspend fun exerciseGuideTopology(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    val positions = floatArrayOf(x - view.editorBounds.left - 130f, y - view.editorBounds.top,
+        x - view.editorBounds.left + 130f, y - view.editorBounds.top)
+    view.inverseMatrix.mapPoints(positions)
+    val guide = VectorGuideObject(name = "Corte", closed = false, appearance = saved.first().appearance,
+        nodes = mutableListOf(VectorGuideNode(positions[0], positions[1], .6f), VectorGuideNode(positions[2], positions[3], .6f)))
+    engine.vectorGuides.clear(); engine.vectorGuides.add(guide); engine.selectVectorGuide(guide.id)
+    ctrl.refineSettings = GuideRefineSettings(radius = 12f)
+    ctrl.showAuxiliaries = false
+    checkNotNull(desktopUiTestCommand)("guideRefine")
+    delay(200)
+    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Cortar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.CUT)
+    captureEditor(window, File("desktop/build/ui-guide-cut-popup-$name.png"))
+    clickEditor(window, x, y - 170)
+    delay(150)
+    suspend fun mouse(id: Int, dx: Int) {
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        val mask = if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mask, x + dx, y,
+            if (drag) 0 else 1, false, if (drag) 0 else 1))
+        delay(65)
+    }
+    suspend fun gesture() {
+        mouse(MouseEvent.MOUSE_PRESSED, -45)
+        for (dx in -30..45 step 15) mouse(MouseEvent.MOUSE_DRAGGED, dx)
+        mouse(MouseEvent.MOUSE_RELEASED, 45)
+        check(ctrl.hasPendingTopology)
+    }
+    val before = guide.toJson().toString()
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    gesture()
+    check(ctrl.displayGuides(guide).size == 2 && guide.toJson().toString() == before)
+    captureEditor(window, File("desktop/build/ui-guide-cut-preview-$name.png"))
+    clickGuideControl(window, "Cancelar corte")
+    check(!ctrl.hasPendingTopology && engine.vectorGuides.single().toJson().toString() == before)
+    gesture()
+    clickGuideControl(window, "Confirmar corte")
+    check(engine.vectorGuides.size == 2)
+    captureEditor(window, File("desktop/build/ui-guide-cut-result-$name.png"))
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
+    check(EsenhoNativeBridge.nativePeekUndoToken() == token)
+    check(engine.redo() && engine.vectorGuides.size == 2)
+    val first = engine.vectorGuides[0].apply { this.name = "Azul" }
+    val second = engine.vectorGuides[1].apply { this.name = "Vermelho"; appearance = appearance!!.copy(color = 0xffb32330.toInt()) }
+    engine.selectVectorGuide(first.id); engine.selectVectorGuide(second.id, additive = true)
+    checkNotNull(desktopUiTestCommand)("guideRefine")
+    delay(150)
+    clickGuideControl(window, "Cortar")
+    clickGuideControl(window, "Unir pontas")
+    check(ctrl.refineSettings.mode == GuideRefineMode.JOIN)
+    clickEditor(window, x, y - 170)
+    delay(150)
+    val pairBefore = engine.vectorGuides.map { it.toJson().toString() }
+    gesture()
+    clickGuideControl(window, "Escolher aparência da união")
+    awaitGuideControl(window, "Aparência da união")
+    clickGuideControl(window, "2: Vermelho")
+    check(ctrl.topologyAppearanceIndex == 1 && ctrl.displayGuides(first).single().appearance!!.color == second.appearance!!.color)
+    captureEditor(window, File("desktop/build/ui-guide-join-appearance-$name.png"))
+    clickEditor(window, x, y - 170)
+    delay(150)
+    clickGuideControl(window, "Cancelar união")
+    check(engine.vectorGuides.map { it.toJson().toString() } == pairBefore)
+    gesture()
+    clickGuideControl(window, "Escolher aparência da união")
+    clickGuideControl(window, "2: Vermelho")
+    clickEditor(window, x, y - 170)
+    delay(150)
+    captureEditor(window, File("desktop/build/ui-guide-join-preview-$name.png"))
+    clickGuideControl(window, "Confirmar união")
+    check(engine.vectorGuides.size == 1 && engine.vectorGuides.single().appearance!!.color == second.appearance!!.color)
+    val joined = engine.vectorGuides.single().toJson().toString()
+    captureEditor(window, File("desktop/build/ui-guide-join-result-$name.png"))
+    check(engine.undo() && engine.vectorGuides.map { it.toJson().toString() } == pairBefore && engine.selectedVectorGuides().size == 2)
+    check(engine.redo() && engine.vectorGuides.single().toJson().toString() == joined)
+    engine.vectorGuides.clear(); engine.vectorGuides.addAll(saved); engine.selectVectorGuide(selected)
+    ctrl.showAuxiliaries = true
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop cut/join UI ($name): controls, local cut, two endpoints, appearance choice, cancel/confirm and undo/redo passed")
+}
+
 internal suspend fun exerciseGuideRedraw(window: java.awt.Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)
