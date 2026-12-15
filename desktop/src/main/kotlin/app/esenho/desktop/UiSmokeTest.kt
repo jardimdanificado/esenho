@@ -273,6 +273,72 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     println("Desktop refinement UI ($name): smooth, simplify, radius cursor, preview, release and undo/redo passed")
 }
 
+internal suspend fun exerciseGuideRedraw(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    val positions = floatArrayOf(x - view.editorBounds.left - 130f, y - view.editorBounds.top,
+        x - view.editorBounds.left + 130f, y - view.editorBounds.top)
+    view.inverseMatrix.mapPoints(positions)
+    val guide = VectorGuideObject(name = "Redesenhar", closed = false, appearance = saved.first().appearance,
+        nodes = mutableListOf(VectorGuideNode(positions[0], positions[1], .6f), VectorGuideNode(positions[2], positions[3], .6f)))
+    engine.vectorGuides.clear(); engine.vectorGuides.add(guide); engine.selectVectorGuide(guide.id)
+    ctrl.refineSettings = GuideRefineSettings(radius = 12f)
+    ctrl.drawSettings = GuideStrokeSettings()
+    ctrl.showAuxiliaries = false
+    checkNotNull(desktopUiTestCommand)("guideRefine")
+    delay(200)
+    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Redesenhar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.REDRAW)
+    awaitGuideControl(window, "Encaixe")
+    captureEditor(window, File("desktop/build/ui-guide-redraw-popup-$name.png"))
+    clickEditor(window, x, y - 170)
+    delay(150)
+    suspend fun mouse(id: Int, dx: Int, dy: Int) {
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        val mask = if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mask, x + dx, y + dy,
+            if (drag) 0 else 1, false, if (drag) 0 else 1))
+        delay(55)
+    }
+    suspend fun gesture() {
+        mouse(MouseEvent.MOUSE_PRESSED, -65, 0)
+        for (i in 1..12) mouse(MouseEvent.MOUSE_DRAGGED, -65 + 130 * i / 12,
+            -(45 * kotlin.math.sin(Math.PI * i / 12)).toInt())
+        mouse(MouseEvent.MOUSE_RELEASED, 65, 0)
+        check(ctrl.hasPendingRedraw)
+        awaitGuideControl(window, "Confirmar trecho")
+        awaitGuideControl(window, "Cancelar trecho")
+    }
+    val before = guide.toJson().toString()
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    gesture()
+    check(guide.toJson().toString() == before && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    check(ctrl.redrawOriginal() != null && ctrl.displayGuide(guide).nodes.any { it.y < positions[1] })
+    captureEditor(window, File("desktop/build/ui-guide-redraw-preview-$name.png"))
+    clickGuideControl(window, "Cancelar trecho")
+    check(!ctrl.hasPendingRedraw && guide.toJson().toString() == before)
+    gesture()
+    val preview = ctrl.displayGuide(guide).toJson().toString()
+    clickGuideControl(window, "Confirmar trecho")
+    check(!ctrl.hasPendingRedraw && guide.toJson().toString() == preview)
+    captureEditor(window, File("desktop/build/ui-guide-redraw-result-$name.png"))
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
+    check(EsenhoNativeBridge.nativePeekUndoToken() == token)
+    check(engine.redo() && engine.vectorGuides.single().toJson().toString() == preview)
+    engine.vectorGuides.clear(); engine.vectorGuides.addAll(saved); engine.selectVectorGuide(selected)
+    ctrl.showAuxiliaries = true
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop redraw UI ($name): mode control, stroke, highlighted interval, explicit confirmation, cancellation and undo/redo passed")
+}
+
 internal suspend fun exerciseGuidePush(window: java.awt.Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)

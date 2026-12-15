@@ -14,6 +14,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 candidate = null
                 if (field == VectorGuideTool.REFINE) {
                     refinement = null
+                    redraw = null
                     refineCursor = null
                     isDragging = false
                 }
@@ -99,18 +100,64 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var continuingFromStart: Boolean = false
 
     var refineSettings = GuideRefineSettings()
+        set(value) {
+            if (field.mode != value.mode) { redraw = null; refinement = null }
+            field = value
+        }
     private var refinement: GuideRefinement? = null
+    private var redraw: GuideRedraw? = null
     private var refinePressure = 1f
     var refineCursor: Pair<Float, Float>? = null
         private set
     val usesBrushPointer get() = tool == VectorGuideTool.DRAW || tool == VectorGuideTool.REFINE
 
     private fun refinableGuide(mode: GuideRefineMode = refineSettings.mode): VectorGuideObject? = engine.selectedVectorGuides().singleOrNull()?.takeIf {
-        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth || mode == GuideRefineMode.PUSH) 2 else 3) &&
-            it.subPaths.isEmpty() && (!mode.editsWidth || it.applyMode == VectorGuideApplyMode.STROKE)
+        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth || mode == GuideRefineMode.PUSH || mode == GuideRefineMode.REDRAW) 2 else 3) &&
+            it.subPaths.isEmpty() && (!(mode.editsWidth || mode == GuideRefineMode.REDRAW) || it.applyMode == VectorGuideApplyMode.STROKE) &&
+            (mode != GuideRefineMode.REDRAW || !it.closed)
+    }
+
+    private fun redrawSession(): GuideRedraw? {
+        val edit = redraw ?: return null
+        if (edit.guide !== refinableGuide(GuideRefineMode.REDRAW) || !edit.unchanged) {
+            redraw = null
+            return null
+        }
+        return edit
+    }
+
+    val hasPendingRedraw get() = redrawSession()?.let { it.update(); it.ready } == true
+    fun redrawOriginal() = redrawSession()?.let { it.update(); it.removed }
+    fun redrawSketch() = redrawSession()?.let { it.update(); it.sketch }
+
+    fun finishRedraw(confirm: Boolean) {
+        val edit = redrawSession()
+        redraw = null
+        if (confirm && edit?.ready == true) commitRefinement(edit.guide, edit.preview, false)
+        engine.notifyVectorGuidesChanged()
+    }
+
+    internal fun cancelRedraw(): Boolean {
+        if (redraw == null) return false
+        redraw = null
+        refineCursor = null
+        isDragging = false
+        engine.notifyVectorGuidesChanged()
+        return true
     }
 
     private fun finishRefinement(x: Float, y: Float, pressure: Float) {
+        refineCursor = null
+        if (redraw != null) {
+            val edit = redrawSession() ?: return
+            edit.paint(x, y)
+            edit.update()
+            edit.released = true
+            refineCursor = null
+            if (!edit.ready) redraw = null
+            engine.notifyVectorGuidesChanged()
+            return
+        }
         val edit = refinement
         refinement = null
         refineCursor = null
@@ -119,8 +166,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         edit.paint(lastX, lastY, x, y, refinePressure, pressure)
         val preview = edit.preview()
         if (preview === guide) return
+        commitRefinement(guide, preview, edit.mode.editsWidth)
+    }
+
+    private fun commitRefinement(guide: VectorGuideObject, preview: VectorGuideObject, editsWidth: Boolean) {
         val before = engine.beginVectorGuideUndoSnapshot()
-        if (!edit.mode.editsWidth) {
+        if (!editsWidth) {
             guide.nodes.clear()
             guide.nodes.addAll(preview.nodes)
             selectedNodeIndices.clear()
@@ -139,7 +190,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     fun hover(x: Float, y: Float, scale: Float, exit: Boolean): Boolean {
         if (isDragging) return false
         if (tool == VectorGuideTool.REFINE) {
-            val next = if (!exit && refinableGuide() != null) x to y else null
+            val next = if (!exit && !hasPendingRedraw && refinableGuide() != null) x to y else null
             if (refineCursor == next) return false
             refineCursor = next
             return true
@@ -167,7 +218,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return GuideStrokeAdjustment(guide).also { adjustment = it }
     }
 
-    fun displayGuide(guide: VectorGuideObject) = refinement?.takeIf { it.guide === guide }?.preview()
+    fun displayGuide(guide: VectorGuideObject) = redrawSession()?.takeIf { it.guide === guide }?.let { it.update(); it.preview }
+        ?: refinement?.takeIf { it.guide === guide }?.preview()
         ?: adjustment?.takeIf { it.guide === guide }?.preview ?: guide
 
     fun finishAdjustment(confirm: Boolean, useAsDefault: Boolean = false) {
@@ -394,6 +446,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float, isDirectTouch: Boolean = false,
         eventTime: Long = System.nanoTime() / 1_000_000) {
+        if (tool == VectorGuideTool.REFINE && hasPendingRedraw) return
         lastViewScale = viewScale.coerceAtLeast(0.1f)
         val hitR = HandleMetrics.dp(HandleMetrics.NODE_HIT_DP, viewScale)
         gestureHitRadius = hitR
@@ -413,7 +466,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 val guide = refinableGuide()
                 refineCursor = if (guide != null) x to y else null
                 refinePressure = pressure
-                refinement = guide?.let { GuideRefinement(it, refineSettings, viewScale) }
+                redraw = if (refineSettings.mode == GuideRefineMode.REDRAW) guide?.let {
+                    GuideRedraw(it, HandleMetrics.dp(refineSettings.radius, viewScale), HandleMetrics.dp(1f, viewScale),
+                        drawSettings, x, y).also { edit -> edit.paint(x, y) }
+                } else null
+                refinement = if (refineSettings.mode == GuideRefineMode.REDRAW) null
+                    else guide?.let { GuideRefinement(it, refineSettings, viewScale) }
                 refinement?.paint(x, y, x, y, pressure, pressure)
             }
             VectorGuideTool.PEN -> {
@@ -719,6 +777,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
         when (tool) {
             VectorGuideTool.REFINE -> {
+                redrawSession()?.let { it.paint(x, y); refineCursor = x to y }
                 refinement?.let {
                     it.paint(lastX, lastY, x, y, refinePressure, pressure)
                     refineCursor = x to y
@@ -1101,6 +1160,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun onCancel() {
         refinement = null
+        redraw = null
         refineCursor = null
         val before = gestureBefore
         if (before != null && gestureMutated) {

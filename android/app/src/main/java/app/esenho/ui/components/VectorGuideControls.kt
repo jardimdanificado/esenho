@@ -373,16 +373,22 @@ private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
                 }
             }
         }
-        LabeledWorkspaceSlider("Raio", "${settings.radius.roundToInt()} dp", settings.radius, 8f..160f) {
+        LabeledWorkspaceSlider(if (settings.mode == GuideRefineMode.REDRAW) "Encaixe" else "Raio",
+            "${settings.radius.roundToInt()} dp", settings.radius, 8f..160f) {
             update(settings.copy(radius = it))
         }
-        LabeledWorkspaceSlider("Intensidade", "${(settings.strength * 100).roundToInt()}%", settings.strength, 0f..1f) {
-            update(settings.copy(strength = it))
-        }
-        LabeledWorkspaceSlider("Influência da pressão", "${(settings.pressureInfluence * 100).roundToInt()}%",
-            settings.pressureInfluence, 0f..1f) { update(settings.copy(pressureInfluence = it)) }
-        if (!settings.mode.editsWidth) {
-            GuideOption("Proteger cantos", settings.protectCorners, true) { update(settings.copy(protectCorners = it)) }
+        if (settings.mode == GuideRefineMode.REDRAW) {
+            Text("Comece e termine sobre um traço aberto. Confira o trecho destacado e confirme na barra.",
+                style = MaterialTheme.typography.bodySmall)
+        } else {
+            LabeledWorkspaceSlider("Intensidade", "${(settings.strength * 100).roundToInt()}%", settings.strength, 0f..1f) {
+                update(settings.copy(strength = it))
+            }
+            LabeledWorkspaceSlider("Influência da pressão", "${(settings.pressureInfluence * 100).roundToInt()}%",
+                settings.pressureInfluence, 0f..1f) { update(settings.copy(pressureInfluence = it)) }
+            if (!settings.mode.editsWidth) {
+                GuideOption("Proteger cantos", settings.protectCorners, true) { update(settings.copy(protectCorners = it)) }
+            }
         }
     }
 }
@@ -806,11 +812,16 @@ fun VectorGuideCompactBar(
         }
 
         if (ctrl.tool == VectorGuideTool.REFINE) {
-            var refinePopup by remember { mutableStateOf(false) }
-            Box {
-                CompactPillSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
-                AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(264.dp)) {
-                    GuideRefinePopup(engine, onChanged)
+            if (ctrl.hasPendingRedraw) {
+                BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
+                BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
+            } else {
+                var refinePopup by remember { mutableStateOf(false) }
+                Box {
+                    CompactPillSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
+                    AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(264.dp)) {
+                        GuideRefinePopup(engine, onChanged)
+                    }
                 }
             }
         }

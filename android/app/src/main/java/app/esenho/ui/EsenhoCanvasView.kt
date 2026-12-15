@@ -768,9 +768,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine) {
         val ctrl = eng.vectorGuideController
         val draft = ctrl.draftGuide
+        val redrawOriginal = ctrl.redrawOriginal()
+        val redrawSketch = ctrl.redrawSketch()
         if (ctrl.tool == VectorGuideTool.DRAW && draft?.rendersAppearance == true &&
             (!ctrl.showAuxiliaries || ctrl.hideWhileDrawing)) return
-        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null && ctrl.refineCursor == null) return
+        if (!ctrl.showAuxiliaries && draft == null && ctrl.candidate == null && ctrl.refineCursor == null && redrawSketch == null) return
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
@@ -881,6 +883,12 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         if (draft != null) {
             canvas.drawPath(draft.toPath(), vectorGuideSelectedPaint)
+        }
+        redrawOriginal?.let { canvas.drawPath(it.toPath(), vectorGuidePreviewPaint) }
+        redrawSketch?.let { sketch ->
+            canvas.drawPath(sketch.toPath(), vectorGuideSelectedPaint)
+            for (n in listOf(sketch.nodes.first(), sketch.nodes.last()))
+                canvas.drawCircle(n.x, n.y, nodeR, vectorGuideSelectedPaint)
         }
         ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorGuideSelectedPaint) }
         ctrl.refineCursor?.let { (x, y) ->
