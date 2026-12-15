@@ -41,6 +41,7 @@ set(CORE_SOURCES
 add_library(esenho_core SHARED
     ${CORE_SOURCES}
 )
+target_compile_definitions(esenho_core PRIVATE ESENHO_NATIVE_MATERIALS)
 
 # Compile flags
 target_compile_options(esenho_core PRIVATE

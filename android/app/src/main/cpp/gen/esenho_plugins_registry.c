@@ -659,6 +659,118 @@ extern void brush_xray_radiography_bone_stroke_begin(float x, float y, float pre
 extern void brush_xray_radiography_bone_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
 extern void brush_xray_radiography_bone_stroke_end(void);
 
+extern const char* brush_rigger_get_info(void);
+extern void brush_rigger_init(int32_t w, int32_t h);
+extern void brush_rigger_set_param(int32_t idx, int32_t val);
+extern void brush_rigger_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_rigger_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_rigger_stroke_end(void);
+extern void brush_rigger_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_filbert_get_info(void);
+extern void brush_filbert_init(int32_t w, int32_t h);
+extern void brush_filbert_set_param(int32_t idx, int32_t val);
+extern void brush_filbert_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_filbert_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_filbert_stroke_end(void);
+extern void brush_filbert_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_natural_fan_get_info(void);
+extern void brush_natural_fan_init(int32_t w, int32_t h);
+extern void brush_natural_fan_set_param(int32_t idx, int32_t val);
+extern void brush_natural_fan_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_natural_fan_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_natural_fan_stroke_end(void);
+extern void brush_natural_fan_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_worn_flat_get_info(void);
+extern void brush_worn_flat_init(int32_t w, int32_t h);
+extern void brush_worn_flat_set_param(int32_t idx, int32_t val);
+extern void brush_worn_flat_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_worn_flat_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_worn_flat_stroke_end(void);
+extern void brush_worn_flat_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_pinstriping_get_info(void);
+extern void brush_pinstriping_init(int32_t w, int32_t h);
+extern void brush_pinstriping_set_param(int32_t idx, int32_t val);
+extern void brush_pinstriping_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_pinstriping_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_pinstriping_stroke_end(void);
+extern void brush_pinstriping_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_rake_brush_get_info(void);
+extern void brush_rake_brush_init(int32_t w, int32_t h);
+extern void brush_rake_brush_set_param(int32_t idx, int32_t val);
+extern void brush_rake_brush_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_rake_brush_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_rake_brush_stroke_end(void);
+extern void brush_rake_brush_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_mop_brush_get_info(void);
+extern void brush_mop_brush_init(int32_t w, int32_t h);
+extern void brush_mop_brush_set_param(int32_t idx, int32_t val);
+extern void brush_mop_brush_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_mop_brush_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_mop_brush_stroke_end(void);
+extern void brush_mop_brush_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_splatter_brush_get_info(void);
+extern void brush_splatter_brush_init(int32_t w, int32_t h);
+extern void brush_splatter_brush_set_param(int32_t idx, int32_t val);
+extern void brush_splatter_brush_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_splatter_brush_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_splatter_brush_stroke_end(void);
+extern void brush_splatter_brush_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_silverpoint_get_info(void);
+extern void brush_silverpoint_init(int32_t w, int32_t h);
+extern void brush_silverpoint_set_param(int32_t idx, int32_t val);
+extern void brush_silverpoint_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_silverpoint_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_silverpoint_stroke_end(void);
+extern void brush_silverpoint_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_technical_pen_get_info(void);
+extern void brush_technical_pen_init(int32_t w, int32_t h);
+extern void brush_technical_pen_set_param(int32_t idx, int32_t val);
+extern void brush_technical_pen_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_technical_pen_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_technical_pen_stroke_end(void);
+extern void brush_technical_pen_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_sea_sponge_get_info(void);
+extern void brush_sea_sponge_init(int32_t w, int32_t h);
+extern void brush_sea_sponge_set_param(int32_t idx, int32_t val);
+extern void brush_sea_sponge_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_sea_sponge_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_sea_sponge_stroke_end(void);
+extern void brush_sea_sponge_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_screen_squeegee_get_info(void);
+extern void brush_screen_squeegee_init(int32_t w, int32_t h);
+extern void brush_screen_squeegee_set_param(int32_t idx, int32_t val);
+extern void brush_screen_squeegee_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_screen_squeegee_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_screen_squeegee_stroke_end(void);
+extern void brush_screen_squeegee_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_oil_stick_get_info(void);
+extern void brush_oil_stick_init(int32_t w, int32_t h);
+extern void brush_oil_stick_set_param(int32_t idx, int32_t val);
+extern void brush_oil_stick_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_oil_stick_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_oil_stick_stroke_end(void);
+extern void brush_oil_stick_set_context(int, float, float, uint8_t *, float);
+
+extern const char* brush_pigment_putty_get_info(void);
+extern void brush_pigment_putty_init(int32_t w, int32_t h);
+extern void brush_pigment_putty_set_param(int32_t idx, int32_t val);
+extern void brush_pigment_putty_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
+extern void brush_pigment_putty_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
+extern void brush_pigment_putty_stroke_end(void);
+extern void brush_pigment_putty_set_context(int, float, float, uint8_t *, float);
+
 
 // Forward declarations for filters
 
@@ -2246,6 +2358,216 @@ static const native_brush_t s_brushes[] = {
         brush_xray_radiography_bone_stroke_begin,
         brush_xray_radiography_bone_render_dab,
         brush_xray_radiography_bone_stroke_end
+    },
+    {
+        "rigger",
+        "Rigger · filete longo",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_rigger_get_info,
+        brush_rigger_init,
+        brush_rigger_set_param,
+        brush_rigger_stroke_begin,
+        brush_rigger_render_dab,
+        brush_rigger_stroke_end,
+        brush_rigger_set_context
+    },
+    {
+        "filbert",
+        "Língua de gato · Filbert",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_filbert_get_info,
+        brush_filbert_init,
+        brush_filbert_set_param,
+        brush_filbert_stroke_begin,
+        brush_filbert_render_dab,
+        brush_filbert_stroke_end,
+        brush_filbert_set_context
+    },
+    {
+        "natural_fan",
+        "Leque natural",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_natural_fan_get_info,
+        brush_natural_fan_init,
+        brush_natural_fan_set_param,
+        brush_natural_fan_stroke_begin,
+        brush_natural_fan_render_dab,
+        brush_natural_fan_stroke_end,
+        brush_natural_fan_set_context
+    },
+    {
+        "worn_flat",
+        "Trincha desgastada",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_worn_flat_get_info,
+        brush_worn_flat_init,
+        brush_worn_flat_set_param,
+        brush_worn_flat_stroke_begin,
+        brush_worn_flat_render_dab,
+        brush_worn_flat_stroke_end,
+        brush_worn_flat_set_context
+    },
+    {
+        "pinstriping",
+        "Pinstriping · espada",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_pinstriping_get_info,
+        brush_pinstriping_init,
+        brush_pinstriping_set_param,
+        brush_pinstriping_stroke_begin,
+        brush_pinstriping_render_dab,
+        brush_pinstriping_stroke_end,
+        brush_pinstriping_set_context
+    },
+    {
+        "rake_brush",
+        "Pincel pente",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_rake_brush_get_info,
+        brush_rake_brush_init,
+        brush_rake_brush_set_param,
+        brush_rake_brush_stroke_begin,
+        brush_rake_brush_render_dab,
+        brush_rake_brush_stroke_end,
+        brush_rake_brush_set_context
+    },
+    {
+        "mop_brush",
+        "Mop · ponta macia",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_mop_brush_get_info,
+        brush_mop_brush_init,
+        brush_mop_brush_set_param,
+        brush_mop_brush_stroke_begin,
+        brush_mop_brush_render_dab,
+        brush_mop_brush_stroke_end,
+        brush_mop_brush_set_context
+    },
+    {
+        "splatter_brush",
+        "Escova de respingos",
+        "Paint",
+        0.2400f,
+        0.50f,
+        150.00f,
+        brush_splatter_brush_get_info,
+        brush_splatter_brush_init,
+        brush_splatter_brush_set_param,
+        brush_splatter_brush_stroke_begin,
+        brush_splatter_brush_render_dab,
+        brush_splatter_brush_stroke_end,
+        brush_splatter_brush_set_context
+    },
+    {
+        "silverpoint",
+        "Ponta de prata",
+        "Paint",
+        0.0500f,
+        0.50f,
+        150.00f,
+        brush_silverpoint_get_info,
+        brush_silverpoint_init,
+        brush_silverpoint_set_param,
+        brush_silverpoint_stroke_begin,
+        brush_silverpoint_render_dab,
+        brush_silverpoint_stroke_end,
+        brush_silverpoint_set_context
+    },
+    {
+        "technical_pen",
+        "Caneta técnica capilar",
+        "Paint",
+        0.0700f,
+        0.50f,
+        150.00f,
+        brush_technical_pen_get_info,
+        brush_technical_pen_init,
+        brush_technical_pen_set_param,
+        brush_technical_pen_stroke_begin,
+        brush_technical_pen_render_dab,
+        brush_technical_pen_stroke_end,
+        brush_technical_pen_set_context
+    },
+    {
+        "sea_sponge",
+        "Esponja natural",
+        "Paint",
+        0.2200f,
+        0.50f,
+        150.00f,
+        brush_sea_sponge_get_info,
+        brush_sea_sponge_init,
+        brush_sea_sponge_set_param,
+        brush_sea_sponge_stroke_begin,
+        brush_sea_sponge_render_dab,
+        brush_sea_sponge_stroke_end,
+        brush_sea_sponge_set_context
+    },
+    {
+        "screen_squeegee",
+        "Rodo de serigrafia",
+        "Paint",
+        0.0600f,
+        0.50f,
+        150.00f,
+        brush_screen_squeegee_get_info,
+        brush_screen_squeegee_init,
+        brush_screen_squeegee_set_param,
+        brush_screen_squeegee_stroke_begin,
+        brush_screen_squeegee_render_dab,
+        brush_screen_squeegee_stroke_end,
+        brush_screen_squeegee_set_context
+    },
+    {
+        "oil_stick",
+        "Bastão de tinta oleosa",
+        "Paint",
+        0.0700f,
+        0.50f,
+        150.00f,
+        brush_oil_stick_get_info,
+        brush_oil_stick_init,
+        brush_oil_stick_set_param,
+        brush_oil_stick_stroke_begin,
+        brush_oil_stick_render_dab,
+        brush_oil_stick_stroke_end,
+        brush_oil_stick_set_context
+    },
+    {
+        "pigment_putty",
+        "Massa pigmentada",
+        "Paint",
+        0.0800f,
+        0.50f,
+        150.00f,
+        brush_pigment_putty_get_info,
+        brush_pigment_putty_init,
+        brush_pigment_putty_set_param,
+        brush_pigment_putty_stroke_begin,
+        brush_pigment_putty_render_dab,
+        brush_pigment_putty_stroke_end,
+        brush_pigment_putty_set_context
     },
 };
 

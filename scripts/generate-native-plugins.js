@@ -20,15 +20,16 @@ console.log(`Processing ${brushFiles.length} brushes...`);
 
 const brushEntries = [];
 const contextBrushes = new Set();
+const studioBrushes = require('./native-studio-brushes');
 
-for (const bfile of brushFiles) {
-  const name = bfile.replace('.c', '');
-  const cPath = path.join(rootDir, 'src/plugins/brushes', bfile);
-  const content = fs.readFileSync(cPath, 'utf8');
+for (const source of [...brushFiles, ...studioBrushes]) {
+  const studio = typeof source === 'object';
+  const name = studio ? source.name : source.replace('.c', '');
+  const content = studio ? '' : fs.readFileSync(path.join(rootDir, 'src/plugins/brushes', source), 'utf8');
 
   // Extract info JSON string
   const infoMatch = content.match(/w_brush_get_info\s*\([^)]*\)\s*\{[\s\S]*?return\s*("[\s\S]*?");\s*\}/);
-  let info = { name, title: name, category: 'Effects', params: [] };
+  let info = studio ? source : { name, title: name, category: 'Effects', params: [] };
   if (infoMatch) {
     try {
       const jsonStr = JSON.parse(infoMatch[1]);
@@ -43,6 +44,17 @@ for (const bfile of brushFiles) {
   }
 
   if (info.strokeContext) contextBrushes.add(name);
+  const implementation = studio ? `#define MEDIA_TOOL STUDIO_${name.toUpperCase()}
+#define STUDIO_BUNDLES ${info.inputs.includes('bristles') ? 1 : 0}
+#define MEDIA_EXTRA_INPUTS (W_BRUSH_INPUT_COLOR${info.inputs.includes('tilt') ? ' | W_BRUSH_INPUT_TILT' : ''})
+static int media_params[] = {${info.params.map(param => param.default).join(', ')}};
+static const int media_lo[] = {${info.params.map(param => param.min).join(', ')}};
+static const int media_hi[] = {${info.params.map(param => param.max).join(', ')}};
+#include "esenho_studio.h"
+
+W_EXPORT const char *w_brush_get_info(void) {
+    return ${JSON.stringify(JSON.stringify(info))};
+}` : `#include "${source}"`;
   // Wrapper file
   const wrapperContent = `/* Auto-generated wrapper for ${name} */
 #define w_brush_get_info brush_${name}_get_info
@@ -53,7 +65,7 @@ for (const bfile of brushFiles) {
 #define w_brush_stroke_end brush_${name}_stroke_end
 #define w_brush_render_dab brush_${name}_render_dab${info.strokeContext ? `\n#define w_brush_set_context brush_${name}_set_context` : ''}
 
-#include "${bfile}"
+${implementation}
 `;
 
   fs.writeFileSync(path.join(cppGenDir, 'brushes', `brush_${name}.c`), wrapperContent);

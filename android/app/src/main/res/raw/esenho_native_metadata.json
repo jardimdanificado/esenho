@@ -8946,6 +8946,657 @@
           "default": 0
         }
       ]
+    },
+    {
+      "id": "rigger",
+      "cId": "rigger",
+      "title": "Rigger · filete longo",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 92,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 86,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 34,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 84,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 12,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 25,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "filbert",
+      "cId": "filbert",
+      "title": "Língua de gato · Filbert",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 87,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 58,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 81,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 64,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 32,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 42,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "natural_fan",
+      "cId": "natural_fan",
+      "title": "Leque natural",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 72,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 48,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 97,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 63,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 28,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 35,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "worn_flat",
+      "cId": "worn_flat",
+      "title": "Trincha desgastada",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 63,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 32,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 94,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 26,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 38,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 38,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "pinstriping",
+      "cId": "pinstriping",
+      "title": "Pinstriping · espada",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 98,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 97,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 50,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 92,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 18,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 14,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "rake_brush",
+      "cId": "rake_brush",
+      "title": "Pincel pente",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 94,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 40,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 95,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 18,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 8,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 29,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "mop_brush",
+      "cId": "mop_brush",
+      "title": "Mop · ponta macia",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 100,
+          "unit": "%"
+        },
+        {
+          "name": "Flexibilidade",
+          "min": 0,
+          "max": 100,
+          "default": 69,
+          "unit": "%"
+        },
+        {
+          "name": "Abertura",
+          "min": 0,
+          "max": 100,
+          "default": 91,
+          "unit": "%"
+        },
+        {
+          "name": "Coesão capilar",
+          "min": 0,
+          "max": 100,
+          "default": 78,
+          "unit": "%"
+        },
+        {
+          "name": "Feixes de cerdas",
+          "min": 2,
+          "max": 48,
+          "default": 36,
+          "unit": ""
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 48,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "splatter_brush",
+      "cId": "splatter_brush",
+      "title": "Escova de respingos",
+      "category": "Paint",
+      "spacing": 0.24,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 85,
+          "unit": "%"
+        },
+        {
+          "name": "Viscosidade",
+          "min": 0,
+          "max": 100,
+          "default": 40,
+          "unit": "%"
+        },
+        {
+          "name": "Dispersão",
+          "min": 0,
+          "max": 100,
+          "default": 88,
+          "unit": "%"
+        },
+        {
+          "name": "Impulso",
+          "min": 0,
+          "max": 100,
+          "default": 70,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "silverpoint",
+      "cId": "silverpoint",
+      "title": "Ponta de prata",
+      "category": "Paint",
+      "spacing": 0.05,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Depósito de metal",
+          "min": 0,
+          "max": 100,
+          "default": 72,
+          "unit": "%"
+        },
+        {
+          "name": "Abrasividade",
+          "min": 0,
+          "max": 100,
+          "default": 61,
+          "unit": "%"
+        },
+        {
+          "name": "Polimento",
+          "min": 0,
+          "max": 100,
+          "default": 76,
+          "unit": "%"
+        },
+        {
+          "name": "Tom metálico",
+          "min": 0,
+          "max": 100,
+          "default": 85,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "technical_pen",
+      "cId": "technical_pen",
+      "title": "Caneta técnica capilar",
+      "category": "Paint",
+      "spacing": 0.07,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 94,
+          "unit": "%"
+        },
+        {
+          "name": "Capilaridade",
+          "min": 0,
+          "max": 100,
+          "default": 65,
+          "unit": "%"
+        },
+        {
+          "name": "Absorção",
+          "min": 0,
+          "max": 100,
+          "default": 45,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 7,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "sea_sponge",
+      "cId": "sea_sponge",
+      "title": "Esponja natural",
+      "category": "Paint",
+      "spacing": 0.22,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 83,
+          "unit": "%"
+        },
+        {
+          "name": "Porosidade",
+          "min": 0,
+          "max": 100,
+          "default": 66,
+          "unit": "%"
+        },
+        {
+          "name": "Compressão",
+          "min": 0,
+          "max": 100,
+          "default": 58,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 53,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "screen_squeegee",
+      "cId": "screen_squeegee",
+      "title": "Rodo de serigrafia",
+      "category": "Paint",
+      "spacing": 0.06,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 95,
+          "unit": "%"
+        },
+        {
+          "name": "Passo da malha (px)",
+          "min": 2,
+          "max": 14,
+          "default": 4,
+          "unit": ""
+        },
+        {
+          "name": "Filamentos",
+          "min": 0,
+          "max": 100,
+          "default": 49,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 23,
+          "unit": "%"
+        },
+        {
+          "name": "Ângulo do rodo",
+          "min": 0,
+          "max": 180,
+          "default": 73,
+          "unit": "°"
+        }
+      ]
+    },
+    {
+      "id": "oil_stick",
+      "cId": "oil_stick",
+      "title": "Bastão de tinta oleosa",
+      "category": "Paint",
+      "spacing": 0.07,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 84,
+          "unit": "%"
+        },
+        {
+          "name": "Maciez",
+          "min": 0,
+          "max": 100,
+          "default": 58,
+          "unit": "%"
+        },
+        {
+          "name": "Espessura",
+          "min": 0,
+          "max": 100,
+          "default": 44,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 46,
+          "unit": "%"
+        }
+      ]
+    },
+    {
+      "id": "pigment_putty",
+      "cId": "pigment_putty",
+      "title": "Massa pigmentada",
+      "category": "Paint",
+      "spacing": 0.08,
+      "minRadius": 0.5,
+      "maxRadius": 150,
+      "params": [
+        {
+          "name": "Carga",
+          "min": 0,
+          "max": 100,
+          "default": 92,
+          "unit": "%"
+        },
+        {
+          "name": "Plasticidade",
+          "min": 0,
+          "max": 100,
+          "default": 78,
+          "unit": "%"
+        },
+        {
+          "name": "Espessura",
+          "min": 0,
+          "max": 100,
+          "default": 86,
+          "unit": "%"
+        },
+        {
+          "name": "Mistura na ponta",
+          "min": 0,
+          "max": 100,
+          "default": 68,
+          "unit": "%"
+        }
+      ]
     }
   ],
   "filters": [

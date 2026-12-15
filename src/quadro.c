@@ -1,6 +1,11 @@
 #include "quadro.h"
 #include "quadro_brush_realism.h"
 #include "quadro_brush_footprint.h"
+#ifdef ESENHO_NATIVE_MATERIALS
+#include "esenho_surface.h"
+#include "esenho_pigment.h"
+int esenho_surface;
+#endif
 /* Clang may lower the affine bounds intrinsics to libc calls. Keep the
  * freestanding WASM module self-contained, including NaN and signed zero. */
 #if defined(__wasm__)
@@ -1313,6 +1318,11 @@ static inline int color_match_rgba_distance(uint32_t c1, uint32_t c2, int tol) {
 static inline uint32_t mix_color_subtractive(uint32_t c1, uint32_t c2, int rate) {
     if (rate <= 0) return c2;
     if (rate >= 100) return c1;
+#ifdef ESENHO_NATIVE_MATERIALS
+    uint32_t alpha = ((c1 >> 24) * rate + (c2 >> 24) * (100 - rate)) / 100;
+    if (!alpha) alpha = c2 >> 24;
+    return (alpha << 24) | (pigment_mix(c2, c1, rate * 0.01f) & 0xffffffu);
+#else
 
     uint32_t r1 = c1 & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = (c1 >> 16) & 0xFF, a1 = (c1 >> 24) & 0xFF;
     uint32_t r2 = c2 & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = (c2 >> 16) & 0xFF, a2 = (c2 >> 24) & 0xFF;
@@ -1344,6 +1354,7 @@ static inline uint32_t mix_color_subtractive(uint32_t c1, uint32_t c2, int rate)
     uint32_t a = (a1 * rate + a2 * (100 - rate)) / 100;
     if (a == 0 && a2 > 0) a = a2;
     return (a << 24) | (b << 16) | (g << 8) | r;
+#endif
 }
 
 static inline uint32_t mix_color(uint32_t c1, uint32_t c2, int rate) {
@@ -1993,6 +2004,9 @@ static void render_parametric_dab(uint32_t *pix, int w, int h, float cx, float c
                 a = (a * (100 - g) + tex_a * g) / 100;
             }
 
+#ifdef ESENHO_NATIVE_MATERIALS
+            if (esenho_surface && !eraser) a = (uint32_t)(a * surface_contact(x, y) + 0.5f);
+#endif
             if (realism_coverage_enabled) {
                 float moisture = brush_config.water*.01f + brush_config.wetness*.005f;
                 if (g_water_map && paint_physics_cap >= (uint32_t)(w*h)) moisture += g_water_map[row_idx+x]/255.0f;
