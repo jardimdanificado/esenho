@@ -2,7 +2,10 @@ package app.esenho.nativeengine
 
 import kotlin.math.hypot
 
-enum class GuideRefineMode(val label: String) { SMOOTH("Suavizar"), SIMPLIFY("Simplificar") }
+enum class GuideRefineMode(val label: String) {
+    SMOOTH("Suavizar"), SIMPLIFY("Simplificar"), THICKEN("Engrossar"), THIN("Afinar");
+    val editsWidth get() = this == THICKEN || this == THIN
+}
 
 data class GuideRefineSettings(
     val mode: GuideRefineMode = GuideRefineMode.SMOOTH,
@@ -14,6 +17,8 @@ data class GuideRefineSettings(
 
 /** Evaluate each pass against the original nodes so repeated pointer events don't compound it. */
 internal class GuideRefinement(val guide: VectorGuideObject, private val settings: GuideRefineSettings, scale: Float) {
+    val mode get() = settings.mode
+    private val widthBrush = if (mode.editsWidth) GuideWidthBrush(guide, settings, scale) else null
     private val nodes = guide.nodes.map { it.copy() }
     private val smoothed = nodes.toMutableList()
     private val radius = HandleMetrics.dp(settings.radius, scale)
@@ -37,6 +42,7 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
     }
 
     fun paint(x0: Float, y0: Float, x: Float, y: Float, pressure0: Float, pressure: Float) {
+        widthBrush?.let { it.paint(x0, y0, x, y, pressure0, pressure); return }
         if (settings.strength <= 0f) return
         val dx = x - x0; val dy = y - y0
         val length2 = dx * dx + dy * dy
@@ -88,6 +94,7 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
 
     // Rebuild at most once per displayed frame, including batched stylus input.
     fun preview(): VectorGuideObject {
+        widthBrush?.let { return it.preview() }
         if (!dirty) return result
         dirty = false
         if (settings.mode == GuideRefineMode.SMOOTH) {

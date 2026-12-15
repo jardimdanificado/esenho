@@ -477,10 +477,9 @@ object VectorGuideApplicator {
         engine.layers.firstOrNull { it.id == engine.activeLayerIndex } ?: return false
         return when (guide.applyMode) {
             VectorGuideApplyMode.STROKE -> {
-                val polylines = guide.sampleContours(2f).map { pts ->
-                    pts.map { StrokePoint(it.first, it.second, it.third) }
-                }
-                strokePolylines(engine, polylines, width = guide.stroke?.settings?.dynamics?.takeIf { !guide.closed && it.shapesWidth })
+                val polylines = guide.samplePaintContours()
+                strokePolylines(engine, polylines, width = guide.stroke?.settings?.dynamics?.takeIf { !guide.closed && it.shapesWidth },
+                    localWidth = guide.widthProfile)
             }
             VectorGuideApplyMode.ERASER_STROKE -> {
                 val polylines = guide.sampleContours(2f).map { pts ->
@@ -513,6 +512,7 @@ object VectorGuideApplicator {
         forceBrushType: Int? = null,
         forceEraser: Boolean? = null,
         width: GuideDynamics? = null,
+        localWidth: GuideWidthProfile? = null,
     ): Boolean {
         if (polylines.isEmpty()) return false
         val brushType = forceBrushType ?: when (engine.currentTool) {
@@ -535,8 +535,11 @@ object VectorGuideApplicator {
                 if (poly.isEmpty()) continue
                 val path = metrics.path(polyIdx)
                 fun pushMetrics(idx: Int) = path.at(idx, engine::setGuideCurveMetrics)
-                fun scale(idx: Int) = if (width == null || polyIdx != 0) null else
-                    width.widthAt(path.lengths[idx] / path.lengths.last().coerceAtLeast(.001f))
+                fun scale(idx: Int): Float? {
+                    if ((width == null && localWidth == null) || polyIdx != 0) return null
+                    val t = path.lengths[idx] / path.lengths.last().coerceAtLeast(.001f)
+                    return (width?.widthAt(t) ?: 1f) * (localWidth?.at(t) ?: 1f)
+                }
                 val first = poly.first()
                 pushMetrics(0)
                 engine.beginCurveStroke(first.x, first.y, first.pressure)
@@ -572,7 +575,7 @@ object VectorGuideApplicator {
         } finally {
             engine.clearGuideCurveMetrics()
             engine.endCurveStroke()
-            if (width != null) EsenhoNativeBridge.nativeBrushSetSize(engine.brushSize)
+            if (width != null || localWidth != null) EsenhoNativeBridge.nativeBrushSetSize(engine.brushSize)
             if (width?.profile == GuideProfile.UNIFORM) EsenhoNativeBridge.nativeBrushSetParam(39, engine.getPresetParam(39))
             EsenhoNativeBridge.nativeEndLayerUpdate()
             val restoreType = when (engine.currentTool) {

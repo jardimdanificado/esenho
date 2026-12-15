@@ -137,6 +137,9 @@ private suspend fun awaitGuideControl(window: java.awt.Window, name: String): ja
 }
 
 private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
+    awaitGuideControl(window, name)
+    // Let popup placement settle before translating accessibility bounds into a mouse target.
+    delay(120)
     val component = checkNotNull(awaitGuideControl(window, name).accessibleComponent)
     val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
     val point = component.locationOnScreen
@@ -270,6 +273,73 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     println("Desktop refinement UI ($name): smooth, simplify, radius cursor, preview, release and undo/redo passed")
 }
 
+internal suspend fun exerciseGuideWidth(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val x = view.editorBounds.center.x.toInt()
+    val y = view.editorBounds.center.y.toInt()
+    val localX = x - view.editorBounds.left
+    val localY = y - view.editorBounds.top
+    val positions = floatArrayOf(localX - 130f, localY, localX + 130f, localY)
+    view.inverseMatrix.mapPoints(positions)
+    val guide = VectorGuideObject(name = "Espessura", closed = false,
+        appearance = saved.first().appearance, nodes = mutableListOf(
+            VectorGuideNode(positions[0], positions[1], .6f), VectorGuideNode(positions[2], positions[3], .6f)))
+    engine.vectorGuides.clear()
+    engine.vectorGuides.add(guide)
+    engine.selectVectorGuide(guide.id)
+    ctrl.refineSettings = GuideRefineSettings(radius = 44f, strength = 1f)
+    ctrl.showAuxiliaries = false
+    checkNotNull(desktopUiTestCommand)("guideRefine")
+    delay(200)
+    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Engrossar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.THICKEN)
+    captureEditor(window, File("desktop/build/ui-guide-width-popup-$name.png"))
+    clickEditor(window, x, y - 140)
+    delay(150)
+    val nodes = guide.nodes.map { it.copy() }
+    val source = guide.stroke
+    val before = guide.toJson().toString()
+    suspend fun mouse(id: Int) {
+        val mask = if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mask, x, y, 1, false, 1))
+        delay(120)
+    }
+    mouse(MouseEvent.MOUSE_PRESSED)
+    check(ctrl.displayGuide(guide).widthProfile!!.at(.5f) > 1.9f && guide.widthProfile == null)
+    captureEditor(window, File("desktop/build/ui-guide-width-preview-$name.png"))
+    mouse(MouseEvent.MOUSE_RELEASED)
+    check(guide.nodes == nodes && guide.stroke === source && guide.widthProfile!!.at(.5f) > 1.9f)
+    val after = guide.toJson().toString()
+    check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
+    check(engine.redo() && engine.vectorGuides.single().toJson().toString() == after)
+    clickGuideControl(window, "Engrossar")
+    clickGuideControl(window, "Afinar")
+    check(ctrl.refineSettings.mode == GuideRefineMode.THIN)
+    clickEditor(window, x, y - 140)
+    delay(150)
+    mouse(MouseEvent.MOUSE_PRESSED)
+    mouse(MouseEvent.MOUSE_RELEASED)
+    mouse(MouseEvent.MOUSE_PRESSED)
+    captureEditor(window, File("desktop/build/ui-guide-width-thin-$name.png"))
+    mouse(MouseEvent.MOUSE_RELEASED)
+    val thin = engine.vectorGuides.single()
+    check(thin.widthProfile!!.at(.5f) < .6f && thin.nodes == nodes)
+    check(engine.undo())
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(saved)
+    engine.selectVectorGuide(selected)
+    ctrl.showAuxiliaries = true
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop width UI ($name): thickening, thinning, sparse guide, preview and undo/redo passed")
+}
+
 suspend fun exerciseDesktopCanvas(window: java.awt.Window) {
     val view = checkNotNull(desktopUiTestCanvas)
     check(view.width > 0 && view.height > 0)
@@ -375,12 +445,12 @@ suspend fun clickEditor(window: java.awt.Window, x: Int, y: Int) {
             1,
         )
     )
-    kotlinx.coroutines.delay(30)
+    kotlinx.coroutines.delay(100)
     target.dispatchEvent(
         java.awt.event.MouseEvent(
             target,
             java.awt.event.MouseEvent.MOUSE_RELEASED,
-            time + 30,
+            System.currentTimeMillis(),
             0,
             x,
             y,

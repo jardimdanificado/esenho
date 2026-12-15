@@ -105,8 +105,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         private set
     val usesBrushPointer get() = tool == VectorGuideTool.DRAW || tool == VectorGuideTool.REFINE
 
-    private fun refinableGuide(): VectorGuideObject? = engine.selectedVectorGuides().singleOrNull()?.takeIf {
-        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 3 && it.subPaths.isEmpty()
+    private fun refinableGuide(mode: GuideRefineMode = refineSettings.mode): VectorGuideObject? = engine.selectedVectorGuides().singleOrNull()?.takeIf {
+        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth) 2 else 3) &&
+            it.subPaths.isEmpty() && (!mode.editsWidth || it.applyMode == VectorGuideApplyMode.STROKE)
     }
 
     private fun finishRefinement(x: Float, y: Float, pressure: Float) {
@@ -114,17 +115,20 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         refinement = null
         refineCursor = null
         val guide = edit?.guide ?: return
-        if (guide !== refinableGuide()) return
+        if (guide !== refinableGuide(edit.mode)) return
         edit.paint(lastX, lastY, x, y, refinePressure, pressure)
         val preview = edit.preview()
         if (preview === guide) return
         val before = engine.beginVectorGuideUndoSnapshot()
-        guide.nodes.clear()
-        guide.nodes.addAll(preview.nodes)
+        if (!edit.mode.editsWidth) {
+            guide.nodes.clear()
+            guide.nodes.addAll(preview.nodes)
+            selectedNodeIndices.clear()
+            selectedNodeIndex = -1
+        }
         guide.stroke = preview.stroke
+        guide.widthProfile = preview.widthProfile
         guide.invalidateGeometry(edited = false)
-        selectedNodeIndices.clear()
-        selectedNodeIndex = -1
         engine.recordVectorGuideEdit(before)
         engine.notifyVectorGuidesChanged()
     }
@@ -469,6 +473,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 activeSnapLines = snap.lines
                 selectedNodeIndex = if (penFromStart) 0 else guide.nodes.size
                 val node = VectorGuideNode(snap.x, snap.y, pressure.coerceIn(0.1f, 1f))
+                val widthLength = guide.widthProfile?.let { guide.contourLength() }
                 if (guide.stroke != null && prevAnchor != null) {
                     val extension = GuideSamples(listOf(GuideSample(prevAnchor.x, prevAnchor.y, prevAnchor.pressure, 0),
                         GuideSample(node.x, node.y, node.pressure, 1)))
@@ -476,6 +481,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 }
                 guide.nodes.add(selectedNodeIndex, node)
                 guide.invalidateGeometry()
+                if (widthLength != null) guide.widthProfile = guide.widthProfile?.extended(widthLength,
+                    (guide.contourLength() - widthLength).coerceAtLeast(0f), penFromStart)
                 gestureMutated = true
                 engine.notifyVectorGuidesChanged()
             }
@@ -963,8 +970,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
             nodes.addAll(0, prefix)
         } else nodes.addAll(fitted.drop(1))
-        return target.copy(nodes = nodes, closed = gestureSettings.closed,
+        val result = target.copy(nodes = nodes, closed = gestureSettings.closed,
             stroke = target.continuedStroke(source, continuingFromStart, gestureSettings))
+        target.widthProfile?.let {
+            val oldLength = target.contourLength()
+            result.widthProfile = it.extended(oldLength, (result.contourLength() - oldLength).coerceAtLeast(0f), continuingFromStart)
+        }
+        return result
     }
 
     private fun clearStroke() {
@@ -998,6 +1010,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     if (target != null) {
                         val before = engine.beginVectorGuideUndoSnapshot()
                         target.stroke = result.stroke
+                        target.widthProfile = result.widthProfile
                         target.nodes.clear()
                         target.nodes.addAll(result.nodes)
                         target.closed = result.closed
