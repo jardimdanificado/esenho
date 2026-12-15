@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for graphite_grade */
+#define w_brush_get_info brush_graphite_grade_get_info
+#define w_brush_get_inputs brush_graphite_grade_get_inputs
+#define w_brush_init brush_graphite_grade_init
+#define w_brush_set_param brush_graphite_grade_set_param
+#define w_brush_stroke_begin brush_graphite_grade_stroke_begin
+#define w_brush_stroke_end brush_graphite_grade_stroke_end
+#define w_brush_render_dab brush_graphite_grade_render_dab
+#define w_brush_set_context brush_graphite_grade_set_context
+
+#include "graphite_grade.c"

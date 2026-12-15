@@ -1,4 +1,4 @@
-const CACHE_NAME = 'esenho-v0.19.47';
+const CACHE_NAME = 'esenho-v0.19.48';
 
 const PRECACHE_ASSETS = [
   './',
@@ -72,6 +72,24 @@ const PRECACHE_ASSETS = [
   './plugins/vignette.wasm',
   './plugins/water_foam.wasm',
   './plugins/brushes/manifest.json',
+  './plugins/brushes/ballpoint_pen.wasm',
+  './plugins/brushes/rollerball_pen.wasm',
+  './plugins/brushes/fountain_pen.wasm',
+  './plugins/brushes/sumi_ink.wasm',
+  './plugins/brushes/sign_painter.wasm',
+  './plugins/brushes/graphite_grade.wasm',
+  './plugins/brushes/graphite_side.wasm',
+  './plugins/brushes/blending_stump.wasm',
+  './plugins/brushes/kneaded_eraser.wasm',
+  './plugins/brushes/worn_crayon.wasm',
+  './plugins/brushes/powder_pastel.wasm',
+  './plugins/brushes/impasto_oil.wasm',
+  './plugins/brushes/impasto_knife.wasm',
+  './plugins/brushes/double_load.wasm',
+  './plugins/brushes/skinny_cap.wasm',
+  './plugins/brushes/fat_cap.wasm',
+  './plugins/brushes/calligraphy_cap.wasm',
+  './plugins/brushes/studio_airbrush.wasm',
   './plugins/brushes/chisel_marker.wasm',
   './plugins/brushes/dry_marker.wasm',
   './plugins/brushes/poster_marker.wasm',

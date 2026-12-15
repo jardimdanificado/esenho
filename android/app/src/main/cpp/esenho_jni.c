@@ -53,6 +53,7 @@ static int g_brush_accept_pressure = 1;
 static int g_brush_accept_tilt = 1;
 static int g_brush_accept_angle = 1;
 static int g_brush_accept_speed = 1;
+static int g_brush_uses_height;
 
 JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeBrushSetPressureMap(JNIEnv *env, jobject thiz, jint min, jint max, jint curve, jfloat gamma) {
     g_pressure_min = min < 0 ? 0 : (min > 99 ? 99 : min);
@@ -176,19 +177,31 @@ static void refresh_procedural_inputs(void) {
     g_brush_accept_tilt = procedural_accepts("tilt");
     g_brush_accept_angle = procedural_accepts("angle");
     g_brush_accept_speed = procedural_accepts("speed");
+    g_brush_uses_height = g_current_brush && g_current_brush->set_context && procedural_accepts("heightMap");
 }
 
 static void render_procedural_dab(uint32_t *pixels, int cw, int ch, float x, float y, float radius,
-    float pressure, float angle, float speed, uint32_t color, int eraser) {
+    float pressure, float angle, float speed, uint32_t color, int eraser, float tilt_x, float tilt_y) {
+    uint8_t *relief = g_brush_uses_height ? w_get_height_map() : NULL;
+    float coverage = g_procedural_opacity * g_procedural_flow;
+    if (g_current_brush->set_context) g_current_brush->set_context(0, tilt_x, tilt_y, relief, coverage);
     g_current_brush->render_dab(pixels, cw, ch, x, y, radius, pressure, angle, speed, color, eraser);
-    if (g_procedural_symmetry == 1 || g_procedural_symmetry == 3) g_current_brush->render_dab(pixels, cw, ch, (float)(cw - 1) - x, y, radius, pressure, 180.0f - angle, speed, color, eraser);
-    if (g_procedural_symmetry == 2 || g_procedural_symmetry == 3) g_current_brush->render_dab(pixels, cw, ch, x, (float)(ch - 1) - y, radius, pressure, -angle, speed, color, eraser);
-    if (g_procedural_symmetry == 3) g_current_brush->render_dab(pixels, cw, ch, (float)(cw - 1) - x, (float)(ch - 1) - y, radius, pressure, 180.0f + angle, speed, color, eraser);
+    if (g_procedural_symmetry > 0 && g_procedural_symmetry < 4) {
+        for (int copy = 1; copy < 4; ++copy) {
+            if ((g_procedural_symmetry & copy) != copy) continue;
+            float mx = copy & 1 ? (float)(cw - 1) - x : x;
+            float my = copy & 2 ? (float)(ch - 1) - y : y;
+            float direction = copy == 1 ? 180 - angle : copy == 2 ? -angle : 180 + angle;
+            if (g_current_brush->set_context) g_current_brush->set_context(copy, copy & 1 ? -tilt_x : tilt_x, copy & 2 ? -tilt_y : tilt_y, relief, coverage);
+            g_current_brush->render_dab(pixels, cw, ch, mx, my, radius, pressure, direction, speed, color, eraser);
+        }
+    }
     if (g_procedural_symmetry == 4) {
         float cx = ((float)cw - 1.0f) * 0.5f, cy = ((float)ch - 1.0f) * 0.5f;
         float dx = x - cx, dy = y - cy;
         for (int i = 1; i < 8; i++) {
             float a = (float)i * 0.7853981634f, ca = cosf(a), sa = sinf(a);
+            if (g_current_brush->set_context) g_current_brush->set_context(i, tilt_x * ca - tilt_y * sa, tilt_x * sa + tilt_y * ca, relief, coverage);
             g_current_brush->render_dab(pixels, cw, ch, cx + dx * ca - dy * sa, cy + dx * sa + dy * ca, radius, pressure, angle + (float)i * 45.0f, speed, color, eraser);
         }
     }
@@ -596,7 +609,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                 procedural_reach_box(x1, y1, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                 if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
             }
-            render_procedural_dab(pixels, cw, ch, x1, y1, radius, g_brush_accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, procedural_color, eraser);
+            render_procedural_dab(pixels, cw, ch, x1, y1, radius, g_brush_accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, procedural_color, eraser, tilt_x, tilt_y);
             g_last_dab_x = x1;
             g_last_dab_y = y1;
             w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
@@ -639,7 +652,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                     render_procedural_dab(pixels, cw, ch, ix, iy, radius,
                         g_brush_accept_pressure ? dab_pressure : 1.0f,
                         g_brush_accept_angle ? angle_deg : 0.0f,
-                        g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser);
+                        g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser, tilt_x, tilt_y);
                 }
                 g_last_dab_x = x1;
                 g_last_dab_y = y1;

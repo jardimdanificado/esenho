@@ -10642,6 +10642,8 @@ class EsenhoScreenHost {
           if (y1 > dirtyY1) dirtyY1 = y1;
         };
 
+        const setContext = b.exports?.w_brush_set_context;
+        const heightMap = setContext && info?.inputs?.includes('heightMap') ? this.canvasActor.exports.w_get_height_map?.() : 0;
         const stampDabAt = (cx, cy, spd, ang, pPress) => {
           if (this.curveRuntime && this.curveRuntime.active) {
             this.curveRuntime.applyAt(cx, cy);
@@ -10657,17 +10659,21 @@ class EsenhoScreenHost {
           const effPress = (typeof b.acceptsInput === 'function' && !b.acceptsInput('pressure')) ? 1.0 : pPress;
           const effAng = (typeof b.acceptsInput === 'function' && !b.acceptsInput('angle')) ? 0.0 : ang;
           const effSpd = (typeof b.acceptsInput === 'function' && !b.acceptsInput('speed')) ? 0.0 : spd;
+          setContext?.(0, tx, ty, heightMap, 1);
           b.renderDab(pixPtr, cw, ch, cx, cy, effRadius, effPress, effAng, effSpd, dabCol >>> 0, eraser);
           markDirty(cx, cy);
           if (sym === 1 || sym === 3) {
+            setContext?.(1, -tx, ty, heightMap, 1);
             b.renderDab(pixPtr, cw, ch, cw - 1 - cx, cy, effRadius, effPress, 180 - effAng, effSpd, dabCol >>> 0, eraser);
             markDirty(cw - 1 - cx, cy);
           }
           if (sym === 2 || sym === 3) {
+            setContext?.(2, tx, -ty, heightMap, 1);
             b.renderDab(pixPtr, cw, ch, cx, ch - 1 - cy, effRadius, effPress, -effAng, effSpd, dabCol >>> 0, eraser);
             markDirty(cx, ch - 1 - cy);
           }
           if (sym === 3) {
+            setContext?.(3, -tx, -ty, heightMap, 1);
             b.renderDab(pixPtr, cw, ch, cw - 1 - cx, ch - 1 - cy, effRadius, effPress, 180 + effAng, effSpd, dabCol >>> 0, eraser);
             markDirty(cw - 1 - cx, ch - 1 - cy);
           }
@@ -10689,7 +10695,7 @@ class EsenhoScreenHost {
           if (dist >= 0.001) {
             const now = performance.now();
             const dt = Math.max(1.0, now - (this._wasmLastTime || now));
-            const spd = dist / dt;
+            const spd = this.strokeReplay && setContext ? dist / Math.max(1, dist / 0.24) : dist / dt;
             this._wasmLastTime = now;
             const ang = (Math.atan2(dy, dx) * 180.0) / Math.PI;
             const prevP = (this._wasmPrevPressure !== undefined) ? this._wasmPrevPressure : mappedPressure;

@@ -19,6 +19,7 @@ const brushFiles = fs.readdirSync(path.join(rootDir, 'src/plugins/brushes')).fil
 console.log(`Processing ${brushFiles.length} brushes...`);
 
 const brushEntries = [];
+const contextBrushes = new Set();
 
 for (const bfile of brushFiles) {
   const name = bfile.replace('.c', '');
@@ -41,6 +42,7 @@ for (const bfile of brushFiles) {
     }
   }
 
+  if (info.strokeContext) contextBrushes.add(name);
   // Wrapper file
   const wrapperContent = `/* Auto-generated wrapper for ${name} */
 #define w_brush_get_info brush_${name}_get_info
@@ -49,7 +51,7 @@ for (const bfile of brushFiles) {
 #define w_brush_set_param brush_${name}_set_param
 #define w_brush_stroke_begin brush_${name}_stroke_begin
 #define w_brush_stroke_end brush_${name}_stroke_end
-#define w_brush_render_dab brush_${name}_render_dab
+#define w_brush_render_dab brush_${name}_render_dab${info.strokeContext ? `\n#define w_brush_set_context brush_${name}_set_context` : ''}
 
 #include "${bfile}"
 `;
@@ -295,6 +297,7 @@ typedef struct {
     void (*stroke_begin)(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
     void (*render_dab)(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
     void (*stroke_end)(void);
+    void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
 } native_brush_t;
 
 typedef struct {
@@ -329,7 +332,7 @@ extern void brush_${b.cId}_init(int32_t w, int32_t h);
 extern void brush_${b.cId}_set_param(int32_t idx, int32_t val);
 extern void brush_${b.cId}_stroke_begin(float x, float y, float pressure, float tilt_x, float tilt_y, uint32_t color, int32_t is_eraser);
 extern void brush_${b.cId}_render_dab(uint32_t *pixels, int32_t cw, int32_t ch, float cx, float cy, float radius, float pressure, float angle_deg, float speed, uint32_t color, int32_t is_eraser);
-extern void brush_${b.cId}_stroke_end(void);
+extern void brush_${b.cId}_stroke_end(void);${contextBrushes.has(b.id) ? `\nextern void brush_${b.cId}_set_context(int, float, float, uint8_t *, float);` : ''}
 `).join('')}
 
 // Forward declarations for filters
@@ -351,7 +354,7 @@ ${brushEntries.map(b => `    {
         brush_${b.cId}_set_param,
         brush_${b.cId}_stroke_begin,
         brush_${b.cId}_render_dab,
-        brush_${b.cId}_stroke_end
+        brush_${b.cId}_stroke_end${contextBrushes.has(b.id) ? `,\n        brush_${b.cId}_set_context` : ''}
     },`).join('\n')}
 };
 

@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for sign_painter */
+#define w_brush_get_info brush_sign_painter_get_info
+#define w_brush_get_inputs brush_sign_painter_get_inputs
+#define w_brush_init brush_sign_painter_init
+#define w_brush_set_param brush_sign_painter_set_param
+#define w_brush_stroke_begin brush_sign_painter_stroke_begin
+#define w_brush_stroke_end brush_sign_painter_stroke_end
+#define w_brush_render_dab brush_sign_painter_render_dab
+#define w_brush_set_context brush_sign_painter_set_context
+
+#include "sign_painter.c"

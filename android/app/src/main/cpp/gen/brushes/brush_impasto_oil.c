@@ -1,0 +1,11 @@
+/* Auto-generated wrapper for impasto_oil */
+#define w_brush_get_info brush_impasto_oil_get_info
+#define w_brush_get_inputs brush_impasto_oil_get_inputs
+#define w_brush_init brush_impasto_oil_init
+#define w_brush_set_param brush_impasto_oil_set_param
+#define w_brush_stroke_begin brush_impasto_oil_stroke_begin
+#define w_brush_stroke_end brush_impasto_oil_stroke_end
+#define w_brush_render_dab brush_impasto_oil_render_dab
+#define w_brush_set_context brush_impasto_oil_set_context
+
+#include "impasto_oil.c"
