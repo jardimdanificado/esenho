@@ -10,7 +10,10 @@ import app.esenho.nativeengine.CanvasGuide
 import app.esenho.nativeengine.DrawingGuideType
 import app.esenho.nativeengine.GuidePoint
 import app.esenho.nativeengine.HandleMetrics
+import app.esenho.nativeengine.SnapGuideLine
 import app.esenho.nativeengine.ToolMode
+import app.esenho.nativeengine.TransformState
+import app.esenho.nativeengine.VectorGuideSnapSolver
 import kotlin.math.*
 
 class EsenhoCanvasView @JvmOverloads constructor(
@@ -44,9 +47,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private val strokePoint = FloatArray(2)
     private val screenPoint = FloatArray(2)
     private val snapCandidates = ArrayList<CanvasGuide>()
+    private var editSnapLines: List<SnapGuideLine> = emptyList()
 
     // 2-Finger Transform tracking (Pan, Zoom, Rotate)
     private var isTransforming = false
+    private var penDragPointerId: Int? = null
     private var lastMidX = 0f
     private var lastMidY = 0f
     private var lastSpan = 0f
@@ -67,6 +72,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var transformDragStartY = 0f
     private var initialHandleAngle = 0f
     private var transformDragOrigin = FloatArray(8)
+    private val transformDragBounds = RectF()
+    private var transformDragHandle: PointF? = null
     private val initialCenter = PointF()
 
     // Single-finger Pan tracking
@@ -307,7 +314,32 @@ class EsenhoCanvasView @JvmOverloads constructor(
         strokePoint[0] = screenX
         strokePoint[1] = screenY
         inverseMatrix.mapPoints(strokePoint)
-        constrainToGuideInPlace(strokePoint)
+        val eng = engine ?: return
+        if (constrainToGuideInPlace(strokePoint)) {
+            editSnapLines = emptyList()
+            return
+        }
+        when (eng.currentTool) {
+            ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND, ToolMode.SELECT_BRUSH_MASK -> {
+                if (eng.guideSnapConfig.snapToGrid) {
+                    VectorGuideSnapSolver.snapStrokeToGrid(strokePoint, eng.guideSnapConfig, currentViewScale())
+                }
+            }
+            ToolMode.LINE, ToolMode.RECTANGLE, ToolMode.ELLIPSE,
+            ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE,
+            ToolMode.SELECT_RECT, ToolMode.SELECT_ELLIPSE -> {
+                val start = pendingCanvasDown
+                val snap = VectorGuideSnapSolver.snapPoint(
+                    strokePoint[0], strokePoint[1], eng, currentViewScale(),
+                    originX = start?.x ?: eng.strokeStartX.takeIf { eng.isStrokeActive },
+                    originY = start?.y ?: eng.strokeStartY.takeIf { eng.isStrokeActive },
+                )
+                strokePoint[0] = snap.x
+                strokePoint[1] = snap.y
+                editSnapLines = snap.lines
+            }
+            else -> Unit
+        }
     }
 
     /**
@@ -449,8 +481,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
      * off, which on a stylus move with several historical samples meant dozens
      * of short-lived objects per event on the UI thread.
      */
-    private fun constrainToGuideInPlace(point: FloatArray) {
-        val eng = engine ?: return
+    private fun constrainToGuideInPlace(point: FloatArray): Boolean {
+        val eng = engine ?: return false
         val x = point[0]
         val y = point[1]
         var bestDistance = Float.POSITIVE_INFINITY
@@ -487,13 +519,13 @@ class EsenhoCanvasView @JvmOverloads constructor(
             if (snapped) {
                 point[0] = bestX
                 point[1] = bestY
-                return
+                return true
             }
         }
 
         val tool = eng.currentTool
         if (!eng.guideSnapEnabled || eng.guideCreationType != null ||
-            (tool != ToolMode.BRUSH && tool != ToolMode.ERASER && tool != ToolMode.SMUDGE && tool != ToolMode.BLEND)) return
+            (tool != ToolMode.BRUSH && tool != ToolMode.ERASER && tool != ToolMode.SMUDGE && tool != ToolMode.BLEND)) return false
         val allVisible = eng.snapToAllVisibleGuides
         val guides = eng.canvasGuides
         snapCandidates.clear()
@@ -504,7 +536,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 guides.getOrNull(index)?.let { snapCandidates.add(it) }
             }
         }
-        if (snapCandidates.isEmpty()) return
+        if (snapCandidates.isEmpty()) return false
 
         for (guide in snapCandidates) {
             val paths = guide.paths
@@ -526,6 +558,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         point[0] = bestX
         point[1] = bestY
+        return bestDistance.isFinite()
     }
 
     private fun drawGuide(canvas: Canvas, guide: CanvasGuide) {
@@ -846,58 +879,29 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (!cfg.showGrid || cfg.gridStep < 4f) return
         val w = eng.width.toFloat()
         val h = eng.height.toFloat()
-        val step = cfg.gridStep
-        val subs = cfg.gridSubdivisions.coerceIn(1, 8)
-        val minorStep = step / subs
-        val viewScale = currentViewScale()
-        if (cfg.gridType == app.esenho.nativeengine.CanvasGridType.SQUARE) {
-            if (subs > 1 && minorStep * viewScale >= 6f) {
-                var x = minorStep
-                while (x < w) {
-                    canvas.drawLine(x, 0f, x, h, designGridMinorPaint)
-                    x += minorStep
-                }
-                var y = minorStep
-                while (y < h) {
-                    canvas.drawLine(0f, y, w, y, designGridMinorPaint)
-                    y += minorStep
-                }
+        val scale = currentViewScale()
+        val minor = cfg.gridSpacing(scale)
+        val iso = cfg.gridType == app.esenho.nativeengine.CanvasGridType.ISOMETRIC
+        canvas.save()
+        canvas.clipRect(0f, 0f, w, h)
+        fun drawGrid(step: Float, paint: Paint) {
+            val pitch = if (iso) step * VectorGuideSnapSolver.ISO_COS30 else step
+            if (pitch * scale < 4f) return
+            for (i in 0..floor(w / pitch).toInt()) {
+                val x = i * pitch
+                canvas.drawLine(x, 0f, x, h, paint)
             }
-            if (step * viewScale >= 4f) {
-                var x = 0f
-                while (x <= w) {
-                    canvas.drawLine(x, 0f, x, h, designGridMajorPaint)
-                    x += step
-                }
-                var y = 0f
-                while (y <= h) {
-                    canvas.drawLine(0f, y, w, y, designGridMajorPaint)
-                    y += step
-                }
+            // At column i the diagonals meet at y = (row + i / 2) * step.
+            val rise = if (iso) w / (2f * VectorGuideSnapSolver.ISO_COS30) else 0f
+            for (i in floor(-rise / step).toInt()..ceil((h + rise) / step).toInt()) {
+                val y = i * step
+                canvas.drawLine(0f, y, w, y + rise, paint)
+                if (iso) canvas.drawLine(0f, y, w, y - rise, paint)
             }
-        } else {
-            // Isometric 30° grid clipped to canvas bounds
-            canvas.save()
-            canvas.clipRect(0f, 0f, w, h)
-            val cos30 = 0.8660254f
-            val tan30 = 0.57735027f
-            val ixStep = step * cos30
-            if (ixStep * viewScale >= 4f) {
-                var x = 0f
-                while (x <= w) {
-                    canvas.drawLine(x, 0f, x, h, designGridMajorPaint)
-                    x += ixStep
-                }
-            }
-            val dySpan = w * tan30
-            var y = -dySpan
-            while (y <= h + dySpan) {
-                canvas.drawLine(0f, y, w, y + dySpan, designGridMajorPaint)
-                canvas.drawLine(0f, y, w, y - dySpan, designGridMajorPaint)
-                y += step
-            }
-            canvas.restore()
         }
+        if (minor < cfg.gridStep) drawGrid(minor, designGridMinorPaint)
+        drawGrid(cfg.gridStep, designGridMajorPaint)
+        canvas.restore()
     }
 
     private fun drawRulerGuides(canvas: Canvas, eng: EsenhoEngine) {
@@ -1045,13 +1049,15 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val rg = draggingRulerGuide ?: return
         val eng = engine ?: return
         val (cx, cy) = mapToCanvas(x, y)
-        val snap = app.esenho.nativeengine.VectorGuideSnapSolver.snapPoint(cx, cy, eng, currentViewScale())
+        val snap = VectorGuideSnapSolver.snapPoint(cx, cy, eng, currentViewScale(), excludeRuler = rg)
         rg.position = if (rg.axis == app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL) snap.y else snap.x
+        editSnapLines = snap.lines.filter { it.axis == rg.axis }
         invalidate()
     }
 
     private fun finishRulerDrag(x: Float, y: Float) {
         val rg = draggingRulerGuide ?: return
+        updateRulerDrag(x, y)
         draggingRulerGuide = null
         val eng = engine ?: return
         val bar = 20f * app.esenho.nativeengine.HandleMetrics.density
@@ -1063,6 +1069,50 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         onStateChanged?.invoke()
         invalidate()
+    }
+
+    // Only claim a second finger once a new handle has been pulled out.
+    private fun handlePenModifier(event: MotionEvent): Boolean {
+        val ctrl = engine?.vectorGuideController ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL -> {
+                penDragPointerId = null
+                return false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (penDragPointerId != null) return true
+                if (event.pointerCount != 2 || !ctrl.isDraggingPenHandle ||
+                    event.getToolType(event.actionIndex) != MotionEvent.TOOL_TYPE_FINGER) return false
+                penDragPointerId = event.getPointerId(1 - event.actionIndex)
+                return true
+            }
+        }
+        val id = penDragPointerId ?: return false
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            penDragPointerId = null
+            return true
+        }
+        // After the drawing finger lifts, consume the remaining touches until the last up.
+        val index = event.findPointerIndex(id)
+        if (index < 0 || !ctrl.isDraggingPenHandle) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val (cx, cy) = mapToCanvas(event.getX(index), event.getY(index))
+                ctrl.onMove(cx, cy, event.pressure, independentPenHandle = true)
+                invalidate()
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.actionIndex == index) {
+                    val (cx, cy) = mapToCanvas(event.getX(index), event.getY(index))
+                    ctrl.onUp(cx, cy)
+                    onStateChanged?.invoke()
+                    invalidate()
+                } else if (event.pointerCount == 2) {
+                    penDragPointerId = null
+                }
+            }
+        }
+        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -1166,6 +1216,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             return true
         }
 
+        if ((pointerCount > 1 || penDragPointerId != null) && handlePenModifier(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 maxPointersInGesture = 1
@@ -1265,43 +1316,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 val tState = engine?.transformState
                 if (tState != null && activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE && pointerCount == 1) {
-                    val (cx, cy) = mapToCanvas(event.x, event.y)
-                    when (activeTransformHandle) {
-                        app.esenho.nativeengine.TransformState.Handle.BODY -> {
-                            val dx = cx - transformDragStartX
-                            val dy = cy - transformDragStartY
-                            tState.translate(dx, dy)
-                            transformDragStartX = cx
-                            transformDragStartY = cy
-                            invalidate()
-                            return true
-                        }
-                        app.esenho.nativeengine.TransformState.Handle.ROTATION -> {
-                            val currentAngle = Math.toDegrees(atan2((cy - initialCenter.y).toDouble(), (cx - initialCenter.x).toDouble())).toFloat()
-                            var dAngle = currentAngle - initialHandleAngle
-                            while (dAngle > 180f) dAngle -= 360f
-                            while (dAngle < -180f) dAngle += 360f
-                            if ((event.metaState and android.view.KeyEvent.META_SHIFT_ON) != 0) {
-                                dAngle = (dAngle / 15f).roundToInt() * 15f
-                            }
-                            tState.rotateFromOrigin(dAngle, transformDragOrigin, initialCenter.x, initialCenter.y)
-                            invalidate()
-                            return true
-                        }
-                        else -> {
-                            tState.moveHandle(
-                                activeTransformHandle,
-                                cx - transformDragStartX,
-                                cy - transformDragStartY,
-                                transformDragOrigin,
-                                tState.lockAspect ||
-                                    (event.metaState and android.view.KeyEvent.META_SHIFT_ON) != 0,
-                                (event.metaState and (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_META_ON)) != 0
-                            )
-                            invalidate()
-                            return true
-                        }
-                    }
+                    moveTransform(tState, event.x, event.y, event.metaState)
+                    return true
                 }
 
                 if (isEyedropperActive) {
@@ -1391,7 +1407,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                         val (cx, cy) = mapToCanvas(event.x, event.y)
                         val pressure = strokePressure(event.getToolType(0), event.pressure)
-                        vgCtrl.onMove(cx, cy, pressure)
+                        vgCtrl.onMove(cx, cy, pressure, (event.metaState and android.view.KeyEvent.META_ALT_ON) != 0)
                         invalidate()
                         return true
                     }
@@ -1470,10 +1486,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
 
                 if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
-                    engine?.transformState?.endGesture()
-                    activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
-                    onStateChanged?.invoke()
-                    invalidate()
+                    finishTransform(event.x, event.y, event.metaState)
                     return true
                 }
 
@@ -1646,6 +1659,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
         drawDesignGrid(canvas, eng)
         drawRulerGuides(canvas, eng)
         drawVectorGuides(canvas, eng)
+        if (eng.isStrokeActive || pendingCanvasDown != null || draggingRulerGuide != null ||
+            activeTransformHandle != TransformState.Handle.NONE || creatingGuideType != null) {
+            drawActiveSnapLines(canvas, eng, editSnapLines)
+        }
         creatingGuideType?.let { type ->
             if (guideDraft.size >= 2) drawGuide(canvas, createGuide(type, guideStart, guideDraft.last(), guideDraft.toList()))
         }
@@ -1850,6 +1867,62 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.drawPath(path, virtualCursorStrokePaint)
     }
 
+    private fun finishTransform(x: Float, y: Float, metaState: Int) {
+        engine?.transformState?.let { state ->
+            if (!state.dstPts.contentEquals(transformDragOrigin)) moveTransform(state, x, y, metaState)
+            state.endGesture()
+        }
+        activeTransformHandle = TransformState.Handle.NONE
+        onStateChanged?.invoke()
+        invalidate()
+    }
+
+    private fun moveTransform(state: TransformState, x: Float, y: Float, metaState: Int) {
+        val eng = engine ?: return
+        val (cx, cy) = mapToCanvas(x, y)
+        val dx = cx - transformDragStartX
+        val dy = cy - transformDragStartY
+        val shift = (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0
+        val free = (metaState and (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_META_ON)) != 0
+        when (activeTransformHandle) {
+            TransformState.Handle.BODY -> {
+                val snap = VectorGuideSnapSolver.snapBoundsDelta(transformDragBounds, dx, dy, eng, currentViewScale())
+                editSnapLines = snap.lines
+                // Measure from the original press so slow drags can leave a snap target.
+                state.translate(
+                    transformDragOrigin[0] + snap.x - state.dstPts[0],
+                    transformDragOrigin[1] + snap.y - state.dstPts[1],
+                )
+            }
+            TransformState.Handle.ROTATION -> {
+                val angle = atan2(cy - initialCenter.y, cx - initialCenter.x)
+                var delta = Math.toDegrees(angle.toDouble()).toFloat() - initialHandleAngle
+                while (delta > 180f) delta -= 360f
+                while (delta < -180f) delta += 360f
+                val cfg = eng.guideSnapConfig
+                if (shift || (cfg.snapEnabled && cfg.snapAngle)) {
+                    delta = VectorGuideSnapSolver.snapAngle(delta, if (shift) 15f else cfg.snapAngleStepDeg)
+                }
+                state.rotateFromOrigin(delta, transformDragOrigin, initialCenter.x, initialCenter.y)
+            }
+            else -> {
+                val handle = transformDragHandle ?: return
+                val lock = state.lockAspect || shift
+                val snap = if (!lock && (free || state.mode != TransformState.Mode.SKEW)) {
+                    VectorGuideSnapSolver.snapPoint(handle.x + dx, handle.y + dy, eng, currentViewScale())
+                } else null
+                state.moveHandle(activeTransformHandle, snap?.let { it.x - handle.x } ?: dx,
+                    snap?.let { it.y - handle.y } ?: dy, transformDragOrigin, lock, free)
+                val actual = state.getHandlePoint(activeTransformHandle) ?: return
+                editSnapLines = snap?.lines.orEmpty().filter {
+                    val coordinate = if (it.axis == app.esenho.nativeengine.RulerGuideAxis.VERTICAL) actual.x else actual.y
+                    abs(coordinate - it.position) < 0.01f
+                }
+            }
+        }
+        invalidate()
+    }
+
     private fun dispatchPointerAction(
         actionMasked: Int,
         x: Float,
@@ -1863,6 +1936,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     ): Boolean {
         when (actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                editSnapLines = emptyList()
                 if (tryStartRulerDrag(x, y)) return true
                 if (beginGuideGesture(x, y)) return true
 
@@ -1880,6 +1954,12 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         transformDragStartY = cy
                         val c = tState.getCenter()
                         transformDragOrigin = tState.dstPts.copyOf()
+                        transformDragHandle = tState.getHandlePoint(hit, currentScale)
+                        val p = transformDragOrigin
+                        transformDragBounds.set(
+                            min(min(p[0], p[2]), min(p[4], p[6])), min(min(p[1], p[3]), min(p[5], p[7])),
+                            max(max(p[0], p[2]), max(p[4], p[6])), max(max(p[1], p[3]), max(p[5], p[7])),
+                        )
                         initialCenter.set(c.x, c.y)
                         initialHandleAngle = Math.toDegrees(atan2((cy - c.y).toDouble(), (cx - c.x).toDouble())).toFloat()
                         invalidate()
@@ -1960,40 +2040,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 val tState = engine?.transformState
                 if (tState != null && activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
-                    val (cx, cy) = mapToCanvas(x, y)
-                    when (activeTransformHandle) {
-                        app.esenho.nativeengine.TransformState.Handle.BODY -> {
-                            tState.translate(cx - transformDragStartX, cy - transformDragStartY)
-                            transformDragStartX = cx
-                            transformDragStartY = cy
-                            invalidate()
-                            return true
-                        }
-                        app.esenho.nativeengine.TransformState.Handle.ROTATION -> {
-                            val currentAngle = Math.toDegrees(atan2((cy - initialCenter.y).toDouble(), (cx - initialCenter.x).toDouble())).toFloat()
-                            var dAngle = currentAngle - initialHandleAngle
-                            while (dAngle > 180f) dAngle -= 360f
-                            while (dAngle < -180f) dAngle += 360f
-                            if ((metaState and android.view.KeyEvent.META_SHIFT_ON) != 0) {
-                                dAngle = (dAngle / 15f).roundToInt() * 15f
-                            }
-                            tState.rotateFromOrigin(dAngle, transformDragOrigin, initialCenter.x, initialCenter.y)
-                            invalidate()
-                            return true
-                        }
-                        else -> {
-                            tState.moveHandle(
-                                activeTransformHandle,
-                                cx - transformDragStartX,
-                                cy - transformDragStartY,
-                                transformDragOrigin,
-                                tState.lockAspect || (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0,
-                                (metaState and (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_META_ON)) != 0,
-                            )
-                            invalidate()
-                            return true
-                        }
-                    }
+                    moveTransform(tState, x, y, metaState)
+                    return true
                 }
                 if (isEyedropperActive) {
                     loupeScreenX = x
@@ -2020,7 +2068,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
                     val (cx, cy) = mapToCanvas(x, y)
-                    vgCtrl.onMove(cx, cy, pressure)
+                    vgCtrl.onMove(cx, cy, pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0)
                     invalidate()
                     return true
                 }
@@ -2055,10 +2103,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
                 if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
-                    engine?.transformState?.endGesture()
-                    activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
-                    onStateChanged?.invoke()
-                    invalidate()
+                    finishTransform(x, y, metaState)
                     return true
                 }
                 val vgCtrl = engine?.vectorGuideController

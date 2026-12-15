@@ -318,7 +318,7 @@ fun VectorGuideCompactBar(
                                 valueText = "${cfg.gridStep.roundToInt()}px",
                                 value = cfg.gridStep,
                                 valueRange = 8f..128f,
-                                onValueChange = { cfg.gridStep = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                onValueChange = { cfg.gridStep = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
                             )
                             LabeledWorkspaceSlider(
                                 label = "Subdivisões",
@@ -425,7 +425,7 @@ fun VectorGuideCompactBar(
                                 valueText = "${cfg.snapToleranceDp.roundToInt()}dp",
                                 value = cfg.snapToleranceDp,
                                 valueRange = 4f..24f,
-                                onValueChange = { cfg.snapToleranceDp = it; engine.notifyGuideOverlayChanged(); onChanged() },
+                                onValueChange = { cfg.snapToleranceDp = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
                             )
                         }
                     }

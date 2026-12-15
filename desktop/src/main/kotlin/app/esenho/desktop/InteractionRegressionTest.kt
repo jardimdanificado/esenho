@@ -7,6 +7,8 @@ import app.esenho.nativeengine.*
 import app.esenho.ui.EsenhoCanvasView
 import app.esenho.ui.components.LayerReorderDrag
 import app.esenho.ui.components.layerTree
+import java.awt.event.InputEvent
+import java.awt.event.MouseEvent
 
 /** Regression checks for shared Android/desktop vector and transform interactions. */
 fun interactionRegressionTest(context: Context) {
@@ -75,6 +77,13 @@ fun interactionRegressionTest(context: Context) {
     nodeHitRegression(engine)
     directTouchNodeTypeRegression(engine, context)
     newNodeTypeRegression(engine)
+    val snapEnabled = engine.guideSnapConfig.snapEnabled
+    try {
+        engine.guideSnapConfig.snapEnabled = false
+        penHandleModifierRegression(engine, context)
+    } finally {
+        engine.guideSnapConfig.snapEnabled = snapEnabled
+    }
     virtualMouseSelectionRegression(engine, context)
 
     ctrl.tool = VectorGuideTool.NONE
@@ -153,6 +162,7 @@ fun interactionRegressionTest(context: Context) {
     nodeMarkerRegression(context)
     renameRegression(context)
     folderGroupingRegression(context)
+    guideSnapRegression(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
 }
 
@@ -492,6 +502,79 @@ private fun newNodeTypeRegression(engine: EsenhoEngine) {
     val stroke = engine.selectedVectorGuide()!!.nodes
     check(stroke.size == 3 && stroke.all { it.type == VectorGuideNodeType.CORNER })
     check(stroke[1].inX < stroke[1].x && stroke[1].outX > stroke[1].x)
+}
+
+private fun penHandleModifierRegression(engine: EsenhoEngine, context: Context) {
+    val ctrl = engine.vectorGuideController
+    ctrl.tool = VectorGuideTool.PEN
+    ctrl.finishPen()
+    val view = EsenhoCanvasView(context).apply {
+        this.engine = engine
+        setSize(256, 256)
+        onSizeChanged(256, 256, 0, 0)
+        transformMatrix.reset()
+        updateInverseMatrix()
+    }
+    fun mouse(action: Int, x: Int, y: Int, alt: Boolean = false) {
+        val modifiers = (if (action == MouseEvent.MOUSE_RELEASED) 0 else InputEvent.BUTTON1_DOWN_MASK) or
+            (if (alt) InputEvent.ALT_DOWN_MASK else 0)
+        view.dispatchEvent(MouseEvent(view, action, 0L, modifiers, x, y, 1, false,
+            if (action == MouseEvent.MOUSE_DRAGGED) MouseEvent.NOBUTTON else MouseEvent.BUTTON1))
+    }
+    fun touch(action: Int, x: Float, y: Float, second: Boolean = false, index: Int = 0) {
+        view.onTouchEvent(MotionEvent(action, x, y, toolType = MotionEvent.TOOL_TYPE_FINGER,
+            secondPointer = if (second) 230f to 230f else null, actionIndex = index))
+    }
+    fun node() = engine.selectedVectorGuide()!!.nodes.last()
+    mouse(MouseEvent.MOUSE_PRESSED, 20, 120)
+    mouse(MouseEvent.MOUSE_DRAGGED, 50, 120, alt = true)
+    check(node().inX == 20f && node().outX == 50f) { "Alt must only pull the outgoing handle: ${node()}" }
+    mouse(MouseEvent.MOUSE_DRAGGED, 20, 150)
+    check(node().inY == 90f && node().outY == 150f) { "Releasing Alt must restore mirroring" }
+    mouse(MouseEvent.MOUSE_DRAGGED, 20, 120, alt = true)
+    check(node().inY == 90f && node().outY == 120f) { "Retracting the outgoing handle moved the incoming one" }
+    mouse(MouseEvent.MOUSE_RELEASED, 20, 120)
+    val before = engine.selectedVectorGuide()!!.toJson().toString()
+    touch(MotionEvent.ACTION_DOWN, 120f, 120f)
+    touch(MotionEvent.ACTION_MOVE, 150f, 120f)
+    touch(MotionEvent.ACTION_POINTER_DOWN, 150f, 120f, true, 1)
+    touch(MotionEvent.ACTION_MOVE, 120f, 160f, true)
+    touch(MotionEvent.ACTION_POINTER_UP, 120f, 160f, true, 0)
+    touch(MotionEvent.ACTION_UP, 230f, 230f)
+    check(node().type == VectorGuideNodeType.CORNER && node().inX == 90f && node().inY == 120f)
+    check(node().outX == 120f && node().outY == 160f)
+    val after = engine.selectedVectorGuide()!!.toJson().toString()
+    check(engine.undo() && engine.selectedVectorGuide()!!.toJson().toString() == before)
+    check(engine.redo() && engine.selectedVectorGuide()!!.toJson().toString() == after)
+    ctrl.penGuideId = engine.selectedVectorGuide()!!.id
+    touch(MotionEvent.ACTION_DOWN, 200f, 120f)
+    touch(MotionEvent.ACTION_MOVE, 230f, 120f)
+    touch(MotionEvent.ACTION_POINTER_DOWN, 230f, 120f, true, 1)
+    touch(MotionEvent.ACTION_MOVE, 200f, 150f, true)
+    touch(MotionEvent.ACTION_POINTER_UP, 200f, 150f, true, 1)
+    touch(MotionEvent.ACTION_MOVE, 200f, 160f)
+    check(node().inY == 80f && node().outY == 160f)
+    touch(MotionEvent.ACTION_MOVE, 200f, 120f)
+    check(node().inY == 120f && node().outY == 120f)
+    touch(MotionEvent.ACTION_CANCEL, 200f, 120f)
+    check(engine.selectedVectorGuide()!!.toJson().toString() == after)
+
+    engine.guideSnapConfig.snapEnabled = true
+    touch(MotionEvent.ACTION_DOWN, 200f, 120f)
+    touch(MotionEvent.ACTION_MOVE, 201f, 120f)
+    touch(MotionEvent.ACTION_POINTER_DOWN, 201f, 120f, true, 1)
+    check(engine.selectedVectorGuide()!!.toJson().toString() == after) { "Pinching before a pen drag must cancel the provisional node" }
+    touch(MotionEvent.ACTION_CANCEL, 201f, 120f)
+
+    touch(MotionEvent.ACTION_DOWN, 200f, 120f)
+    touch(MotionEvent.ACTION_MOVE, 230f, 120f)
+    val incoming = node().inX to node().inY
+    touch(MotionEvent.ACTION_POINTER_DOWN, 230f, 120f, true, 1)
+    touch(MotionEvent.ACTION_MOVE, 200f, 160f, true)
+    check(node().inX to node().inY == incoming && node().outY > node().y) { "Snapping moved the fixed handle" }
+    touch(MotionEvent.ACTION_CANCEL, 200f, 160f)
+    check(engine.selectedVectorGuide()!!.toJson().toString() == after)
+    ctrl.finishPen()
 }
 
 private fun angularNodeRegression(engine: EsenhoEngine) {
