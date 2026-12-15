@@ -363,6 +363,10 @@ class EsenhoEngine(
     var guideOverlayRevision: Int = 0
         private set
     val vectorGuideController = VectorGuideController(this)
+    private var copiedGuidePaint: GuidePaintStyle? = null
+    val hasCopiedGuideAppearance get() = copiedGuidePaint != null
+    var lastGuideBrush: GuideAppearance? = null
+        private set
 
     fun notifyGuideOverlayChanged() {
         guideOverlayRevision++
@@ -585,6 +589,7 @@ class EsenhoEngine(
         selectedVectorGuideIds.clear()
         selectedVectorGuideIds.add(guide.id)
         selectedVectorGuideId = guide.id
+        rememberGuideBrush(guide)
         recordVectorGuideEdit(before)
         vectorGuidesRevision++
         return guide
@@ -698,11 +703,73 @@ class EsenhoEngine(
         vectorGuidesRevision++
     }
 
+    fun toggleVectorGuideGeometryLocked(id: String) {
+        if (vectorGuides.firstOrNull { it.id == id }?.locked != false) return
+        vectorGuideController.onCancel()
+        vectorGuideController.finishAdjustment(false)
+        val guide = vectorGuides.firstOrNull { it.id == id } ?: return
+        val before = captureVectorGuideState()
+        guide.geometryLocked = !guide.geometryLocked
+        if (vectorGuideController.penGuideId == id) vectorGuideController.finishPen()
+        vectorGuideController.clearNodeSelection()
+        recordVectorGuideEdit(before)
+        notifyVectorGuidesChanged()
+    }
+
+    fun copyGuideAppearance(id: String): Boolean {
+        val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
+        val style = guide.appearance ?: return false
+        if (guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL, VectorGuideApplyMode.SOLID_FILL) ||
+            (!style.hasBrush && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)) return false
+        copiedGuidePaint = GuidePaintStyle(guide.applyMode, guide.fillConfig, GuideAppearance.fromJson(style.toJson()))
+        notifyVectorGuidesChanged()
+        return true
+    }
+
+    private fun guideForPaintAction(id: String): VectorGuideObject? {
+        if (vectorGuides.firstOrNull { it.id == id }?.locked != false) return null
+        vectorGuideController.onCancel()
+        vectorGuideController.finishAdjustment(false)
+        return vectorGuides.firstOrNull { it.id == id }
+    }
+
+    fun pasteGuideAppearance(id: String): Boolean {
+        val paint = copiedGuidePaint ?: return false
+        val guide = guideForPaintAction(id) ?: return false
+        if (guide.applyMode == paint.mode && guide.fillConfig == paint.fill && guide.appearance == paint.appearance) return false
+        setGuidePaint(guide, mode = paint.mode, fill = paint.fill, style = GuideAppearance.fromJson(paint.appearance.toJson()))
+        return true
+    }
+
+    fun reapplyLastGuideBrush(id: String): Boolean {
+        val brush = lastGuideBrush ?: return false
+        val guide = guideForPaintAction(id) ?: return false
+        if (guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL)) return false
+        val style = brush.copy(reversed = guide.appearance?.reversed ?: false, scaleWidth = guide.appearance?.scaleWidth ?: false,
+            enabled = true)
+        if (guide.appearance == style) return false
+        setGuideAppearance(guide, style)
+        return true
+    }
+
+    private fun rememberGuideBrush(guide: VectorGuideObject) {
+        if (guide.rendersAppearance && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)
+            lastGuideBrush = GuideAppearance.fromJson(guide.appearance!!.toJson())
+    }
+
     fun updateVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit) {
         val g = vectorGuides.firstOrNull { it.id == id } ?: return
+        val protected = if (!g.geometryEditable) g.copy(nodes = g.nodes.mapTo(mutableListOf()) { it.copy() },
+            subPaths = g.subPaths.mapTo(mutableListOf()) { it.copy(nodes = it.nodes.mapTo(mutableListOf()) { n -> n.copy() }) }) else null
         val previous = g.stroke?.let { g.nodes.map { n -> n.copy() } }
         val closed = g.closed
         mutate(g)
+        if (protected != null) {
+            g.nodes.clear(); g.nodes.addAll(protected.nodes)
+            g.subPaths.clear(); g.subPaths.addAll(protected.subPaths)
+            g.closed = protected.closed
+            g.evenOdd = protected.evenOdd
+        }
         g.invalidateGeometry(edited = closed != g.closed || previous != g.nodes)
         vectorGuidesRevision++
     }
@@ -724,6 +791,7 @@ class EsenhoEngine(
         guide.fillConfig = fill
         guide.appearance = style
         guide.cachedPaint = null
+        rememberGuideBrush(guide)
         recordVectorGuideEdit(before)
         vectorGuidesRevision++
     }

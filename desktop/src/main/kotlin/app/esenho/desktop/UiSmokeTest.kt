@@ -294,6 +294,81 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     println("Desktop guide sections ($name): collapsed options, relevant controls, whole-row toggles, state preservation and scrolling passed")
 }
 
+internal suspend fun exerciseGuideDailyActions(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val ctrl = engine.vectorGuideController
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val style = checkNotNull(saved.first().appearance)
+    val points = floatArrayOf(view.editorBounds.center.x - view.editorBounds.left - 60f,
+        view.editorBounds.center.y - view.editorBounds.top,
+        view.editorBounds.center.x - view.editorBounds.left + 60f,
+        view.editorBounds.center.y - view.editorBounds.top)
+    view.inverseMatrix.mapPoints(points)
+    val source = VectorGuideObject(name = "Source", closed = false, appearance = style.copy(color = 0xff19568b.toInt()),
+        nodes = mutableListOf(VectorGuideNode(points[0], points[1]), VectorGuideNode(points[2], points[3])))
+    val target = source.copy(id = java.util.UUID.randomUUID().toString(), name = "Target",
+        appearance = style.copy(color = 0xffd65345.toInt()), nodes = source.nodes.mapTo(mutableListOf()) { it.copy().apply { move(0f, 120f) } })
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(listOf(source, target))
+    engine.selectVectorGuide(source.id)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    suspend fun action(label: String) {
+        clickGuideControl(window, "Mais ações da guia")
+        clickGuideControl(window, label)
+        delay(150)
+    }
+    action("Copiar aparência")
+    check(engine.hasCopiedGuideAppearance && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    engine.selectVectorGuide(target.id)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    val nodes = target.nodes.map { it.copy() }
+    action("Bloquear geometria")
+    check(target.geometryLocked)
+    action("Colar aparência")
+    check(target.appearance == source.appearance && target.nodes == nodes && target.geometryLocked)
+    captureEditor(window, File("desktop/build/ui-guide-daily-paste-$name.png"))
+    checkNotNull(desktopUiTestCommand)("undo")
+    fun current() = engine.vectorGuides.first { it.id == target.id }
+    check(current().appearance!!.color == 0xffd65345.toInt() && current().geometryLocked)
+    action("Reaplicar último pincel")
+    check(current().appearance!!.color == 0xff19568b.toInt() && current().nodes == nodes)
+    action("Bloquear guia")
+    clickGuideControl(window, "Mais ações da guia")
+    check(!awaitGuideControl(window, "Colar aparência").accessibleStateSet.contains(javax.accessibility.AccessibleState.ENABLED))
+    check(!awaitGuideControl(window, "Desbloquear geometria").accessibleStateSet.contains(javax.accessibility.AccessibleState.ENABLED))
+    captureEditor(window, File("desktop/build/ui-guide-daily-lock-$name.png"))
+    clickGuideControl(window, "Desbloquear guia")
+    action("Desbloquear geometria")
+    check(current().geometryEditable)
+    val simplify = ctrl.beginAdjustment()!!
+    simplify.update(simplify.initial.copy(simplification = .8f))
+    ctrl.finishAdjustment(true)
+    val samples = GuideSamples((0..24).map { i -> GuideSample(points[0] + (points[2] - points[0]) * i / 24f,
+        points[1] + if (i % 2 == 0) 0f else .3f, .6f, i * 10L) })
+    val settings = GuideStrokeSettings(stabilization = 0f, manualSpacing = true, spacing = 4f)
+    val dense = VectorGuideObject(closed = false, appearance = style, nodes = samples.fit(settings), stroke = GuideStroke(samples, settings))
+    engine.vectorGuides.add(dense)
+    engine.selectVectorGuide(dense.id)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    val count = dense.nodes.size
+    action("Repetir simplificação")
+    check(dense.nodes.size < count && dense.stroke!!.settings.simplification == .8f)
+    checkNotNull(desktopUiTestCommand)("undo")
+    check(engine.vectorGuides.last().nodes.size == count)
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(saved)
+    engine.selectVectorGuide(selected)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop daily actions UI ($name): copy/paste, last brush, geometry/full locks, repeated simplification and undo passed")
+}
+
 internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)

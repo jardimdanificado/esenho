@@ -115,7 +115,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     private fun topologyTargets(mode: GuideRefineMode): List<VectorGuideObject>? = engine.selectedVectorGuides().takeIf { targets ->
         targets.size in (if (mode == GuideRefineMode.CUT) 1..1 else 1..2) && targets.all {
-            !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 && it.subPaths.isEmpty() &&
+            it.geometryEditable && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 && it.subPaths.isEmpty() &&
                 it.applyMode == VectorGuideApplyMode.STROKE && (mode == GuideRefineMode.CUT || !it.closed)
         }
     }
@@ -123,7 +123,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private fun refinableGuide(mode: GuideRefineMode = refineSettings.mode): VectorGuideObject? {
         if (mode.editsTopology) return topologyTargets(mode)?.firstOrNull()
         return engine.selectedVectorGuides().singleOrNull()?.takeIf {
-        !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth || mode == GuideRefineMode.PUSH || mode == GuideRefineMode.REDRAW) 2 else 3) &&
+        !it.locked && (!it.geometryLocked || mode.editsWidth) && engine.isVectorGuideVisible(it.id) && it.nodes.size >= (if (mode.editsWidth || mode == GuideRefineMode.PUSH || mode == GuideRefineMode.REDRAW) 2 else 3) &&
             it.subPaths.isEmpty() && (!(mode.editsWidth || mode == GuideRefineMode.REDRAW) || it.applyMode == VectorGuideApplyMode.STROKE) &&
             (mode != GuideRefineMode.REDRAW || !it.closed)
         }
@@ -255,11 +255,25 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     var adjustment: GuideStrokeAdjustment? = null
         private set
+    var lastSimplification: Float? = null
+        private set
+    val canRepeatSimplification get() = lastSimplification != null && engine.selectedVectorGuides().size == 1 && adjustableGuide() != null
+
+    fun repeatSimplification(): Boolean {
+        if (!canRepeatSimplification) return false
+        onCancel()
+        finishAdjustment(false)
+        val edit = beginAdjustment() ?: return false
+        edit.update(edit.initial.copy(simplification = lastSimplification!!))
+        val changed = edit.preview !== edit.guide
+        finishAdjustment(true)
+        return changed
+    }
 
     fun adjustableGuide(): VectorGuideObject? {
         val selected = activeGuide()
         val guide = selected ?: engine.vectorGuides.lastOrNull { it.stroke != null }
-        return guide?.takeIf { !it.locked && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 &&
+        return guide?.takeIf { it.geometryEditable && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 &&
             it.subPaths.isEmpty() && it.applyMode == VectorGuideApplyMode.STROKE }
     }
 
@@ -279,6 +293,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (confirm && guide === adjustableGuide()) {
             if (useAsDefault) drawSettings = edit.settings
             if (guide !== edit.preview) {
+                if (edit.settings.simplification > 0f && edit.settings.simplification != edit.initial.simplification)
+                    lastSimplification = edit.settings.simplification
                 val before = engine.beginVectorGuideUndoSnapshot()
                 guide.nodes.clear()
                 guide.nodes.addAll(edit.preview.nodes)
@@ -297,7 +313,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         var closest: Pair<VectorGuideObject, Boolean>? = null
         var distance = hitR
         for (g in engine.vectorGuides.asReversed()) {
-            if (g.closed || !engine.isVectorGuideVisible(g.id) || g.locked || g.nodes.isEmpty()) continue
+            if (g.closed || !engine.isVectorGuideVisible(g.id) || !g.geometryEditable || g.nodes.isEmpty()) continue
             for ((first, node) in listOf(false to g.nodes.last(), true to g.nodes.first())) {
                 val d = hypot(x - node.x, y - node.y)
                 if (d <= hitR && (closest == null || d < distance)) {
@@ -319,6 +335,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun closePen() {
         val g = engine.vectorGuides.firstOrNull { it.id == penGuideId } ?: activeGuide() ?: return
+        if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return
         if (g.nodes.size >= 2 && !g.closed) {
             val before = engine.beginVectorGuideUndoSnapshot()
             g.closed = true
@@ -367,6 +384,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun setSelectedNodeType(type: VectorGuideNodeType) {
         val g = activeGuide() ?: return
+        if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return
         val all = g.allNodes()
         val targets = if (selectedNodeIndices.isNotEmpty()) selectedNodeIndices.filter { it in all.indices }
         else if (selectedNodeIndex in all.indices) listOf(selectedNodeIndex)
@@ -397,6 +415,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun deleteSelectedNode(): Boolean {
         val g = activeGuide() ?: return false
+        if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return false
         val targets = (if (selectedNodeIndices.isNotEmpty()) selectedNodeIndices else listOfNotNull(selectedNodeIndex.takeIf { it >= 0 }))
             .filter { it in g.nodes.indices }
             .sortedDescending()
@@ -414,6 +433,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun insertMidpointNode(): Boolean {
         val g = activeGuide() ?: return false
+        if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return false
         if (g.nodes.size < 2) return false
         val n = g.nodes.size
         var idx = -1
@@ -437,6 +457,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     /** Splits cubic Bézier segment [idx -> (idx+1)%n] at parameter t in (0..1) using De Casteljau. */
     private fun splitSegmentAt(g: VectorGuideObject, idx: Int, t: Float): Boolean {
+        if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return false
         val n = g.nodes.size
         if (idx !in 0 until n) return false
         val nextIdx = (idx + 1) % n
@@ -531,6 +552,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
             VectorGuideTool.PEN -> {
                 var guide = engine.vectorGuides.firstOrNull { it.id == penGuideId }
+                if (guide != null && (!guide.geometryEditable || !engine.isVectorGuideVisible(guide.id))) {
+                    penGuideId = null
+                    guide = null
+                }
                 if (guide != null) {
                     val nodes = guide.nodes
                     val hitNode = nodes.indices.minByOrNull { idx ->
@@ -606,7 +631,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 isMarqueeSelecting = false
                 marqueeRect = null
                 val cur = activeGuide()
-                if (showAuxiliaries && cur != null && !cur.locked && engine.isVectorGuideVisible(cur.id)) {
+                if (showAuxiliaries && cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
                     val all = cur.allNodes()
                     fun nearestAnchor(radius: Float): Int? = all.indices.minByOrNull { idx ->
                         hypot(all[idx].x - x, all[idx].y - y)
@@ -688,8 +713,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.ADD_NODE -> {
                 val maxDist = hitR * 1.6f
-                val candidates = listOfNotNull(activeGuide()?.takeIf { it.visible && !it.locked }) +
-                    engine.vectorGuides.asReversed().filter { it.visible && !it.locked && it.id != activeGuide()?.id }
+                val candidates = listOfNotNull(activeGuide()?.takeIf { engine.isVectorGuideVisible(it.id) && it.geometryEditable }) +
+                    engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && it.geometryEditable && it.id != activeGuide()?.id }
                 var bestGuide: VectorGuideObject? = null
                 var bestSeg = -1
                 var bestT = 0.5f
@@ -733,7 +758,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     return
                 }
                 val cur = activeGuide()
-                if (showAuxiliaries && cur != null && !cur.locked && engine.isVectorGuideVisible(cur.id) && cur.nodes.isNotEmpty()) {
+                if (showAuxiliaries && cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id) && cur.nodes.isNotEmpty()) {
                     val b = transformTargetBounds(cur)
                     transformBounds = RectF(b)
                     val rotX = b.centerX()
@@ -774,11 +799,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         engine.selectVectorGuide(hit.id)
                         selectedNodeIndices.clear()
                         selectedNodeIndex = -1
-                        transformHandle = 0
-                        transformOrigBounds = RectF(transformTargetBounds(hit))
-                        transformAccumAngleRad = 0f
-                        transformAppliedAngleRad = 0f
-                        gestureBefore = engine.beginVectorGuideUndoSnapshot()
+                        if (hit.geometryEditable) {
+                            transformHandle = 0
+                            transformOrigBounds = RectF(transformTargetBounds(hit))
+                            transformAccumAngleRad = 0f
+                            transformAppliedAngleRad = 0f
+                            gestureBefore = engine.beginVectorGuideUndoSnapshot()
+                        } else isDragging = false
                     } else {
                         engine.selectVectorGuide(null)
                         selectedNodeIndices.clear()
@@ -847,6 +874,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
             VectorGuideTool.PEN -> {
                 val g = engine.vectorGuides.firstOrNull { it.id == penGuideId } ?: return
+                if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return
                 val n = (if (penFromStart) g.nodes.firstOrNull() else g.nodes.lastOrNull()) ?: return
                 val snap = VectorGuideSnapSolver.snapPoint(
                     x, y, engine, lastViewScale,
@@ -887,7 +915,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         nodeDragStarted = true
                     }
                     val g = activeGuide() ?: return
-                    if (g.locked || !engine.isVectorGuideVisible(g.id) || selectedNodeIndex < 0) return
+                    if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id) || selectedNodeIndex < 0) return
                     val nodes = g.allNodes()
                     if (selectedNodeIndex !in nodes.indices) return
                     val n = nodes[selectedNodeIndex]
@@ -950,7 +978,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     nodeDragStarted = true
                 }
                 val g = activeGuide() ?: return
-                if (g.locked || !engine.isVectorGuideVisible(g.id)) return
+                if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return
                 val targets = transformTargetNodes(g)
                 when (transformHandle) {
                     0 -> {
@@ -1087,7 +1115,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (fitted.size < 2) return null
         val id = continuingGuideId ?: return draftGuide?.copy(name = "Traço ${engine.vectorGuides.size + 1}",
             nodes = fitted, stroke = GuideStroke(source, gestureSettings))
-        val target = engine.vectorGuides.firstOrNull { it.id == id && !it.closed && !it.locked } ?: return null
+        val target = engine.vectorGuides.firstOrNull { it.id == id && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id) } ?: return null
         val nodes = target.nodes.toMutableList()
         if (continuingFromStart) {
             val prefix = fitted.drop(1).asReversed().map { n ->
@@ -1132,6 +1160,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 val result = buildStroke()
                 clearStroke()
                 if (result != null) {
+                    result.stroke?.settings?.simplification?.takeIf { it > 0f }?.let { lastSimplification = it }
                     if (target != null) {
                         val before = engine.beginVectorGuideUndoSnapshot()
                         target.stroke = result.stroke
@@ -1167,7 +1196,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     marqueeRect = null
                     if (box != null && (box.width() >= 6f || box.height() >= 6f)) {
                         val cur = activeGuide()
-                        if (cur != null && !cur.locked && engine.isVectorGuideVisible(cur.id)) {
+                        if (cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
                             if (!nodeAdditiveSelect) selectedNodeIndices.clear()
                             cur.allNodes().forEachIndexed { idx, n ->
                                 if (box.contains(n.x, n.y)) {
@@ -1198,7 +1227,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     pendingNodeTypeCycle in selectedNodeIndices && hypot(x - startX, y - startY) <= nodeDragSlop) {
                     val guide = activeGuide()
                     val node = guide?.allNodes()?.getOrNull(pendingNodeTypeCycle)
-                    if (guide != null && engine.isVectorGuideVisible(guide.id) && !guide.locked && node != null) {
+                    if (guide != null && engine.isVectorGuideVisible(guide.id) && guide.geometryEditable && node != null) {
                         val types = VectorGuideNodeType.entries
                         applyNodeType(guide, node, types[(node.type.ordinal + 1) % types.size])
                         guide.invalidateGeometry()

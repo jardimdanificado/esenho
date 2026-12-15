@@ -260,7 +260,9 @@ data class VectorGuideObject(
     var appearance: GuideAppearance? = null,
     var stroke: GuideStroke? = null,
     var widthProfile: GuideWidthProfile? = null,
+    var geometryLocked: Boolean = false,
 ) {
+    val geometryEditable get() = !locked && !geometryLocked
     val rendersAppearance get() = appearance?.enabled == true && when (applyMode) {
         VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> appearance?.hasBrush == true
         VectorGuideApplyMode.SOLID_FILL -> true
@@ -397,6 +399,7 @@ data class VectorGuideObject(
         .put("name", name)
         .put("visible", visible)
         .put("locked", locked)
+        .put("geometryLocked", geometryLocked)
         .put("closed", closed)
         .put("evenOdd", evenOdd)
         .put("nodes", JSONArray().also { arr -> nodes.forEach { arr.put(it.toJson()) } })
@@ -422,6 +425,7 @@ data class VectorGuideObject(
                 name = json.optString("name", "Guia"),
                 visible = json.optBoolean("visible", true),
                 locked = json.optBoolean("locked", false),
+                geometryLocked = json.optBoolean("geometryLocked", false),
                 closed = json.optBoolean("closed", true),
                 evenOdd = json.optBoolean("evenOdd", false),
                 nodes = nodes,
