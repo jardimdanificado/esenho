@@ -580,6 +580,7 @@ fun VectorGuideCompactBar(
 ) {
     val ctrl = engine.vectorGuideController
     var modeMenu by remember { mutableStateOf(false) }
+    val multiple = engine.selectedVectorGuides().size > 1
     var subMenu by remember { mutableStateOf(false) }
     var optionsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
@@ -976,7 +977,7 @@ fun VectorGuideCompactBar(
         }
         if (guide != null) {
             // Apply mode selector pill (matching SelectionOp pill)
-            Box {
+            if (!multiple) Box {
                 CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
                 DropdownMenu(modeMenu, { modeMenu = false }) {
                     VectorGuideApplyMode.entries.forEach { mode ->
@@ -997,7 +998,7 @@ fun VectorGuideCompactBar(
             }
 
             // Secondary selector pill (Pattern for Fill, Filter for Lens)
-            if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+            if (!multiple && guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
                 Box {
                     CompactPillSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") { subMenu = true }
                     DropdownMenu(subMenu, { subMenu = false }) {
@@ -1021,7 +1022,7 @@ fun VectorGuideCompactBar(
                 if (guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS) {
                     BarIconButton(Icons.Default.Code, "Editar cálculo JS") { showJsDialog = true }
                 }
-            } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+            } else if (!multiple && guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
                 val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
                     ?: engine.filterCatalog.firstOrNull()
                 Box {
@@ -1059,7 +1060,9 @@ fun VectorGuideCompactBar(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                    if (multiple) {
+                        GuideSelectionAppearance(engine, onChanged)
+                    } else if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
                         var popupTab by remember { mutableIntStateOf(0) }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf("Parâmetros", "Cálculo JS").forEachIndexed { idx, tabTitle ->
@@ -1210,6 +1213,10 @@ fun VectorGuideInspector(
     guide: VectorGuideObject,
     onChanged: () -> Unit,
 ) {
+    if (engine.selectedVectorGuides().size > 1) {
+        GuideSelectionAppearance(engine, onChanged)
+        return
+    }
     var patternMenu by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
     var booleanMenu by remember { mutableStateOf(false) }

@@ -11,6 +11,19 @@ import org.json.JSONObject
 internal data class GuidePaintStyle(val mode: VectorGuideApplyMode, val fill: VectorGuideFillConfig,
     val appearance: GuideAppearance)
 
+data class GuideAppearanceChange(val size: Int? = null, val opacity: Int? = null, val flow: Int? = null,
+    val color: Int? = null, val enabled: Boolean? = null, val reversed: Boolean? = null, val scaleWidth: Boolean? = null) {
+    internal fun apply(style: GuideAppearance, brush: Boolean): GuideAppearance {
+        val params = style.params.toMutableList()
+        if (brush) size?.let { params[1] = it.coerceIn(1, 100) }
+        opacity?.let { params[2] = it.coerceIn(0, 100) }
+        if (brush) flow?.let { params[4] = it.coerceIn(0, 100) }
+        return style.copy(params = params, color = color ?: style.color, enabled = enabled ?: style.enabled,
+            reversed = if (brush) reversed ?: style.reversed else style.reversed,
+            scaleWidth = if (brush) scaleWidth ?: style.scaleWidth else style.scaleWidth)
+    }
+}
+
 // Persist parameter IDs and asset names, never native slots or live preset references.
 data class GuideAppearance(
     val name: String, val color: Int, val params: List<Int>, val surface: Int, val seed: Int,

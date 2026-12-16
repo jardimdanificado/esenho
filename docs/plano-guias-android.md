@@ -139,7 +139,7 @@ O teste `guideTopologyTest`, incluído em `--smoke-test`, verifica cortes aberto
 - [x] Organizar o popup existente em Desenho, Pressão e espessura, Extremidades, Comportamento, Aparência e Visualização. Exibir controles relevantes conforme a ferramenta. Deixar as opções avançadas recolhidas. Entrega 4A descrita abaixo.
 - [x] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido. Entrega 4B descrita abaixo.
 - [x] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente. Entrega 4C descrita abaixo.
-- [ ] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios.
+- [x] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios. Entrega 4D descrita abaixo.
 - [ ] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas deve permitir conservar a cor e o pincel escolhidos.
 
 **Teste de entrega.** Selecionar três guias de cores distintas, alterar só a espessura e desfazer uma vez. Reutilizar o comportamento do pincel em outro projeto. Conferir o popup em tela pequena com o teclado aberto.
@@ -175,6 +175,14 @@ Repetir simplificação usa o último valor positivo confirmado no desenho ou no
 **Bloquear geometria** impede editar nós e alças, transformar, continuar, suavizar, simplificar, empurrar, redesenhar, cortar e unir. A guia continua selecionável e aceita alterações de aparência e de espessura local. O bloqueio integral existente continua disponível separadamente. O novo bloqueio tem desfazer/refazer, é preservado na duplicação e no projeto; arquivos antigos começam com a geometria desbloqueada. Bloquear cancela o gesto ou ajuste em andamento.
 
 O teste `guideDailyActionsTest` cobre cópias independentes, isolamento do pincel raster, repetição da simplificação, proteção da geometria, espessura local, cancelamento de gesto, histórico, duplicação, reabertura e compatibilidade com projetos antigos. A suíte `--guide-ui-test` verifica os comandos e seus estados habilitados com eventos reais de mouse em janelas larga e estreita; capturas em `desktop/build/ui-guide-daily-*.png`. Em 15/12/2026 passaram ambos e a compilação Android com `:app:assembleDebug`. Caneta e dedo em aparelho Android continuam pendentes.
+
+### 4D. Aparência da seleção
+
+O popup de parâmetros e o inspetor exibem **Aparência (N guias)** quando há seleção múltipla. Tamanho, opacidade e fluxo mostram **Misto** quando os valores diferem. As cores aparecem em amostras e os controles de renderização, direção e escala de espessura usam estado misto. Cada controle altera somente a propriedade tocada, preservando pincéis, cores, curvas, geometria, pressão, modos de aplicação e hachuras das demais guias.
+
+Guias com bloqueio integral são ignoradas e sua quantidade fica indicada. O bloqueio apenas de geometria permite editar a aparência. Tamanho, fluxo, direção e escala afetam pinceladas e hachuras; opacidade e cor também afetam sólidos. Borracha, smudge e lente ficam fora dessas alterações. Ativar a renderização captura o pincel paramétrico atual somente nas guias que ainda não têm aparência. Cada alteração efetiva cria uma ação de desfazer, preservando a seleção; repetir o mesmo valor não acrescenta histórico.
+
+`guideSelectionAppearanceTest`, incluído no smoke test Kotlin Desktop, verifica isolamento dos campos e do pincel global, bloqueios, sólidos, ausência de alterações redundantes, desfazer/refazer e reabertura do projeto. `--guide-ui-test` verifica três cores distintas, valores mistos, edições consecutivas de tamanho e bloqueios nas janelas larga e estreita. As capturas ficam em `desktop/build/ui-guide-selection-*.png`. Toque, caneta e teclado virtual no aparelho Android continuam pendentes de validação.
 
 ## Integração e verificação
 
