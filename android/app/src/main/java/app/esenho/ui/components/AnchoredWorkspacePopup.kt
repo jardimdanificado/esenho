@@ -59,7 +59,7 @@ internal fun AnchoredWorkspacePopup(
     expanded: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    persistent: Boolean = false,
+    focusable: Boolean = true,
     scrollContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -71,12 +71,12 @@ internal fun AnchoredWorkspacePopup(
     val maxHeight = (LocalConfiguration.current.screenHeightDp.dp - 88.dp).coerceAtLeast(80.dp)
     Popup(
         popupPositionProvider = position,
-        onDismissRequest = { if (!persistent) onDismiss() },
+        onDismissRequest = onDismiss,
         properties =
             PopupProperties(
-                focusable = !persistent,
-                dismissOnBackPress = !persistent,
-                dismissOnClickOutside = !persistent,
+                focusable = focusable,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true,
             ),
     ) {
         Surface(

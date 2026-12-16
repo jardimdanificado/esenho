@@ -93,7 +93,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             preferences.edit().putFloat("joinRadius", field).apply()
         }
     private val savedBehaviorPresets by lazy { engine.storageManager.loadGuideBehaviorPresets().toMutableList() }
-    val behaviorPresets: List<GuideBehaviorPreset> get() = savedBehaviorPresets.toList()
+    val behaviorPresets: List<GuideBehaviorPreset> get() = GuideBehaviorPreset.builtIns + savedBehaviorPresets
     var activeBehaviorPresetId: String? = null
         private set
 
@@ -101,11 +101,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val trimmed = name.trim()
         if (trimmed.isEmpty() || trimmed.length > 60 ||
             behaviorPresets.any { it.id != replaceId && it.name.equals(trimmed, ignoreCase = true) } ||
-            (replaceId != null && behaviorPresets.none { it.id == replaceId })) return null
+            (replaceId != null && savedBehaviorPresets.none { it.id == replaceId })) return null
         val preset = GuideBehaviorPreset(replaceId ?: java.util.UUID.randomUUID().toString(), trimmed,
             drawSettings, continueStroke, joinRadius)
-        val next = if (replaceId == null) behaviorPresets + preset
-            else behaviorPresets.map { if (it.id == replaceId) preset else it }
+        val next = if (replaceId == null) savedBehaviorPresets + preset
+            else savedBehaviorPresets.map { if (it.id == replaceId) preset else it }
         if (!engine.storageManager.saveGuideBehaviorPresets(next)) return null
         savedBehaviorPresets.clear()
         savedBehaviorPresets.addAll(next)
@@ -114,8 +114,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun removeBehaviorPreset(id: String): Boolean {
-        if (behaviorPresets.none { it.id == id }) return false
-        val next = behaviorPresets.filterNot { it.id == id }
+        if (savedBehaviorPresets.none { it.id == id }) return false
+        val next = savedBehaviorPresets.filterNot { it.id == id }
         if (!engine.storageManager.saveGuideBehaviorPresets(next)) return false
         savedBehaviorPresets.clear()
         savedBehaviorPresets.addAll(next)
