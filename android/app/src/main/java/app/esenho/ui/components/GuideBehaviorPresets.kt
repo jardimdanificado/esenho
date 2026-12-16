@@ -42,15 +42,9 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
             Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp))
         }
         DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 280.dp).widthIn(max = 264.dp)) {
-            presets.forEach { preset ->
-                DropdownMenuItem(text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
-                    menu = false
-                    if (ctrl.applyBehaviorPreset(preset.id)) onChanged()
-                })
-            }
-            if (presets.isNotEmpty()) HorizontalDivider()
-            DropdownMenuItem(text = { Text("Salvar comportamento…") }, onClick = { edit(null, "") })
-            if (selected != null) {
+            DropdownMenuItem(text = { Text(if (selected?.isBuiltIn == true) "Salvar cópia…" else "Salvar comportamento…") },
+                onClick = { edit(null, if (selected?.isBuiltIn == true) "${selected.name} (cópia)" else "") })
+            if (selected != null && !selected.isBuiltIn) {
                 DropdownMenuItem(text = { Text("Atualizar preset…") }, onClick = { edit(selected.id, selected.name) })
                 DropdownMenuItem(text = { Text("Excluir preset") }, onClick = {
                     menu = false
@@ -58,8 +52,23 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
                     else error = "Não foi possível excluir o preset."
                 })
             }
+            for ((title, items) in listOf("Personalizados" to presets.filterNot { it.isBuiltIn },
+                "Prontos do Esenho" to presets.filter { it.isBuiltIn })) {
+                if (items.isEmpty()) continue
+                HorizontalDivider()
+                Text(title, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                items.forEach { preset ->
+                    DropdownMenuItem(text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
+                        menu = false
+                        if (ctrl.applyBehaviorPreset(preset.id)) onChanged()
+                    })
+                }
+            }
         }
     }
+    if (selected?.description?.isNotBlank() == true) Text(selected.description,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (!dialog && error != null) Text(error!!, color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.labelSmall)
     if (dialog) {

@@ -318,7 +318,22 @@ internal suspend fun exerciseGuideBehaviorPresets(window: java.awt.Window, name:
     delay(200)
     clickGuideControl(window, "Propriedades do pincel vetorial")
     clickGuideControl(window, "Presets de comportamento")
-    clickGuideControl(window, "Salvar comportamento…")
+    awaitGuideControl(window, "Prontos do Esenho")
+    clickGuideControl(window, "Contorno suave")
+    check(ctrl.activeBehaviorPresetId == "guide:builtin:outline" && ctrl.continueStroke)
+    awaitGuideControl(window, "Curvas estáveis, pontas suaves e continuação pelas extremidades.")
+    check(engine.vectorGuides.map { it.toJson().toString() } == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    captureEditor(window, File("desktop/build/ui-guide-presets-builtin-$name.png"))
+    clickGuideControl(window, "Presets de comportamento")
+    check(guideControl(window, "Atualizar preset…") == null && guideControl(window, "Excluir preset") == null)
+    clickGuideControl(window, "Salvar cópia…")
+    clickGuideControl(window, "Cancelar")
+    ctrl.drawSettings = settings
+    ctrl.continueStroke = false
+    ctrl.joinRadius = 33f
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    clickGuideControl(window, "Presets de comportamento")
+    clickGuideControl(window, "Salvar cópia…")
     val field = awaitGuideControl(window, "Nome do comportamento")
     checkNotNull(field.accessibleEditableText) { "Behavior name does not expose editable text" }.setTextContents("Comportamento UI $name")
     delay(150)
@@ -356,7 +371,7 @@ internal suspend fun exerciseGuideBehaviorPresets(window: java.awt.Window, name:
     ctrl.joinRadius = savedRadius
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
-    println("Desktop guide behavior presets UI ($name): named save, disk persistence, apply, cancel, update, removal and document isolation passed")
+    println("Desktop guide behavior presets UI ($name): built-in choice, protected originals, copy/cancel, named save, persistence, update and removal passed")
 }
 
 internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, name: String) {

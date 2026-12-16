@@ -314,8 +314,8 @@ fun WorkspaceProperties(
                                 quickSlidersOpen,
                                 onDismissQuickSliders,
                                 modifier = Modifier.width(300.dp),
-                                // The library needs keyboard focus for search. Keep sliders usable while drawing.
-                                persistent = quickSlidersTab != 0,
+                                // Only the brush library needs keyboard focus for search.
+                                focusable = quickSlidersTab == 0,
                                 scrollContent = false,
                             ) {
                                 QuickParameterSliders(
