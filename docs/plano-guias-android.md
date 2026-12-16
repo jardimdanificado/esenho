@@ -140,7 +140,7 @@ O teste `guideTopologyTest`, incluído em `--smoke-test`, verifica cortes aberto
 - [x] Mostrar nós apenas da seleção e permitir selecionar pela pintura visível durante a edição. Durante o desenho, tocar sobre outra pincelada deve seguir o comportamento de traço escolhido. Entrega 4B descrita abaixo.
 - [x] Copiar e colar aparência, reaplicar o último pincel, repetir a simplificação e bloquear só a geometria. Manter o bloqueio integral existente. Entrega 4C descrita abaixo.
 - [x] Editar várias guias em uma ação. Mostrar valores mistos, alterar apenas as propriedades tocadas e respeitar bloqueios. Entrega 4D descrita abaixo.
-- [ ] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas deve permitir conservar a cor e o pincel escolhidos.
+- [x] Salvar presets de comportamento do pincel de guias separadamente da aparência. Trocar a estabilização ou o perfil de pontas permite conservar a cor e o pincel escolhidos. Entrega 4E descrita abaixo.
 
 **Teste de entrega.** Selecionar três guias de cores distintas, alterar só a espessura e desfazer uma vez. Reutilizar o comportamento do pincel em outro projeto. Conferir o popup em tela pequena com o teclado aberto.
 
@@ -184,6 +184,16 @@ Guias com bloqueio integral são ignoradas e sua quantidade fica indicada. O blo
 
 `guideSelectionAppearanceTest`, incluído no smoke test Kotlin Desktop, verifica isolamento dos campos e do pincel global, bloqueios, sólidos, ausência de alterações redundantes, desfazer/refazer e reabertura do projeto. `--guide-ui-test` verifica três cores distintas, valores mistos, edições consecutivas de tamanho e bloqueios nas janelas larga e estreita. As capturas ficam em `desktop/build/ui-guide-selection-*.png`. Toque, caneta e teclado virtual no aparelho Android continuam pendentes de validação.
 
+### 4E. Presets de comportamento
+
+O popup **Pincel vetorial** oferece **Presets de comportamento** para salvar uma configuração com nome, escolhê-la, atualizá-la e excluí-la. O nome recebe `*` quando os ajustes atuais diferem do preset escolhido. Salvar ou atualizar permite cancelar sem alterar a biblioteca; nomes vazios ou repetidos não são aceitos. Falhas de gravação mantêm o estado anterior e mostram uma mensagem.
+
+Cada preset guarda estabilização, suavização, simplificação, tensão, amostragem, preservação de cantos, espaçamento, correção das extremidades, fechamento, pressão, perfil e afinamento das pontas, além de Novo traço/Continuar e raio de união. Cor, pincel, parâmetros raster, renderização dos próximos traços e opções de visualização permanecem independentes. Escolher um preset altera os próximos traços; não reaplica a configuração nas guias existentes e não cria histórico de documento. O seletor fica oculto durante o ajuste de um traço, onde confirmar e cancelar continuam controlando a prévia.
+
+A biblioteca usa o armazenamento atômico existente, em `esenho_guide_behavior_presets.json`, separado dos projetos e dos presets raster. Fica disponível ao abrir outro projeto ou reiniciar o aplicativo no mesmo dispositivo. A leitura ignora entradas inválidas individualmente, remove IDs duplicados e limita os valores aos intervalos dos controles. Não acrescenta recursos de ponta, textura ou cor ao arquivo do preset.
+
+`guideBehaviorPresetTest`, incluído no smoke test Kotlin Desktop, verifica persistência, reabertura, desenho com a configuração guardada, isolamento da aparência e do histórico, cancelamento de gestos e ajustes, atualização, exclusão e leitura de dados inválidos. A suíte de interface salva um nome, escolhe o comportamento, cancela e confirma uma atualização e exclui o preset, em janelas de 1440 e 560 pixels. Capturas em `desktop/build/ui-guide-presets-*.png`. Teclado virtual, caneta, toque e medições de desempenho no aparelho Android continuam pendentes de validação.
+
 ## Integração e verificação
 
 | Área | Ponto de partida no Android | Atenção durante a implementação |
@@ -197,8 +207,10 @@ Guias com bloqueio integral são ignoradas e sua quantidade fica indicada. O blo
 ### Verificações em cada entrega
 
 - [ ] Comparar um projeto antigo e outro sem guias antes e depois da mudança. Conferir desenho raster, encaixe, seleção, aplicação e exportação.
-- [ ] Automatizar casos de geometria, pressão e serialização com gestos gravados. Para o motor, verificar repetibilidade, isolamento da camada e transparência. Usar `make test-brush-curves` e `make test-brush-jni` como regressão complementar.
+- [x] Automatizar casos de geometria, pressão e serialização com gestos gravados. Para o motor, verificar repetibilidade, isolamento da camada e transparência. Usar `make test-brush-curves` e `make test-brush-jni` como regressão complementar.
 - [ ] Medir no mesmo aparelho tempo por quadro, memória, tamanho do projeto e custo de desfazer com 1, 50 e 200 traços. Registrar a referência antes das mudanças. O histórico atual serializa a lista de guias por edição. Evitar replicar amostras e texturas imutáveis a cada ajuste.
 - [ ] Reutilizar o resultado de guias inalteradas. Ao mover um traço, atualizar a região antiga e a nova, incluindo a largura do pincel. Evitar um bitmap do documento inteiro por guia. Testar zoom, rotação, recorte e redimensionamento.
+
+**Verificação automatizada ao concluir 4E.** Passaram `./desktop/test.sh --guides`, `make test-brush-curves`, `make test-brush-jni` e `:app:assembleDebug` com JDK 17. A suíte Kotlin Desktop cobre o motor e a interface em janelas de 1440 × 960, 560 × 900 e 560 × 520, com dados temporários. O APK gerado identifica a versão `0.21.19-debug`. As comparações manuais indicadas acima e os testes de caneta, toque, teclado virtual e desempenho em aparelho Android continuam abertos.
 
 **Primeiro passo técnico.** Reproduzir uma curva paramétrica semitransparente em uma superfície isolada e comparar com a mesma curva aplicada em uma camada vazia. Verificar se os pixels coincidem e se a camada ativa, o pincel e o histórico ficaram intactos. Esse teste orienta a implementação de 1A.

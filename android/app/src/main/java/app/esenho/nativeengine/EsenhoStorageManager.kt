@@ -118,6 +118,19 @@ class EsenhoStorageManager(private val context: Context) {
 
     // ── Custom Presets Persistence ──
 
+    private val guideBehaviorPresetsFile get() = File(context.filesDir, "esenho_guide_behavior_presets.json")
+
+    fun saveGuideBehaviorPresets(presets: List<GuideBehaviorPreset>): Boolean =
+        atomicWrite(guideBehaviorPresetsFile, JSONArray(presets.map { it.toJson() }).toString())
+
+    fun loadGuideBehaviorPresets(): List<GuideBehaviorPreset> {
+        val content = safeRead(guideBehaviorPresetsFile) ?: return emptyList()
+        val array = runCatching { JSONArray(content) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            runCatching { GuideBehaviorPreset.fromJson(array.getJSONObject(index)) }.getOrNull()
+        }.distinctBy { it.id }
+    }
+
     private val jsBrushFile get() = File(context.filesDir, "esenho_js_brushes.json")
 
     fun saveJsBrushes(brushes: List<JsProceduralBrushDef>) =

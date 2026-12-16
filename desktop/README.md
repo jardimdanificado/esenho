@@ -50,7 +50,7 @@ Os testes usam uma pasta temporária para preservar os dados pessoais. Verificam
 
 As execuções de teste por `run.sh` aceitam uma instância por checkout, compilam sem daemon persistente do Gradle e usam o compilador Kotlin no mesmo processo. A JVM dos testes tem heap máximo de 1 GiB e limite de execução de 15 minutos; falhas encerram o processo com código diferente de zero. O limite de heap não inclui as alocações do motor nativo. Os comandos `flock` e `timeout` devem estar disponíveis. Execute as validações Desktop e Android em sequência para reduzir o pico de memória.
 
-`test.sh --guides` executa o smoke test e a interação das guias no Kotlin Desktop com dados temporários, incluindo aparência da seleção em janelas larga e estreita. O uso direto de `run.sh --guide-ui-test` conserva os dados e preferências da sessão local, como na abertura normal do aplicativo.
+`test.sh --guides` executa o smoke test e a interação das guias no Kotlin Desktop com dados temporários, incluindo aparência da seleção e presets de comportamento em janelas larga e estreita. O uso direto de `run.sh --guide-ui-test` conserva os dados e preferências da sessão local, como na abertura normal do aplicativo.
 
 A paridade é obtida pelo reaproveitamento das fontes. Isso não substitui uma validação manual de cada opção dos painéis, de dispositivos físicos e de outras distribuições Linux.
 

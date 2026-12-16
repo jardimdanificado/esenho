@@ -92,6 +92,49 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             candidate = null
             preferences.edit().putFloat("joinRadius", field).apply()
         }
+    private val savedBehaviorPresets by lazy { engine.storageManager.loadGuideBehaviorPresets().toMutableList() }
+    val behaviorPresets: List<GuideBehaviorPreset> get() = savedBehaviorPresets.toList()
+    var activeBehaviorPresetId: String? = null
+        private set
+
+    fun saveBehaviorPreset(name: String, replaceId: String? = null): GuideBehaviorPreset? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || trimmed.length > 60 ||
+            behaviorPresets.any { it.id != replaceId && it.name.equals(trimmed, ignoreCase = true) } ||
+            (replaceId != null && behaviorPresets.none { it.id == replaceId })) return null
+        val preset = GuideBehaviorPreset(replaceId ?: java.util.UUID.randomUUID().toString(), trimmed,
+            drawSettings, continueStroke, joinRadius)
+        val next = if (replaceId == null) behaviorPresets + preset
+            else behaviorPresets.map { if (it.id == replaceId) preset else it }
+        if (!engine.storageManager.saveGuideBehaviorPresets(next)) return null
+        savedBehaviorPresets.clear()
+        savedBehaviorPresets.addAll(next)
+        activeBehaviorPresetId = preset.id
+        return preset
+    }
+
+    fun removeBehaviorPreset(id: String): Boolean {
+        if (behaviorPresets.none { it.id == id }) return false
+        val next = behaviorPresets.filterNot { it.id == id }
+        if (!engine.storageManager.saveGuideBehaviorPresets(next)) return false
+        savedBehaviorPresets.clear()
+        savedBehaviorPresets.addAll(next)
+        if (activeBehaviorPresetId == id) activeBehaviorPresetId = null
+        return true
+    }
+
+    fun applyBehaviorPreset(id: String): Boolean {
+        val preset = behaviorPresets.firstOrNull { it.id == id } ?: return false
+        onCancel()
+        finishAdjustment(false)
+        drawSettings = preset.settings
+        continueStroke = preset.continueStroke
+        joinRadius = preset.joinRadius
+        activeBehaviorPresetId = id
+        engine.notifyGuideOverlayChanged()
+        return true
+    }
+
     var candidate: VectorGuideNode? = null
         private set
     private var paintedDraft: VectorGuideObject? = null

@@ -490,6 +490,12 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         if (session == null) {
             Text("Pincel vetorial", style = MaterialTheme.typography.titleSmall)
+            GuideBehaviorPresets(ctrl) {
+                settings = ctrl.drawSettings
+                join = ctrl.continueStroke
+                radius = ctrl.joinRadius
+                onChanged()
+            }
             val target = ctrl.adjustableGuide()
             if (target != null) {
                 TextButton(onClick = {
