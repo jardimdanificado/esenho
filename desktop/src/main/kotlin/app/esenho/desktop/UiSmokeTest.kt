@@ -108,6 +108,11 @@ suspend fun exerciseGuideBrush(window: java.awt.Window) {
     exerciseGuidePopup(window, "wide")
 }
 
+private fun guideWindows(window: java.awt.Window): List<java.awt.Window> = listOf(window) +
+    java.awt.Window.getWindows().filter { candidate ->
+        candidate !== window && candidate.isShowing && generateSequence(candidate.owner) { it.owner }.any { it === window }
+    }
+
 private fun guideControl(window: java.awt.Window, name: String): javax.accessibility.AccessibleContext? {
     fun find(accessible: javax.accessibility.Accessible): javax.accessibility.AccessibleContext? {
         val ctx = accessible.accessibleContext ?: return null
@@ -117,7 +122,7 @@ private fun guideControl(window: java.awt.Window, name: String): javax.accessibi
         }
         return null
     }
-    return find(window)
+    return guideWindows(window).asReversed().firstNotNullOfOrNull { find(it) }
 }
 
 private suspend fun awaitGuideControl(window: java.awt.Window, name: String): javax.accessibility.AccessibleContext {
@@ -141,13 +146,14 @@ private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
     // Let popup placement settle before translating accessibility bounds into a mouse target.
     delay(120)
     val component = checkNotNull(awaitGuideControl(window, name).accessibleComponent)
-    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val owner = guideWindows(window).lastOrNull { guideControl(it, name) != null } ?: window
+    val target = children(owner).filterIsInstance<SkiaLayer>().first().canvas
     val point = component.locationOnScreen
     val origin = target.locationOnScreen
     val x = point.x - origin.x + component.size.width / 2
     val y = point.y - origin.y + component.size.height / 2
     check(x in 0 until target.width && y in 0 until target.height) { "$name is outside the visible window" }
-    clickEditor(window, x, y)
+    clickEditor(owner, x, y)
 }
 
 internal suspend fun exerciseGuidePopup(window: java.awt.Window, name: String) {
@@ -292,6 +298,65 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
     println("Desktop guide sections ($name): collapsed options, relevant controls, whole-row toggles, state preservation and scrolling passed")
+}
+
+internal suspend fun exerciseGuideBehaviorPresets(window: java.awt.Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val ctrl = engine.vectorGuideController
+    val savedSettings = ctrl.drawSettings
+    val savedJoin = ctrl.continueStroke
+    val savedRadius = ctrl.joinRadius
+    ctrl.drawSettings = GuideStrokeSettings(stabilization = .7f,
+        dynamics = GuideDynamics(pressure = GuidePressure.SPEED, profile = GuideProfile.TIPS, startLength = .25f))
+    ctrl.continueStroke = false
+    ctrl.joinRadius = 33f
+    val settings = ctrl.drawSettings
+    val document = engine.vectorGuides.map { it.toJson().toString() }
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    val brush = checkNotNull(GuideAppearance.capture(engine))
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    clickGuideControl(window, "Propriedades do pincel vetorial")
+    clickGuideControl(window, "Presets de comportamento")
+    clickGuideControl(window, "Salvar comportamento…")
+    val field = awaitGuideControl(window, "Nome do comportamento")
+    checkNotNull(field.accessibleEditableText) { "Behavior name does not expose editable text" }.setTextContents("Comportamento UI $name")
+    delay(150)
+    captureEditor(window, File("desktop/build/ui-guide-presets-save-$name.png"))
+    clickGuideControl(window, "Salvar")
+    val preset = ctrl.behaviorPresets.single { it.name == "Comportamento UI $name" }
+    check(preset.settings == settings && !preset.continueStroke && preset.joinRadius == 33f)
+    check(engine.storageManager.loadGuideBehaviorPresets().any { it == preset })
+    clickGuideControl(window, "Comportamento")
+    clickGuideControl(window, "Continuar")
+    check(ctrl.continueStroke)
+    clickGuideControl(window, "Presets de comportamento")
+    clickGuideControl(window, preset.name)
+    check(!ctrl.continueStroke && ctrl.drawSettings == settings && ctrl.joinRadius == 33f)
+    captureEditor(window, File("desktop/build/ui-guide-presets-applied-$name.png"))
+    clickGuideControl(window, "Continuar")
+    clickGuideControl(window, "Presets de comportamento")
+    clickGuideControl(window, "Atualizar preset…")
+    clickGuideControl(window, "Cancelar")
+    check(ctrl.behaviorPresets.single { it.id == preset.id } == preset && ctrl.continueStroke)
+    clickGuideControl(window, "Presets de comportamento")
+    clickGuideControl(window, "Atualizar preset…")
+    clickGuideControl(window, "Salvar")
+    check(ctrl.behaviorPresets.single { it.id == preset.id }.continueStroke)
+    clickGuideControl(window, "Presets de comportamento")
+    clickGuideControl(window, "Excluir preset")
+    check(ctrl.behaviorPresets.none { it.id == preset.id } && ctrl.activeBehaviorPresetId == null)
+    check(engine.vectorGuides.map { it.toJson().toString() } == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    check(GuideAppearance.capture(engine)!!.copy(seed = brush.seed) == brush)
+    captureEditor(window, File("desktop/build/ui-guide-presets-removed-$name.png"))
+    val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    clickEditor(window, target.width - 16, 72)
+    ctrl.drawSettings = savedSettings
+    ctrl.continueStroke = savedJoin
+    ctrl.joinRadius = savedRadius
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop guide behavior presets UI ($name): named save, disk persistence, apply, cancel, update, removal and document isolation passed")
 }
 
 internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, name: String) {

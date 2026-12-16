@@ -1,0 +1,91 @@
+package app.esenho.ui.components
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.esenho.nativeengine.VectorGuideController
+
+@Composable
+internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> Unit) {
+    val presets = ctrl.behaviorPresets
+    val selected = presets.firstOrNull { it.id == ctrl.activeBehaviorPresetId }
+    val modified = selected != null && (selected.settings != ctrl.drawSettings ||
+        selected.continueStroke != ctrl.continueStroke || selected.joinRadius != ctrl.joinRadius)
+    var menu by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf(false) }
+    var replaceId by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun edit(id: String?, title: String) {
+        menu = false
+        replaceId = id
+        name = title
+        error = null
+        dialog = true
+    }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth().semantics {
+            contentDescription = "Presets de comportamento"
+            if (modified) stateDescription = "Modificado"
+        }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+            Text(selected?.let { it.name + if (modified) " *" else "" } ?: "Presets de comportamento",
+                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium)
+            Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp))
+        }
+        DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 280.dp).widthIn(max = 264.dp)) {
+            presets.forEach { preset ->
+                DropdownMenuItem(text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
+                    menu = false
+                    if (ctrl.applyBehaviorPreset(preset.id)) onChanged()
+                })
+            }
+            if (presets.isNotEmpty()) HorizontalDivider()
+            DropdownMenuItem(text = { Text("Salvar comportamento…") }, onClick = { edit(null, "") })
+            if (selected != null) {
+                DropdownMenuItem(text = { Text("Atualizar preset…") }, onClick = { edit(selected.id, selected.name) })
+                DropdownMenuItem(text = { Text("Excluir preset") }, onClick = {
+                    menu = false
+                    if (ctrl.removeBehaviorPreset(selected.id)) { error = null; onChanged() }
+                    else error = "Não foi possível excluir o preset."
+                })
+            }
+        }
+    }
+    if (!dialog && error != null) Text(error!!, color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.labelSmall)
+    if (dialog) {
+        val duplicate = presets.any { it.id != replaceId && it.name.equals(name.trim(), ignoreCase = true) }
+        AlertDialog(onDismissRequest = { dialog = false; error = null },
+            title = { Text(if (replaceId == null) "Salvar comportamento" else "Atualizar comportamento") },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it.take(60); error = null }, singleLine = true,
+                        label = { Text("Nome do comportamento") }, modifier = Modifier.fillMaxWidth().semantics {
+                            contentDescription = "Nome do comportamento"
+                        },
+                        isError = duplicate || error != null)
+                    Text(error ?: if (duplicate) "Já existe um preset com esse nome." else "Conserva a cor e o pincel atuais.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank() && !duplicate, onClick = {
+                    if (ctrl.saveBehaviorPreset(name, replaceId) != null) {
+                        dialog = false
+                        error = null
+                        onChanged()
+                    } else error = "Não foi possível salvar o preset."
+                }) { Text("Salvar") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = false; error = null }) { Text("Cancelar") } })
+    }
+}
