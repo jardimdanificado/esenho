@@ -21,4 +21,6 @@ export XDG_CACHE_HOME="$TEST_DIR/cache"
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.awt.headless=true" ./desktop/run.sh --smoke-test
 if [[ "${1:-}" == "--ui" ]]; then
   ./desktop/run.sh --ui-smoke-test
+elif [[ "${1:-}" == "--guides" ]]; then
+  ./desktop/run.sh --guide-ui-test
 fi

@@ -294,6 +294,71 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     println("Desktop guide sections ($name): collapsed options, relevant controls, whole-row toggles, state preservation and scrolling passed")
 }
 
+internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, name: String) {
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
+    val saved = engine.vectorGuides.toList()
+    val selected = engine.selectedVectorGuideId
+    val style = checkNotNull(saved.first().appearance)
+    val p = floatArrayOf(view.editorBounds.width / 2f - 60f, view.editorBounds.height / 2f,
+        view.editorBounds.width / 2f + 60f, view.editorBounds.height / 2f)
+    view.inverseMatrix.mapPoints(p)
+    val guides = (0..2).map { i -> VectorGuideObject(closed = false,
+        nodes = mutableListOf(VectorGuideNode(p[0], p[1] + i * 100f), VectorGuideNode(p[2], p[3] + i * 100f)),
+        appearance = style.copy(color = listOf(0xff19568b, 0xffd65345, 0xff619a42)[i].toInt(),
+            params = style.params.toMutableList().apply { set(1, 10 + i * 20) }, reversed = i == 0)) }
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(guides)
+    engine.selectVectorGuide(guides[0].id)
+    guides.drop(1).forEach { engine.selectVectorGuide(it.id, additive = true) }
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    clickGuideControl(window, "Parâmetros da guia")
+    awaitGuideControl(window, "Aparência (3 guias)")
+    awaitGuideControl(window, "Cores mistas")
+    check(guideControl(window, "Misto") != null)
+    captureEditor(window, File("desktop/build/ui-guide-selection-mixed-$name.png"))
+    val before = guides.map { it.toJson().toString() }
+    val slider = awaitGuideControl(window, "Tamanho da seleção").accessibleComponent!!
+    val canvas = children(window).filterIsInstance<SkiaLayer>().first().canvas
+    val point = slider.locationOnScreen
+    val origin = canvas.locationOnScreen
+    clickEditor(window, point.x - origin.x + slider.size.width * 2 / 3, point.y - origin.y + slider.size.height / 2)
+    check(guides.map { it.appearance!!.params[1] }.distinct().size == 1)
+    guides.forEachIndexed { i, guide ->
+        val old = VectorGuideObject.fromJson(org.json.JSONObject(before[i]))
+        check(guide.nodes == old.nodes && guide.appearance!!.color == old.appearance!!.color && guide.appearance!!.reversed == old.appearance!!.reversed)
+    }
+    captureEditor(window, File("desktop/build/ui-guide-selection-size-$name.png"))
+    val firstSize = guides.first().appearance!!.params[1]
+    val secondSlider = awaitGuideControl(window, "Tamanho da seleção").accessibleComponent!!
+    val secondPoint = secondSlider.locationOnScreen
+    clickEditor(window, secondPoint.x - origin.x + secondSlider.size.width / 3, secondPoint.y - origin.y + secondSlider.size.height / 2)
+    check(guides.map { it.appearance!!.params[1] }.distinct().size == 1 && guides.first().appearance!!.params[1] != firstSize)
+    clickEditor(window, canvas.width - 16, 72)
+    checkNotNull(desktopUiTestCommand)("undo")
+    check(engine.vectorGuides.all { it.appearance!!.params[1] == firstSize })
+    checkNotNull(desktopUiTestCommand)("undo")
+    check(engine.vectorGuides.map { it.toJson().toString() } == before && engine.selectedVectorGuides().size == 3)
+    engine.vectorGuides[0].locked = true
+    engine.vectorGuides[1].geometryLocked = true
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    clickGuideControl(window, "Parâmetros da guia")
+    awaitGuideControl(window, "1 bloqueadas")
+    clickGuideControl(window, "Inverter direção")
+    check(engine.vectorGuides.all { it.appearance!!.reversed })
+    clickEditor(window, canvas.width - 16, 72)
+    checkNotNull(desktopUiTestCommand)("undo")
+    check(engine.vectorGuides[0].locked && engine.vectorGuides[1].geometryLocked && !engine.vectorGuides[1].appearance!!.reversed)
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(saved)
+    engine.selectVectorGuide(selected)
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    println("Desktop selection appearance UI ($name): mixed values, three colors, size-only edit, locks and one undo passed")
+}
+
 internal suspend fun exerciseGuideDailyActions(window: java.awt.Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)
@@ -555,7 +620,11 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     check(ctrl.displayGuide(refined).nodes.size < nodeCount && refined.nodes.size == nodeCount)
     captureEditor(window, File("desktop/build/ui-guide-refine-simplify-$name.png"))
     mouse(MouseEvent.MOUSE_RELEASED, 20)
-    check(refined.nodes.size < nodeCount)
+    for (attempt in 0 until 40) {
+        if (refined.nodes.size < nodeCount) break
+        delay(50)
+    }
+    check(refined.nodes.size < nodeCount) { "Simplification was not committed after the release event" }
     check(engine.undo() && engine.vectorGuides.single().toJson().toString() == smoothJson)
     engine.vectorGuides.clear()
     engine.vectorGuides.addAll(saved)

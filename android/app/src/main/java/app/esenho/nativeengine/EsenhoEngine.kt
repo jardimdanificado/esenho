@@ -798,6 +798,32 @@ class EsenhoEngine(
 
     fun setGuideAppearance(guide: VectorGuideObject, style: GuideAppearance) = setGuidePaint(guide, style = style)
 
+    fun updateSelectedGuideAppearance(change: GuideAppearanceChange): Int {
+        vectorGuideController.onCancel()
+        vectorGuideController.finishAdjustment(false)
+        val updates = selectedVectorGuides().filter { !it.locked }.mapNotNull { guide ->
+            val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
+            if (!solid && guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL)) return@mapNotNull null
+            val existing = guide.appearance?.takeIf { solid || it.hasBrush }
+            val style = existing ?: if (change.enabled == true) {
+                if (solid) GuideAppearance.solid(this) else GuideAppearance.capture(this)
+            } else null
+            val next = style?.let { change.apply(it, !solid) } ?: return@mapNotNull null
+            if (guide.appearance == next) null else guide to next
+        }
+        if (updates.isEmpty()) return 0
+        val before = captureVectorGuideState()
+        val selectedBefore = selectedVectorGuides().map { it.id }
+        updates.forEach { (guide, style) ->
+            guide.appearance = style
+            guide.cachedPaint = null
+            rememberGuideBrush(guide)
+        }
+        recordVectorGuideEdit(before, beforeSelectedIds = selectedBefore)
+        notifyVectorGuidesChanged()
+        return updates.size
+    }
+
     internal fun guideAsset(name: String, custom: String, texture: Boolean): Int {
         if (custom.isBlank()) return EsenhoNativeBridge.nativeGuideAsset(name, texture)
         return customBrushAssetSlots[custom] ?: storageManager.loadCustomBrushAsset(custom)?.let { image ->

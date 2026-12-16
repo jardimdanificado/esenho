@@ -43,11 +43,14 @@ O resultado é `desktop/build/Esenho-linux.tar.gz`. Extraia o arquivo e execute 
 ```sh
 ./desktop/test.sh
 ./desktop/test.sh --ui
+./desktop/test.sh --guides
 ```
 
 Os testes usam uma pasta temporária para preservar os dados pessoais. Verificam transparência no JNI, traços, undo/redo, camadas, seleção, gravação/reabertura de projetos, animação, imagens PNG/JPEG/WebP, GIF/WebM, aplicação de filtro, homografia e execução de scripts com acesso ao editor. A verificação de UI abre uma janela, desenha por eventos de mouse e grava os buffers do próprio aplicativo em `desktop/build/ui-*.png`.
 
 As execuções de teste por `run.sh` aceitam uma instância por checkout, compilam sem daemon persistente do Gradle e usam o compilador Kotlin no mesmo processo. A JVM dos testes tem heap máximo de 1 GiB e limite de execução de 15 minutos; falhas encerram o processo com código diferente de zero. O limite de heap não inclui as alocações do motor nativo. Os comandos `flock` e `timeout` devem estar disponíveis. Execute as validações Desktop e Android em sequência para reduzir o pico de memória.
+
+`test.sh --guides` executa o smoke test e a interação das guias no Kotlin Desktop com dados temporários, incluindo aparência da seleção em janelas larga e estreita. O uso direto de `run.sh --guide-ui-test` conserva os dados e preferências da sessão local, como na abertura normal do aplicativo.
 
 A paridade é obtida pelo reaproveitamento das fontes. Isso não substitui uma validação manual de cada opção dos painéis, de dispositivos físicos e de outras distribuições Linux.
 
