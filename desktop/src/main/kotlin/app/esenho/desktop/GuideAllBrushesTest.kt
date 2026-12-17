@@ -104,6 +104,37 @@ internal fun guideAllBrushesTest(engine: EsenhoEngine) {
         "Procedural guide does not evaluate captured custom parameter curves"
     }
 
+    val backdropCurve = SavedBrushCurve("guide-backdrop", "Guide backdrop", listOf(0f to 1f, 1f to 1f), "linear")
+    val curveBackdrop = Bitmap(width, height)
+    for (y in 28 until height - 28) for (x in 28 until width - 28) {
+        curveBackdrop.setPixel(x, y, if ((x / 6 + y / 6) % 2 == 0) 0xff19568b.toInt() else 0xffe4a54c.toInt())
+    }
+    for (id in listOf(10, 11, 34)) {
+        engine.createDocument(width, height, Color.TRANSPARENT)
+        EsenhoNativeBridge.nativeLayerDrawBitmap(engine.activeLayerIndex, curveBackdrop, 0, 0, width, height)
+        val raster = activeLayerPixels()
+        val parameters = samples.getValue("parametric").first.params.toMutableList().apply {
+            set(1, 24); set(2, 100); set(4, 100)
+            set(10, 0); set(11, 0); set(34, 0)
+        }
+        val binding = BrushParameterCurve(BrushCurveTarget(id, "Guide backdrop $id", 0f, 100f),
+            backdropCurve.id, input = "guide_progress")
+        val style = samples.getValue("parametric").first.copy(color = 0xffef314b.toInt(),
+            params = parameters, curves = listOf(binding to backdropCurve))
+        val reference = style.copy(params = parameters.toMutableList().apply { set(id, 100) }, curves = emptyList())
+        val expected = image(line(reference))
+        val guide = engine.addVectorGuide(line(style))
+        check(expected.contentEquals(image(guide))) { "Curve $id with zero base does not sample the destination layer" }
+        check(raster.contentEquals(activeLayerPixels())) { "Backdrop curve preview changes the raster layer: $id" }
+        val preview = engine.getRenderBitmap()!!.pixels()
+        check(engine.applyVectorGuide(guide.id))
+        val applied = engine.getRenderBitmap()!!.pixels()
+        check(preview.indices.all { i -> (0..24 step 8).all { channel ->
+            kotlin.math.abs((preview[i] ushr channel and 255) - (applied[i] ushr channel and 255)) <= 1
+        } }) { "Backdrop curve $id changes when applied" }
+    }
+    curveBackdrop.recycle()
+
     for (id in destructive) {
         engine.createDocument(width, height, Color.TRANSPARENT)
         val backdrop = Bitmap(width, height)
@@ -295,6 +326,8 @@ internal fun guideAllBrushesTest(engine: EsenhoEngine) {
     check(engine.selectBrushById("parametric"))
     js.invalidateGeometry(edited = false)
     check(jsPixels.contentEquals(image(js))) { "JavaScript guide depends on current library entry" }
+    engine.brushOpacity = 1f
+    engine.setPresetParam(4, 100)
     val liveSource = """({renderDab(){},strokeEnd(s){s.setPixel(24,150,0xff123456)}})""".toByteArray()
     check(EsenhoNativeBridge.nativeJsBrushBegin(liveSource, "{}".toByteArray(), .12f) == null)
     check(EsenhoNativeBridge.nativeJsBrushSegment(0, 24f, 150f, 1f, 0, 0, 0xff19568b.toInt(), false) == null)
@@ -327,7 +360,8 @@ internal fun guideAllBrushesTest(engine: EsenhoEngine) {
     engine.createDocument(width, height, Color.TRANSPARENT)
     hatchBackdrop.setPixel(2, 2, 0)
     EsenhoNativeBridge.nativeLayerDrawBitmap(engine.activeLayerIndex, hatchBackdrop, 0, 0, width, height)
-    val sampling = engine.addVectorGuide(line(captured.copy(jsCode = """({renderDab(s) {
+    val sampling = engine.addVectorGuide(line(captured.copy(
+        params = captured.params.toMutableList().apply { set(2, 100); set(4, 100) }, jsCode = """({renderDab(s) {
         if (s.width !== 256 || s.height !== 192) throw Error('Guide canvas dimensions');
         s.setPixel(2,2,s.getPixel(80,80));
     }})""")))
