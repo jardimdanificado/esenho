@@ -36,7 +36,9 @@ data class GuideAppearance(
     val eraser: Boolean = false,
 ) {
     val needsBackdrop get() = hasBrush && (eraser || engineId != "parametric" ||
-        listOf(10, 11, 34).any { (params.getOrNull(it) ?: 0) > 0 })
+        listOf(10, 11, 34).any { id ->
+            (params.getOrNull(id) ?: 0) > 0 || curves.any { it.first.target.id == id }
+        })
     fun scaled(factor: Float): GuideAppearance {
         if (!hasBrush || !scaleWidth) return this
         val size = (params[1] * factor).roundToInt().coerceIn(1, 100)

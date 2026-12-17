@@ -30,6 +30,10 @@ Camadas ficam somente em um dropdown com o nome da camada ativa, visibilidade po
 
 Para exercitar menus, edição numérica, a linha compartilhada de guias/camadas e a rolagem das cores em janelas de 1000 e 360 pontos de largura, use `./desktop/run.sh --compact-bars-test` com `XDG_DATA_HOME` e `XDG_CACHE_HOME` temporários. As capturas ficam em `desktop/build/ui-compact-*.png`.
 
+## Aparência das guias (0.21.24)
+
+Traços e hachuras aceitam todos os pincéis do catálogo nativo e os pincéis JavaScript. Cada guia guarda o motor e os parâmetros capturados; pincéis JS também guardam o código. A prévia preserva a camada raster até a aplicação, incluindo mistura, deformação e borracha. Curvas que ativam mistura durante o traço usam o fundo da camada mesmo com o parâmetro inicial zerado. As referências a pontas e texturas pessoais continuam dependendo dos arquivos locais.
+
 ## Entrada
 
 - Botão esquerdo: ferramenta atual. Botão direito: borracha.

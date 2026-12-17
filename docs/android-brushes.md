@@ -126,6 +126,10 @@ recorte e modo de mesclagem. A amostragem do pincel recebe os pixels da camada
 de destino; cores que aparecem apenas em outras camadas não entram nela.
 Ao aplicar à camada, o alvo também é o conteúdo da camada ativa. Uma borracha
 ou um efeito de mistura pode não deixar marca em uma camada vazia.
+Curvas que ativam mistura, umidade ou captura de cor durante o traço também
+preparam esse fundo, mesmo quando o valor inicial do parâmetro é zero.
+Para aplicar efeitos que dependem de outras guias, aplique primeiro as guias
+anteriores na ordem da lista, tornando sua pintura parte da camada de destino.
 
 ## Editor de brushes JS
 
