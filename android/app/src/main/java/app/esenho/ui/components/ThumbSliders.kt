@@ -3,6 +3,7 @@ package app.esenho.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -23,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -369,11 +373,11 @@ private fun QuickParameterRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                "${parameterValueLabel(rawValue)}${config.unit}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            ParameterValueField(config, rawValue) { value ->
+                writeSliderParameter(engine, config.paramId, value)
+                localRevision++
+                onParameterChanged(config.paramId, false)
+            }
         }
         Slider(
             value = rawValue.coerceIn(config.minVal, config.maxVal),
@@ -388,6 +392,51 @@ private fun QuickParameterRow(
                 Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = config.name },
         )
     }
+}
+
+@Composable
+private fun ParameterValueField(config: SliderParamConfig, value: Float, onCommit: (Float) -> Unit) {
+    var input by remember(config.paramId) { mutableStateOf(parameterValueLabel(value)) }
+    var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(value, focused) { if (!focused) input = parameterValueLabel(value) }
+    fun commit() {
+        val parsed = input.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() }
+        if (parsed != null) onCommit(parsed.coerceIn(config.minVal, config.maxVal))
+        else input = parameterValueLabel(value)
+    }
+    androidx.compose.foundation.text.BasicTextField(
+        value = input,
+        onValueChange = { input = it },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focusManager.clearFocus() }),
+        modifier = Modifier.width(90.dp).height(30.dp)
+            .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(WorkspaceStyle.ItemRadius))
+            .onFocusChanged { state ->
+                if (focused && !state.isFocused) commit()
+                focused = state.isFocused
+            }
+            .onPreviewKeyEvent {
+                if (it.key == Key.Enter && it.type == KeyEventType.KeyUp) {
+                    focusManager.clearFocus(); true
+                } else false
+            }
+            .semantics { contentDescription = "Valor de ${config.name}" },
+        decorationBox = { field ->
+            Row(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { field() }
+                Text(config.unit, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    )
 }
 
 @Composable
@@ -459,20 +508,12 @@ private fun ParameterDragHandle(
 @Composable
 fun QuickParameterTrigger(
     engine: EsenhoEngine,
-    setting: SideSliderSetting?,
+    setting: SideSliderSetting,
     revision: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onOpenEditor: () -> Unit,
     onParameterChanged: (Int, Boolean) -> Unit,
 ) {
-    if (setting == null) {
-        Box(Modifier.fillMaxSize().clickable(onClick = onOpenEditor), contentAlignment = Alignment.Center) {
-            Text("Acompanhar parâmetros", style = MaterialTheme.typography.labelSmall)
-        }
-        return
-    }
     val config = resolvedQuickParameter(setting, engine)
+    var parameterOpen by remember(setting.id) { mutableStateOf(false) }
     var localRevision by remember { mutableIntStateOf(0) }
     val raw =
         remember(revision, localRevision, setting, engine.brushSize, engine.brushOpacity) {
@@ -491,7 +532,7 @@ fun QuickParameterTrigger(
         Modifier.fillMaxSize()
             .clip(RoundedCornerShape(3.dp))
             .background(
-                if (expanded) MaterialTheme.colorScheme.primaryContainer
+                if (parameterOpen) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceVariant
             )
             .pointerInput(setting.id, config.minVal, config.maxVal) {
@@ -512,10 +553,10 @@ fun QuickParameterTrigger(
                     setAt(change.position.x)
                 }
             }
-            .clickable(onClick = onToggle)
+            .clickable { parameterOpen = !parameterOpen }
             .semantics {
                 contentDescription = if (config.kind == QuickParameterKind.SLIDER)
-                    "${config.name}; arraste para ajustar, toque para abrir ou fechar parâmetros"
+                    "${config.name}; arraste para ajustar, toque para editar o valor"
                     else "${config.name}; toque para abrir os controles rápidos"
                 if (config.kind == QuickParameterKind.SLIDER) {
                     progressBarRangeInfo = ProgressBarRangeInfo(
@@ -544,7 +585,11 @@ fun QuickParameterTrigger(
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        AnchoredWorkspacePopup(parameterOpen, { parameterOpen = false }, modifier = Modifier.width(288.dp)) {
+            QuickParameterRow(engine, setting, revision, onParameterChanged)
+        }
     }
 }
 

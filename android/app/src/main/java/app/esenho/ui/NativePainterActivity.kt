@@ -1189,23 +1189,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 refreshState()
                             }
                         },
-                        toolPicker = {
-                            IconButton(
-                                onClick = {
-                                    quickSlidersOpen = !quickSlidersOpen
-                                    if (!quickSlidersOpen) canvasViewRef?.previewBrushSize = 0f
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Tune,
-                                    "Parâmetros rápidos",
-                                    Modifier.size(19.dp),
-                                    tint = if (quickSlidersOpen) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
                         onBrush = {
                             if (quickSlidersOpen && quickSlidersTab == 0) {
                                 quickSlidersOpen = false

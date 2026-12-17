@@ -16,6 +16,16 @@ FFmpeg deve estar no `PATH` para exportar WebP e WebM. PNG, JPEG, GIF e importa�
 
 Os dados do editor ficam em `$XDG_DATA_HOME/esenho` ou `~/.local/share/esenho`; o cache fica em `$XDG_CACHE_HOME/esenho` ou `~/.cache/esenho`. Preferências, pincéis personalizados, paletas, scripts e o autosave ficam separados dos dados do Android.
 
+## Barras compactas (0.21.22)
+
+As ferramentas ficam nas famílias **Pintura**, **Seleção**, **Formas** e **Guias**, que mostram o ícone da última ferramenta usada. Conta-gotas, transformação e navegação continuam diretamente na barra. Em janelas estreitas, as famílias aparecem por ícone; controles inteiros passam para outra linha quando necessário, sem rolagem horizontal.
+
+A seleção reúne operações em seu seletor e no menu **Editar**; a tolerância aparece apenas na varinha. Transformação conserva modo, proporção, espelho, giro, cancelar e aplicar, com interpolação e comandos ocasionais em **Ajustes**. Guias mostram controles da ferramenta ativa, com modo, padrão, filtro e aparência no seletor **Pintura**, e operações de organização no menu **Ações**.
+
+Os parâmetros fixados mostram nome e valor. Arraste para ajustar ou toque para abrir o slider e digitar um valor; **Enter** ou sair do campo confirma a edição. O botão de ajustes abre todos os parâmetros, inclusive os que não cabem na barra. Camadas, cores, pincéis e quadros exibem uma faixa em torno do item ativo e um seletor com contagem para acessar a coleção completa. A reordenação de camadas continua disponível por arraste longo ou pelo menu.
+
+Para exercitar menus, edição numérica e acesso às coleções em janelas de 1000 e 360 pontos de largura, use `./desktop/run.sh --compact-bars-test` com `XDG_DATA_HOME` e `XDG_CACHE_HOME` temporários. As capturas ficam em `desktop/build/ui-compact-*.png`.
+
 ## Entrada
 
 - Botão esquerdo: ferramenta atual. Botão direito: borracha.

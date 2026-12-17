@@ -4,17 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,7 +22,7 @@ import app.esenho.nativeengine.EsenhoEngine
 
 /**
  * Two flat, independent strips: swatches and brush presets. Each strip keeps its
- * own scroll state and its own favorites/history toggle. Entries select the
+ * own favorites/history toggle. Entries select the
  * brush by catalog id, so a stale item can never swallow a tap.
  */
 @Composable
@@ -67,13 +62,8 @@ fun WorkspaceQuickShelf(
             engine.palettes.firstOrNull { it.id == engine.activePaletteId }?.colors
                 ?: engine.palettes.firstOrNull()?.colors.orEmpty()
     val selected = brushes.selectedId(engine)
-    val colorScroll = rememberLazyListState()
-    val brushScroll = rememberLazyListState()
-    // Keep the active brush visible so a tap always shows a visible result.
-    LaunchedEffect(selected, brushes) {
-        val index = brushes.indexOfFirst { it.id == selected }
-        if (index >= 0) brushScroll.animateScrollToItem(index)
-    }
+    var allColors by remember { mutableStateOf(false) }
+    var allBrushes by remember { mutableStateOf(false) }
 
     val colorStrip: @Composable (Modifier) -> Unit = { modifier ->
         Row(
@@ -105,13 +95,12 @@ fun WorkspaceQuickShelf(
                     maxLines = 1,
                 )
             else
-                LazyRow(
+                BoxWithConstraints(
                     Modifier.weight(1f),
-                    state = colorScroll,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(end = 4.dp),
                 ) {
-                    items(colors.size) { index ->
+                    val capacity = ((maxWidth - 68.dp) / 28.dp).toInt().coerceAtLeast(0)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    compactCollectionRange(colors.size, colors.indexOf(engine.currentColor), capacity).forEach { index ->
                         val color = colors[index]
                         Box(
                             Modifier.size(24.dp)
@@ -130,6 +119,15 @@ fun WorkspaceQuickShelf(
                                     contentDescription = "Usar cor #%06X".format(color and 0xFFFFFF)
                                 }
                         )
+                    }
+                    Box {
+                        WorkspaceBarSelector("${colors.size}", "Todas as cores", modifier = Modifier.width(64.dp), dense = true) { allColors = true }
+                        AnchoredWorkspacePopup(allColors, { allColors = false }, Modifier.width(276.dp)) {
+                            ColorShelfGrid(colors, engine.currentColor) { color ->
+                                engine.currentColor = color; allColors = false; onChanged()
+                            }
+                        }
+                    }
                     }
                 }
             Box(
@@ -178,16 +176,16 @@ fun WorkspaceQuickShelf(
                     maxLines = 1,
                 )
             else
-                LazyRow(
+                BoxWithConstraints(
                     Modifier.weight(1f),
-                    state = brushScroll,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(end = 4.dp),
                 ) {
-                    items(brushes, key = { it.id }) { brush ->
+                    val capacity = ((maxWidth - 108.dp) / 120.dp).toInt().coerceAtLeast(0)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    compactCollectionRange(brushes.size, brushes.indexOfFirst { it.id == selected }, capacity).forEach { index ->
+                        val brush = brushes[index]
                         Row(
                             Modifier.height(28.dp)
-                                .widthIn(max = 116.dp)
+                                .width(116.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(
                                     if (brush.id == selected)
@@ -213,6 +211,20 @@ fun WorkspaceQuickShelf(
                             )
                         }
                     }
+                    Box {
+                        WorkspaceBarSelector("Todos (${brushes.size})", "Todos os pincéis da barra", modifier = Modifier.width(104.dp), dense = true) { allBrushes = true }
+                        DropdownMenu(allBrushes, { allBrushes = false }) {
+                            brushes.forEach { brush ->
+                                DropdownMenuItem(
+                                    text = { Text(brush.name) },
+                                    leadingIcon = { Icon(brushIcon(brush), null, Modifier.size(18.dp)) },
+                                    trailingIcon = if (brush.id == selected) { { Icon(Icons.Default.Check, null) } } else null,
+                                    onClick = { allBrushes = false; brush.onTap(engine, brushes, onChanged, onOpenCurrentBrush) },
+                                )
+                            }
+                        }
+                    }
+                    }
                 }
             Box(
                 Modifier.size(32.dp).clickable(onClick = onToggleBrushesRecent).semantics {
@@ -236,6 +248,18 @@ fun WorkspaceQuickShelf(
         Column(Modifier.fillMaxWidth()) {
             if (showSwatches) colorStrip(Modifier.fillMaxWidth().height(40.dp))
             if (showBrushes) brushStrip(Modifier.fillMaxWidth().height(40.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorShelfGrid(colors: List<Int>, selected: Int, onColor: (Int) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        colors.forEach { color ->
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(3.dp)).background(Color(color))
+                .border(if (color == selected) 2.dp else 1.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(3.dp))
+                .clickable { onColor(color) }.semantics { contentDescription = "Usar cor #%06X".format(color and 0xFFFFFF) })
         }
     }
 }

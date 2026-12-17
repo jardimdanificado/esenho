@@ -1,37 +1,22 @@
 package app.esenho.ui.components
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.InvertColors
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenWith
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,215 +59,73 @@ fun SelectionCompactBar(
 ) {
     var opMenu by remember { mutableStateOf(false) }
     var wandPopup by remember { mutableStateOf(false) }
-    var moreMenu by remember { mutableStateOf(false) }
-    var tolerance by remember { mutableFloatStateOf(engine.wandTolerance.toFloat()) }
-    var contiguous by remember { mutableStateOf(engine.wandContiguous) }
+    var editMenu by remember { mutableStateOf(false) }
+    var tolerance by remember(engine.wandTolerance) { mutableFloatStateOf(engine.wandTolerance.toFloat()) }
 
-    CompactBarSurface(modifier, scrollable = true) {
-        Text(
-            "Seleção",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 2.dp),
-            maxLines = 1,
-        )
+    CompactBarSurface(modifier, wrapContent = true) {
         Box {
-            Surface(
-                onClick = { opMenu = true },
-                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-                Row(
-                    Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(engine.selectionOp.displayName, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    Icon(Icons.Default.ExpandMore, "Modo de seleção", Modifier.size(14.dp))
-                }
-            }
+            WorkspaceBarSelector(engine.selectionOp.displayName, "Modo e ações de seleção") { opMenu = true }
             DropdownMenu(opMenu, { opMenu = false }) {
                 SelectionOp.values().forEach { operation ->
                     DropdownMenuItem(
                         text = { Text(operation.displayName) },
-                        trailingIcon =
-                            if (engine.selectionOp == operation) {
-                                { Icon(Icons.Default.Check, null) }
-                            } else null,
-                        onClick = {
-                            engine.selectionOp = operation
-                            opMenu = false
-                        },
+                        trailingIcon = if (engine.selectionOp == operation) { { Icon(Icons.Default.Check, null) } } else null,
+                        onClick = { engine.selectionOp = operation; opMenu = false },
                     )
+                }
+                androidx.compose.material3.HorizontalDivider()
+                DropdownMenuItem(text = { Text("Selecionar tudo") }, onClick = { opMenu = false; onSelectAll() })
+                DropdownMenuItem(text = { Text("Inverter seleção") }, enabled = selectionActive,
+                    onClick = { opMenu = false; onInvert() })
+                DropdownMenuItem(text = { Text("Suavizar borda") }, enabled = selectionActive,
+                    onClick = { opMenu = false; onFeather() })
+                DropdownMenuItem(text = { Text("Deselecionar") }, enabled = selectionActive,
+                    onClick = { opMenu = false; onDeselect() })
+                DropdownMenuItem(text = { Text("Fechar barra de seleção") }, onClick = { opMenu = false; onClose() })
+            }
+        }
+        if (engine.currentTool == app.esenho.nativeengine.ToolMode.SELECT_WAND) Box {
+            WorkspaceBarSelector("Tol. ${tolerance.toInt()}", "Opções da varinha mágica", icon = Icons.Default.AutoFixHigh) { wandPopup = true }
+            AnchoredWorkspacePopup(wandPopup, { wandPopup = false }, modifier = Modifier.width(260.dp)) {
+                Text("Tolerância: ${tolerance.toInt()}", style = MaterialTheme.typography.labelSmall)
+                WorkspaceSlider(value = tolerance, valueRange = 0f..255f,
+                    onValueChange = { tolerance = it; engine.wandTolerance = it.toInt() }, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    var contiguous by remember(engine.wandContiguous) { mutableStateOf(engine.wandContiguous) }
+                    Text("Apenas pixels conectados", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    Switch(contiguous, { contiguous = it; engine.wandContiguous = it })
                 }
             }
         }
-        Box {
-            IconButton(
-                onClick = { wandPopup = true },
-                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-            ) {
-                Icon(
-                    Icons.Default.AutoFixHigh,
-                    "Opções da varinha mágica",
-                    Modifier.size(17.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            AnchoredWorkspacePopup(
-                wandPopup,
-                { wandPopup = false },
-                modifier = Modifier.width(240.dp),
-            ) {
-                Text(
-                    "Tolerância: ${tolerance.toInt()}",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                WorkspaceSlider(
-                    value = tolerance,
-                    onValueChange = {
-                        tolerance = it
-                        engine.wandTolerance = it.toInt()
-                    },
-                    valueRange = 0f..255f,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Switch(
-                        checked = contiguous,
-                        onCheckedChange = {
-                            contiguous = it
-                            engine.wandContiguous = it
-                        },
-                    )
-                    Text(
-                        "Apenas pixels conectados",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onInvert,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(
-                Icons.Default.InvertColors,
-                "Inverter seleção",
-                Modifier.size(17.dp),
-            )
-        }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onFeather,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(Icons.Default.BlurOn, "Suavizar borda", Modifier.size(17.dp))
-        }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onDeselect,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(Icons.Default.Deselect, "Deselecionar", Modifier.size(17.dp))
-        }
-        IconButton(
-            onClick = onSelectAll,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(Icons.Default.SelectAll, "Selecionar tudo", Modifier.size(17.dp))
-        }
-
-        IconButton(
-            enabled = selectionActive,
-            onClick = onCopy,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
+        IconButton(onClick = onCopy, enabled = selectionActive, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
             Icon(Icons.Default.ContentCopy, "Copiar seleção", Modifier.size(17.dp))
         }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onCut,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(Icons.Default.ContentCut, "Recortar seleção", Modifier.size(17.dp))
-        }
-        IconButton(
-            enabled = canPasteSelection,
-            onClick = onPaste,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
+        IconButton(onClick = onPaste, enabled = canPasteSelection, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
             Icon(Icons.Default.ContentPaste, "Colar seleção", Modifier.size(17.dp))
         }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onFill,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(Icons.Default.FormatColorFill, "Preencher seleção", Modifier.size(17.dp))
-        }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onCrop,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(Icons.Default.Crop, "Cortar tela para seleção", Modifier.size(17.dp))
-        }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onTransform,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
+        IconButton(onClick = onTransform, enabled = selectionActive, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
             Icon(Icons.Default.OpenWith, "Transformar seleção", Modifier.size(17.dp))
         }
-        IconButton(
-            enabled = selectionActive,
-            onClick = onDeletePixels,
-            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-        ) {
-            Icon(
-                Icons.Default.DeleteOutline,
-                "Apagar pixels selecionados",
-                Modifier.size(17.dp),
-                tint = MaterialTheme.colorScheme.error,
-            )
-        }
         Box {
-            IconButton(onClick = { moreMenu = true }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                Icon(Icons.Default.MoreVert, "Mais ações de seleção", Modifier.size(17.dp))
+            WorkspaceBarSelector("Editar", "Editar pixels da seleção") { editMenu = true }
+            DropdownMenu(editMenu, { editMenu = false }) {
+                listOf(
+                    Triple("Copiar seleção", selectionActive, onCopy),
+                    Triple("Recortar seleção", selectionActive, onCut),
+                    Triple("Colar seleção", canPasteSelection, onPaste),
+                    Triple("Preencher seleção", selectionActive, onFill),
+                    Triple("Cortar tela para seleção", selectionActive, onCrop),
+                    Triple("Transformar seleção", selectionActive, onTransform),
+                    Triple("Apagar pixels selecionados", selectionActive, onDeletePixels),
+                    Triple("Criar ponta de pincel", selectionActive, onCreateTip),
+                    Triple("Criar textura de grão", selectionActive, onCreateGrain),
+                ).forEach { (label, enabled, action) ->
+                    DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { editMenu = false; action() })
+                }
             }
-            DropdownMenu(moreMenu, { moreMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Criar ponta de pincel") },
-                    enabled = selectionActive,
-                    onClick = {
-                        moreMenu = false
-                        onCreateTip()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Criar textura de grão") },
-                    enabled = selectionActive,
-                    onClick = {
-                        moreMenu = false
-                        onCreateGrain()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Fechar barra de seleção") },
-                    onClick = {
-                        moreMenu = false
-                        onClose()
-                    },
-                )
-            }
+        }
+        IconButton(onClick = onDeselect, enabled = selectionActive, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+            Icon(Icons.Default.Deselect, "Deselecionar", Modifier.size(17.dp))
         }
     }
 }
