@@ -1084,14 +1084,17 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         )
                     }
                     if (guidesBarVisible || layersBarVisible) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            if (guidesBarVisible) GuidesCompactBar(
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.GroupGap),
+                        ) {
+                            if (layersBarVisible) LayersCompactBar(
                                 engine,
                                 engineRevision,
                                 onChanged = { refreshState(false) },
-                                modifier = Modifier.weight(1f),
                             )
-                            if (layersBarVisible) LayersCompactBar(
+                            if (guidesBarVisible) GuidesCompactBar(
                                 engine,
                                 engineRevision,
                                 onChanged = { refreshState(false) },

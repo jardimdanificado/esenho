@@ -20,6 +20,15 @@ internal fun guideSnapRegression(context: Context) {
         updateInverseMatrix()
     }
     val config = engine.guideSnapConfig.apply {
+        check(!snapEnabled) { "Edit snap must start disabled" }
+        snapEnabled = true
+        val saved = toJson()
+        reset()
+        check(!snapEnabled) { "Reset must disable edit snap" }
+        applyFromJson(org.json.JSONObject())
+        check(!snapEnabled) { "Older projects must default to edit snap disabled" }
+        applyFromJson(saved)
+        check(snapEnabled) { "An explicitly saved edit snap setting must be restored" }
         snapToGrid = true
         snapToCanvasBounds = false
         snapToSmartGuides = false

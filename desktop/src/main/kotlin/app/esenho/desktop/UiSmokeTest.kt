@@ -141,10 +141,16 @@ private suspend fun awaitGuideControl(window: java.awt.Window, name: String): ja
     error("Guide popup did not expose control: $name")
 }
 
-private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
-    val controlName = if (name == "Guia: Mover/Escalar/Rotacionar") "Guia: Mover/Escalar" else name
-    if (controlName.startsWith("Guia:") && guideControl(window, controlName) == null) {
-        clickGuideControl(window, checkNotNull(compactBarFamilyName(window, "Guias:")))
+private suspend fun clickGuideControl(window: java.awt.Window, name: String, resolveGuideTool: Boolean = true) {
+    val controlName = if (!resolveGuideTool) name else when (name) {
+        "Guia: Mover/Escalar/Rotacionar", "Guia: Mover/Escalar" -> "Mover/escalar"
+        "Guia: Editar Nós" -> "Editar nós"
+        "Guia: Traço Vetorial" -> "Traço vetorial"
+        "Guia: Caneta Bézier" -> "Caneta"
+        else -> name.removePrefix("Guia: ")
+    }
+    if (resolveGuideTool && name.startsWith("Guia: ") && guideControl(window, controlName) == null) {
+        clickGuideControl(window, checkNotNull(compactBarFamilyName(window, "Guia:")), resolveGuideTool = false)
     }
     awaitGuideControl(window, controlName)
     // Let popup placement settle before translating accessibility bounds into a mouse target.
@@ -525,6 +531,9 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     val saved = engine.vectorGuides.toList()
     val selected = engine.selectedVectorGuideId
     val matrix = app.esenho.desktop.graphics.Matrix(view.transformMatrix)
+    val snapEnabled = engine.guideSnapConfig.snapEnabled
+    // Picking and exact movement must be independent of saved editing preferences.
+    engine.guideSnapConfig.snapEnabled = false
     engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Picking").put("id", "guide-picking")), false)
     engine.brushSize = 100f
     engine.brushOpacity = 1f
@@ -596,9 +605,21 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     clickGuideControl(window, "Mais ações da guia")
     clickGuideControl(window, "Ocultar linhas e nós")
     check(!ctrl.showAuxiliaries)
+    // A menu action changes the controller before its closing popup leaves the
+    // window. Wait for dismissal before sending a canvas press through AWT.
+    for (attempt in 0 until 30) {
+        if (guideControl(window, "Ocultar linhas e nós") == null &&
+            guideControl(window, "Mostrar linhas e nós") == null) break
+        delay(60)
+    }
+    check(guideControl(window, "Ocultar linhas e nós") == null &&
+        guideControl(window, "Mostrar linhas e nós") == null) { "Guide actions menu did not dismiss" }
     val firstCenter = screen((first.nodes.first().x + first.nodes.last().x) / 2f, first.nodes.first().y)
     clickEditor(window, firstCenter.first, firstCenter.second)
-    check(engine.selectedVectorGuideId == first.id && ctrl.selectedNodeIndices.isEmpty())
+    check(engine.selectedVectorGuideId == first.id && ctrl.selectedNodeIndices.isEmpty()) {
+        "Hidden-auxiliary picking ($name): selected=${engine.selectedVectorGuideId}, expected=${first.id}, " +
+            "nodes=${ctrl.selectedNodeIndices}, tool=${ctrl.tool}, target=$firstCenter, bounds=${view.editorBounds}"
+    }
     checkNodes("hidden", null)
     check(engine.vectorGuides.map { it.toJson().toString() } == before && EsenhoNativeBridge.nativePeekUndoToken() == token)
     clickGuideControl(window, "Guia: Mover/Escalar/Rotacionar")
@@ -625,6 +646,7 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     engine.vectorGuides.addAll(saved)
     engine.selectVectorGuide(selected)
     ctrl.showAuxiliaries = true
+    engine.guideSnapConfig.snapEnabled = snapEnabled
     view.transformMatrix.set(matrix)
     view.updateInverseMatrix()
     checkNotNull(desktopUiTestCommand)("guideBrush")

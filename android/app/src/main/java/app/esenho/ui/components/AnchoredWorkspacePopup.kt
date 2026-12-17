@@ -61,14 +61,18 @@ internal fun AnchoredWorkspacePopup(
     modifier: Modifier = Modifier,
     focusable: Boolean = true,
     scrollContent: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
     val density = LocalDensity.current
-    val gap = with(density) { 2.dp.roundToPx() }
-    val margin = with(density) { 4.dp.roundToPx() }
+    val configuration = LocalConfiguration.current
+    val windowMargin = 8.dp
+    val gap = with(density) { 4.dp.roundToPx() }
+    val margin = with(density) { windowMargin.roundToPx() }
     val position = remember(gap, margin) { AnchoredPositionProvider(gap, margin) }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp.dp - 88.dp).coerceAtLeast(80.dp)
+    val maxWidth = (configuration.screenWidthDp.dp - windowMargin * 2).coerceAtLeast(0.dp)
+    val maxHeight = (configuration.screenHeightDp.dp - windowMargin * 2).coerceAtLeast(0.dp)
     Popup(
         popupPositionProvider = position,
         onDismissRequest = onDismiss,
@@ -80,7 +84,9 @@ internal fun AnchoredWorkspacePopup(
             ),
     ) {
         Surface(
-            modifier = modifier.heightIn(max = maxHeight),
+            // Apply window bounds before caller sizing so a requested width can
+            // shrink with the window instead of laying out beyond its edges.
+            modifier = Modifier.widthIn(max = maxWidth).heightIn(max = maxHeight).then(modifier),
             shape = RoundedCornerShape(WorkspaceStyle.PanelRadius),
             shadowElevation = 6.dp,
             color = MaterialTheme.colorScheme.surface,
@@ -88,8 +94,11 @@ internal fun AnchoredWorkspacePopup(
         ) {
             val scrollState = rememberScrollState()
             Column(
-                Modifier.then(if (scrollContent) Modifier.verticalScroll(scrollState) else Modifier)
-                    .padding(vertical = 4.dp),
+                // Keep the inset outside the scrolling viewport so controls do
+                // not run under the rounded border while the content scrolls.
+                Modifier.padding(contentPadding)
+                    .then(if (scrollContent) Modifier.verticalScroll(scrollState) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 content = content,
             )
         }

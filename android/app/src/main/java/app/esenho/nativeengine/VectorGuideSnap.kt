@@ -60,7 +60,7 @@ data class GuideSnapConfig(
     var gridStep: Float = 32f,
     var gridSubdivisions: Int = 2,
     var showRulers: Boolean = false,
-    var snapEnabled: Boolean = true,
+    var snapEnabled: Boolean = false,
     var snapToGrid: Boolean = false,
     var snapToRulerGuides: Boolean = true,
     var snapToCanvasBounds: Boolean = true,
@@ -116,7 +116,7 @@ data class GuideSnapConfig(
         gridStep = 32f
         gridSubdivisions = 2
         showRulers = false
-        snapEnabled = true
+        snapEnabled = false
         snapToGrid = false
         snapToRulerGuides = true
         snapToCanvasBounds = true
