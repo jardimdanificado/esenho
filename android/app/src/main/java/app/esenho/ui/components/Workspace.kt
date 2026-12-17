@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,20 +51,26 @@ private fun CompactControls(content: @Composable () -> Unit) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompactBarSurface(
     modifier: Modifier = Modifier,
-    scrollable: Boolean = false,
     dense: Boolean = false,
+    wrapContent: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val barHeight = if (dense) WorkspaceStyle.DenseBarHeight else WorkspaceStyle.BarHeight
     val barPadding = if (dense) WorkspaceStyle.DenseBarPadding else WorkspaceStyle.BarPadding
     CompactControls {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().height(barHeight).padding(horizontal = barPadding)
-                    .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+            if (wrapContent) {
+                FlowRow(
+                    Modifier.fillMaxWidth().heightIn(min = barHeight).padding(horizontal = barPadding, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { content() }
+            } else Row(
+                Modifier.fillMaxWidth().height(barHeight).padding(horizontal = barPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
                 content = content,
@@ -256,7 +261,6 @@ fun WorkspaceProperties(
     onMoveParameter: (String, Int) -> Unit,
     onReorderFinished: () -> Unit,
     onTogglePin: (String) -> Unit,
-    toolPicker: @Composable () -> Unit,
     onBrush: () -> Unit,
     onColor: () -> Unit,
     onBrushProperties: () -> Unit,
@@ -285,37 +289,36 @@ fun WorkspaceProperties(
     val pinnedSliders = relevantSliders.filter { it.pinned }
     CompactControls {
         CompactBarSurface {
-                toolPicker()
+                BoxWithConstraints(Modifier.weight(1f)) {
+                val capacity = ((maxWidth - 40.dp) / (WorkspaceStyle.ParameterWidth + WorkspaceStyle.ItemGap)).toInt().coerceAtLeast(0)
+                val visiblePins = pinnedSliders.take(capacity)
                 Row(
-                    Modifier.weight(1f).height(WorkspaceStyle.ItemHeight),
+                    Modifier.fillMaxWidth().height(WorkspaceStyle.ItemHeight),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
                 ) {
-                    val cells: List<app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting?> =
-                        if (pinnedSliders.isEmpty()) listOf(null) else pinnedSliders
-                    cells.forEachIndexed { index, setting ->
-                        // Pinned parameters share the free width of the bar equally. The popup is
-                        // anchored to the first cell, so it opens next to the parameters instead of
-                        // at the far edge of a full-width row.
+                    visiblePins.forEach { setting ->
                         Box(
-                            Modifier.weight(1f)
+                            Modifier.width(WorkspaceStyle.ParameterWidth)
                                 .height(WorkspaceStyle.ItemHeight)
                         ) {
                             QuickParameterTrigger(
                                 engine,
                                 setting,
                                 revision,
-                                quickSlidersOpen,
-                                onToggleQuickSliders,
-                                onBrushProperties,
                                 onParameterChanged,
                             )
-                            if (index == 0) AnchoredWorkspacePopup(
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = onToggleQuickSliders, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                            Icon(Icons.Default.Tune, "Todos os parâmetros do pincel", Modifier.size(18.dp))
+                        }
+                        AnchoredWorkspacePopup(
                                 quickSlidersOpen,
                                 onDismissQuickSliders,
                                 modifier = Modifier.width(300.dp),
-                                // Only the brush library needs keyboard focus for search.
-                                focusable = quickSlidersTab == 0,
+                                focusable = true,
                                 scrollContent = false,
                             ) {
                                 QuickParameterSliders(
@@ -582,11 +585,13 @@ fun WorkspaceDialogContainer(
     if (embedded) content() else Dialog(onDismissRequest = onDismiss, content = content)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkspaceSectionTabs(labels: List<String>, active: Int, onSelect: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
+        verticalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
     ) {
         labels.forEachIndexed { index, label ->
             val selected = active == index
@@ -697,7 +702,6 @@ fun EditorToolStrip(
 ) {
     @Suppress("UNUSED_EXPRESSION")
     revision
-    var shapesMenu by remember { mutableStateOf(false) }
     var showTextDialog by remember { mutableStateOf(false) }
     var textValue by remember { mutableStateOf("Texto") }
     var textSize by remember { mutableStateOf("64") }
@@ -723,13 +727,6 @@ fun EditorToolStrip(
         if (vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) onGuideToolActivated()
         onChanged()
     }
-    val groups: List<List<ToolbarTool>> =
-        listOf(
-            listOf(ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND, ToolMode.FILL, ToolMode.LASSO_FILL).map(rasterTool),
-            listOf(ToolMode.SELECT_RECT, ToolMode.SELECT_ELLIPSE, ToolMode.SELECT_LASSO, ToolMode.SELECT_BRUSH_MASK, ToolMode.SELECT_WAND).map(rasterTool),
-            listOf(ToolMode.LINE, ToolMode.RECTANGLE, ToolMode.ELLIPSE, ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE).map(rasterTool),
-            listOf(ToolMode.EYEDROPPER, ToolMode.TRANSFORM, ToolMode.PAN).map(rasterTool),
-        )
     if (showTextDialog) {
         AlertDialog(
             onDismissRequest = { showTextDialog = false },
@@ -778,68 +775,65 @@ fun EditorToolStrip(
             dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancelar") } },
         )
     }
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            CompactBarSurface(Modifier.weight(1f), scrollable = true) {
-                groups.firstOrNull()?.forEach { tool ->
-                    EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
-                }
-                VerticalDivider(
-                    Modifier.height(20.dp).padding(horizontal = 2.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
+    val guideTools = listOf(
+        app.esenho.nativeengine.VectorGuideTool.PEN to PenToolIcon,
+        app.esenho.nativeengine.VectorGuideTool.DRAW to Icons.Default.Brush,
+        app.esenho.nativeengine.VectorGuideTool.LINE to Icons.Default.HorizontalRule,
+        app.esenho.nativeengine.VectorGuideTool.RECT to Icons.Default.CropSquare,
+        app.esenho.nativeengine.VectorGuideTool.ELLIPSE to Icons.Default.Circle,
+        app.esenho.nativeengine.VectorGuideTool.POLYGON to Icons.Default.Hexagon,
+        app.esenho.nativeengine.VectorGuideTool.STAR to Icons.Default.Star,
+        app.esenho.nativeengine.VectorGuideTool.TRANSFORM to Icons.Default.OpenWith,
+        app.esenho.nativeengine.VectorGuideTool.NODES to NodeEditIcon,
+        app.esenho.nativeengine.VectorGuideTool.ADD_NODE to Icons.Default.Add,
+        app.esenho.nativeengine.VectorGuideTool.REFINE to Icons.Default.Tune,
+    ).map { (tool, icon) ->
+        ToolbarTool("Guia: ${tool.label}", icon, vgCtrl.tool == tool) {
+            if (tool in listOf(app.esenho.nativeengine.VectorGuideTool.LINE,
+                    app.esenho.nativeengine.VectorGuideTool.RECT, app.esenho.nativeengine.VectorGuideTool.ELLIPSE,
+                    app.esenho.nativeengine.VectorGuideTool.POLYGON, app.esenho.nativeengine.VectorGuideTool.STAR)) {
+                vgCtrl.tool = tool
+                vgCtrl.penGuideId = null
+                onGuideToolActivated()
+                onChanged()
+            } else toggleGuideTool(tool)
+        }
+    } + ToolbarTool("Guia: Texto", Icons.Default.Title, false) { showTextDialog = true }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val labels = maxWidth >= 600.dp
+        CompactBarSurface(wrapContent = true) {
+            EditorToolFamily("Pintura", listOf(ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE,
+                ToolMode.BLEND, ToolMode.FILL, ToolMode.LASSO_FILL).map(rasterTool), labels)
+            EditorToolFamily("Seleção", listOf(ToolMode.SELECT_RECT, ToolMode.SELECT_ELLIPSE,
+                ToolMode.SELECT_LASSO, ToolMode.SELECT_BRUSH_MASK, ToolMode.SELECT_WAND).map(rasterTool), labels)
+            EditorToolFamily("Formas", listOf(ToolMode.LINE, ToolMode.RECTANGLE, ToolMode.ELLIPSE,
+                ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE).map(rasterTool), labels)
+            EditorToolFamily("Guias", guideTools, labels)
+            listOf(ToolMode.EYEDROPPER, ToolMode.TRANSFORM, ToolMode.PAN).map(rasterTool).forEach { tool ->
+                EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorToolFamily(label: String, tools: List<ToolbarTool>, showLabel: Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    var lastLabel by remember { mutableStateOf(tools.first().label) }
+    val active = tools.firstOrNull { it.selected }
+    LaunchedEffect(active?.label) { active?.let { lastLabel = it.label } }
+    val last = active ?: tools.firstOrNull { it.label == lastLabel } ?: tools.first()
+    Box {
+        WorkspaceBarSelector(if (showLabel) label else "", "$label: ${last.label}",
+            icon = last.icon, selected = active != null) { expanded = true }
+        DropdownMenu(expanded, { expanded = false }) {
+            tools.forEach { tool ->
+                DropdownMenuItem(
+                    text = { Text(tool.label) },
+                    leadingIcon = { Icon(tool.icon, null, Modifier.size(20.dp)) },
+                    trailingIcon = if (tool.selected) { { Icon(Icons.Default.Check, null) } } else null,
+                    onClick = { expanded = false; lastLabel = tool.label; tool.onClick() },
                 )
-                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN, "Guia: Caneta Bézier", PenToolIcon) {
-                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.PEN)
-                }
-                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES, "Guia: Editar Nós", NodeEditIcon) {
-                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.NODES)
-                }
-                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.ADD_NODE, "Guia: Adicionar Pontos no Path", Icons.Default.Add) {
-                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.ADD_NODE)
-                }
-                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM, "Guia: Mover/Escalar/Rotacionar", Icons.Default.OpenWith) {
-                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.TRANSFORM)
-                }
-                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.DRAW, "Guia: Traço Vetorial", Icons.Default.Brush) {
-                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.DRAW)
-                }
-                EditorToolButton(vgCtrl.tool == app.esenho.nativeengine.VectorGuideTool.REFINE, "Guia: Refinar", Icons.Default.Tune) {
-                    toggleGuideTool(app.esenho.nativeengine.VectorGuideTool.REFINE)
-                }
-                Box {
-                    val isShape = vgCtrl.tool in listOf(
-                        app.esenho.nativeengine.VectorGuideTool.LINE,
-                        app.esenho.nativeengine.VectorGuideTool.RECT,
-                        app.esenho.nativeengine.VectorGuideTool.ELLIPSE,
-                        app.esenho.nativeengine.VectorGuideTool.POLYGON,
-                        app.esenho.nativeengine.VectorGuideTool.STAR,
-                    )
-                    EditorToolButton(isShape, "Guia: Formas", Icons.Default.CropSquare) { shapesMenu = true }
-                    DropdownMenu(expanded = shapesMenu, onDismissRequest = { shapesMenu = false }) {
-                        listOf(
-                            app.esenho.nativeengine.VectorGuideTool.LINE,
-                            app.esenho.nativeengine.VectorGuideTool.RECT,
-                            app.esenho.nativeengine.VectorGuideTool.ELLIPSE,
-                            app.esenho.nativeengine.VectorGuideTool.POLYGON,
-                            app.esenho.nativeengine.VectorGuideTool.STAR,
-                        ).forEach { st ->
-                            DropdownMenuItem(
-                                text = { Text(st.label) },
-                                onClick = { shapesMenu = false; vgCtrl.tool = st; onGuideToolActivated(); onChanged() },
-                            )
-                        }
-                    }
-                }
-                EditorToolButton(false, "Guia: Texto", Icons.Default.Title) { showTextDialog = true }
-                groups.drop(1).forEach { group ->
-                    VerticalDivider(
-                        Modifier.height(20.dp).padding(horizontal = 2.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    group.forEach { tool ->
-                        EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
-                    }
-                }
             }
         }
     }

@@ -142,11 +142,15 @@ private suspend fun awaitGuideControl(window: java.awt.Window, name: String): ja
 }
 
 private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
-    awaitGuideControl(window, name)
+    val controlName = if (name == "Guia: Mover/Escalar/Rotacionar") "Guia: Mover/Escalar" else name
+    if (controlName.startsWith("Guia:") && guideControl(window, controlName) == null) {
+        clickGuideControl(window, checkNotNull(compactBarFamilyName(window, "Guias:")))
+    }
+    awaitGuideControl(window, controlName)
     // Let popup placement settle before translating accessibility bounds into a mouse target.
     delay(120)
-    val component = checkNotNull(awaitGuideControl(window, name).accessibleComponent)
-    val owner = guideWindows(window).lastOrNull { guideControl(it, name) != null } ?: window
+    val component = checkNotNull(awaitGuideControl(window, controlName).accessibleComponent)
+    val owner = guideWindows(window).lastOrNull { guideControl(it, controlName) != null } ?: window
     val target = children(owner).filterIsInstance<SkiaLayer>().first().canvas
     val point = component.locationOnScreen
     val origin = target.locationOnScreen
@@ -589,6 +593,7 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     clickEditor(window, edge.first, edge.second)
     check(engine.selectedVectorGuideId == second.id && ctrl.selectedNodeIndices.isEmpty())
     checkNodes("second", second)
+    clickGuideControl(window, "Mais ações da guia")
     clickGuideControl(window, "Ocultar linhas e nós")
     check(!ctrl.showAuxiliaries)
     val firstCenter = screen((first.nodes.first().x + first.nodes.last().x) / 2f, first.nodes.first().y)
@@ -1143,9 +1148,16 @@ suspend fun exerciseLayerReordering(window: java.awt.Window) {
     val target = children(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
     val before = engine.layers.map { it.id }
     check(before.size >= 3) { "expected at least three layers, got $before" }
-    // Layers bar sits above parameters/tools/color/brush strips.
-    val y = target.height - 184
-    val startX = 130
+    // Start on a visible name, away from its visibility target, with room to cross two chips.
+    val dragDistance = 230
+    val chip = engine.layers.asReversed().firstNotNullOfOrNull { layer ->
+        compactBarLabelBounds(window, layer.name)?.takeIf { bounds ->
+            bounds.x + bounds.width + dragDistance < target.width
+        }
+    }
+    checkNotNull(chip) { "No visible layer name has room for a multi-step drag" }
+    val y = chip.y + chip.height / 2
+    val startX = chip.x + chip.width * 3 / 4
     val time = System.currentTimeMillis()
     var stamp = time
     fun event(id: Int, x: Int, mask: Int) {
@@ -1166,17 +1178,16 @@ suspend fun exerciseLayerReordering(window: java.awt.Window) {
     }
     event(java.awt.event.MouseEvent.MOUSE_PRESSED, startX, java.awt.event.InputEvent.BUTTON1_DOWN_MASK)
     kotlinx.coroutines.delay(700)
-    // A chip can span 83 dp with its icon, padding and a long layer name.
-    val dragSteps = 20
+    val dragSteps = 23
     for (step in 1..dragSteps) {
         event(
             java.awt.event.MouseEvent.MOUSE_DRAGGED,
-            startX + step * 10,
+            startX + step * (dragDistance / dragSteps),
             java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
         )
         kotlinx.coroutines.delay(40)
     }
-    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + dragSteps * 10, 0)
+    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + dragDistance, 0)
     kotlinx.coroutines.delay(500)
     val after = engine.layers.map { it.id }
     check(after.toSet() == before.toSet()) { "layer drag lost a layer: $before -> $after" }
@@ -1230,22 +1241,18 @@ suspend fun exerciseBrushShelf(window: java.awt.Window) {
     kotlinx.coroutines.delay(500)
     checkNotNull(desktopUiTestCommand)("shelfFill")
     kotlinx.coroutines.delay(500)
-    val target = children(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
-    val favorites = engine.presetCatalog.take(6).map { it.id }
+    val favorites = engine.presetCatalog.take(6)
     check(favorites.size >= 3)
-    // Flat two-row shelf is the last bottom bar: divider + colors + divider + brushes.
-    val brushRowY = target.height - 18
-    // Second and third entries of the preset favorites strip.
-    clickEditor(window, 175, brushRowY)
+    clickCompactShelfBrush(window, favorites[1].name)
     kotlinx.coroutines.delay(300)
     captureEditor(window, File("desktop/build/ui-brush-shelf.png"))
-    check(engine.selectedPreset?.id == favorites[1]) {
-        "Brush shelf click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[1]}, y=$brushRowY"
+    check(engine.selectedPreset?.id == favorites[1].id) {
+        "Brush shelf click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[1].id}"
     }
-    clickEditor(window, 275, brushRowY)
+    clickCompactShelfBrush(window, favorites[2].name)
     kotlinx.coroutines.delay(300)
-    check(engine.selectedPreset?.id == favorites[2]) {
-        "Second shelf click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[2]}, y=$brushRowY"
+    check(engine.selectedPreset?.id == favorites[2].id) {
+        "Second shelf click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[2].id}"
     }
     println("Desktop UI: brush shelf switches brush OK")
 }
