@@ -80,7 +80,9 @@ private suspend fun assertBarVisible(window: Window, label: String, prefix: Bool
     awaitBarControl(window, label, prefix).also { checkBarBounds(it, label) }
 
 internal suspend fun clickBarControl(window: Window, label: String, prefix: Boolean = false) {
-    delay(100)
+    assertBarVisible(window, label, prefix)
+    // Menu/submenu placement can change after accessibility first exposes it.
+    delay(160)
     val control = assertBarVisible(window, label, prefix)
     val component = checkNotNull(control.context.accessibleComponent)
     val target = barChildren(control.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
@@ -198,12 +200,23 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("pinnedParams")
     delay(600)
 
-    for (family in listOf("Pintura:", "Seleção:", "Formas:", "Guias:")) assertBarVisible(window, family, true)
+    val familyBounds = listOf("Raster:", "Guia:", "Seleção:", "Formas:").map { family ->
+        assertBarVisible(window, family, true)
+        checkNotNull(compactBarLabelBounds(window, checkNotNull(compactBarFamilyName(window, family))))
+    }
+    check(familyBounds.zipWithNext().all { (left, right) -> left.x < right.x }) {
+        "Tool families are out of order: $familyBounds"
+    }
     assertBarVisible(window, "Pincéis e presets")
-    clickBarControl(window, "Pintura:", true)
+    val presetBounds = checkNotNull(compactBarLabelBounds(window, "Pincéis e presets"))
+    val sizeLabel = checkNotNull(compactBarFamilyName(window, "Tamanho (Diâmetro); arraste para ajustar"))
+    check(presetBounds.x < checkNotNull(compactBarLabelBounds(window, sizeLabel)).x) {
+        "Brush/preset button must precede pinned parameters"
+    }
+    clickBarControl(window, "Raster:", true)
     clickBarControl(window, "Borracha")
     check(engine.currentTool == ToolMode.ERASER)
-    clickBarControl(window, "Pintura:", true)
+    clickBarControl(window, "Raster:", true)
     clickBarControl(window, "Pincel")
     check(engine.currentTool == ToolMode.BRUSH)
     clickBarControl(window, "Formas:", true)
@@ -263,6 +276,9 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         "Layers and guides did not share one row: $layerBounds / $guideBounds"
     }
     check(!layerBounds.intersects(guideBounds)) { "Layers and guides overlap" }
+    check(layerBounds.width <= 160 && layerBounds.x < guideBounds.x) {
+        "Layer selector must stay compact and precede guides: $layerBounds / $guideBounds"
+    }
     clickBarControl(window, "Todas as camadas")
     clickBarControl(window, "Ocultar camada ${targetLayer.name}")
     check(!engine.layers.first { it.id == targetLayer.id }.visible)
@@ -293,10 +309,49 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     captureEditor(window, File("desktop/build/ui-compact-animation-$name.png"))
     command("compact")
 
-    clickBarControl(window, "Guias:", true)
-    clickBarControl(window, "Guia: Traço Vetorial")
+    clickBarControl(window, "Guia:", true)
+    val guideMenuOrder = listOf("Caneta", "Traço vetorial", "Editar nós", "Refinar", "Mover/escalar", "Texto", "Guia: Formas")
+        .map { label ->
+            val component = checkNotNull(assertBarVisible(window, label).context.accessibleComponent)
+            component.locationOnScreen.y
+        }
+    check(guideMenuOrder.zipWithNext().all { (before, after) -> before < after }) {
+        "Guide tools are out of order: $guideMenuOrder"
+    }
+    clickBarControl(window, "Guia: Formas")
+    val guideShapes = listOf("Linha" to VectorGuideTool.LINE, "Retângulo" to VectorGuideTool.RECT,
+        "Elipse" to VectorGuideTool.ELLIPSE, "Polígono" to VectorGuideTool.POLYGON, "Estrela" to VectorGuideTool.STAR)
+    for ((index, shape) in guideShapes.withIndex()) {
+        if (index > 0) {
+            clickBarControl(window, "Guia:", true)
+            assertBarVisible(window, "Caneta")
+            clickBarControl(window, "Guia: Formas")
+        }
+        clickBarControl(window, shape.first)
+        check(engine.vectorGuideController.tool == shape.second) { "Guide shape ${shape.first} did not activate" }
+    }
+    clickBarControl(window, "Guia:", true)
+    clickBarControl(window, "Traço vetorial")
     check(engine.vectorGuideController.tool == VectorGuideTool.DRAW)
     assertBarVisible(window, "Propriedades do pincel vetorial")
+    check(!engine.guideSnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
+    clickBarControl(window, "Configurar Grid, Réguas e Snap")
+    for (label in listOf("Grid, Réguas & Snap", "Snap nas guias", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
+        assertBarVisible(window, label)
+    }
+    captureEditor(window, File("desktop/build/ui-compact-grid-$name.png"))
+    clickBarControl(window, "Mostrar Grid")
+    check(engine.guideSnapConfig.showGrid)
+    clickBarControl(window, "Snap de Edição")
+    check(engine.guideSnapConfig.snapEnabled)
+    for (label in listOf("Passo do Grid", "Subdivisões", "Snap no Grid", "Snap nas Réguas",
+            "Smart Guides (outras guias)", "Snap Angular (15°)", "Tolerância")) {
+        assertBarVisible(window, label)
+    }
+    captureEditor(window, File("desktop/build/ui-compact-grid-expanded-$name.png"))
+    clickBarControl(window, "Snap de Edição")
+    clickBarControl(window, "Mostrar Grid")
+    clickEditor(window, 2, 45)
     captureEditor(window, File("desktop/build/ui-compact-guides-$name.png"))
     val guide = engine.addVectorGuide(VectorGuideObject.rectangle(160f, 120f, 180f, 120f))
     engine.clearSelection()

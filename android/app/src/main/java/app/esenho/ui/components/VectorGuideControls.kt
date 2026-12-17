@@ -7,7 +7,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -176,8 +175,10 @@ private fun CompactPillSelector(
 
 @Composable
 private fun GuideOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
         Switch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
@@ -405,7 +406,7 @@ private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
         ctrl.refineSettings = next
         onChanged()
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Text("Refino local", style = MaterialTheme.typography.titleSmall)
         GuideRefineMode.entries.chunked(2).forEach { modes ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -469,7 +470,7 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
             }
         }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         if (session == null) {
             Text("Pincel vetorial", style = MaterialTheme.typography.titleSmall)
             GuideBehaviorPresets(ctrl) {
@@ -623,10 +624,10 @@ fun VectorGuideCompactBar(
                 AnchoredWorkspacePopup(
                     snapGridPopup,
                     { snapGridPopup = false },
-                    modifier = Modifier.width(276.dp),
+                    modifier = Modifier.width(304.dp),
                 ) {
                     Column(
-                        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
@@ -640,16 +641,8 @@ fun VectorGuideCompactBar(
                             onChanged()
                         }
                         HorizontalDivider()
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Mostrar Grid", style = MaterialTheme.typography.labelSmall)
-                            Switch(
-                                checked = cfg.showGrid,
-                                onCheckedChange = { cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                            )
+                        GuideOption("Mostrar Grid", cfg.showGrid, true) {
+                            cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
                         }
                         if (cfg.showGrid || cfg.snapToGrid) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -682,16 +675,8 @@ fun VectorGuideCompactBar(
                             )
                         }
                         HorizontalDivider()
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Mostrar Réguas", style = MaterialTheme.typography.labelSmall)
-                            Switch(
-                                checked = cfg.showRulers,
-                                onCheckedChange = { cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                            )
+                        GuideOption("Mostrar Réguas", cfg.showRulers, true) {
+                            cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
                         }
                         if (engine.rulerGuides.isNotEmpty()) {
                             OutlinedButton(
@@ -702,72 +687,24 @@ fun VectorGuideCompactBar(
                             }
                         }
                         HorizontalDivider()
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Snap de Edição", style = MaterialTheme.typography.labelSmall)
-                            Switch(
-                                checked = cfg.snapEnabled,
-                                onCheckedChange = { cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                            )
+                        GuideOption("Snap de Edição", cfg.snapEnabled, true) {
+                            cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged()
                         }
                         if (cfg.snapEnabled) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Snap no Grid", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cfg.snapToGrid,
-                                    onCheckedChange = { cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
+                            GuideOption("Snap no Grid", cfg.snapToGrid, true) {
+                                cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Snap nas Réguas", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cfg.snapToRulerGuides,
-                                    onCheckedChange = { cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
+                            GuideOption("Snap nas Réguas", cfg.snapToRulerGuides, true) {
+                                cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Snap Bordas/Centro", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cfg.snapToCanvasBounds,
-                                    onCheckedChange = { cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
+                            GuideOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
+                                cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged()
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Smart Guides (outras guias)", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cfg.snapToSmartGuides,
-                                    onCheckedChange = { cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
+                            GuideOption("Smart Guides (outras guias)", cfg.snapToSmartGuides, true) {
+                                cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Snap Angular (15°)", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = cfg.snapAngle,
-                                    onCheckedChange = { cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
+                            GuideOption("Snap Angular (15°)", cfg.snapAngle, true) {
+                                cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged()
                             }
                             LabeledWorkspaceSlider(
                                 label = "Tolerância",
@@ -889,8 +826,8 @@ fun VectorGuideCompactBar(
                     var appearancePopup by remember { mutableStateOf(false) }
                     Box {
                         CompactPillSelector("Aparência: ${sources[ctrl.topologyAppearanceIndex].name.take(16)}", "Escolher aparência da união") { appearancePopup = true }
-                        AnchoredWorkspacePopup(appearancePopup, { appearancePopup = false }, modifier = Modifier.width(264.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                        AnchoredWorkspacePopup(appearancePopup, { appearancePopup = false }, modifier = Modifier.width(304.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
                                 Text("Aparência da união", style = MaterialTheme.typography.titleSmall)
                                 sources.forEachIndexed { i, source ->
                                     WorkspaceChoiceChip(ctrl.topologyAppearanceIndex == i, { ctrl.chooseTopologyAppearance(i); onChanged() }, {
@@ -913,7 +850,7 @@ fun VectorGuideCompactBar(
                 var refinePopup by remember { mutableStateOf(false) }
                 Box {
                     CompactPillSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
-                    AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(264.dp)) {
+                    AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
                         GuideRefinePopup(engine, onChanged)
                     }
                 }
@@ -930,7 +867,7 @@ fun VectorGuideCompactBar(
                 AnchoredWorkspacePopup(
                     drawPropsPopup,
                     { drawPropsPopup = false },
-                    modifier = Modifier.width(264.dp),
+                    modifier = Modifier.width(304.dp),
                 ) {
                     GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
                 }
@@ -941,13 +878,14 @@ fun VectorGuideCompactBar(
             // Painting keeps its mode, pattern/filter and values in one place.
             Box {
                 WorkspaceBarSelector(
-                    if (multiple) "Aparência (${engine.selectedVectorGuides().size})" else "Pintura: ${guide.applyMode.label}",
+                    if (multiple) "Aparência (${engine.selectedVectorGuides().size})"
+                    else if (guide.applyMode == VectorGuideApplyMode.STROKE) "Contorno" else guide.applyMode.label,
                     "Parâmetros da guia",
                 ) { optionsPopup = true }
                 AnchoredWorkspacePopup(
                     optionsPopup,
                     { optionsPopup = false },
-                    modifier = Modifier.width(264.dp),
+                    modifier = Modifier.width(304.dp),
                 ) {
                     Text(
                         "Parâmetros da guia",
