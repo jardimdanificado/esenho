@@ -56,6 +56,14 @@ for src in base.rglob('*'):
                 layersBarVisible = true
                 refreshState(false)
             }
+            "managersBar" -> {
+                activePanel = null
+                animationBarVisible = false
+                layersBarVisible = true
+                guidesBarVisible = true
+                quickSlidersOpen = false
+                refreshState(false)
+            }
             "selectionBar" -> {
                 activePanel = null
                 selectionBarVisible = true
@@ -158,8 +166,6 @@ for src in base.rglob('*'):
                 layersBarVisible = false
                 rasterToolsVisible = true
                 swatchesBarVisible = true
-                brushesBarVisible = true
-                quickShelfRecent = false
                 colorShelfRecent = false
                 persistShelfVisibility()
                 refreshState(false)
@@ -167,19 +173,18 @@ for src in base.rglob('*'):
             "swatchesOnly" -> {
                 activePanel = null
                 swatchesBarVisible = true
-                brushesBarVisible = false
                 refreshState(false)
             }
             "brushesOnly" -> {
                 activePanel = null
                 swatchesBarVisible = false
-                brushesBarVisible = true
+                quickSlidersTab = 0
+                quickSlidersOpen = true
                 refreshState(false)
             }
             "shelfHidden" -> {
                 activePanel = null
                 swatchesBarVisible = false
-                brushesBarVisible = false
                 refreshState(false)
             }
             "shelfFill" -> {

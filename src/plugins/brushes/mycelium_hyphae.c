@@ -48,6 +48,7 @@ const char* w_brush_get_info(void) {
 
 void w_brush_init(int canvas_w, int canvas_h) {
     _agent_count = 0;
+    for (int i = 0; i < MAX_AGENTS; i++) _agents[i] = (HyphaeAgent){0};
 }
 
 void w_brush_set_param(int param_idx, int val) {

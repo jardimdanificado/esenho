@@ -1140,65 +1140,28 @@ suspend fun clickEditor(window: java.awt.Window, x: Int, y: Int) {
     kotlinx.coroutines.delay(400)
 }
 
-/** Long-press drags a layer chip sideways and checks the stack order really moved. */
+/** Reorders a layer twice through the dropdown and checks stack identity and order. */
 suspend fun exerciseLayerReordering(window: java.awt.Window) {
     val engine = checkNotNull(desktopUiTestCanvas).engine!!
     checkNotNull(desktopUiTestCommand)("layersBar")
-    kotlinx.coroutines.delay(600)
-    val target = children(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
+    kotlinx.coroutines.delay(450)
     val before = engine.layers.map { it.id }
     check(before.size >= 3) { "expected at least three layers, got $before" }
-    // Start on a visible name, away from its visibility target, with room to cross two chips.
-    val dragDistance = 230
-    val chip = engine.layers.asReversed().firstNotNullOfOrNull { layer ->
-        compactBarLabelBounds(window, layer.name)?.takeIf { bounds ->
-            bounds.x + bounds.width + dragDistance < target.width
-        }
+    val topLayer = engine.layers.last()
+    clickBarControl(window, "Todas as camadas")
+    clickBarControl(window, topLayer.name)
+    repeat(2) {
+        clickBarControl(window, "Todas as camadas")
+        clickBarControl(window, "Opções de camadas")
+        clickBarControl(window, "Mover para baixo")
     }
-    checkNotNull(chip) { "No visible layer name has room for a multi-step drag" }
-    val y = chip.y + chip.height / 2
-    val startX = chip.x + chip.width * 3 / 4
-    val time = System.currentTimeMillis()
-    var stamp = time
-    fun event(id: Int, x: Int, mask: Int) {
-        stamp += 30
-        target.dispatchEvent(
-            java.awt.event.MouseEvent(
-                target,
-                id,
-                stamp,
-                mask,
-                x,
-                y,
-                1,
-                false,
-                1,
-            )
-        )
-    }
-    event(java.awt.event.MouseEvent.MOUSE_PRESSED, startX, java.awt.event.InputEvent.BUTTON1_DOWN_MASK)
-    kotlinx.coroutines.delay(700)
-    val dragSteps = 23
-    for (step in 1..dragSteps) {
-        event(
-            java.awt.event.MouseEvent.MOUSE_DRAGGED,
-            startX + step * (dragDistance / dragSteps),
-            java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
-        )
-        kotlinx.coroutines.delay(40)
-    }
-    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + dragDistance, 0)
-    kotlinx.coroutines.delay(500)
     val after = engine.layers.map { it.id }
-    check(after.toSet() == before.toSet()) { "layer drag lost a layer: $before -> $after" }
-    check(after != before) { "layer drag did not reorder the stack: $before" }
-    val biggestMove =
-        before.indices.maxOf { index ->
-            kotlin.math.abs(after.indexOf(before[index]) - index)
-        }
-    check(biggestMove >= 2) { "layer drag only moved one position: $before -> $after" }
-    captureEditor(window, File("desktop/build/ui-layers-dragged.png"))
-    println("Desktop UI: layer chip long-press reorder OK")
+    check(after.toSet() == before.toSet()) { "layer menu lost a layer: $before -> $after" }
+    check(after.indexOf(topLayer.id) == before.indexOf(topLayer.id) - 2) {
+        "layer menu did not move twice: $before -> $after"
+    }
+    captureEditor(window, File("desktop/build/ui-layers-reordered.png"))
+    println("Desktop UI: layer dropdown reorder OK")
 }
 
 /** A vertical drag over a slider must scroll the list and keep the brush value unchanged. */
@@ -1233,7 +1196,7 @@ suspend fun exerciseBrushSliderScroll(window: java.awt.Window) {
     println("Desktop UI: brush slider keeps vertical scroll OK")
 }
 
-/** Clicks the second entry of the brush shelf and checks the engine actually switched brush. */
+/** Opens the brush picker from the parameter bar and checks repeated preset changes. */
 suspend fun exerciseBrushShelf(window: java.awt.Window) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)
@@ -1245,16 +1208,16 @@ suspend fun exerciseBrushShelf(window: java.awt.Window) {
     check(favorites.size >= 3)
     clickCompactShelfBrush(window, favorites[1].name)
     kotlinx.coroutines.delay(300)
-    captureEditor(window, File("desktop/build/ui-brush-shelf.png"))
+    captureEditor(window, File("desktop/build/ui-brush-picker.png"))
     check(engine.selectedPreset?.id == favorites[1].id) {
-        "Brush shelf click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[1].id}"
+        "Brush picker click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[1].id}"
     }
     clickCompactShelfBrush(window, favorites[2].name)
     kotlinx.coroutines.delay(300)
     check(engine.selectedPreset?.id == favorites[2].id) {
-        "Second shelf click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[2].id}"
+        "Second picker click did not switch brush: selected=${engine.selectedPreset?.id}, expected=${favorites[2].id}"
     }
-    println("Desktop UI: brush shelf switches brush OK")
+    println("Desktop UI: parameter-bar brush picker switches brush OK")
 }
 
 suspend fun exerciseProjectMenu(window: java.awt.Window) {

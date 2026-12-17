@@ -255,7 +255,6 @@ fun WorkspaceProperties(
     configuredSliders: List<SideSliderSetting>,
     revision: Int,
     quickSlidersOpen: Boolean,
-    onToggleQuickSliders: () -> Unit,
     onDismissQuickSliders: () -> Unit,
     onParameterChanged: (Int, Boolean) -> Unit,
     onMoveParameter: (String, Int) -> Unit,
@@ -311,8 +310,8 @@ fun WorkspaceProperties(
                         }
                     }
                     Box {
-                        IconButton(onClick = onToggleQuickSliders, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                            Icon(Icons.Default.Tune, "Todos os parâmetros do pincel", Modifier.size(18.dp))
+                        IconButton(onClick = onBrush, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                            Icon(Icons.Default.Brush, "Pincéis e presets", Modifier.size(18.dp))
                         }
                         AnchoredWorkspacePopup(
                                 quickSlidersOpen,
@@ -358,8 +357,6 @@ fun WorkspaceOverflowMenu(
     onToggleLayersBar: () -> Unit,
     swatchesBarVisible: Boolean,
     onToggleSwatchesBar: () -> Unit,
-    brushesBarVisible: Boolean,
-    onToggleBrushesBar: () -> Unit,
     onToolOptions: () -> Unit,
     onColor: () -> Unit,
     onBrush: () -> Unit,
@@ -416,7 +413,6 @@ fun WorkspaceOverflowMenu(
             Triple(if (layersBarVisible) "Ocultar barra de camadas" else "Mostrar barra de camadas", layersBarVisible, onToggleLayersBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
-            Triple(if (brushesBarVisible) "Ocultar barra de pincéis" else "Mostrar barra de pincéis", brushesBarVisible, onToggleBrushesBar),
         ).forEach { (label, visible, toggle) ->
             DropdownMenuItem(
                 text = { Text(label) },
@@ -785,7 +781,6 @@ fun EditorToolStrip(
         app.esenho.nativeengine.VectorGuideTool.STAR to Icons.Default.Star,
         app.esenho.nativeengine.VectorGuideTool.TRANSFORM to Icons.Default.OpenWith,
         app.esenho.nativeengine.VectorGuideTool.NODES to NodeEditIcon,
-        app.esenho.nativeengine.VectorGuideTool.ADD_NODE to Icons.Default.Add,
         app.esenho.nativeengine.VectorGuideTool.REFINE to Icons.Default.Tune,
     ).map { (tool, icon) ->
         ToolbarTool("Guia: ${tool.label}", icon, vgCtrl.tool == tool) {

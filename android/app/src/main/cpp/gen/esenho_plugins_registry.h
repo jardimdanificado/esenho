@@ -22,6 +22,7 @@ typedef struct {
     void (*set_context)(int copy, float tilt_x, float tilt_y, uint8_t *height_map, float coverage);
     w_brush_segment_fn render_segment;
     int preview_ink;
+    void (*set_seed)(uint32_t seed);
 } native_brush_t;
 
 typedef struct {
@@ -34,6 +35,7 @@ typedef struct {
 int native_get_brush_count(void);
 const native_brush_t *native_get_brush(int idx);
 const native_brush_t *native_find_brush(const char *id);
+const native_brush_t *native_find_guide_brush(const char *id);
 
 int native_get_filter_count(void);
 const native_filter_t *native_get_filter(int idx);

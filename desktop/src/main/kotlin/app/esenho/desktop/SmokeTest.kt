@@ -175,6 +175,7 @@ fun smokeTest() {
     interactionRegressionTest(context)
     brushWaterTest(engine)
     guideAppearanceTest(engine)
+    guideAllBrushesTest(engine)
     guideStrokeTest(engine)
     guideDynamicsTest(engine)
     guideRefinementTest(engine)

@@ -101,9 +101,31 @@ durante o traço. Os ponteiros dos buffers só valem na chamada atual.
 O plugin controla espaçamento, simetria, fluxo e resposta à pressão. Respeite
 os limites da imagem, `w_brush_clipped` e `alpha_locked`. Informe a região
 alterada com `w_brush_dirty` usando limites inclusivos. Para aleatoriedade
-reproduzível use `w_brush_random`. O replay vetorial nativo de pintura guarda
-a configuração do motor paramétrico. Plugins arbitrários e JS ainda não têm
-replay vetorial equivalente.
+reproduzível use `w_brush_random`.
+
+## Aparência das guias
+
+O traço e a hachura das guias aceitam todos os motores de pincel integrados,
+incluindo os procedurais em C e os pincéis JS. A captura guarda o motor,
+seus parâmetros, cor, ponta, textura, curvas e semente de aleatoriedade.
+Guias antigas sem um motor declarado continuam usando o paramétrico.
+
+Para JS, a guia também guarda uma cópia do código, dos valores JSON e do
+espaçamento. Editar ou excluir o pincel do catálogo não muda uma aparência
+já capturada. O replay usa uma instância QuickJS isolada do pincel ativo;
+`surface.random()` e `Math.random()` usam a semente guardada na aparência.
+As mesmas restrições de memória e de execução do pincel normal se aplicam.
+As referências a pontas e texturas pessoais continuam dependendo dos recursos
+disponíveis no armazenamento local.
+
+Pincéis que misturam, deformam ou apagam precisam de pixels para modificar.
+Na prévia e na exportação, os efeitos usam uma cópia privada da camada ativa,
+com as guias visíveis anteriores já pintadas na ordem da lista. Essa cópia
+entra na composição normal das camadas, respeitando ordem, opacidade,
+recorte e modo de mesclagem. A amostragem do pincel recebe os pixels da camada
+de destino; cores que aparecem apenas em outras camadas não entram nela.
+Ao aplicar à camada, o alvo também é o conteúdo da camada ativa. Uma borracha
+ou um efeito de mistura pode não deixar marca em uma camada vazia.
 
 ## Editor de brushes JS
 

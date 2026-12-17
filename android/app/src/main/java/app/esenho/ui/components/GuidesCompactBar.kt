@@ -20,12 +20,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.VectorGuideObject
 import app.esenho.nativeengine.VectorGuideTool
 
-/** Ultra-compact vector guide bar with grid popover and canvas multi-select toggle. */
+/** Guide picker sized to share a row with the layer dropdown. */
 @Composable
 fun GuidesCompactBar(
     engine: EsenhoEngine,
@@ -103,45 +106,6 @@ fun GuidesCompactBar(
                 )
             }
         }
-        IconButton(
-            onClick = {
-                if (selectedGuide != null) {
-                    engine.toggleVectorGuideVisible(selectedGuide.id)
-                } else {
-                    engine.toggleAllVectorGuidesVisible()
-                }
-                onChanged()
-            },
-            enabled = guides.isNotEmpty(),
-            modifier = Modifier.size(WorkspaceStyle.DenseButtonSize),
-        ) {
-            val eyeOn = selectedGuide?.visible ?: anyVisible
-            Icon(
-                if (eyeOn) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                if (selectedGuide != null) "Visibilidade da guia" else "Visibilidade de todas",
-                Modifier.size(WorkspaceStyle.DenseIconSize),
-            )
-        }
-        Surface(
-            shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-            color = if (multiSelect) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
-            modifier = Modifier
-                .size(WorkspaceStyle.DenseButtonSize)
-                .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                .clickable {
-                    engine.vectorGuideController.guideAdditiveSelect = !multiSelect
-                    onChanged()
-                },
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Default.SelectAll,
-                    if (multiSelect) "Desativar multi-seleção" else "Selecionar várias guias (grade e canvas)",
-                    Modifier.size(WorkspaceStyle.DenseIconSize),
-                    tint = if (multiSelect) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             val summaryText = when {
                 guides.isEmpty() -> "Sem guias"
@@ -157,9 +121,11 @@ fun GuidesCompactBar(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                 },
                 modifier = Modifier
+                    .fillMaxWidth()
                     .height(WorkspaceStyle.DenseItemHeight)
                     .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                    .clickable(enabled = guides.isNotEmpty()) { gridOpen = !gridOpen },
+                    .clickable(enabled = guides.isNotEmpty()) { gridOpen = !gridOpen }
+                    .semantics { contentDescription = "Abrir grade de guias" },
             ) {
                 Row(
                     Modifier.padding(horizontal = 6.dp),
@@ -174,12 +140,14 @@ fun GuidesCompactBar(
                         summaryText,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                         color = summaryTint,
                     )
                     if (guides.isNotEmpty()) {
                         Icon(
                             Icons.Default.ExpandMore,
-                            "Abrir grade de guias",
+                            null,
                             Modifier.size(13.dp),
                             tint = summaryTint,
                         )
@@ -300,6 +268,16 @@ fun GuidesCompactBar(
                 Icon(Icons.Default.MoreVert, "Opções de guias", Modifier.size(WorkspaceStyle.DenseIconSize))
             }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (multiSelect) "Desativar multi-seleção" else "Selecionar várias guias (grade e canvas)") },
+                    leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                    trailingIcon = if (multiSelect) { { Icon(Icons.Default.Check, null) } } else null,
+                    onClick = {
+                        engine.vectorGuideController.guideAdditiveSelect = !multiSelect
+                        menu = false
+                        onChanged()
+                    },
+                )
                 if (guides.isNotEmpty()) {
                     DropdownMenuItem(
                         text = { Text(if (anyVisible) "Ocultar todas as guias" else "Mostrar todas as guias") },
@@ -329,6 +307,11 @@ fun GuidesCompactBar(
                     HorizontalDivider()
                 }
                 if (selectedGuide != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (selectedGuide.visible) "Ocultar guia" else "Mostrar guia") },
+                        leadingIcon = { Icon(if (selectedGuide.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
+                        onClick = { engine.toggleVectorGuideVisible(selectedGuide.id); menu = false; onChanged() },
+                    )
                     DropdownMenuItem(
                         text = { Text("Aplicar na camada") },
                         onClick = { engine.applyVectorGuide(selectedGuide.id, keepGuide = true); menu = false; onChanged() },

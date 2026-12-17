@@ -270,7 +270,7 @@ object NativeScriptCatalog {
             if(options?.confirm)esenho.document.create({width:800,height:600,background:"#ffffff"});
         """),
         example("ui","Interface · Painéis existentes", """
-            esenho.ui.configure({quickShelfVisible:true,quickShelfRecent:true});
+            esenho.ui.configure({swatchesBarVisible:true,colorShelfRecent:true});
             esenho.ui.openPanel("brushes");
             console.log(esenho.help());
         """),

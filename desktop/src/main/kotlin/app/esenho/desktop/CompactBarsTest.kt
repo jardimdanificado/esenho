@@ -5,11 +5,15 @@ import app.esenho.nativeengine.VectorGuideTool
 import app.esenho.nativeengine.VectorGuideObject
 import app.esenho.nativeengine.VectorGuideApplyMode
 import app.esenho.nativeengine.BrushFillPattern
+import app.esenho.nativeengine.ColorPaletteModel
 import java.awt.Component
 import java.awt.Container
 import java.awt.Rectangle
 import java.awt.Window
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import java.awt.event.MouseWheelEvent
+import java.awt.event.InputEvent
 import java.io.File
 import javax.accessibility.Accessible
 import javax.accessibility.AccessibleContext
@@ -43,7 +47,7 @@ private fun barControl(window: Window, matches: (String) -> Boolean): BarControl
 internal fun compactBarFamilyName(window: Window, prefix: String): String? =
     barControl(window) { it.startsWith(prefix) }?.context?.let { it.accessibleDescription ?: it.accessibleName }
 
-/** Visible label bounds in the main framebuffer, also used for drag regression tests. */
+/** Visible control bounds relative to the main framebuffer. */
 internal fun compactBarLabelBounds(window: Window, label: String): Rectangle? {
     val control = barControl(window) { it == label } ?: return null
     val component = control.context.accessibleComponent ?: return null
@@ -75,7 +79,7 @@ private fun checkBarBounds(control: BarControl, label: String) {
 private suspend fun assertBarVisible(window: Window, label: String, prefix: Boolean = false): BarControl =
     awaitBarControl(window, label, prefix).also { checkBarBounds(it, label) }
 
-private suspend fun clickBarControl(window: Window, label: String, prefix: Boolean = false) {
+internal suspend fun clickBarControl(window: Window, label: String, prefix: Boolean = false) {
     delay(100)
     val control = assertBarVisible(window, label, prefix)
     val component = checkNotNull(control.context.accessibleComponent)
@@ -86,13 +90,80 @@ private suspend fun clickBarControl(window: Window, label: String, prefix: Boole
         point.y - origin.y + component.size.height / 2)
 }
 
-internal suspend fun clickCompactShelfBrush(window: Window, name: String) {
-    val label = "Usar pincel $name"
-    if (barControl(window) { it == label } != null) clickBarControl(window, label)
-    else {
-        clickBarControl(window, "Todos os pincéis da barra")
-        clickBarControl(window, name)
+private fun barEditableField(window: Window): AccessibleContext? {
+    fun find(accessible: Accessible): AccessibleContext? {
+        val context = accessible.accessibleContext ?: return null
+        if (context.accessibleEditableText != null) return context
+        for (index in 0 until context.accessibleChildrenCount) {
+            context.getAccessibleChild(index)?.let(::find)?.let { return it }
+        }
+        return null
     }
+    return barWindows(window).asReversed().firstNotNullOfOrNull(::find)
+}
+
+/** The former shelf shortcut now lives on the parameter bar and opens the full picker. */
+internal suspend fun clickCompactShelfBrush(window: Window, name: String) {
+    if (barControl(window) { it == "Pincel & Parâmetros" } == null) {
+        clickBarControl(window, "Pincéis e presets")
+    }
+    clickBarControl(window, "Pincéis")
+    clickBarControl(window, "Favoritos")
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val preset = engine.presetCatalog.first { it.name == name }
+    val search = checkNotNull(barEditableField(window)) { "Brush picker did not expose its search field" }
+    // Searching by ID also keeps the editable query from matching the visible card label.
+    checkNotNull(search.accessibleEditableText).setTextContents(preset.id)
+    delay(250)
+    clickBarControl(window, name)
+    check(engine.selectedPreset?.id == preset.id) {
+        "Brush picker selected preset=${engine.selectedPreset?.id}, brush=${engine.activeBrushId}; expected=${preset.id} ($name)"
+    }
+    clickEditor(window, 2, 45)
+}
+
+/** Shift + wheel reveals the swatch tail without changing color before a click. */
+private suspend fun exerciseScrollableSwatches(window: Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val colors = MutableList(80) { index -> 0xFF000000.toInt() or ((index + 1) * 0x020317 and 0xFFFFFF) }
+    engine.palettes.removeAll { it.id == "compact-long" }
+    engine.palettes.add(ColorPaletteModel("compact-long", "Paleta longa", colors))
+    engine.activePaletteId = "compact-long"
+    engine.currentColor = colors.first()
+    checkNotNull(desktopUiTestCommand)("shelfShow")
+    delay(350)
+    check(barControl(window) { it == "Todas as cores" || it == "Todos os pincéis da barra" } == null) {
+        "Removed shelf dropdown remained exposed"
+    }
+    val strip = assertBarVisible(window, "Amostras de cor")
+    val component = checkNotNull(strip.context.accessibleComponent)
+    val target = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
+    val origin = target.locationOnScreen
+    val bounds = Rectangle(component.locationOnScreen, component.size).apply { translate(-origin.x, -origin.y) }
+    val tail = "Usar cor #%06X".format(colors.last() and 0xFFFFFF)
+    fun tailFullyVisible() = compactBarLabelBounds(window, tail)?.let(bounds::contains) == true
+    check(!tailFullyVisible()) { "Long palette unexpectedly fit without scrolling" }
+    val before = engine.currentColor
+    val scrollX = bounds.x + bounds.width / 2
+    val scrollY = bounds.y + bounds.height / 2
+    target.dispatchEvent(MouseEvent(target, MouseEvent.MOUSE_MOVED, System.currentTimeMillis(),
+        0, scrollX, scrollY, 0, false, MouseEvent.NOBUTTON))
+    // Desktop horizontalScroll follows trackpad/Shift+wheel input; mouse dragging
+    // stays available for selecting controls rather than emulating a touch gesture.
+    for (attempt in 0 until 40) {
+        if (tailFullyVisible()) break
+        target.dispatchEvent(MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL,
+            System.currentTimeMillis(), InputEvent.SHIFT_DOWN_MASK, scrollX, scrollY, 0, false,
+            MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 6))
+        delay(160)
+    }
+    check(engine.currentColor == before) { "Swatch scrolling changed color before a selection" }
+    check(tailFullyVisible()) { "Last swatch did not fully enter its strip: strip=$bounds, swatch=${compactBarLabelBounds(window, tail)}" }
+    clickBarControl(window, tail)
+    check(engine.currentColor == colors.last()) { "Scrolled swatch did not select its color" }
+    assertBarVisible(window, "Cor atual #", prefix = true)
+    assertBarVisible(window, "Mostrar cores recentes")
+    captureEditor(window, File("desktop/build/ui-compact-colors-$name.png"))
 }
 
 private suspend fun exercisePinnedNumericValue(window: Window, name: String) {
@@ -115,7 +186,7 @@ private suspend fun exercisePinnedNumericValue(window: Window, name: String) {
     clickEditor(window, 2, 45)
 }
 
-/** Exercises the actual menus and collection overflow without scrolling the bars. */
+/** Exercises shared managers, contextual controls, numeric editing and scrollable swatches. */
 internal suspend fun exerciseCompactBars(window: Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)
@@ -128,7 +199,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     delay(600)
 
     for (family in listOf("Pintura:", "Seleção:", "Formas:", "Guias:")) assertBarVisible(window, family, true)
-    assertBarVisible(window, "Todos os parâmetros do pincel")
+    assertBarVisible(window, "Pincéis e presets")
     clickBarControl(window, "Pintura:", true)
     clickBarControl(window, "Borracha")
     check(engine.currentTool == ToolMode.ERASER)
@@ -169,35 +240,47 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
 
     command("pinnedParams")
     exercisePinnedNumericValue(window, name)
-    clickBarControl(window, "Todos os parâmetros do pincel")
+    check(barControl(window) { it == "Todos os parâmetros do pincel" } == null)
+    clickBarControl(window, "Pincéis e presets")
     assertBarVisible(window, "Pincel & Parâmetros")
+    assertBarVisible(window, "Buscar...")
+    clickBarControl(window, "Rápidos")
+    assertBarVisible(window, "Completo")
+
     command("compact")
     delay(250)
 
     repeat(11) { engine.addLayer() }
-    val targetLayer = engine.layers.first()
-    command("layersBar")
+    engine.addVectorGuide(VectorGuideObject.rectangle(160f, 120f, 120f, 80f))
+    val targetLayer = engine.layers.last()
+    command("managersBar")
     delay(350)
     assertBarVisible(window, "Todas as camadas")
+    assertBarVisible(window, "Abrir grade de guias")
+    val layerBounds = checkNotNull(compactBarLabelBounds(window, "Todas as camadas"))
+    val guideBounds = checkNotNull(compactBarLabelBounds(window, "Abrir grade de guias"))
+    check(kotlin.math.abs(layerBounds.centerY - guideBounds.centerY) <= 2.0) {
+        "Layers and guides did not share one row: $layerBounds / $guideBounds"
+    }
+    check(!layerBounds.intersects(guideBounds)) { "Layers and guides overlap" }
     clickBarControl(window, "Todas as camadas")
+    clickBarControl(window, "Ocultar camada ${targetLayer.name}")
+    check(!engine.layers.first { it.id == targetLayer.id }.visible)
+    clickBarControl(window, "Mostrar camada ${targetLayer.name}")
+    check(engine.layers.first { it.id == targetLayer.id }.visible)
     clickBarControl(window, targetLayer.name)
     check(engine.activeLayerIndex == targetLayer.id)
     assertBarVisible(window, targetLayer.name)
     captureEditor(window, File("desktop/build/ui-compact-layers-$name.png"))
-    if (name == "wide") exerciseLayerReordering(window)
+    exerciseLayerReordering(window)
     command("shelfShow")
     delay(300)
-    assertBarVisible(window, "Todos os pincéis da barra")
-    clickBarControl(window, "Todos os pincéis da barra")
     val targetPreset = engine.presetCatalog.take(6).last()
-    clickBarControl(window, targetPreset.name)
-    check(engine.selectedPreset?.id == targetPreset.id)
-    assertBarVisible(window, "Usar pincel ${targetPreset.name}")
-    assertBarVisible(window, "Todas as cores")
-    clickBarControl(window, "Todas as cores")
-    captureEditor(window, File("desktop/build/ui-compact-colors-$name.png"))
-    // A click outside the collection dismisses it before using another bar.
-    clickEditor(window, 2, 45)
+    clickCompactShelfBrush(window, targetPreset.name)
+    check(engine.selectedPreset?.id == targetPreset.id) {
+        "Picker selected ${engine.selectedPreset?.id}; expected ${targetPreset.id}"
+    }
+    exerciseScrollableSwatches(window, name)
 
     repeat(13) { engine.addAnimationFrame() }
     command("timeline")
@@ -245,5 +328,5 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(engine.vectorGuides.any { it.id == guide.id }) { "Guide conversion removed the source guide" }
     captureEditor(window, File("desktop/build/ui-compact-guide-selection-$name.png"))
     command("brush")
-    println("Desktop compact bars ($name): grouped tools, contextual selection, transform actions, numeric parameters, collection overflow and guide painting/area menus passed")
+    println("Desktop compact bars ($name): grouped tools, shared layer/guide row, layer dropdown, parameter-bar brush picker, scrollable swatches, numeric parameters and guide menus passed")
 }

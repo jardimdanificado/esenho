@@ -12,6 +12,7 @@
 #include "quadro_brush_realism.h"
 #include "esenho_surface.h"
 #include "esenho_plugins_registry.h"
+#include "esenho_js_brush.h"
 
 #define TAG "EsenhoNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -39,6 +40,7 @@ extern int32_t w_texture_create(int32_t width, int32_t height);
 extern uint32_t* w_texture_get_pixels(int32_t tex_id);
 extern uint8_t w_layer_get_visible(int32_t layer_idx);
 extern uint8_t w_layer_get_opacity(int32_t layer_idx);
+extern uint32_t w_get_layer_epoch(void);
 
 static int g_pressure_min = 0, g_pressure_max = 100;
 static int g_pressure_curve = 0;
@@ -89,9 +91,9 @@ static int mapped_pressure(int pressure) {
     return (int)(fminf(1.0f, fmaxf(0.0f, p)) * 1000.0f + 0.5f);
 }
 
-static int procedural_accepts(const char *input) {
-    if (!g_current_brush || !g_current_brush->get_info) return 1;
-    const char *info = g_current_brush->get_info();
+static int brush_accepts(const native_brush_t *brush, const char *input) {
+    if (!brush || !brush->get_info) return 1;
+    const char *info = brush->get_info();
     const char *inputs = info ? strstr(info, "\"inputs\"") : NULL;
     if (!inputs) return 1;
     const char *open = strchr(inputs, '['), *close = open ? strchr(open, ']') : NULL;
@@ -99,6 +101,20 @@ static int procedural_accepts(const char *input) {
     char token[40]; snprintf(token, sizeof(token), "\"%s\"", input);
     const char *found = strstr(open, token);
     return found && found < close;
+}
+static int procedural_accepts(const char *input) { return brush_accepts(g_current_brush, input); }
+
+static uint32_t guide_premultiplied(uint32_t p) {
+    uint32_t a = p >> 24;
+    return (a << 24) | (((((p >> 16)&255)*a + 127)/255) << 16) |
+        (((((p >> 8)&255)*a + 127)/255) << 8) | (((p&255)*a + 127)/255);
+}
+static uint32_t guide_straight(uint32_t p) {
+    uint32_t a = p >> 24;
+    if (!a) return 0;
+    if (a == 255) return p;
+    uint32_t r = ((p&255)*255 + a/2)/a, g = (((p>>8)&255)*255+a/2)/a, b = (((p>>16)&255)*255+a/2)/a;
+    return (a << 24) | (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 8) | ((b > 255 ? 255 : b) << 16);
 }
 
 /* Conservative box around every pixel a procedural dab can touch. Kernels may
@@ -297,6 +313,56 @@ JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGui
     return slot;
 }
 
+JNIEXPORT jlong JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideRasterEpoch(
+        JNIEnv *env, jobject thiz) { return (jlong)w_get_layer_epoch(); }
+
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideLayerBitmap(
+        JNIEnv *env, jobject thiz, jobject bitmap) {
+    AndroidBitmapInfo info; void *pixels = NULL;
+    int active = w_layer_get_active();
+    int w = w_layer_get_width(active), h = w_layer_get_height(active);
+    uint32_t *layer = w_layer_get_pixels(active);
+    if (!layer || AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width != w || info.height != h ||
+        info.stride != w*4 || AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) return JNI_FALSE;
+    for (size_t i = 0; i < (size_t)w*h; i++) ((uint32_t *)pixels)[i] = guide_premultiplied(layer[i]);
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCompositeGuideLayer(
+        JNIEnv *env, jobject thiz, jobject layer_bitmap, jobject output) {
+    AndroidBitmapInfo src_info, out_info; void *src = NULL, *out = NULL;
+    if ((*env)->IsSameObject(env, layer_bitmap, output) ||
+        AndroidBitmap_getInfo(env, layer_bitmap, &src_info) < 0 ||
+        AndroidBitmap_getInfo(env, output, &out_info) < 0 ||
+        src_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || out_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        src_info.width != out_info.width || src_info.height != out_info.height ||
+        src_info.stride != src_info.width*4 || out_info.stride != out_info.width*4) return JNI_FALSE;
+    size_t n = (size_t)src_info.width*src_info.height;
+    if (!n || n > SIZE_MAX/4) return JNI_FALSE;
+    uint32_t *straight = malloc(n*4);
+    if (!straight) return JNI_FALSE;
+    int active = w_layer_get_active();
+    const uint32_t *original = w_layer_get_width(active) == src_info.width &&
+        w_layer_get_height(active) == src_info.height ? w_layer_get_pixels(active) : NULL;
+    jboolean ok = JNI_FALSE;
+    if (AndroidBitmap_lockPixels(env, layer_bitmap, &src) < 0) goto finish;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t p = ((uint32_t *)src)[i];
+        straight[i] = original && p == guide_premultiplied(original[i]) ? original[i] : guide_straight(p);
+    }
+    AndroidBitmap_unlockPixels(env, layer_bitmap);
+    if (AndroidBitmap_lockPixels(env, output, &out) < 0) goto finish;
+    wframebuffer_t layer = {straight, src_info.width, src_info.height};
+    wframebuffer_t result = {out, out_info.width, out_info.height};
+    ok = w_preview_guide_layer(&layer, &result) ? JNI_TRUE : JNI_FALSE;
+    AndroidBitmap_unlockPixels(env, output);
+finish:
+    free(straight);
+    return ok;
+}
+
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyGuideFill(
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint x, jint y) {
     AndroidBitmapInfo info;
@@ -312,30 +378,123 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+typedef struct { float x, y, pressure; } guide_dab_state_t;
+
+static void guide_legacy_dab(const native_brush_t *b, w_brush_context_t *c,
+        float x, float y, float radius, float pressure, float angle) {
+    if (b->set_context) b->set_context(0, 0, 0, c->height, c->config->opacity * c->config->flow / 10000.f);
+    b->render_dab(c->target.pixels, c->target.width, c->target.height, x, y, radius,
+        brush_accepts(b, "pressure") ? pressure : 1,
+        brush_accepts(b, "angle") ? angle : 0,
+        brush_accepts(b, "speed") ? c->speed : 0, c->color, c->eraser);
+}
+
+static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, guide_dab_state_t *last) {
+    if (c->phase == 2) { if (b->stroke_end) b->stroke_end(); return; }
+    if (!c->phase && b->stroke_begin) b->stroke_begin(c->x, c->y,
+        brush_accepts(b, "pressure") ? c->pressure : 1, 0, 0, c->color, c->eraser);
+    float radius = fmaxf(.5f, c->config->size * .5f);
+    float dx = c->x - last->x, dy = c->y - last->y;
+    float distance = hypotf(dx, dy);
+    float step = fmaxf(.25f, radius * 2 * fmaxf(.02f, c->config->spacing / 100.f));
+    if (c->phase && distance < step) return;
+    int w = c->target.width, h = c->target.height;
+    int x0, y0, x1, y1;
+    procedural_reach_box(c->phase ? last->x : c->x, c->phase ? last->y : c->y,
+        c->x, c->y, fmaxf(radius * 2 + 160, radius * 3 + 8), w, h, &x0, &y0, &x1, &y1);
+    if (x1 < x0 || y1 < y0) { *last = (guide_dab_state_t){c->x, c->y, c->pressure}; return; }
+    for (int y = y0; y <= y1; y++)
+        memcpy(c->scratch + y*w+x0, c->target.pixels + y*w+x0, (x1-x0+1)*sizeof(uint32_t));
+    if (!c->phase) {
+        guide_legacy_dab(b, c, c->x, c->y, radius, c->pressure, 0);
+    } else {
+        int steps = (int)(distance / step);
+        if (radius >= 16) {
+            int max_steps = (int)(2000 / radius);
+            if (max_steps < 16) max_steps = 16;
+            if (max_steps > 64) max_steps = 64;
+            if (steps > max_steps) steps = max_steps;
+        }
+        if (steps < 1) steps = 1;
+        for (int s = 1; s <= steps; s++) {
+            float t = s / (float)steps;
+            guide_legacy_dab(b, c, last->x + dx*t, last->y + dy*t, radius,
+                last->pressure + (c->pressure-last->pressure)*t, c->direction_deg);
+        }
+    }
+    uint32_t coverage = (uint32_t)(c->config->opacity * c->config->flow * .0255f + .5f);
+    int textured = c->surface && !c->eraser && !(b->set_context && brush_accepts(b, "surface"));
+    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+        int i = y*w+x;
+        uint32_t contact = textured ? (uint32_t)(coverage * surface_contact_for(c->surface, x, y) + .5f) : coverage;
+        c->target.pixels[i] = w_brush_mix_coverage(c->scratch[i], c->target.pixels[i], contact);
+    }
+    *last = (guide_dab_state_t){c->x, c->y, c->pressure};
+}
+
 // Points are x, y, mapped pressure (milli), phase. Parameter changes are
 // (point index, parameter id, value), including initial settings at index 0.
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideStroke(
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint seed, jint surface,
-        jfloatArray points, jintArray changes, jint apply_x, jint apply_y, jboolean clip) {
+        jstring brush_id, jstring js_source, jstring js_params, jfloat js_spacing, jobjectArray js_names,
+        jfloatArray points, jintArray changes, jint apply_x, jint apply_y, jboolean clip,
+        jboolean replace, jobject clip_bitmap, jboolean eraser) {
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         !info.width || !info.height || info.stride != info.width * 4) return JNI_FALSE;
     int w = info.width, h = info.height;
     size_t n = (size_t)w * h;
     int len = (*env)->GetArrayLength(env, points), count = (*env)->GetArrayLength(env, changes);
-    if (!len || len % 4 || count % 3 || n > INT32_MAX / 5) return JNI_FALSE;
-    uint32_t *aux = calloc(n, 5 * sizeof(uint32_t));
-    if (!aux) return JNI_FALSE;
+    if (!len || len % 4 || count % 3 || n > INT32_MAX / 6) return JNI_FALSE;
+    const char *id = brush_id ? (*env)->GetStringUTFChars(env, brush_id, NULL) : NULL;
+    const native_brush_t *b = native_find_guide_brush(id ? id : "parametric");
+    if (id) (*env)->ReleaseStringUTFChars(env, brush_id, id);
+    char *source = js_source ? esenho_js_utf8(env, js_source) : NULL;
+    char *settings = js_params ? esenho_js_utf8(env, js_params) : NULL;
+    void *js = source ? esenho_js_guide_open(source, settings, js_spacing, seed) : NULL;
+    free(settings); free(source);
+    if ((js_source && !js) || (js && *esenho_js_guide_error(js)) || (!b && !js)) { esenho_js_guide_close(js); return JNI_FALSE; }
+    int segment = !js && b->render_segment != NULL, legacy = !js && !segment;
+    size_t work_words = segment ? 4 : legacy ? 1 : 0;
+    size_t total_words = work_words + (replace && clip ? 1 : 0);
+    size_t map_bytes = (segment ? 3 : 2) + (clip ? 1 : 0);
+    uint32_t *aux = calloc(n, total_words*sizeof(uint32_t) + map_bytes);
+    if (!aux) { esenho_js_guide_close(js); return JNI_FALSE; }
     jfloat *p = (*env)->GetFloatArrayElements(env, points, NULL);
     jint *params = p ? (*env)->GetIntArrayElements(env, changes, NULL) : NULL;
     void *pixels = NULL;
+    int previous_surface = esenho_surface;
     jboolean ok = JNI_FALSE;
     if (!params || AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) goto finish;
-    uint8_t *maps = (uint8_t *)(aux + n * 4);
-    uint8_t *mask = maps + 3*n;
+    uint8_t *maps = (uint8_t *)(aux + n * total_words);
+    uint8_t *water = maps + (segment ? n : 0), *height = water+n, *mask = height+n;
     uint32_t *ink = pixels;
-    if (clip) for (size_t i = 0; i < n; i++) mask[i] = ink[i] >> 24;
-    memset(pixels, 0, n * 4);
+    if (clip && clip_bitmap) {
+        AndroidBitmapInfo mask_info; void *mask_pixels = NULL;
+        if (AndroidBitmap_getInfo(env, clip_bitmap, &mask_info) < 0 || mask_info.width != info.width ||
+            mask_info.height != info.height || mask_info.stride != info.stride ||
+            AndroidBitmap_lockPixels(env, clip_bitmap, &mask_pixels) < 0) goto unlock;
+        for (size_t i = 0; i < n; i++) mask[i] = ((uint32_t *)mask_pixels)[i] >> 24;
+        AndroidBitmap_unlockPixels(env, clip_bitmap);
+    } else if (clip) for (size_t i = 0; i < n; i++) mask[i] = ink[i] >> 24;
+    uint32_t *before = replace && clip ? aux + n*work_words : NULL;
+    if (replace && apply_x >= 0) {
+        uint32_t *layer = w_layer_get_pixels(w_layer_get_active());
+        int lw = w_layer_get_width(w_layer_get_active()), lh = w_layer_get_height(w_layer_get_active());
+        if (!layer || apply_x < 0 || apply_y < 0 || apply_x+w > lw || apply_y+h > lh) goto unlock;
+        for (int row = 0; row < h; row++) memcpy(ink + row*w, layer + (row+apply_y)*lw+apply_x, w*4);
+    } else if (replace) {
+        int active = w_layer_get_active();
+        const uint32_t *original = apply_y == 0 && w == get_width() && h == get_height() &&
+            w_layer_get_width(active) == w && w_layer_get_height(active) == h ? w_layer_get_pixels(active) : NULL;
+        for (size_t i = 0; i < n; i++) {
+            uint32_t p = ink[i];
+            ink[i] = original && p == guide_premultiplied(original[i]) ? original[i] : guide_straight(p);
+        }
+    } else memset(pixels, 0, n * 4);
+    if (before) memcpy(before, pixels, n*4);
+    esenho_surface = surface >= ORIGINAL && surface <= WOOD ? surface : ORIGINAL;
+    if (b && !js) { if (b->init) b->init(w, h); if (b->set_seed) b->set_seed(seed); }
     union { uint64_t alignment; uint8_t data[4096]; } state;
     w_brush_config_t config = {.type=W_MODE_DRAW, .size=1, .spacing=5, .roundness=100,
         .opacity=100, .flow=100, .tex_scale=100, .dual_shape=-1};
@@ -343,18 +502,34 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     realism_reset();
     w_realism_state_t material;
     w_brush_context_t c = {
-        .version=W_BRUSH_CONTEXT_VERSION, .bytes=sizeof(c), .color=color,
+        .version=W_BRUSH_CONTEXT_VERSION, .bytes=sizeof(c), .color=color, .eraser=eraser,
         .surface=surface, .config=&config, .realism=realism_params, .material_state=&material,
-        .target={pixels,w,h}, .coverage={0,aux,aux+n,aux+2*n,maps},
-        .scratch=aux+3*n, .scratch_pixels=n, .water=maps+n, .height=maps+2*n,
+        .target={pixels,w,h}, .coverage={0, segment ? aux : NULL, segment ? aux+n : NULL, segment ? aux+2*n : NULL, segment ? maps : NULL},
+        .scratch=legacy ? aux : segment ? aux+3*n : NULL, .scratch_pixels=js ? 0 : n, .water=water, .height=height,
         .clip_width=w, .clip_height=h, .state=state.data, .state_bytes=sizeof(state.data),
         .random_state=seed, .dirty_x0=w, .dirty_y0=h, .dirty_x1=-1, .dirty_y1=-1,
     };
+    if (js) c.color = (color & 0xff00ff00u) | ((color & 255) << 16) | ((color >> 16) & 255);
     int next = 0;
+    guide_dab_state_t last = {0};
     for (int i = 0; i < len; i += 4) {
         while (next < count && params[next] == i / 4) {
             int id = params[next+1], value = params[next+2];
             next += 3;
+            if (id >= 10000) {
+                int slot = id - 10000;
+                if (js) {
+                    jstring key = js_names && slot < (*env)->GetArrayLength(env, js_names) ?
+                        (*env)->GetObjectArrayElement(env, js_names, slot) : NULL;
+                    char *name = key ? esenho_js_utf8(env, key) : NULL;
+                    int valid = esenho_js_guide_set_param(js, name, value);
+                    free(name);
+                    if (key) (*env)->DeleteLocalRef(env, key);
+                    if (!valid) goto unlock;
+                } else if (b->set_param) b->set_param(slot, value);
+                continue;
+            }
+            if (js && id == W_PARAM_SPACING && !esenho_js_guide_set_param(js, NULL, value)) goto unlock;
             if (id == W_PARAM_SHAPE) {
                 c.tip = (wframebuffer_t){w_layer_get_pixels(value), w_layer_get_width(value), w_layer_get_height(value)};
             }
@@ -362,6 +537,7 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         }
         c.realism_enabled = realism_enabled;
         c.realism_coverage_enabled = realism_coverage_enabled;
+        if (!isfinite(p[i+3]) || p[i+3] < 0 || p[i+3] > 2) goto unlock;
         c.phase = (int)p[i+3];
         c.x = p[i]; c.y = p[i+1];
         if (!isfinite(c.x) || !isfinite(c.y) || fabsf(c.x) > 1000000 || fabsf(c.y) > 1000000) goto unlock;
@@ -371,29 +547,42 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
             c.coverage.generation++;
             c.previous_x = c.x; c.previous_y = c.y;
             c.trajectory_deg = 0;
+            c.distance = c.elapsed = 0;
         } else if (!c.coverage.generation || hypotf(c.x-c.previous_x,c.y-c.previous_y) > 65536.f) goto unlock;
         c.pressure_milli = (int)p[i+2]; c.pressure = c.pressure_milli / 1000.f;
-        brush_parametric_render_segment(&c);
+        float dx = c.x-c.previous_x, dy = c.y-c.previous_y, distance = hypotf(dx,dy);
+        c.dt = c.phase ? fmaxf(.001f, distance/240.f) : 0;
+        c.speed = c.dt ? distance/c.dt : 0;
+        c.direction_deg = distance ? atan2f(dy,dx)*57.2957795f : c.direction_deg;
+        c.distance += distance; c.elapsed += c.dt;
+        if (js) { if (!esenho_js_guide_render(js, &c)) goto unlock; }
+        else if (b->render_segment) b->render_segment(&c);
+        else if (b->render_dab) guide_legacy_segment(b, &c, &last);
+        else goto unlock;
         c.previous_x = c.x; c.previous_y = c.y;
     }
     // Quadro layers use straight RGBA. Android's Canvas expects premultiplied RGBA.
     if (clip) for (size_t i = 0; i < n; i++) {
-        uint32_t a = DIV255((ink[i] >> 24) * mask[i]);
-        ink[i] = (ink[i] & 0xffffffu) | (a << 24);
+        if (replace) ink[i] = w_brush_mix_coverage(before[i], ink[i], mask[i]);
+        else {
+            uint32_t a = DIV255((ink[i] >> 24) * mask[i]);
+            ink[i] = (ink[i] & 0xffffffu) | (a << 24);
+        }
     }
     if (apply_x >= 0) {
-        if (!w_apply_guide_ink(&c.target, apply_x, apply_y)) goto unlock;
+        if (!(replace ? w_apply_guide_result(&c.target, apply_x, apply_y) : w_apply_guide_ink(&c.target, apply_x, apply_y))) goto unlock;
     } else {
         for (size_t i = 0; i < n; ++i) {
-            uint32_t src = ink[i], a = src >> 24;
-            ink[i] = (a << 24) | (DIV255(((src >> 16) & 255) * a) << 16) |
-                (DIV255(((src >> 8) & 255) * a) << 8) | DIV255((src & 255) * a);
+            ink[i] = guide_premultiplied(ink[i]);
         }
     }
     ok = JNI_TRUE;
 unlock:
+    if (b && b->set_context) b->set_context(0, 0, 0, NULL, 1);
     AndroidBitmap_unlockPixels(env, bitmap);
 finish:
+    esenho_surface = previous_surface;
+    esenho_js_guide_close(js);
     if (params) (*env)->ReleaseIntArrayElements(env, changes, params, JNI_ABORT);
     if (p) (*env)->ReleaseFloatArrayElements(env, points, p, JNI_ABORT);
     free(aux);

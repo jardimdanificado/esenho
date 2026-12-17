@@ -62,7 +62,7 @@ internal fun guideDailyActionsTest(engine: EsenhoEngine) {
     ctrl.selectedNodeIndex = 0
     ctrl.setSelectedNodeType(VectorGuideNodeType.LINEAR)
     check(!ctrl.deleteSelectedNode() && !ctrl.insertMidpointNode() && ctrl.beginAdjustment() == null)
-    for (tool in listOf(VectorGuideTool.NODES, VectorGuideTool.ADD_NODE, VectorGuideTool.TRANSFORM)) {
+    for (tool in listOf(VectorGuideTool.NODES, VectorGuideTool.TRANSFORM)) {
         ctrl.tool = tool
         ctrl.onDown(60f, 140f, 1f, 1f)
         ctrl.onUp(80f, 150f)

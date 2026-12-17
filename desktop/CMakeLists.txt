@@ -12,7 +12,7 @@ file(GLOB BRUSHES CONFIGURE_DEPENDS ${ANDROID_CPP}/gen/brushes/*.c)
 file(GLOB FILTERS CONFIGURE_DEPENDS ${ANDROID_CPP}/gen/filters/*.c)
 add_library(esenho_core SHARED ${CMAKE_CURRENT_BINARY_DIR}/esenho_jni.c ${ANDROID_CPP}/gen/esenho_plugins_registry.c ${BRUSHES} ${FILTERS} ${REPO}/src/quadro.c)
 target_compile_definitions(esenho_core PRIVATE ESENHO_NATIVE_MATERIALS ESENHO_EXTERNAL_PARAMETRIC)
-target_include_directories(esenho_core PRIVATE ${JNI_INCLUDE_DIRS} native ${ANDROID_CPP}/gen ${REPO}/src/include ${REPO}/src/plugins ${REPO}/src/plugins/brushes)
+target_include_directories(esenho_core PRIVATE ${JNI_INCLUDE_DIRS} native ${ANDROID_CPP} ${ANDROID_CPP}/gen ${REPO}/src/include ${REPO}/src/plugins ${REPO}/src/plugins/brushes)
 target_compile_options(esenho_core PRIVATE -O3 -w)
 # GCC's -O3 vectorises the brush row loops badly: measured 4-33% fewer cycles
 # for src/quadro.c at -O2 (circle h55 1/0.75, h100 1/0.92, square 1/0.96). The

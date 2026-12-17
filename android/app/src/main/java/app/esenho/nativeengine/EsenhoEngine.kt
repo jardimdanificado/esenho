@@ -6,6 +6,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import org.json.JSONArray
 import org.json.JSONObject
@@ -4819,10 +4821,17 @@ class EsenhoEngine(
     }
 
     private var viewportBitmap: Bitmap? = null
+    private data class GuidePaintSceneKey(val epoch: Long, val layer: Int, val width: Int, val height: Int,
+        val guides: List<String>)
+    private var guidePaintSceneKey: GuidePaintSceneKey? = null
+    private var guidePaintScene: Bitmap? = null
 
     private fun discardViewportBitmap() {
         viewportBitmap?.takeUnless { it.isRecycled }?.recycle()
         viewportBitmap = null
+        guidePaintScene?.takeUnless { it.isRecycled }?.recycle()
+        guidePaintScene = null
+        guidePaintSceneKey = null
     }
 
     fun getRenderBitmap(viewScale: Float = 1f): Bitmap? {
@@ -4833,24 +4842,74 @@ class EsenhoEngine(
         return result
     }
 
-    internal fun drawGuidePaint(canvas: Canvas, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false) {
-        fun draw(guide: VectorGuideObject) {
-            if (!guide.rendersAppearance || !guide.visible || !isVectorGuideGroupVisible(guide.id)) return
-            val image = guide.paintImage(this) ?: return
-            val bmp = image.bitmap
-            if (sx == 1f && sy == 1f) canvas.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), null)
-            else canvas.drawBitmap(bmp, null, RectF(image.x * sx, image.y * sy,
-                (image.x + bmp.width) * sx, (image.y + bmp.height) * sy), Paint(Paint.FILTER_BITMAP_FLAG))
-        }
+    internal fun hitGuidePaint(x: Float, y: Float, margin: Float): VectorGuideObject? {
+        var exact: VectorGuideObject? = null
+        var nearby: VectorGuideObject? = null
+        drawGuidePaint(null, onPaint = { guide, image ->
+            if (!guide.locked) {
+                if (image.containsPaint(x, y, 0f)) exact = guide
+                if (image.containsPaint(x, y, margin)) nearby = guide
+            }
+        })
+        return exact ?: nearby
+    }
+
+    internal fun drawGuidePaint(canvas: Canvas?, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false,
+        onPaint: ((VectorGuideObject, GuidePaintImage) -> Unit)? = null, rasterBackground: Bitmap? = null) {
         var draft = if (preview) vectorGuideController.paintPreview() else null
+        val guides = mutableListOf<VectorGuideObject>()
         for (stored in vectorGuides) {
             val replacement = draft
             if (replacement != null && replacement.id == stored.id) {
-                draw(replacement)
+                guides += replacement
                 draft = null
-            } else if (preview) vectorGuideController.displayGuides(stored).forEach(::draw) else draw(stored)
+            } else if (preview) guides += vectorGuideController.displayGuides(stored) else guides += stored
         }
-        draft?.let(::draw)
+        draft?.let { guides += it }
+        val visible = guides.filter { it.rendersAppearance && it.visible && isVectorGuideGroupVisible(it.id) }
+        val effects = visible.any { it.appearance?.needsBackdrop == true }
+        val sceneKey = if (effects && onPaint == null) GuidePaintSceneKey(EsenhoNativeBridge.nativeGuideRasterEpoch(),
+            activeLayerIndex, width, height, visible.map { it.toJson().toString() }) else null
+        val replacementPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+        if (sceneKey != null && sceneKey == guidePaintSceneKey) {
+            guidePaintScene?.let {
+                canvas?.drawBitmap(it, null, RectF(0f, 0f, width * sx, height * sy),
+                    if (rasterBackground == null) replacementPaint else Paint(Paint.FILTER_BITMAP_FLAG))
+                return
+            }
+        }
+        guidePaintScene?.recycle()
+        guidePaintScene = null
+        guidePaintSceneKey = null
+        // Replay on a private copy of the destination layer, then use its actual layer composition.
+        val composed = if (effects)
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                EsenhoNativeBridge.nativeGuideLayerBitmap(bitmap)
+            } else null
+        if (composed == null && rasterBackground != null) canvas?.drawBitmap(rasterBackground, null,
+            RectF(0f, 0f, width * sx, height * sy), Paint(Paint.FILTER_BITMAP_FLAG))
+        val target = composed?.let(::Canvas) ?: canvas
+        val scaleX = if (composed != null) 1f else sx
+        val scaleY = if (composed != null) 1f else sy
+        for (guide in visible) {
+            val image = guide.paintImage(this, backdrop = composed, trackChanges = onPaint != null) ?: continue
+            val bmp = image.bitmap
+            onPaint?.invoke(guide, image)
+            val paint = if (guide.appearance?.needsBackdrop == true) replacementPaint else Paint(Paint.FILTER_BITMAP_FLAG)
+            if (scaleX == 1f && scaleY == 1f) target?.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), paint)
+            else target?.drawBitmap(bmp, null, RectF(image.x * scaleX, image.y * scaleY,
+                (image.x + bmp.width) * scaleX, (image.y + bmp.height) * scaleY), paint)
+            if (guide.appearance?.needsBackdrop == true) bmp.recycle()
+        }
+        if (composed != null) {
+            val scene = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            EsenhoNativeBridge.nativeCompositeGuideLayer(composed, scene)
+            canvas?.drawBitmap(scene, null, RectF(0f, 0f, width * sx, height * sy),
+                if (rasterBackground == null) replacementPaint else Paint(Paint.FILTER_BITMAP_FLAG))
+            composed.recycle()
+            if (sceneKey != null) { guidePaintScene = scene; guidePaintSceneKey = sceneKey }
+            else scene.recycle()
+        }
     }
 
     internal fun rasterBitmap(viewScale: Float = 1f): Bitmap? {

@@ -38,12 +38,12 @@ class MotionEvent(
     private val toolType: Int? = null,
     private val secondPointer: Pair<Float, Float>? = null,
     val actionIndex: Int = 0,
+    val eventTime: Long = SystemClock.elapsedRealtime(),
 ) {
     private val tablet = app.esenho.desktop.TabletInput.sample()
     val pointerCount = if (secondPointer == null) 1 else 2
     val pressure = tablet[0]
     val historySize = 0
-    val eventTime = SystemClock.elapsedRealtime()
 
     fun getPointerId(index: Int) = index
 

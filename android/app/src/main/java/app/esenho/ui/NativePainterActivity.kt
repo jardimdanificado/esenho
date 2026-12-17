@@ -364,8 +364,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var guidesBarVisible by remember {
         mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
     }
-    // Independent visibility for the two strips. The legacy single flag still
-    // seeds both bars for existing installs.
+    // Keep the legacy shelf preference as the default for the color strip.
     var swatchesBarVisible by remember {
         mutableStateOf(
             workspacePreferences.getBoolean(
@@ -374,25 +373,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         )
     }
-    var brushesBarVisible by remember {
-        mutableStateOf(
-            workspacePreferences.getBoolean(
-                "brushes_bar_visible",
-                workspacePreferences.getBoolean("quick_shelf_visible", true),
-            )
-        )
-    }
-    var quickShelfRecent by remember {
-        mutableStateOf(workspacePreferences.getBoolean("quick_shelf_recent", false))
-    }
     var colorShelfRecent by remember {
         mutableStateOf(workspacePreferences.getBoolean("color_shelf_recent", false))
     }
     fun persistShelfVisibility() {
         workspacePreferences.edit()
             .putBoolean("swatches_bar_visible", swatchesBarVisible)
-            .putBoolean("brushes_bar_visible", brushesBarVisible)
-            .putBoolean("quick_shelf_recent", quickShelfRecent)
             .putBoolean("color_shelf_recent", colorShelfRecent)
             .apply()
     }
@@ -581,11 +567,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             else if (operation == "ui.configure") {
                 if (args.has("quickShelfVisible")) {
                     swatchesBarVisible = args.getBoolean("quickShelfVisible")
-                    brushesBarVisible = swatchesBarVisible
                 }
                 if (args.has("swatchesBarVisible")) swatchesBarVisible = args.getBoolean("swatchesBarVisible")
-                if (args.has("brushesBarVisible")) brushesBarVisible = args.getBoolean("brushesBarVisible")
-                if (args.has("quickShelfRecent")) quickShelfRecent = args.getBoolean("quickShelfRecent")
+                if (args.has("colorShelfRecent")) colorShelfRecent = args.getBoolean("colorShelfRecent")
                 if (args.has("quickParameters")) quickSlidersOpen = args.getBoolean("quickParameters")
                 persistShelfVisibility()
             } else {
@@ -902,11 +886,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 swatchesBarVisible = !swatchesBarVisible
                                 persistShelfVisibility()
                             },
-                            brushesBarVisible = brushesBarVisible,
-                            onToggleBrushesBar = {
-                                brushesBarVisible = !brushesBarVisible
-                                persistShelfVisibility()
-                            },
                             onToolOptions = {
                                 selectionBarVisible = !selectionBarVisible
                             },
@@ -1104,19 +1083,21 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onChanged = { refreshState(false) },
                         )
                     }
-                    if (guidesBarVisible) {
-                        GuidesCompactBar(
-                            engine,
-                            engineRevision,
-                            onChanged = { refreshState(false) },
-                        )
-                    }
-                    if (layersBarVisible) {
-                        LayersCompactBar(
-                            engine,
-                            engineRevision,
-                            onChanged = { refreshState(false) },
-                        )
+                    if (guidesBarVisible || layersBarVisible) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (guidesBarVisible) GuidesCompactBar(
+                                engine,
+                                engineRevision,
+                                onChanged = { refreshState(false) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (layersBarVisible) LayersCompactBar(
+                                engine,
+                                engineRevision,
+                                onChanged = { refreshState(false) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
                         engine = engine,
@@ -1169,15 +1150,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         onDismissQuickSliders = {
                             quickSlidersOpen = false
                             canvasViewRef?.previewBrushSize = 0f
-                        },
-                        onToggleQuickSliders = {
-                            if (quickSlidersOpen && quickSlidersTab != 0) {
-                                quickSlidersOpen = false
-                                canvasViewRef?.previewBrushSize = 0f
-                            } else {
-                                if (!quickSlidersOpen) quickSlidersTab = 1
-                                quickSlidersOpen = true
-                            }
                         },
                         onParameterChanged = { paramId, active ->
                             if (paramId == 1)
@@ -1247,43 +1219,21 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         onTool = { chooseTool(it) },
                         onGuideToolActivated = { vectorGuideBarVisible = true },
                     ) { refreshState(false) }
-                    if (swatchesBarVisible || brushesBarVisible) WorkspaceQuickShelf(
-                            engine = engine,
-                            favoriteBrushIds = favoriteBrushIds,
-                            revision = engineRevision,
-                            onChanged = {
-                                refreshState()
-                            },
-                            onOpenCurrentBrush = {
-                                quickSlidersTab = 2
-                                quickSlidersOpen = true
-                            },
-                            onColor = {
-                                activePanel =
-                                    if (activePanel == WorkspacePanel.COLOR) null
-                                    else WorkspacePanel.COLOR
-                            },
-                            onPresets = {
-                                if (quickSlidersOpen && quickSlidersTab == 0) {
-                                    quickSlidersOpen = false
-                                } else {
-                                    quickSlidersTab = 0
-                                    quickSlidersOpen = true
-                                }
-                            },
-                            colorsRecent = colorShelfRecent,
-                            onToggleColorsRecent = {
-                                colorShelfRecent = !colorShelfRecent
-                                persistShelfVisibility()
-                            },
-                            brushesRecent = quickShelfRecent,
-                            onToggleBrushesRecent = {
-                                quickShelfRecent = !quickShelfRecent
-                                persistShelfVisibility()
-                            },
-                            showSwatches = swatchesBarVisible,
-                            showBrushes = brushesBarVisible,
-                        )
+                    if (swatchesBarVisible) WorkspaceQuickShelf(
+                        engine = engine,
+                        revision = engineRevision,
+                        onChanged = { refreshState() },
+                        onColor = {
+                            activePanel =
+                                if (activePanel == WorkspacePanel.COLOR) null
+                                else WorkspacePanel.COLOR
+                        },
+                        colorsRecent = colorShelfRecent,
+                        onToggleColorsRecent = {
+                            colorShelfRecent = !colorShelfRecent
+                            persistShelfVisibility()
+                        },
+                    )
                 }
             }
         },
