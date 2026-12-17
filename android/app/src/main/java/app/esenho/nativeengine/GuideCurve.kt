@@ -3,9 +3,10 @@ package app.esenho.nativeengine
 import kotlin.math.*
 
 /** Exact cubic sections and their arc-length positions, including the closing segment. */
-internal class GuideCurve(guide: VectorGuideObject) {
-    private val closed = guide.closed
-    private val nodes = guide.nodes.map { it.copy() }.let { if (closed) it + it.first().copy() else it }
+internal class GuideCurve(source: List<VectorGuideNode>, private val closed: Boolean) {
+    constructor(guide: VectorGuideObject) : this(guide.nodes, guide.closed)
+
+    private val nodes = source.map { it.copy() }.let { if (closed) it + it.first().copy() else it }
     val end get() = nodes.lastIndex.toFloat()
     private val steps = IntArray(nodes.size - 1) { i ->
         val a = nodes[i]; val b = nodes[i + 1]

@@ -512,8 +512,9 @@ if (values) console.log(values);
 ```
 
 O formulário espera o usuário e retorna valores ou null no cancelamento.
-`ui.configure({quickShelfVisible,quickShelfRecent,quickParameters})` controla
-recursos existentes da interface. `preferences.get()` retorna favoritos,
+`ui.configure({swatchesBarVisible,colorShelfRecent,quickParameters})` controla
+a faixa de cores, a exibição de cores recentes e o painel de pincéis/parâmetros.
+`quickShelfVisible` continua aceito como alias de `swatchesBarVisible`. `preferences.get()` retorna favoritos,
 paleta ativa e parâmetros rápidos; `preferences.set({favoriteBrushes,
 activePalette,quickParameters})` atualiza essas configurações. quickParameters
 aceita IDs dos parâmetros do pincel atual, na ordem desejada; favoritos usam

@@ -12,6 +12,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         set(value) {
             if (field != value) {
                 candidate = null
+                clearNodeInsertion()
                 if (field == VectorGuideTool.REFINE) {
                     refinement = null
                     redraw = null
@@ -36,6 +37,33 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var isMarqueeSelecting = false
     private var pendingAdditiveToggleNode: Int = -1
     private var pendingNodeTypeCycle: Int = -1
+    private data class NodeSegmentHit(
+        val guide: VectorGuideObject,
+        val contourIndex: Int,
+        val nodes: MutableList<VectorGuideNode>,
+        val closed: Boolean,
+        val count: Int,
+        val index: Int,
+        val t: Float,
+        val a: VectorGuideNode,
+        val b: VectorGuideNode,
+        val point: Pair<Float, Float>,
+    ) {
+        fun unchanged(): Boolean {
+            val contour = guide.contours().getOrNull(contourIndex) ?: return false
+            return contour.nodes === nodes && contour.closed == closed && nodes.size == count &&
+                nodes.getOrNull(index) == a && nodes.getOrNull((index + 1) % count) == b
+        }
+    }
+    private data class NodeSegmentTap(val hit: NodeSegmentHit, val x: Float, val y: Float,
+        val time: Long, val directTouch: Boolean)
+    private var lastNodeSegmentTap: NodeSegmentTap? = null
+    private var pendingNodeInsertion: NodeSegmentHit? = null
+    private var nodeTapDownTime = 0L
+    private var nodeTapDirectTouch = false
+    private var nodeTapMoved = false
+    var nodeInsertionPreview: Pair<Float, Float>? = null
+        private set
     private var activeHandle: Int = -1 // 0=anchor, 1=in, 2=out
     private var transformHandle: Int = -1 // 0=move, 1=TL, 2=TR, 3=BR, 4=BL, 5=rotate
     private var transformBounds: RectF? = null
@@ -223,6 +251,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     internal fun cancelPendingEdit(): Boolean {
+        clearNodeInsertion()
         if (redraw == null && topology == null) return false
         redraw = null
         topology = null
@@ -451,6 +480,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun clearNodeSelection() {
+        clearNodeInsertion()
         selectedNodeIndices.clear()
         selectedNodeIndex = -1
         engine.notifyVectorGuidesChanged()
@@ -499,15 +529,18 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     /** Splits cubic Bézier segment [idx -> (idx+1)%n] at parameter t in (0..1) using De Casteljau. */
-    private fun splitSegmentAt(g: VectorGuideObject, idx: Int, t: Float): Boolean {
+    private fun splitSegmentAt(g: VectorGuideObject, idx: Int, t: Float, contourIndex: Int = 0): Boolean {
         if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return false
-        val n = g.nodes.size
+        val contours = g.contours()
+        val contour = contours.getOrNull(contourIndex) ?: return false
+        val nodes = contour.nodes
+        val n = nodes.size
         if (idx !in 0 until n) return false
         val nextIdx = (idx + 1) % n
-        if (!g.closed && nextIdx == 0) return false
+        if ((!contour.closed && nextIdx == 0) || t <= 0f || t >= 1f) return false
         val before = engine.beginVectorGuideUndoSnapshot()
-        val a = g.nodes[idx]
-        val b = g.nodes[nextIdx]
+        val a = nodes[idx]
+        val b = nodes[nextIdx]
         val u = 1f - t
         val p01x = u * a.x + t * a.outX; val p01y = u * a.y + t * a.outY
         val p12x = u * a.outX + t * b.inX; val p12y = u * a.outY + t * b.inY
@@ -529,14 +562,51 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             outY = p123y,
         )
         val insertPos = idx + 1
-        g.nodes.add(insertPos, inserted)
+        nodes.add(insertPos, inserted)
+        val selectedIndex = contours.take(contourIndex).sumOf { it.nodes.size } + insertPos
         selectedNodeIndices.clear()
-        selectedNodeIndices.add(insertPos)
-        selectedNodeIndex = insertPos
+        selectedNodeIndices.add(selectedIndex)
+        selectedNodeIndex = selectedIndex
         g.invalidateGeometry()
         engine.recordVectorGuideEdit(before)
         engine.notifyVectorGuidesChanged()
         return true
+    }
+
+    private fun clearNodeInsertion() {
+        lastNodeSegmentTap = null
+        pendingNodeInsertion = null
+        nodeInsertionPreview = null
+    }
+
+    /** Only the selected guide's contour is eligible; anchors and handles retain their hit targets. */
+    private fun nodeSegmentHit(g: VectorGuideObject, x: Float, y: Float): NodeSegmentHit? {
+        if (!showAuxiliaries || nodeAdditiveSelect || guideAdditiveSelect || !g.geometryEditable ||
+            !engine.isVectorGuideVisible(g.id)) return null
+        val radius = gestureHitRadius
+        val handleRadius = HandleMetrics.dp(12f, lastViewScale)
+        if (g.allNodes().any { n ->
+            hypot(n.x - x, n.y - y) <= radius || (n.type != VectorGuideNodeType.LINEAR &&
+                listOf(n.inX to n.inY, n.outX to n.outY).any { (hx, hy) ->
+                    hypot(hx - n.x, hy - n.y) > .001f && hypot(hx - x, hy - y) <= handleRadius
+                })
+        }) return null
+        var result: NodeSegmentHit? = null
+        var bestDistance = radius
+        g.contours().forEachIndexed { contourIndex, contour ->
+            val nodes = contour.nodes
+            if (nodes.size < 2) return@forEachIndexed
+            val curve = GuideCurve(nodes, contour.closed)
+            val position = curve.nearest(x, y, bestDistance) ?: return@forEachIndexed
+            val index = floor(position).toInt()
+            val t = position - index
+            if (t <= 0f || t >= 1f) return@forEachIndexed
+            val point = curve.point(position)
+            bestDistance = hypot(point.first - x, point.second - y)
+            result = NodeSegmentHit(g, contourIndex, nodes, contour.closed, nodes.size, index, t,
+                nodes[index].copy(), nodes[(index + 1) % nodes.size].copy(), point)
+        }
+        return result
     }
 
     /** Returns selected nodes if any are selected, otherwise all nodes of [g]. */
@@ -575,6 +645,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         gestureMutated = false
         gestureBefore = null
         pendingNodeTypeCycle = -1
+        val previousSegmentTap = lastNodeSegmentTap
+        clearNodeInsertion()
+        nodeTapDownTime = eventTime
+        nodeTapDirectTouch = isDirectTouch
+        nodeTapMoved = false
 
         when (tool) {
             VectorGuideTool.REFINE -> {
@@ -750,41 +825,18 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 } else {
                     isMarqueeSelecting = true
                     marqueeRect = if (showAuxiliaries) RectF(x, y, x, y) else null
+                    val hit = cur?.let { nodeSegmentHit(it, x, y) }
+                    if (hit != null && previousSegmentTap != null && previousSegmentTap.hit.guide === cur &&
+                        previousSegmentTap.hit.contourIndex == hit.contourIndex &&
+                        previousSegmentTap.hit.index == hit.index && previousSegmentTap.hit.unchanged() &&
+                        previousSegmentTap.directTouch == isDirectTouch &&
+                        eventTime - previousSegmentTap.time in 0L..350L &&
+                        hypot(x - previousSegmentTap.x, y - previousSegmentTap.y) <= hitR) {
+                        pendingNodeInsertion = hit
+                        nodeInsertionPreview = hit.point
+                    }
                 }
                 engine.notifyVectorGuidesChanged()
-            }
-
-            VectorGuideTool.ADD_NODE -> {
-                val maxDist = hitR * 1.6f
-                val candidates = listOfNotNull(activeGuide()?.takeIf { engine.isVectorGuideVisible(it.id) && it.geometryEditable }) +
-                    engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && it.geometryEditable && it.id != activeGuide()?.id }
-                var bestGuide: VectorGuideObject? = null
-                var bestSeg = -1
-                var bestT = 0.5f
-                var bestD = maxDist
-                for (g in candidates) {
-                    val segCount = if (g.closed && g.nodes.size >= 2) g.nodes.size else g.nodes.size - 1
-                    for (i in 0 until segCount) {
-                        val a = g.nodes[i]
-                        val b = g.nodes[(i + 1) % g.nodes.size]
-                        for (s in 1..19) {
-                            val t = s / 20f
-                            val u = 1f - t
-                            val px = u * u * u * a.x + 3f * u * u * t * a.outX + 3f * u * t * t * b.inX + t * t * t * b.x
-                            val py = u * u * u * a.y + 3f * u * u * t * a.outY + 3f * u * t * t * b.inY + t * t * t * b.y
-                            val d = hypot(px - x, py - y)
-                            if (d < bestD) {
-                                bestD = d; bestGuide = g; bestSeg = i; bestT = t
-                            }
-                        }
-                    }
-                    if (bestGuide != null) break
-                }
-                if (bestGuide != null && bestSeg >= 0) {
-                    engine.selectVectorGuide(bestGuide.id)
-                    splitSegmentAt(bestGuide, bestSeg, bestT)
-                }
-                isDragging = false
             }
 
             VectorGuideTool.TRANSFORM -> {
@@ -902,6 +954,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     fun onMove(x: Float, y: Float, pressure: Float, independentPenHandle: Boolean = false,
         eventTime: Long = System.nanoTime() / 1_000_000) {
         if (!isDragging) return
+        if (tool == VectorGuideTool.NODES && hypot(x - startX, y - startY) >= nodeDragSlop) {
+            nodeTapMoved = true
+            clearNodeInsertion()
+        }
         val dx = x - lastX
         val dy = y - lastY
 
@@ -1128,7 +1184,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 draftGuide = buildShapeGuide(snap.x, snap.y)
             }
 
-            VectorGuideTool.NONE, VectorGuideTool.ADD_NODE -> Unit
+            VectorGuideTool.NONE -> Unit
         }
         lastX = x; lastY = y
     }
@@ -1237,7 +1293,17 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     val box = marqueeRect
                     isMarqueeSelecting = false
                     marqueeRect = null
-                    if (box != null && (box.width() >= 6f || box.height() >= 6f)) {
+                    val tapped = !nodeTapMoved && hypot(x - startX, y - startY) < nodeDragSlop &&
+                        eventTime - nodeTapDownTime in 0L..350L
+                    val insertion = pendingNodeInsertion
+                    val releaseHit = if (tapped) activeGuide()?.let { nodeSegmentHit(it, x, y) } else null
+                    val inserted = insertion != null && tapped && insertion.unchanged() &&
+                        activeGuide() === insertion.guide && releaseHit != null &&
+                        releaseHit.contourIndex == insertion.contourIndex &&
+                        releaseHit.index == insertion.index &&
+                        splitSegmentAt(insertion.guide, insertion.index, insertion.t, insertion.contourIndex)
+                    clearNodeInsertion()
+                    if (!inserted && box != null && (box.width() >= 6f || box.height() >= 6f)) {
                         val cur = activeGuide()
                         if (cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
                             if (!nodeAdditiveSelect) selectedNodeIndices.clear()
@@ -1248,7 +1314,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                                 }
                             }
                         }
-                    } else if (box != null || hypot(x - startX, y - startY) <= nodeDragSlop) {
+                    } else if (!inserted && (box != null || hypot(x - startX, y - startY) <= nodeDragSlop)) {
                         val hit = hitTestGuide(x, y, gestureHitRadius)
                         if (hit != null) {
                             engine.selectVectorGuide(hit.id, additive = guideAdditiveSelect)
@@ -1258,6 +1324,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             engine.selectVectorGuide(null)
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
+                        }
+                        if (tapped) {
+                            activeGuide()?.let { guide ->
+                                nodeSegmentHit(guide, x, y)?.let { hit ->
+                                    lastNodeSegmentTap = NodeSegmentTap(hit, x, y, nodeTapDownTime, nodeTapDirectTouch)
+                                }
+                            }
                         }
                     }
                     engine.notifyVectorGuidesChanged()
@@ -1279,6 +1352,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     }
                 }
                 pendingAdditiveToggleNode = -1
+                pendingNodeInsertion = null
+                nodeInsertionPreview = null
             }
 
             else -> Unit
@@ -1298,6 +1373,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun onCancel() {
+        clearNodeInsertion()
         refinement = null
         redraw = null
         topology = null
@@ -1352,10 +1428,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
         val guides = engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && !it.locked }
-        // Prefer the visible topmost pixel, then a small screen-space margin around it.
-        for (tolerance in listOf(0f, hitR * 3f / HandleMetrics.NODE_HIT_DP)) for (g in guides) {
-            if (g.paintImage(engine)?.containsPaint(x, y, tolerance) == true) return g
-        }
+        // Picking uses the same accumulated backdrop as the visible preview.
+        engine.hitGuidePaint(x, y, hitR * 3f / HandleMetrics.NODE_HIT_DP)?.let { return it }
         if (!showAuxiliaries) return null
         for (g in guides) {
             val b = g.bounds()

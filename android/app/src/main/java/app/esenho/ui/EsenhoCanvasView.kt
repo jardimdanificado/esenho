@@ -889,6 +889,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
             for (n in listOf(sketch.nodes.first(), sketch.nodes.last()))
                 canvas.drawCircle(n.x, n.y, nodeR, vectorGuideSelectedPaint)
         }
+        if (ctrl.showAuxiliaries && ctrl.tool == VectorGuideTool.NODES) {
+            ctrl.nodeInsertionPreview?.let { (x, y) ->
+                val radius = nodeR * 1.15f
+                val arm = radius * 0.48f
+                canvas.drawCircle(x, y, radius, vectorGuideNodePaint)
+                canvas.drawCircle(x, y, radius, vectorGuidePreviewPaint)
+                canvas.drawLine(x - arm, y, x + arm, y, vectorGuidePreviewPaint)
+                canvas.drawLine(x, y - arm, x, y + arm, vectorGuidePreviewPaint)
+            }
+        }
         ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorGuideSelectedPaint) }
         ctrl.refineCursor?.let { (x, y) ->
             canvas.drawCircle(x, y, HandleMetrics.dp(ctrl.refineSettings.radius, currentViewScale()), vectorGuideSelectedPaint)
@@ -1634,8 +1644,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         renderNs = System.nanoTime() - bmpStartNs
         if (bmp != null) {
             displayBounds.set(0f, 0f, eng.width.toFloat(), eng.height.toFloat())
-            canvas.drawBitmap(bmp, null, displayBounds, displayPaint)
-            eng.drawGuidePaint(canvas, preview = true)
+            eng.drawGuidePaint(canvas, preview = true, rasterBackground = bmp)
         }
 
         // 3. Onion skin must be drawn over the flattened composite: that

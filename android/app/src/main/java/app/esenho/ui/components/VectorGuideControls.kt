@@ -276,7 +276,6 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
     GuideOption(renderLabel, guide.rendersAppearance, !guide.locked && (appearance != null || supported)) { enabled ->
         update(appearance?.copy(enabled = enabled) ?: if (solid) GuideAppearance.solid(engine) else GuideAppearance.capture(engine))
     }
-    if (!supported) Text("Só pincéis paramétricos podem ser guardados na guia.", style = MaterialTheme.typography.labelSmall)
     if (appearance == null || !appearance.enabled) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(18.dp).background(Color(appearance.color), CircleShape))
@@ -540,7 +539,7 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(Modifier.size(16.dp).background(Color(engine.currentColor), CircleShape))
                             Text(engine.activeBrushDisplayName, style = MaterialTheme.typography.labelMedium)
-                        } else Text("Captura disponível com pincéis paramétricos.", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     "Visualização" -> {
                         GuideOption("Linhas e nós visíveis", auxiliaries, true) {
@@ -840,7 +839,13 @@ fun VectorGuideCompactBar(
                 Box {
                     val selCount = ctrl.selectedNodeIndices.size
                     val nodeLabel = if (selCount > 1) "Nós ($selCount)" else "Nós"
-                    CompactPillSelector(nodeLabel, "Opções dos nós") { nodeMenu = true }
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                        tooltip = { PlainTooltip { Text("Dois toques ou cliques no traçado inserem um nó") } },
+                        state = rememberTooltipState(),
+                    ) {
+                        CompactPillSelector(nodeLabel, "Opções dos nós") { nodeMenu = true }
+                    }
                     DropdownMenu(nodeMenu, { nodeMenu = false }) {
                         VectorGuideNodeType.entries.forEach { nt ->
                             DropdownMenuItem(

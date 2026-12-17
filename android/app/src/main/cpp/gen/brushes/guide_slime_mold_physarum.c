@@ -1,0 +1,13 @@
+/* Auto-generated wrapper for slime_mold_physarum */
+#define w_brush_get_info guide_brush_slime_mold_physarum_get_info
+#define w_brush_get_inputs guide_brush_slime_mold_physarum_get_inputs
+#define w_brush_init guide_brush_slime_mold_physarum_init
+#define w_brush_set_param guide_brush_slime_mold_physarum_set_param
+#define w_brush_stroke_begin guide_brush_slime_mold_physarum_stroke_begin
+#define w_brush_stroke_end guide_brush_slime_mold_physarum_stroke_end
+#define w_brush_render_dab guide_brush_slime_mold_physarum_render_dab
+
+#include "slime_mold_physarum.c"
+
+#include "quadro_brush_plugin.h"
+void guide_brush_slime_mold_physarum_seed(uint32_t seed) { w_brush_srand(seed); }

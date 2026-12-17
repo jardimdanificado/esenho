@@ -11,10 +11,14 @@ import javax.swing.JOptionPane
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
-    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test") }
+    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--node-insertion-test") }
     if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
         failure.printStackTrace()
         kotlin.system.exitProcess(1)
+    }
+    if (args.contains("--node-insertion-test")) {
+        guideNodeInsertionTest(Context())
+        kotlin.system.exitProcess(0)
     }
     if (args.contains("--smoke-test")) {
         smokeTest()

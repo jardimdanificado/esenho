@@ -163,6 +163,7 @@ fun interactionRegressionTest(context: Context) {
     renameRegression(context)
     folderGroupingRegression(context)
     guideSnapRegression(context)
+    guideNodeInsertionTest(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
 }
 

@@ -7,6 +7,7 @@
 #include "vendor/quickjs/quickjs.h"
 #include "quadro_brush_plugin.h"
 #include "esenho_surface.h"
+#include "esenho_js_brush.h"
 
 /* A brush owns a VM for one stroke. Preview creates a separate VM and never
  * borrows the document. JS receives functions, never native buffer addresses. */
@@ -18,6 +19,8 @@ typedef struct {
     double deadline, last_time;
     float x, y, spacing, carry;
     int budget;
+    int guide;
+    uint32_t random_state;
     char error[512];
 } js_brush_t;
 
@@ -38,12 +41,26 @@ static uint32_t swap_rb(uint32_t p) {
     return (p & 0xff00ff00u) | ((p & 255) << 16) | ((p >> 16) & 255);
 }
 
+static double guide_random_value(js_brush_t *b) {
+    uint32_t x = b->random_state ? b->random_state : 0x87654321u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    b->random_state = x ^ (x << 5);
+    return b->random_state / 4294967296.0;
+}
+
+static JSValue guide_random(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+    js_brush_t *b = JS_GetContextOpaque(js);
+    if (--b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
+    return JS_NewFloat64(js, guide_random_value(b));
+}
+
 enum { PIXEL, BLEND, CIRCLE, LINE, READ, WATER, HEIGHT, TIP, TEXTURE, RANDOM, CONTACT, DUAL };
 static JSValue surface_op(JSContext *js, JSValueConst self, int argc, JSValueConst *args, int op) {
     js_brush_t *b = JS_GetContextOpaque(js);
     w_brush_context_t *c = b->segment;
     if (!c || --b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
-    if (op == RANDOM) return JS_NewFloat64(js, w_brush_random(c) / 4294967296.0);
+    if (op == RANDOM) return JS_NewFloat64(js, b->guide ? guide_random_value(b) : w_brush_random(c) / 4294967296.0);
     int color_arg = op == LINE ? 5 : op == CIRCLE ? 3 : 2;
     if (argc < color_arg + (op <= LINE)) return JS_ThrowTypeError(js, "Missing brush arguments");
     double a[5];
@@ -141,9 +158,19 @@ static void open_brush(js_brush_t *b, const char *code, const char *params, floa
     JSContext *js = b->js;
     if (!js) goto oom;
     b->deadline = now_seconds() + .15;
+    b->budget = 2000000;
     b->spacing = fminf(1, fmaxf(.02f, spacing));
     JS_SetContextOpaque(js, b);
     JS_SetInterruptHandler(b->rt, expired, b);
+    if (b->guide) {
+        JSValue global = JS_GetGlobalObject(js);
+        JSValue math = JS_GetPropertyStr(js, global, "Math");
+        int result = JS_IsException(math) ? -1 : JS_SetPropertyStr(js, math, "random",
+            JS_NewCFunction(js, guide_random, "random", 0));
+        JS_FreeValue(js, math);
+        JS_FreeValue(js, global);
+        if (result < 0) return exception_text(b);
+    }
     b->brush = JS_Eval(js, code, strlen(code), "brush.js", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(b->brush)) return exception_text(b);
     b->surface = JS_NewObject(js);
@@ -211,6 +238,7 @@ static void render_segment(js_brush_t *b, w_brush_context_t *c) {
     b->budget = 2000000;
     b->deadline = now_seconds() + .05;
     if (!c->phase) {
+        b->carry = 0;
         invoke(b, b->begin, c->x, c->y, 0, c->tilt_x, c->tilt_y, 0);
         stamp(b, c->x, c->y);
     } else {
@@ -229,6 +257,126 @@ static void render_segment(js_brush_t *b, w_brush_context_t *c) {
 
 static void render_live(w_brush_context_t *c) { render_segment(&live, c); }
 
+static int set_param(js_brush_t *b, const char *name, int value) {
+    if (!b->js || b->error[0]) return 0;
+    if (!name) {
+        b->spacing = fminf(1, fmaxf(.02f, value * .01f));
+        return 1;
+    }
+    JS_UpdateStackTop(b->rt);
+    b->deadline = now_seconds() + .015;
+    b->budget = 2000000;
+    JSValue params = JS_GetPropertyStr(b->js, b->surface, "params");
+    if (JS_IsException(params) || JS_SetPropertyStr(b->js, params, name, JS_NewInt32(b->js, value)) < 0)
+        exception_text(b);
+    JS_FreeValue(b->js, params);
+    return !b->error[0];
+}
+
+typedef struct guide_parameter {
+    char *name;
+    int value;
+    struct guide_parameter *next;
+} guide_parameter_t;
+
+typedef struct {
+    js_brush_t vm;
+    char *source, *params;
+    float spacing;
+    uint32_t seed, contours;
+    guide_parameter_t *overrides;
+} guide_brush_t;
+
+static char *copy_text(const char *text) {
+    size_t bytes = strlen(text) + 1;
+    char *copy = malloc(bytes);
+    if (copy) memcpy(copy, text, bytes);
+    return copy;
+}
+
+static void open_guide_vm(guide_brush_t *g) {
+    g->vm.guide = 1;
+    g->vm.random_state = g->seed + g->contours;
+    open_brush(&g->vm, g->source, g->params, g->spacing);
+    for (guide_parameter_t *p = g->overrides; p && !g->vm.error[0]; p = p->next)
+        set_param(&g->vm, p->name, p->value);
+}
+
+void *esenho_js_guide_open(const char *source, const char *params, float spacing, uint32_t seed) {
+    guide_brush_t *g = calloc(1, sizeof(*g));
+    if (!g) return NULL;
+    g->spacing = spacing;
+    g->seed = seed;
+    if (!source || !params || strlen(source) > 262144 || strlen(params) > 262144)
+        snprintf(g->vm.error, sizeof(g->vm.error), "Limite de 256 KiB excedido");
+    else {
+        g->source = copy_text(source);
+        g->params = copy_text(params);
+        if (!g->source || !g->params)
+            snprintf(g->vm.error, sizeof(g->vm.error), "Sem memoria para o pincel");
+        else open_guide_vm(g);
+    }
+    return g;
+}
+
+int esenho_js_guide_set_param(void *handle, const char *name, int value) {
+    guide_brush_t *g = handle;
+    if (!g || !g->vm.js || g->vm.error[0]) return 0;
+    if (!name) g->spacing = fminf(1, fmaxf(.02f, value * .01f));
+    else {
+        guide_parameter_t *p = g->overrides;
+        while (p && strcmp(p->name, name)) p = p->next;
+        if (!p) {
+            p = calloc(1, sizeof(*p));
+            if (p) p->name = copy_text(name);
+            if (!p || !p->name) {
+                free(p);
+                snprintf(g->vm.error, sizeof(g->vm.error), "Sem memoria para o parametro");
+                return 0;
+            }
+            p->next = g->overrides;
+            g->overrides = p;
+        }
+        p->value = value;
+    }
+    return set_param(&g->vm, name, value);
+}
+
+int esenho_js_guide_render(void *handle, w_brush_context_t *context) {
+    guide_brush_t *g = handle;
+    if (!g || !g->vm.js || g->vm.error[0]) return 0;
+    if (!context->phase) {
+        if (g->contours) {
+            close_brush(&g->vm);
+            open_guide_vm(g);
+            if (g->vm.error[0]) return 0;
+        }
+        g->contours++;
+    }
+    render_segment(&g->vm, context);
+    return !g->vm.error[0];
+}
+
+const char *esenho_js_guide_error(void *handle) {
+    guide_brush_t *g = handle;
+    return g ? g->vm.error : "Sem memoria para o pincel";
+}
+
+void esenho_js_guide_close(void *handle) {
+    guide_brush_t *g = handle;
+    if (!g) return;
+    close_brush(&g->vm);
+    while (g->overrides) {
+        guide_parameter_t *p = g->overrides;
+        g->overrides = p->next;
+        free(p->name);
+        free(p);
+    }
+    free(g->source);
+    free(g->params);
+    free(g);
+}
+
 static jbyteArray error_bytes(JNIEnv *env, const char *error) {
     if (!*error) return NULL;
     jsize n = strlen(error);
@@ -243,6 +391,20 @@ static char *source_bytes(JNIEnv *env, jbyteArray input) {
     char *s = calloc(n+1, 1);
     if (s) (*env)->GetByteArrayRegion(env, input, 0, n, (jbyte *)s);
     return s;
+}
+
+char *esenho_js_utf8(JNIEnv *env, jstring input) {
+    if (!input) return NULL;
+    jclass type = (*env)->GetObjectClass(env, input);
+    if (!type) return NULL;
+    jmethodID encode = (*env)->GetMethodID(env, type, "getBytes", "(Ljava/lang/String;)[B");
+    jstring charset = encode ? (*env)->NewStringUTF(env, "UTF-8") : NULL;
+    jbyteArray bytes = charset ? (*env)->CallObjectMethod(env, input, encode, charset) : NULL;
+    char *result = bytes && !(*env)->ExceptionCheck(env) ? source_bytes(env, bytes) : NULL;
+    if (bytes) (*env)->DeleteLocalRef(env, bytes);
+    if (charset) (*env)->DeleteLocalRef(env, charset);
+    (*env)->DeleteLocalRef(env, type);
+    return result;
 }
 
 static void start(JNIEnv *env, js_brush_t *b, jbyteArray code, jbyteArray params, float spacing) {
@@ -269,20 +431,14 @@ JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeJsB
 /* A response curve changes only the current stroke's copy of surface.params. */
 JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeJsBrushSetParam(
         JNIEnv *env, jobject self, jstring name, jint value) {
-    if (!live.js || live.error[0]) return;
     if (!name) {
-        live.spacing = fminf(1, fmaxf(.02f, value * .01f));
+        set_param(&live, NULL, value);
         return;
     }
-    JS_UpdateStackTop(live.rt);
-    live.deadline = now_seconds() + .015;
-    const char *key = (*env)->GetStringUTFChars(env, name, NULL);
+    char *key = esenho_js_utf8(env, name);
     if (!key) return;
-    JSValue params = JS_GetPropertyStr(live.js, live.surface, "params");
-    if (JS_IsException(params) || JS_SetPropertyStr(live.js, params, key, JS_NewInt32(live.js, value)) < 0)
-        exception_text(&live);
-    JS_FreeValue(live.js, params);
-    (*env)->ReleaseStringUTFChars(env, name, key);
+    set_param(&live, key, value);
+    free(key);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeJsBrushSegment(

@@ -1,0 +1,13 @@
+/* Auto-generated wrapper for biomimetic_gecko_setae */
+#define w_brush_get_info guide_brush_biomimetic_gecko_setae_get_info
+#define w_brush_get_inputs guide_brush_biomimetic_gecko_setae_get_inputs
+#define w_brush_init guide_brush_biomimetic_gecko_setae_init
+#define w_brush_set_param guide_brush_biomimetic_gecko_setae_set_param
+#define w_brush_stroke_begin guide_brush_biomimetic_gecko_setae_stroke_begin
+#define w_brush_stroke_end guide_brush_biomimetic_gecko_setae_stroke_end
+#define w_brush_render_dab guide_brush_biomimetic_gecko_setae_render_dab
+
+#include "biomimetic_gecko_setae.c"
+
+#include "quadro_brush_plugin.h"
+void guide_brush_biomimetic_gecko_setae_seed(uint32_t seed) { w_brush_srand(seed); }

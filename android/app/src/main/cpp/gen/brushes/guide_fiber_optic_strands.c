@@ -1,0 +1,13 @@
+/* Auto-generated wrapper for fiber_optic_strands */
+#define w_brush_get_info guide_brush_fiber_optic_strands_get_info
+#define w_brush_get_inputs guide_brush_fiber_optic_strands_get_inputs
+#define w_brush_init guide_brush_fiber_optic_strands_init
+#define w_brush_set_param guide_brush_fiber_optic_strands_set_param
+#define w_brush_stroke_begin guide_brush_fiber_optic_strands_stroke_begin
+#define w_brush_stroke_end guide_brush_fiber_optic_strands_stroke_end
+#define w_brush_render_dab guide_brush_fiber_optic_strands_render_dab
+
+#include "fiber_optic_strands.c"
+
+#include "quadro_brush_plugin.h"
+void guide_brush_fiber_optic_strands_seed(uint32_t seed) { w_brush_srand(seed); }

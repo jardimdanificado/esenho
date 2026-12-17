@@ -255,7 +255,7 @@ private constructor(
                     )
                     .also { it.setRGB(0, 0, it.width, it.height, pixels, 0, it.width) }
         }
-        graphics.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, paint.alpha / 255f)
+        graphics.composite = (graphics.composite as AlphaComposite).derive(paint.alpha / 255f)
         graphics.setRenderingHint(
             RenderingHints.KEY_INTERPOLATION,
             if (paint.isFilterBitmap) RenderingHints.VALUE_INTERPOLATION_BILINEAR
