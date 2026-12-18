@@ -289,15 +289,21 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     scrollBarToControl(window, "Barra de ferramentas", "Guia: Editar Nós")
     clickBarControl(window, "Guia: Editar Nós")
     check(ctrl.tool == VectorGuideTool.NODES)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Snap nas guias")
+    scrollBarToControl(window, "Barra de propriedades da guia", "Configurar Grid, Réguas e Snap")
+    check(barControl(window) { it == "Snap nas guias" } == null) { "Snap nas guias must live inside Grid & Snap popup" }
+    check(barControl(window) { it == "Somar nós" } == null) { "Multi-node toggle must live inside Opções dos nós" }
+    check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
+    check(barControl(window) { it == "Duplicar guia" } == null)
+    check(barControl(window) { it == "Excluir guia" } == null)
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
-        "Snap nas guias", "Configurar Grid, Réguas e Snap",
-        "Continuar desenhando path a partir do último nó", "Somar nós", "Opções dos nós",
+        "Configurar Grid, Réguas e Snap",
+        "Continuar desenhando path a partir do último nó", "Opções dos nós",
     ))
     scrollBarToControl(window, "Barra de propriedades da guia", "Mais ações da guia")
     assertBarVisible(window, "Mais ações da guia")
     scrollBarToControl(window, "Barra de propriedades da guia", "Opções dos nós")
     clickBarControl(window, "Opções dos nós")
+    assertBarVisible(window, "Seleção múltipla de nós")
     clickBarControl(window, "Selecionar todos os nós")
     check(ctrl.selectedNodeIndices.size == first.nodes.size)
     captureEditor(window, File("desktop/build/ui-compact-guide-nodes-$name.png"))
@@ -312,17 +318,22 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     ctrl.onUp(180f, 100f, 1f)
     check(ctrl.hasPendingTopology) { "Guide join fixture did not produce a pending preview" }
     command("guideRefine")
-    scrollBarToControl(window, "Barra de propriedades da guia", "Snap nas guias")
+    scrollBarToControl(window, "Barra de propriedades da guia", "Configurar Grid, Réguas e Snap")
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
-        "Snap nas guias", "Configurar Grid, Réguas e Snap", "Confirmar união", "Cancelar união",
+        "Configurar Grid, Réguas e Snap", "Confirmar união", "Cancelar união",
     ))
     scrollBarToControl(window, "Barra de propriedades da guia", "Escolher aparência da união")
     assertUniformBar(window, "Barra de propriedades da guia", listOf("Escolher aparência da união"))
     scrollBarToControl(window, "Barra de propriedades da guia", "Mais ações da guia")
-    for (control in listOf("Parâmetros da guia", "Aplicar na camada ativa", "Duplicar guia", "Excluir guia", "Mais ações da guia")) {
+    for (control in listOf("Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia")) {
         assertBarVisible(window, control)
     }
     captureEditor(window, File("desktop/build/ui-compact-guide-join-$name.png"))
+    clickBarControl(window, "Mais ações da guia")
+    for (item in listOf("Ocultar linhas e nós", "Duplicar guia", "Excluir guia")) {
+        assertBarVisible(window, item)
+    }
+    clickEditor(window, 2, 45)
     scrollBarToControl(window, "Barra de propriedades da guia", "Cancelar união")
     clickBarControl(window, "Cancelar união")
     check(!ctrl.hasPendingTopology && engine.vectorGuides.map { it.id } == listOf(first.id, second.id)) {
@@ -349,14 +360,11 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("pinnedParams")
     delay(600)
 
-    // Exposed raster tools + dropdowns for Selection and Shapes + exposed utilities fit in 360dp.
+    // Exposed raster tools + guide tools sit immediately after raster; Selection/Shapes/utilities follow.
     assertUniformBar(window, "Barra de ferramentas", listOf(
         "Pincel", "Borracha", "Borrar (Smudge)", "Mesclar (Blend)", "Balde de Tinta", "Laço Preenchido",
-        checkNotNull(compactBarFamilyName(window, "Seleção:")),
-        checkNotNull(compactBarFamilyName(window, "Formas:")),
-        "Conta-gotas", "Transformar", "Mover Tela",
+        "Guia: Caneta Bézier", "Guia: Traço Vetorial",
     ))
-    // Guide tools are exposed after utilities (scrolling horizontally on narrow 360dp).
     scrollBarToControl(window, "Barra de ferramentas", "Guia: Texto")
     for (tool in listOf(
         "Guia: Caneta Bézier", "Guia: Traço Vetorial", "Guia: Editar Nós",
@@ -365,6 +373,14 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         assertBarVisible(window, tool)
     }
     assertBarVisible(window, "Guia: Formas:", prefix = true)
+    scrollBarToControl(window, "Barra de ferramentas", "Mover Tela")
+    for (tool in listOf(
+        checkNotNull(compactBarFamilyName(window, "Seleção:")),
+        checkNotNull(compactBarFamilyName(window, "Formas:")),
+        "Conta-gotas", "Transformar", "Mover Tela",
+    )) {
+        assertBarVisible(window, tool)
+    }
     scrollBarToControl(window, "Barra de ferramentas", "Pincel")
 
     assertBarVisible(window, "Pincéis e presets")
@@ -379,9 +395,11 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(engine.currentTool == ToolMode.ERASER)
     clickBarControl(window, "Pincel")
     check(engine.currentTool == ToolMode.BRUSH)
+    scrollBarToControl(window, "Barra de ferramentas", "Formas:", prefix = true)
     clickBarControl(window, "Formas:", true)
     clickBarControl(window, "Elipse")
     check(engine.currentTool == ToolMode.ELLIPSE)
+    scrollBarToControl(window, "Barra de ferramentas", "Seleção:", prefix = true)
     clickBarControl(window, "Seleção:", true)
     clickBarControl(window, "Varinha Mágica")
     check(engine.currentTool == ToolMode.SELECT_WAND)
@@ -535,8 +553,9 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         "Expected DRAW after clicking Guia: Traço Vetorial, got ${engine.vectorGuideController.tool}"
     }
     assertBarVisible(window, "Propriedades do pincel vetorial")
-    assertBarVisible(window, "Snap nas guias")
-    assertBarVisible(window, "Ocultar linhas e nós")
+    check(barControl(window) { it == "Guia" } == null) { "Guide bar must not show redundant 'Guia' prefix" }
+    check(barControl(window) { it == "Snap nas guias" } == null) { "Snap nas guias must live inside Grid & Snap popup" }
+    check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
     check(!engine.guideSnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
     clickBarControl(window, "Configurar Grid, Réguas e Snap")
     for (label in listOf("Grid, Réguas & Snap", "Snap nas guias", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
@@ -561,31 +580,40 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(!engine.selectionActive)
     command("guideBrush")
     delay(250)
-    // Apply mode, hatch pattern, filter, preview, selection, duplicate, delete are exposed on the bar.
-    scrollBarToControl(window, "Barra de propriedades da guia", "Modo de aplicação")
+    // Apply mode, hatch pattern and filter live inside Parâmetros da guia; preview, apply, selection remain on bar.
+    check(barControl(window) { it == "Modo de aplicação" } == null) { "Apply mode must live inside Parâmetros da guia" }
+    scrollBarToControl(window, "Barra de propriedades da guia", "Parâmetros da guia")
+    clickBarControl(window, "Parâmetros da guia")
     clickBarControl(window, "Modo de aplicação")
     clickBarControl(window, VectorGuideApplyMode.BRUSH_FILL.label)
     check(engine.selectedVectorGuide()?.applyMode == VectorGuideApplyMode.BRUSH_FILL)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Padrão de preenchimento")
     clickBarControl(window, "Padrão de preenchimento")
     clickBarControl(window, BrushFillPattern.CROSSHATCH.label)
     check(engine.selectedVectorGuide()?.fillConfig?.pattern == BrushFillPattern.CROSSHATCH)
+    clickBarControl(window, "Renderizar hachura")
+    assertBarVisible(window, "Salvar pincel do editor na guia")
+    assertBarVisible(window, "Carregar pincel da guia no editor")
+    val scaleBounds = checkNotNull(compactBarLabelBounds(window, "Escalar espessura"))
+    val brushLabel = checkNotNull(compactBarFamilyName(window, "Pincel: "))
+    val brushBounds = checkNotNull(compactBarLabelBounds(window, brushLabel))
+    check(brushBounds.y > scaleBounds.y) { "Selected brush name must stay at the end after options, not in the middle" }
+    clickEditor(window, 2, 45)
     scrollBarToControl(window, "Barra de propriedades da guia", "Mostrar preview")
     assertBarVisible(window, "Mostrar preview")
     captureEditor(window, File("desktop/build/ui-compact-guide-paint-$name.png"))
-    scrollBarToControl(window, "Barra de propriedades da guia", "Modo de aplicação")
+    scrollBarToControl(window, "Barra de propriedades da guia", "Parâmetros da guia")
+    clickBarControl(window, "Parâmetros da guia")
     clickBarControl(window, "Modo de aplicação")
     clickBarControl(window, VectorGuideApplyMode.LENS_FILTER.label)
     check(engine.selectedVectorGuide()?.applyMode == VectorGuideApplyMode.LENS_FILTER)
     val filter = engine.filterCatalog.take(2).last()
-    scrollBarToControl(window, "Barra de propriedades da guia", "Filtro da lente")
     clickBarControl(window, "Filtro da lente")
     clickBarControl(window, filter.title)
     check(engine.selectedVectorGuide()?.lensConfig?.filterId == filter.id)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Modo de aplicação")
     clickBarControl(window, "Modo de aplicação")
     clickBarControl(window, VectorGuideApplyMode.SOLID_FILL.label)
     check(engine.selectedVectorGuide()?.applyMode == VectorGuideApplyMode.SOLID_FILL)
+    clickEditor(window, 2, 45)
     scrollBarToControl(window, "Barra de propriedades da guia", "Criar ou editar seleção a partir da área da guia")
     clickBarControl(window, "Criar ou editar seleção a partir da área da guia")
     clickBarControl(window, "Selecionar área (Substituir)")

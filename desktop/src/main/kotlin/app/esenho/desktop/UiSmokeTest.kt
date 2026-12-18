@@ -449,13 +449,13 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
     clickGuideControl(window, "Parâmetros da guia")
-    for (control in listOf("Renderizar traço", "Inverter direção", "Escalar espessura", "Atualizar do pincel atual", "Usar pincel da guia"))
+    for (control in listOf("Renderizar traço", "Inverter direção", "Escalar espessura", "Salvar pincel do editor na guia", "Carregar pincel da guia no editor"))
         awaitGuideControl(window, control)
     for (control in listOf("Tamanho", "Opacidade", "Fluxo", "Usar cor atual"))
         check(guideControl(window, control) == null) { "Guide parameters still expose brush control: $control" }
     val document = engine.vectorGuides.map { it.toJson().toString() }
     val token = EsenhoNativeBridge.nativePeekUndoToken()
-    clickGuideControl(window, "Usar pincel da guia")
+    clickGuideControl(window, "Carregar pincel da guia no editor")
     val current = checkNotNull(GuideAppearance.capture(engine))
     check(current.name == appearance.name && current.color == appearance.color && current.params == appearance.params)
     check(engine.vectorGuides.map { it.toJson().toString() } == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
@@ -622,9 +622,16 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     clickEditor(window, edge.first, edge.second)
     check(engine.selectedVectorGuideId == second.id && ctrl.selectedNodeIndices.isEmpty())
     checkNodes("second", second)
+    clickGuideControl(window, "Mais ações da guia")
     clickGuideControl(window, "Ocultar linhas e nós")
     check(!ctrl.showAuxiliaries)
-    delay(150)
+    for (attempt in 0 until 30) {
+        if (guideControl(window, "Ocultar linhas e nós") == null &&
+            guideControl(window, "Mostrar linhas e nós") == null) break
+        delay(60)
+    }
+    check(guideControl(window, "Ocultar linhas e nós") == null &&
+        guideControl(window, "Mostrar linhas e nós") == null) { "Guide actions menu did not dismiss" }
     val firstCenter = screen((first.nodes.first().x + first.nodes.last().x) / 2f, first.nodes.first().y)
     clickEditor(window, firstCenter.first, firstCenter.second)
     check(engine.selectedVectorGuideId == first.id && ctrl.selectedNodeIndices.isEmpty()) {
