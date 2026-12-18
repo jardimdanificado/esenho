@@ -120,11 +120,11 @@ fun WorkspaceHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, "Desfazer", Modifier.size(18.dp))
+                IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.size((36f * WorkspaceStyle.barScale).dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, "Desfazer", Modifier.size(WorkspaceStyle.BarIconSize))
                 }
-                IconButton(onClick = onRedo, enabled = canRedo, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Redo, "Refazer", Modifier.size(18.dp))
+                IconButton(onClick = onRedo, enabled = canRedo, modifier = Modifier.size((36f * WorkspaceStyle.barScale).dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Redo, "Refazer", Modifier.size(WorkspaceStyle.BarIconSize))
                 }
                 actions()
             }
@@ -377,13 +377,21 @@ fun WorkspaceOverflowMenu(
     onToggleGuidesBar: () -> Unit = {},
     virtualMouseEnabled: Boolean = false,
     onToggleVirtualMouse: () -> Unit = {},
+    largeHandles: Boolean = false,
+    onToggleLargeHandles: () -> Unit = {},
+    uiScale: Float = 1f,
+    onUiScaleChange: (Float) -> Unit = {},
+    barScale: Float = 1f,
+    onBarScaleChange: (Float) -> Unit = {},
 ) {
     var more by remember { mutableStateOf(false) }
+    var uiScaleDraft by remember(uiScale) { mutableFloatStateOf(uiScale) }
+    var barScaleDraft by remember(barScale) { mutableFloatStateOf(barScale) }
     Box {
-    IconButton(onClick = { more = true }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-        Icon(Icons.Default.MoreHoriz, "Opções da interface", Modifier.size(19.dp))
+    IconButton(onClick = { more = true }, modifier = Modifier.size((36f * WorkspaceStyle.barScale).dp)) {
+        Icon(Icons.Default.MoreHoriz, "Opções da interface", Modifier.size(WorkspaceStyle.ToolIconSize))
     }
-    AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(260.dp)) {
+    AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(272.dp)) {
         DropdownMenuItem(
             text = { Text("Opções: $toolName") },
             onClick = { more = false; onToolOptions() },
@@ -412,6 +420,75 @@ fun WorkspaceOverflowMenu(
                 { Icon(Icons.Default.Check, null) }
             } else null,
         )
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text("Nós e alças grandes") },
+            onClick = { onToggleLargeHandles() },
+            leadingIcon = { Icon(Icons.Default.CenterFocusStrong, null) },
+            trailingIcon = if (largeHandles) {
+                { Icon(Icons.Default.Check, null) }
+            } else null,
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Escala da interface", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                if (kotlin.math.abs(uiScale - 1f) > 0.02f) {
+                    Text(
+                        "100%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { uiScaleDraft = 1f; onUiScaleChange(1f) }.padding(end = 8.dp),
+                    )
+                }
+                Text(
+                    "${(kotlin.math.round(uiScaleDraft * 20f) * 5f).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            WorkspaceSlider(
+                value = uiScaleDraft,
+                onValueChange = { uiScaleDraft = it },
+                valueRange = 0.75f..1.5f,
+                onValueChangeFinished = {
+                    val snapped = (kotlin.math.round(uiScaleDraft * 20f) / 20f).coerceIn(0.75f, 1.5f)
+                    uiScaleDraft = snapped
+                    onUiScaleChange(snapped)
+                },
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tamanho das barras", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                if (kotlin.math.abs(barScale - 1f) > 0.02f) {
+                    Text(
+                        "100%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { barScaleDraft = 1f; onBarScaleChange(1f) }.padding(end = 8.dp),
+                    )
+                }
+                Text(
+                    "${(kotlin.math.round(barScaleDraft * 20f) * 5f).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            WorkspaceSlider(
+                value = barScaleDraft,
+                onValueChange = {
+                    barScaleDraft = it
+                    val snapped = (kotlin.math.round(it * 20f) / 20f).coerceIn(0.85f, 1.5f)
+                    if (kotlin.math.abs(snapped - barScale) >= 0.04f) onBarScaleChange(snapped)
+                },
+                valueRange = 0.85f..1.5f,
+                onValueChangeFinished = {
+                    val snapped = (kotlin.math.round(barScaleDraft * 20f) / 20f).coerceIn(0.85f, 1.5f)
+                    barScaleDraft = snapped
+                    onBarScaleChange(snapped)
+                },
+            )
+        }
         HorizontalDivider()
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
@@ -690,7 +767,7 @@ private fun EditorToolButton(
                     checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
         ) {
-            Icon(icon, label, Modifier.size(19.dp))
+            Icon(icon, label, Modifier.size(WorkspaceStyle.ToolIconSize))
         }
     }
 }
@@ -897,8 +974,8 @@ private fun EditorToolDropdown(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    Icon(last.icon, null, Modifier.size(18.dp))
-                    Icon(Icons.Default.ExpandMore, null, Modifier.size(14.dp))
+                    Icon(last.icon, null, Modifier.size(WorkspaceStyle.BarIconSize))
+                    Icon(Icons.Default.ExpandMore, null, Modifier.size(WorkspaceStyle.DenseIconSize))
                 }
             }
         }

@@ -1,6 +1,7 @@
 package app.esenho.desktop
 
 import app.esenho.nativeengine.ToolMode
+import app.esenho.nativeengine.HandleMetrics
 import app.esenho.nativeengine.VectorGuideTool
 import app.esenho.nativeengine.VectorGuideObject
 import app.esenho.nativeengine.VectorGuideNode
@@ -289,7 +290,12 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     scrollBarToControl(window, "Barra de ferramentas", "Guia: Editar Nós")
     clickBarControl(window, "Guia: Editar Nós")
     check(ctrl.tool == VectorGuideTool.NODES)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Configurar Grid, Réguas e Snap")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Configurar Grid, Réguas e Snap",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     check(barControl(window) { it == "Snap nas guias" } == null) { "Snap nas guias must live inside Grid & Snap popup" }
     check(barControl(window) { it == "Somar nós" } == null) { "Multi-node toggle must live inside Opções dos nós" }
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
@@ -297,11 +303,14 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     check(barControl(window) { it == "Excluir guia" } == null)
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
         "Configurar Grid, Réguas e Snap",
-        "Continuar desenhando path a partir do último nó", "Opções dos nós",
+        "Continuar desenhando path a partir do último nó", "Opções dos nós", "Mais ações da guia",
     ))
-    scrollBarToControl(window, "Barra de propriedades da guia", "Mais ações da guia")
-    assertBarVisible(window, "Mais ações da guia")
-    scrollBarToControl(window, "Barra de propriedades da guia", "Opções dos nós")
+    val guideBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da guia"))
+    val pinnedMoreBounds = checkNotNull(compactBarLabelBounds(window, "Mais ações da guia"))
+    check(pinnedMoreBounds.x + pinnedMoreBounds.width >= guideBarBounds.x + guideBarBounds.width - 16) {
+        "Guide overflow menu must stay pinned to right edge: more=$pinnedMoreBounds bar=$guideBarBounds"
+    }
+    scrollBarToControl(window, "Barra de propriedades da guia", "Opções dos nós", rightBoundaryLabel = "Mais ações da guia")
     clickBarControl(window, "Opções dos nós")
     assertBarVisible(window, "Seleção múltipla de nós")
     clickBarControl(window, "Selecionar todos os nós")
@@ -318,15 +327,39 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     ctrl.onUp(180f, 100f, 1f)
     check(ctrl.hasPendingTopology) { "Guide join fixture did not produce a pending preview" }
     command("guideRefine")
-    scrollBarToControl(window, "Barra de propriedades da guia", "Configurar Grid, Réguas e Snap")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Configurar Grid, Réguas e Snap",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
         "Configurar Grid, Réguas e Snap", "Confirmar união", "Cancelar união",
     ))
-    scrollBarToControl(window, "Barra de propriedades da guia", "Escolher aparência da união")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Escolher aparência da união",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     assertUniformBar(window, "Barra de propriedades da guia", listOf("Escolher aparência da união"))
-    scrollBarToControl(window, "Barra de propriedades da guia", "Mais ações da guia")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Parâmetros da guia",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Aplicar na camada ativa",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     for (control in listOf("Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia")) {
         assertBarVisible(window, control)
+    }
+    check(compactBarLabelBounds(window, "Mais ações da guia")?.x == pinnedMoreBounds.x) {
+        "Guide overflow menu moved while scrolling bar: before=$pinnedMoreBounds after=${compactBarLabelBounds(window, "Mais ações da guia")}"
     }
     captureEditor(window, File("desktop/build/ui-compact-guide-join-$name.png"))
     clickBarControl(window, "Mais ações da guia")
@@ -334,7 +367,12 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
         assertBarVisible(window, item)
     }
     clickEditor(window, 2, 45)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Cancelar união")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Cancelar união",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     clickBarControl(window, "Cancelar união")
     check(!ctrl.hasPendingTopology && engine.vectorGuides.map { it.id } == listOf(first.id, second.id)) {
         "Canceling the compact join preview changed the source paths"
@@ -558,9 +596,14 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
     check(!engine.guideSnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
     clickBarControl(window, "Configurar Grid, Réguas e Snap")
-    for (label in listOf("Grid, Réguas & Snap", "Snap nas guias", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
+    for (label in listOf("Grid, Réguas & Snap", "Snap nas guias", "Nós e alças grandes", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
         assertBarVisible(window, label)
     }
+    check(!HandleMetrics.largeHandles)
+    clickBarControl(window, "Nós e alças grandes")
+    check(HandleMetrics.largeHandles) { "Grid popup toggle did not enable large handles" }
+    clickBarControl(window, "Nós e alças grandes")
+    check(!HandleMetrics.largeHandles) { "Grid popup toggle did not disable large handles" }
     captureEditor(window, File("desktop/build/ui-compact-grid-$name.png"))
     clickBarControl(window, "Mostrar Grid")
     check(engine.guideSnapConfig.showGrid)
@@ -582,7 +625,12 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     delay(250)
     // Apply mode, hatch pattern and filter live inside Parâmetros da guia; preview, apply, selection remain on bar.
     check(barControl(window) { it == "Modo de aplicação" } == null) { "Apply mode must live inside Parâmetros da guia" }
-    scrollBarToControl(window, "Barra de propriedades da guia", "Parâmetros da guia")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Parâmetros da guia",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     clickBarControl(window, "Parâmetros da guia")
     clickBarControl(window, "Modo de aplicação")
     clickBarControl(window, VectorGuideApplyMode.BRUSH_FILL.label)
@@ -598,10 +646,20 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     val brushBounds = checkNotNull(compactBarLabelBounds(window, brushLabel))
     check(brushBounds.y > scaleBounds.y) { "Selected brush name must stay at the end after options, not in the middle" }
     clickEditor(window, 2, 45)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Mostrar preview")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Mostrar preview",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     assertBarVisible(window, "Mostrar preview")
     captureEditor(window, File("desktop/build/ui-compact-guide-paint-$name.png"))
-    scrollBarToControl(window, "Barra de propriedades da guia", "Parâmetros da guia")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Parâmetros da guia",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     clickBarControl(window, "Parâmetros da guia")
     clickBarControl(window, "Modo de aplicação")
     clickBarControl(window, VectorGuideApplyMode.LENS_FILTER.label)
@@ -614,7 +672,12 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     clickBarControl(window, VectorGuideApplyMode.SOLID_FILL.label)
     check(engine.selectedVectorGuide()?.applyMode == VectorGuideApplyMode.SOLID_FILL)
     clickEditor(window, 2, 45)
-    scrollBarToControl(window, "Barra de propriedades da guia", "Criar ou editar seleção a partir da área da guia")
+    scrollBarToControl(
+        window,
+        "Barra de propriedades da guia",
+        "Criar ou editar seleção a partir da área da guia",
+        rightBoundaryLabel = "Mais ações da guia",
+    )
     clickBarControl(window, "Criar ou editar seleção a partir da área da guia")
     clickBarControl(window, "Selecionar área (Substituir)")
     check(engine.selectionActive) { "Guide area action did not create a selection" }

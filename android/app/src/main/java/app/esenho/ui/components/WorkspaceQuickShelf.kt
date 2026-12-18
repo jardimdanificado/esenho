@@ -57,7 +57,7 @@ fun WorkspaceQuickShelf(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(20.dp)
+                    Modifier.size(WorkspaceStyle.CurrentColorDotSize)
                         .clip(CircleShape)
                         .background(Color(engine.currentColor))
                         .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
@@ -81,7 +81,7 @@ fun WorkspaceQuickShelf(
                 ) {
                     colors.forEach { color ->
                         Box(
-                            Modifier.size(24.dp)
+                            Modifier.size(WorkspaceStyle.SwatchSize)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(Color(color))
                                 .border(
@@ -111,7 +111,7 @@ fun WorkspaceQuickShelf(
                 Icon(
                     if (colorsRecent) Icons.Default.History else Icons.Default.Star,
                     null,
-                    Modifier.size(18.dp),
+                    Modifier.size(WorkspaceStyle.BarIconSize),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

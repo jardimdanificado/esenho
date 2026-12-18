@@ -217,5 +217,32 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
         group.visible = true
     }
     ctrl.showAuxiliaries = true
+    val normalHit = HandleMetrics.handleDp(HandleMetrics.NODE_HIT_DP, 1f)
+    HandleMetrics.largeHandles = true
+    try {
+        val largeHit = HandleMetrics.handleDp(HandleMetrics.NODE_HIT_DP, 1f)
+        check(largeHit > normalHit * 1.5f && HandleMetrics.rotOffsetScale > 1f) {
+            "Large handles must enlarge node hits and rotation handle offset: normal=$normalHit large=$largeHit"
+        }
+        val midOffset = (normalHit + largeHit) * 0.5f
+        val nodeTest = VectorGuideObject(closed = false,
+            nodes = mutableListOf(VectorGuideNode(80f, 140f), VectorGuideNode(320f, 140f)))
+        scene(nodeTest)
+        ctrl.showAuxiliaries = true
+        engine.selectVectorGuide(nodeTest.id)
+        HandleMetrics.largeHandles = false
+        ctrl.onDown(80f, 140f - midOffset, 1f, 1f)
+        ctrl.onMove(95f, 155f, 1f)
+        ctrl.onUp(95f, 155f)
+        check(nodeTest.nodes.first().x == 80f) { "Normal handle size grabbed node at $midOffset" }
+        engine.selectVectorGuide(nodeTest.id)
+        HandleMetrics.largeHandles = true
+        ctrl.onDown(80f, 140f - midOffset, 1f, 1f)
+        ctrl.onMove(95f, 155f, 1f)
+        ctrl.onUp(95f, 155f)
+        check(nodeTest.nodes.first().x == 95f) { "Large handles failed to grab node at $midOffset" }
+    } finally {
+        HandleMetrics.largeHandles = false
+    }
     println("Desktop guide picking: visible alpha, overlap, holes, hatches, locks, hidden handles, history, zoom, density and drawing modes passed")
 }

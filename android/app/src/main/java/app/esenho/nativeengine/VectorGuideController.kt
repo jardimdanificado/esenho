@@ -595,7 +595,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (!showAuxiliaries || nodeAdditiveSelect || guideAdditiveSelect || !g.geometryEditable ||
             !engine.isVectorGuideVisible(g.id)) return null
         val radius = gestureHitRadius
-        val handleRadius = HandleMetrics.dp(12f, lastViewScale)
+        val handleRadius = HandleMetrics.handleDp(12f, lastViewScale)
         if (g.allNodes().any { n ->
             hypot(n.x - x, n.y - y) <= radius || (n.type != VectorGuideNodeType.LINEAR &&
                 listOf(n.inX to n.inY, n.outX to n.outY).any { (hx, hy) ->
@@ -644,7 +644,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         eventTime: Long = System.nanoTime() / 1_000_000) {
         if (tool == VectorGuideTool.REFINE && (hasPendingRedraw || hasPendingTopology)) return
         lastViewScale = viewScale.coerceAtLeast(0.1f)
-        val hitR = HandleMetrics.dp(HandleMetrics.NODE_HIT_DP, viewScale)
+        val hitR = HandleMetrics.handleDp(HandleMetrics.NODE_HIT_DP, viewScale)
         gestureHitRadius = hitR
         nodeDragSlop = HandleMetrics.dp(4f, viewScale)
         startX = x; startY = y; lastX = x; lastY = y
@@ -765,10 +765,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     fun nearestAnchor(radius: Float): Int? = all.indices.minByOrNull { idx ->
                         hypot(all[idx].x - x, all[idx].y - y)
                     }?.takeIf { idx -> hypot(all[idx].x - x, all[idx].y - y) <= radius }
-                    var hitNode = nearestAnchor(HandleMetrics.dp(9f, viewScale)) ?: -1
+                    var hitNode = nearestAnchor(HandleMetrics.handleDp(9f, viewScale)) ?: -1
                     if (hitNode >= 0) activeHandle = 0
                     if (hitNode < 0) {
-                        var best = HandleMetrics.dp(12f, viewScale)
+                        var best = HandleMetrics.handleDp(12f, viewScale)
                         all.forEachIndexed { idx, n ->
                             if (n.type != VectorGuideNodeType.LINEAR) {
                                 val targets = listOf(n.inX to n.inY, n.outX to n.outY)
@@ -868,7 +868,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     val b = transformTargetBounds(cur)
                     transformBounds = RectF(b)
                     val rotX = b.centerX()
-                    val rotY = b.top - (28f / viewScale.coerceAtLeast(0.2f))
+                    val rotY = b.top - (28f * HandleMetrics.density * HandleMetrics.rotOffsetScale / viewScale.coerceAtLeast(0.2f))
                     val corners = listOf(
                         b.left to b.top,
                         b.right to b.top,

@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,31 +38,43 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+val LocalUiScale = staticCompositionLocalOf { 1f }
+
 /**
  * Single source of truth for the editor chrome. Dense toolbars share one height,
  * one item height, one corner radius and one spacing scale. Selection is shown
  * with a filled surface plus text color, never with a colored outline.
  */
 object WorkspaceStyle {
+    var barScale by mutableFloatStateOf(1f)
+
     /** The document header keeps its own height above the canvas. */
-    val HeaderHeight = 40.dp
+    val HeaderHeight get() = (40f * barScale).dp
     /** Shared height of each bottom editor bar. */
-    val BarHeight = 30.dp
-    val DenseBarHeight = BarHeight
+    val BarHeight get() = (30f * barScale).dp
+    val DenseBarHeight get() = BarHeight
     /** Height of compact rows and chips inside a bar. */
-    val ItemHeight = 26.dp
+    val ItemHeight get() = (26f * barScale).dp
     /** Manager selectors use the same item height as other editor bars. */
-    val DenseItemHeight = ItemHeight
+    val DenseItemHeight get() = ItemHeight
     /** Square touch target inside a bar. */
-    val ButtonSize = 26.dp
+    val ButtonSize get() = (26f * barScale).dp
     /** Square touch target inside dense manager strips. */
-    val DenseButtonSize = ButtonSize
+    val DenseButtonSize get() = ButtonSize
     /** Horizontal bar padding. */
     val BarPadding = 4.dp
     /** Horizontal padding inside dense manager strips. */
     val DenseBarPadding = 2.dp
     /** Icon size inside dense manager strips. */
-    val DenseIconSize = 14.dp
+    val DenseIconSize get() = (14f * barScale).dp
+    /** Standard icon size inside compact bars. */
+    val BarIconSize get() = (17f * barScale).dp
+    /** Tool icon size inside main toolbar strip. */
+    val ToolIconSize get() = (19f * barScale).dp
+    /** Color swatch square size inside quick shelf. */
+    val SwatchSize get() = (24f * barScale).dp
+    /** Current color ring size inside quick shelf. */
+    val CurrentColorDotSize get() = (20f * barScale).dp
     /** Gap between related items. */
     val ItemGap = 2.dp
     /** Gap between groups. */
@@ -73,7 +86,7 @@ object WorkspaceStyle {
     /** Radius for dialogs and sheets. */
     val DialogRadius = 8.dp
     /** Width of one quick-parameter cell. Keeps the bar compact instead of stretching. */
-    val ParameterWidth = 104.dp
+    val ParameterWidth get() = (104f * barScale).dp
 }
 
 /** Compact segmented choice. Same radius and height everywhere, no colored outline. */
