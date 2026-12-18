@@ -449,13 +449,13 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
     clickGuideControl(window, "Parâmetros da guia")
-    for (control in listOf("Renderizar traço", "Inverter direção", "Escalar espessura", "Salvar pincel do editor na guia", "Carregar pincel da guia no editor"))
+    for (control in listOf("Renderizar traço", "Inverter direção", "Escalar espessura", "Editor → Guia", "Guia → Editor"))
         awaitGuideControl(window, control)
     for (control in listOf("Tamanho", "Opacidade", "Fluxo", "Usar cor atual"))
         check(guideControl(window, control) == null) { "Guide parameters still expose brush control: $control" }
     val document = engine.vectorGuides.map { it.toJson().toString() }
     val token = EsenhoNativeBridge.nativePeekUndoToken()
-    clickGuideControl(window, "Carregar pincel da guia no editor")
+    clickGuideControl(window, "Guia → Editor")
     val current = checkNotNull(GuideAppearance.capture(engine))
     check(current.name == appearance.name && current.color == appearance.color && current.params == appearance.params)
     check(engine.vectorGuides.map { it.toJson().toString() } == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
