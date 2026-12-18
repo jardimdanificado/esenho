@@ -243,6 +243,12 @@ enum class VectorGuideBooleanOp(val label: String, val pathOp: Path.Op) {
     EXCLUDE("Excluir", Path.Op.XOR),
 }
 
+internal class VectorGuideSnapshot(
+    val guides: List<VectorGuideObject>,
+    val selectedId: String?,
+    val selectedIds: List<String>,
+)
+
 data class VectorGuideObject(
     val id: String = UUID.randomUUID().toString(),
     var name: String = "Guia",
@@ -268,20 +274,81 @@ data class VectorGuideObject(
         else -> false
     }
     @Transient internal var cachedPaint: GuidePaintImage? = null
+    @Transient internal var geometryVersion: Long = 0L
     @Transient private var cachedPath: Path? = null
     @Transient private var cachedBounds: RectF? = null
     @Transient private var cachedFillLines: List<List<VectorGuideApplicator.StrokePoint>>? = null
-    @Transient private var cachedFillKey: String? = null
+    @Transient private var cachedFillConfig: VectorGuideFillConfig? = null
+    @Transient private var cachedFillEvenOdd: Boolean = false
     @Transient private var cachedSnapContours: List<List<Pair<Float, Float>>>? = null
+    @Transient private var cachedSampledContours: List<List<Triple<Float, Float, Float>>>? = null
+    @Transient private var cachedSampleStep: Float = -1f
+    @Transient private var cachedSampleIncludePressure: Boolean = false
+    @Transient private var cachedSampleRawPressure: Boolean = false
+    @Transient private var cachedSampleStroke: GuideStroke? = null
+
+    fun deepCopy(preserveCachedPaint: Boolean = false): VectorGuideObject {
+        val nodesCopy = ArrayList<VectorGuideNode>(nodes.size)
+        for (i in nodes.indices) nodesCopy.add(nodes[i].copy())
+        val subCopy = ArrayList<VectorGuideContour>(subPaths.size)
+        for (i in subPaths.indices) {
+            val c = subPaths[i]
+            val cn = ArrayList<VectorGuideNode>(c.nodes.size)
+            for (j in c.nodes.indices) cn.add(c.nodes[j].copy())
+            subCopy.add(VectorGuideContour(cn, c.closed))
+        }
+        return VectorGuideObject(
+            id = id,
+            name = name,
+            visible = visible,
+            locked = locked,
+            closed = closed,
+            evenOdd = evenOdd,
+            nodes = nodesCopy,
+            subPaths = subCopy,
+            applyMode = applyMode,
+            fillConfig = fillConfig,
+            lensConfig = lensConfig,
+            previewEnabled = previewEnabled,
+            appearance = appearance,
+            stroke = stroke,
+            widthProfile = widthProfile,
+            geometryLocked = geometryLocked,
+        ).also {
+            it.geometryVersion = geometryVersion
+            if (preserveCachedPaint) it.cachedPaint = cachedPaint
+        }
+    }
+
+    internal fun matchesSnapshot(snap: VectorGuideObject): Boolean =
+        id == snap.id &&
+            geometryVersion == snap.geometryVersion &&
+            name == snap.name &&
+            visible == snap.visible &&
+            locked == snap.locked &&
+            geometryLocked == snap.geometryLocked &&
+            closed == snap.closed &&
+            evenOdd == snap.evenOdd &&
+            applyMode == snap.applyMode &&
+            fillConfig === snap.fillConfig &&
+            lensConfig === snap.lensConfig &&
+            previewEnabled == snap.previewEnabled &&
+            appearance === snap.appearance &&
+            stroke === snap.stroke &&
+            widthProfile === snap.widthProfile
 
     fun invalidateGeometry(edited: Boolean = true) {
         if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
+        geometryVersion++
         cachedPaint = null
         cachedPath = null
         cachedBounds = null
         cachedFillLines = null
-        cachedFillKey = null
+        cachedFillConfig = null
         cachedSnapContours = null
+        cachedSampledContours = null
+        cachedSampleStep = -1f
+        cachedSampleStroke = null
     }
 
     fun snapContours(): List<List<Pair<Float, Float>>> {
@@ -292,19 +359,28 @@ data class VectorGuideObject(
     }
 
     fun previewFillLines(): List<List<VectorGuideApplicator.StrokePoint>> {
-        val key = "${fillConfig.pattern}:${fillConfig.spacing}:${fillConfig.angleDeg}:${fillConfig.overshoot}:${fillConfig.jitter}:${fillConfig.seed}:${fillConfig.autoClip}:${fillConfig.customScript.hashCode()}:$evenOdd"
         val existing = cachedFillLines
-        if (existing != null && cachedFillKey == key) return existing
+        if (existing != null && cachedFillConfig == fillConfig && cachedFillEvenOdd == evenOdd) return existing
         val computed = VectorGuideApplicator.generateFillPolylines(this)
         cachedFillLines = computed
-        cachedFillKey = key
+        cachedFillConfig = fillConfig
+        cachedFillEvenOdd = evenOdd
         return computed
     }
 
     fun contours(): List<VectorGuideContour> =
-        listOf(VectorGuideContour(nodes, closed)) + subPaths
+        if (subPaths.isEmpty()) listOf(VectorGuideContour(nodes, closed))
+        else listOf(VectorGuideContour(nodes, closed)) + subPaths
 
-    fun allNodes(): List<VectorGuideNode> = contours().flatMap { it.nodes }
+    fun allNodes(): List<VectorGuideNode> {
+        if (subPaths.isEmpty()) return nodes
+        var total = nodes.size
+        for (i in subPaths.indices) total += subPaths[i].nodes.size
+        val out = ArrayList<VectorGuideNode>(total)
+        out.addAll(nodes)
+        for (i in subPaths.indices) out.addAll(subPaths[i].nodes)
+        return out
+    }
 
     fun toPath(): Path {
         cachedPath?.let { return it }
@@ -347,8 +423,13 @@ data class VectorGuideObject(
     /** Samples each contour into dense points (with interpolated pressure) for brush stroking. */
     fun sampleContours(stepPx: Float = 2f, includePressure: Boolean = true, rawPressure: Boolean = false): List<List<Triple<Float, Float, Float>>> {
         val step = stepPx.coerceAtLeast(0.5f)
+        val cached = cachedSampledContours
+        if (cached != null && cachedSampleStep == step && cachedSampleIncludePressure == includePressure &&
+            cachedSampleRawPressure == rawPressure && cachedSampleStroke === stroke) return cached
         val result = mutableListOf<List<Triple<Float, Float, Float>>>()
-        for (contour in contours()) {
+        val contourList = contours()
+        for (ci in contourList.indices) {
+            val contour = contourList[ci]
             val pts = contour.nodes
             if (pts.isEmpty()) continue
             val out = mutableListOf<Triple<Float, Float, Float>>()
@@ -390,6 +471,11 @@ data class VectorGuideObject(
             if (!contour.closed) pressure?.applyPressure(out, dynamics)
             result.add(out)
         }
+        cachedSampledContours = result
+        cachedSampleStep = step
+        cachedSampleIncludePressure = includePressure
+        cachedSampleRawPressure = rawPressure
+        cachedSampleStroke = stroke
         return result
     }
 

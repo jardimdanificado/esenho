@@ -225,20 +225,27 @@ internal fun GuideShapePickerButton(
     }
 }
 
+private class ThumbnailPathCache {
+    var width = -1f
+    var height = -1f
+    var pad = -1f
+    var path: androidx.compose.ui.graphics.Path? = null
+}
+
 @Composable
 private fun GuideShapeThumbnail(
     guide: VectorGuideObject,
     tint: Color,
     modifier: Modifier = Modifier,
 ) {
-    val composePath = remember(guide.id, guide.nodes.size, guide.subPaths.size, guide.closed, guide.nodes.hashCode()) {
+    val composeData = remember(guide.id, guide.geometryVersion, guide.closed) {
         val raw = guide.toPath()
         val bounds = android.graphics.RectF()
         raw.computeBounds(bounds, true)
-        raw to bounds
+        Triple(raw, bounds, ThumbnailPathCache())
     }
     Canvas(modifier) {
-        val (raw, bounds) = composePath
+        val (raw, bounds, cache) = composeData
         val pad = 2.dp.toPx()
         val availW = (size.width - pad * 2f).coerceAtLeast(1f)
         val availH = (size.height - pad * 2f).coerceAtLeast(1f)
@@ -248,18 +255,26 @@ private fun GuideShapeThumbnail(
             drawCircle(tint, radius = 2.dp.toPx(), center = center)
             return@Canvas
         }
-        val scale = minOf(
-            if (bw > 0.5f) availW / bw else Float.MAX_VALUE,
-            if (bh > 0.5f) availH / bh else Float.MAX_VALUE,
-        ).coerceAtMost(10f)
-        val matrix = android.graphics.Matrix().apply {
-            postTranslate(-bounds.centerX(), -bounds.centerY())
-            postScale(scale, scale)
-            postTranslate(size.width * 0.5f, size.height * 0.5f)
+        val cached = if (cache.width == size.width && cache.height == size.height && cache.pad == pad) cache.path else null
+        val path = cached ?: run {
+            val scale = minOf(
+                if (bw > 0.5f) availW / bw else Float.MAX_VALUE,
+                if (bh > 0.5f) availH / bh else Float.MAX_VALUE,
+            ).coerceAtMost(10f)
+            val matrix = android.graphics.Matrix().apply {
+                postTranslate(-bounds.centerX(), -bounds.centerY())
+                postScale(scale, scale)
+                postTranslate(size.width * 0.5f, size.height * 0.5f)
+            }
+            android.graphics.Path(raw).apply { transform(matrix) }.asComposePath().also {
+                cache.width = size.width
+                cache.height = size.height
+                cache.pad = pad
+                cache.path = it
+            }
         }
-        val transformed = android.graphics.Path(raw).apply { transform(matrix) }
         drawPath(
-            path = transformed.asComposePath(),
+            path = path,
             color = tint,
             style = Stroke(
                 width = 1.4.dp.toPx(),

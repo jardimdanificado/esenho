@@ -378,6 +378,39 @@ class EsenhoEngine(
     val hasCopiedGuideAppearance get() = copiedGuidePaint != null
     var lastGuideBrush: GuideAppearance? = null
         private set
+    private class GuideSceneEntry(
+        val guide: VectorGuideObject,
+        val geometryVersion: Long,
+        val closed: Boolean,
+        val evenOdd: Boolean,
+        val applyMode: VectorGuideApplyMode,
+        val fillConfig: VectorGuideFillConfig,
+        val appearance: GuideAppearance?,
+        val stroke: GuideStroke?,
+        val widthProfile: GuideWidthProfile?,
+    ) {
+        fun matches(g: VectorGuideObject): Boolean =
+            guide === g &&
+                geometryVersion == g.geometryVersion &&
+                closed == g.closed &&
+                evenOdd == g.evenOdd &&
+                applyMode == g.applyMode &&
+                fillConfig === g.fillConfig &&
+                appearance === g.appearance &&
+                stroke === g.stroke &&
+                widthProfile === g.widthProfile
+    }
+    private var guideSceneEpoch: Long = -1L
+    private var guideSceneLayer: Int = -1
+    private var guideSceneWidth: Int = -1
+    private var guideSceneHeight: Int = -1
+    private val guideSceneEntries = ArrayList<GuideSceneEntry>()
+    private val guideVisibleScratch = ArrayList<VectorGuideObject>()
+    private var guideComposedBuffer: Bitmap? = null
+    private var guidePaintScene: Bitmap? = null
+    private val guideFilterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val guideReplacementPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+    private val guideDestRect = RectF()
 
     fun notifyGuideOverlayChanged() {
         guideOverlayRevision++
@@ -552,9 +585,9 @@ class EsenhoEngine(
     private data class VectorGuideEdit(
         val serial: Long,
         val paintedLayer: Int?,
-        val before: List<org.json.JSONObject>,
+        val before: List<VectorGuideObject>,
         val beforeSelectedId: String?,
-        var after: List<org.json.JSONObject>,
+        var after: List<VectorGuideObject>,
         var afterSelectedId: String?,
         val beforeFolderMembership: Map<String, List<String>>,
         var afterFolderMembership: Map<String, List<String>>,
@@ -562,58 +595,78 @@ class EsenhoEngine(
         val afterSelectedIds: List<String>,
     )
     private val vectorGuideHistory = mutableMapOf<Long, VectorGuideEdit>()
+    private val redoVectorGuideTokens = mutableSetOf<Long>()
+    private val redoGroupEditTokens = mutableSetOf<Long>()
 
-    private fun captureVectorGuideState(): Pair<List<org.json.JSONObject>, String?> =
-        vectorGuides.map { it.toJson() } to selectedVectorGuideId
+    private fun captureVectorGuideState(previous: List<VectorGuideObject>? = null): VectorGuideSnapshot {
+        val prevById = if (previous != null && previous.size > 4) {
+            HashMap<String, VectorGuideObject>(previous.size * 2).apply { previous.forEach { put(it.id, it) } }
+        } else null
+        val snapGuides = ArrayList<VectorGuideObject>(vectorGuides.size)
+        for (i in vectorGuides.indices) {
+            val live = vectorGuides[i]
+            val reused = if (prevById != null) {
+                prevById[live.id]?.takeIf { live.matchesSnapshot(it) }
+            } else if (previous != null) {
+                previous.firstOrNull { live.matchesSnapshot(it) }
+            } else null
+            snapGuides.add(reused ?: live.deepCopy(preserveCachedPaint = true))
+        }
+        return VectorGuideSnapshot(snapGuides, selectedVectorGuideId, selectedVectorGuideIds.toList())
+    }
 
     private fun captureVectorGuideFolderMembership(): Map<String, List<String>> =
         rasterLayerGroups.mapValues { it.value.vectorGuideIds.toList() }
 
     internal fun recordVectorGuideEdit(
-        before: Pair<List<org.json.JSONObject>, String?>,
+        before: VectorGuideSnapshot,
         beforeFolderMembership: Map<String, List<String>> = captureVectorGuideFolderMembership(),
         token: Long = pushUndoSnapshot(),
         paintedLayer: Int? = null,
-        beforeSelectedIds: List<String> = listOfNotNull(before.second),
+        beforeSelectedIds: List<String> = before.selectedIds,
     ) {
-        val (afterList, afterSel) = captureVectorGuideState()
+        val after = captureVectorGuideState(previous = before.guides)
         val afterFolderMembership = captureVectorGuideFolderMembership()
         if (token != 0L) {
             vectorGuideHistory[token] = VectorGuideEdit(
                 undoSnapshotSerial, paintedLayer,
-                before.first,
-                before.second,
-                afterList,
-                afterSel,
+                before.guides,
+                before.selectedId,
+                after.guides,
+                after.selectedId,
                 beforeFolderMembership,
                 afterFolderMembership,
                 beforeSelectedIds,
-                selectedVectorGuideIds.toList(),
+                after.selectedIds,
             )
         }
     }
 
-    internal fun beginVectorGuideUndoSnapshot(): Pair<List<org.json.JSONObject>, String?> =
+    internal fun beginVectorGuideUndoSnapshot(): VectorGuideSnapshot =
         captureVectorGuideState()
 
     private fun restoreVectorGuideHistory(token: Long, redo: Boolean): Boolean {
         val edit = vectorGuideHistory[token] ?: return false
+        if (redo) redoVectorGuideTokens.remove(token) else redoVectorGuideTokens.add(token)
         val targetList = if (redo) edit.after else edit.before
         val targetSel = if (redo) edit.afterSelectedId else edit.beforeSelectedId
         vectorGuides.clear()
-        targetList.forEach { obj ->
-            runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { vectorGuides.add(it) }
+        val guideIdSet = HashSet<String>(targetList.size * 2)
+        for (i in targetList.indices) {
+            val restored = targetList[i].deepCopy(preserveCachedPaint = true)
+            vectorGuides.add(restored)
+            guideIdSet.add(restored.id)
         }
         val targetFolderMembership = if (redo) edit.afterFolderMembership else edit.beforeFolderMembership
         rasterLayerGroups.values.forEach { group ->
             val ids = targetFolderMembership[group.id] ?: group.vectorGuideIds
             group.vectorGuideIds.clear()
-            group.vectorGuideIds.addAll(ids.filter { id -> vectorGuides.any { it.id == id } })
+            ids.forEach { id -> if (id in guideIdSet) group.vectorGuideIds.add(id) }
         }
         selectedVectorGuideId = targetSel
         selectedVectorGuideIds.clear()
-        selectedVectorGuideIds.addAll((if (redo) edit.afterSelectedIds else edit.beforeSelectedIds)
-            .filter { id -> vectorGuides.any { it.id == id } })
+        val targetSelectedIds = if (redo) edit.afterSelectedIds else edit.beforeSelectedIds
+        targetSelectedIds.forEach { id -> if (id in guideIdSet) selectedVectorGuideIds.add(id) }
         targetSel?.let { selectedVectorGuideIds.add(it) }
         edit.paintedLayer?.let { captureCurrentFrame(it) }
         vectorGuideController.penGuideId = null
@@ -714,7 +767,7 @@ class EsenhoEngine(
 
     fun duplicateVectorGuide(id: String): VectorGuideObject? {
         val src = vectorGuides.firstOrNull { it.id == id } ?: return null
-        val copy = VectorGuideObject.fromJson(src.toJson()).copy(
+        val copy = src.deepCopy(preserveCachedPaint = false).copy(
             id = java.util.UUID.randomUUID().toString(),
             name = "${src.name} Cópia",
         )
@@ -761,7 +814,8 @@ class EsenhoEngine(
         val style = guide.appearance ?: return false
         if (guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL, VectorGuideApplyMode.SOLID_FILL) ||
             (!style.hasBrush && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)) return false
-        copiedGuidePaint = GuidePaintStyle(guide.applyMode, guide.fillConfig, GuideAppearance.fromJson(style.toJson()))
+        copiedGuidePaint = GuidePaintStyle(guide.applyMode, guide.fillConfig,
+            style.copy(params = style.params.toList(), curves = style.curves.toList(), pluginParams = style.pluginParams.toList()))
         notifyVectorGuidesChanged()
         return true
     }
@@ -777,7 +831,9 @@ class EsenhoEngine(
         val paint = copiedGuidePaint ?: return false
         val guide = guideForPaintAction(id) ?: return false
         if (guide.applyMode == paint.mode && guide.fillConfig == paint.fill && guide.appearance == paint.appearance) return false
-        setGuidePaint(guide, mode = paint.mode, fill = paint.fill, style = GuideAppearance.fromJson(paint.appearance.toJson()))
+        setGuidePaint(guide, mode = paint.mode, fill = paint.fill,
+            style = paint.appearance.copy(params = paint.appearance.params.toList(),
+                curves = paint.appearance.curves.toList(), pluginParams = paint.appearance.pluginParams.toList()))
         return true
     }
 
@@ -793,8 +849,10 @@ class EsenhoEngine(
     }
 
     private fun rememberGuideBrush(guide: VectorGuideObject) {
-        if (guide.rendersAppearance && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)
-            lastGuideBrush = GuideAppearance.fromJson(guide.appearance!!.toJson())
+        if (guide.rendersAppearance && guide.applyMode != VectorGuideApplyMode.SOLID_FILL) {
+            val s = guide.appearance!!
+            lastGuideBrush = s.copy(params = s.params.toList(), curves = s.curves.toList(), pluginParams = s.pluginParams.toList())
+        }
     }
 
     fun updateVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit) {
@@ -909,6 +967,37 @@ class EsenhoEngine(
     fun applySelectedVectorGuides(keepGuide: Boolean = true): Boolean {
         val targets = selectedVectorGuides()
         if (targets.isEmpty()) return false
+        if (targets.size > 1 && targets.all { it.rendersAppearance }) {
+            if (layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
+            val unlocked = targets.filter { !it.locked }
+            if (unlocked.isEmpty()) return false
+            val before = captureVectorGuideState()
+            val folders = captureVectorGuideFolderMembership()
+            val token = pushUndoSnapshot()
+            if (token == 0L) return false
+            var anyOk = false
+            for (guide in unlocked) {
+                if (guide.paintImage(this, applyToLayer = true) == null) continue
+                anyOk = true
+                if (keepGuide) {
+                    guide.appearance = guide.appearance?.copy(enabled = false)
+                    guide.cachedPaint = null
+                } else {
+                    vectorGuides.remove(guide)
+                    rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(guide.id) }
+                    selectedVectorGuideIds.remove(guide.id)
+                    if (selectedVectorGuideId == guide.id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
+                }
+            }
+            if (!anyOk) {
+                EsenhoNativeBridge.nativeCancelStroke()
+                return false
+            }
+            captureCurrentFrame()
+            recordVectorGuideEdit(before, folders, token, activeLayerIndex)
+            vectorGuidesRevision++
+            return true
+        }
         var anyOk = false
         for (g in targets) {
             if (applyVectorGuide(g.id, keepGuide)) anyOk = true
@@ -1568,11 +1657,13 @@ class EsenhoEngine(
         layerBaseVisibility.clear()
         rasterLayerGroups.clear()
         groupEdits.clear()
+        redoGroupEditTokens.clear()
         rasterGroupOrder.clear()
         canvasGuides.clear()
         rulerGuides.clear()
         vectorGuides.clear()
         vectorGuideHistory.clear()
+        redoVectorGuideTokens.clear()
         selectedVectorGuideId = null
         vectorGuidesRevision++
         snapGuideIndices.clear()
@@ -2688,6 +2779,7 @@ class EsenhoEngine(
 
     private fun restoreGroupEdit(token: Long, redo: Boolean): Boolean {
         val edit = groupEdits[token] ?: return false
+        if (redo) redoGroupEditTokens.remove(token) else redoGroupEditTokens.add(token)
         val state = if(redo) edit.after else edit.before
         applyGroupState(state)
         return true
@@ -2757,6 +2849,7 @@ class EsenhoEngine(
     }
 
     fun isVectorGuideGroupVisible(guideId: String): Boolean {
+        if (rasterLayerGroups.isEmpty()) return true
         val owner = rasterLayerGroups.values.firstOrNull { guideId in it.vectorGuideIds } ?: return true
         return isRasterGroupEffectivelyVisible(owner.id)
     }
@@ -2814,17 +2907,19 @@ class EsenhoEngine(
     private fun syncNativeLayerOrderFromRasterGroups() {
         if (rasterLayerGroups.isEmpty() || layers.isEmpty()) return
         val orderedDrawingIds = mutableListOf<Int>()
+        val orderedDrawingSet = HashSet<Int>()
+        val layerIdSet = HashSet<Int>(layers.size * 2).apply { layers.forEach { add(it.id) } }
         val visited = mutableSetOf<String>()
         fun appendGroup(id: String) {
             if (!visited.add(id)) return
             val group = rasterLayerGroups[id] ?: return
-            group.layerIds.forEach { if (it >= 3 && it in layers.map(LayerModel::id)) orderedDrawingIds.add(it) }
+            group.layerIds.forEach { if (it >= 3 && it in layerIdSet && orderedDrawingSet.add(it)) orderedDrawingIds.add(it) }
             group.childGroupIds.forEach(::appendGroup)
         }
         rasterGroupOrder.forEach(::appendGroup)
         rasterLayerGroups.keys.forEach(::appendGroup)
-        val orderedIds = layers.asSequence().map { it.id }.filter { it >= 3 && it !in orderedDrawingIds }.toList()
-        val drawingOrder = (orderedDrawingIds + orderedIds).distinct()
+        val orderedIds = layers.asSequence().map { it.id }.filter { it >= 3 && it !in orderedDrawingSet }.toList()
+        val drawingOrder = orderedDrawingIds + orderedIds
         val drawingIterator = drawingOrder.iterator()
         val targetOrder = layers.map { layer -> if (layer.id >= 3) drawingIterator.next() else layer.id }
         for (targetPosition in targetOrder.indices) {
@@ -4480,6 +4575,10 @@ class EsenhoEngine(
         redoLayerMergeTokens.toList().forEach(::releaseLayerMergeHistory)
         redoLayerDeleteTokens.toList().forEach(::releaseLayerDeleteHistory)
         redoLayerAddTokens.toList().forEach(::releaseLayerAddHistory)
+        redoVectorGuideTokens.forEach { vectorGuideHistory.remove(it) }
+        redoVectorGuideTokens.clear()
+        redoGroupEditTokens.forEach { groupEdits.remove(it) }
+        redoGroupEditTokens.clear()
         undoSnapshotSerial++
         vectorGuideHistory.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
         groupEdits.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
@@ -4876,95 +4975,224 @@ class EsenhoEngine(
     }
 
     private var viewportBitmap: Bitmap? = null
-    private data class GuidePaintSceneKey(val epoch: Long, val layer: Int, val width: Int, val height: Int,
-        val guides: List<String>)
-    private var guidePaintSceneKey: GuidePaintSceneKey? = null
-    private var guidePaintScene: Bitmap? = null
 
     private fun discardViewportBitmap() {
         viewportBitmap?.takeUnless { it.isRecycled }?.recycle()
         viewportBitmap = null
+        guideComposedBuffer?.takeUnless { it.isRecycled }?.recycle()
+        guideComposedBuffer = null
         guidePaintScene?.takeUnless { it.isRecycled }?.recycle()
         guidePaintScene = null
-        guidePaintSceneKey = null
+        guideSceneEntries.clear()
+        guideSceneEpoch = -1L
     }
 
-    fun getRenderBitmap(viewScale: Float = 1f): Bitmap? {
-        val base = rasterBitmap(viewScale) ?: return null
-        if (vectorGuides.none { it.rendersAppearance && it.visible && isVectorGuideGroupVisible(it.id) }) return base
-        val result = base.copy(Bitmap.Config.ARGB_8888, true) ?: return null
-        drawGuidePaint(Canvas(result), base.width.toFloat() / width, base.height.toFloat() / height)
-        return result
+    private fun acquireGuideBuffer(current: Bitmap?): Bitmap {
+        if (current != null && !current.isRecycled && current.width == width && current.height == height) return current
+        current?.takeUnless { it.isRecycled }?.recycle()
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     }
 
-    internal fun hitGuidePaint(x: Float, y: Float, margin: Float): VectorGuideObject? {
-        var exact: VectorGuideObject? = null
-        var nearby: VectorGuideObject? = null
-        drawGuidePaint(null, onPaint = { guide, image ->
-            if (!guide.locked) {
-                if (image.containsPaint(x, y, 0f)) exact = guide
-                if (image.containsPaint(x, y, margin)) nearby = guide
-            }
-        })
-        return exact ?: nearby
+    private fun matchesGuideScene(epoch: Long, visible: List<VectorGuideObject>): Boolean {
+        val scene = guidePaintScene ?: return false
+        if (scene.isRecycled || scene.width != width || scene.height != height) return false
+        if (epoch != guideSceneEpoch || activeLayerIndex != guideSceneLayer ||
+            width != guideSceneWidth || height != guideSceneHeight || visible.size != guideSceneEntries.size) return false
+        for (i in visible.indices) {
+            if (!guideSceneEntries[i].matches(visible[i])) return false
+        }
+        return true
     }
 
-    internal fun drawGuidePaint(canvas: Canvas?, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false,
-        onPaint: ((VectorGuideObject, GuidePaintImage) -> Unit)? = null, rasterBackground: Bitmap? = null) {
+    private fun collectVisibleAppearanceGuides(preview: Boolean): Boolean {
+        guideVisibleScratch.clear()
+        if (vectorGuides.isEmpty() && (!preview || vectorGuideController.paintPreview() == null)) return false
         var draft = if (preview) vectorGuideController.paintPreview() else null
-        val guides = mutableListOf<VectorGuideObject>()
+        var effects = false
         for (stored in vectorGuides) {
             if (preview && vectorGuideController.suspendsAppearance(stored)) continue
             val replacement = draft
             if (replacement != null && replacement.id == stored.id) {
-                guides += replacement
                 draft = null
-            } else if (preview) guides += vectorGuideController.displayGuides(stored) else guides += stored
+                if (replacement.rendersAppearance && replacement.visible && isVectorGuideGroupVisible(replacement.id)) {
+                    guideVisibleScratch.add(replacement)
+                    if (replacement.appearance?.needsBackdrop == true) effects = true
+                }
+            } else if (preview) {
+                val displayed = vectorGuideController.displayGuides(stored)
+                for (i in displayed.indices) {
+                    val g = displayed[i]
+                    if (g.rendersAppearance && g.visible && isVectorGuideGroupVisible(g.id)) {
+                        guideVisibleScratch.add(g)
+                        if (g.appearance?.needsBackdrop == true) effects = true
+                    }
+                }
+            } else if (stored.rendersAppearance && stored.visible && isVectorGuideGroupVisible(stored.id)) {
+                guideVisibleScratch.add(stored)
+                if (stored.appearance?.needsBackdrop == true) effects = true
+            }
         }
-        draft?.let { guides += it }
-        val visible = guides.filter { it.rendersAppearance && it.visible && isVectorGuideGroupVisible(it.id) }
-        val effects = visible.any { it.appearance?.needsBackdrop == true }
-        val sceneKey = if (effects && onPaint == null) GuidePaintSceneKey(EsenhoNativeBridge.nativeGuideRasterEpoch(),
-            activeLayerIndex, width, height, visible.map { it.toJson().toString() }) else null
-        val replacementPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
-        if (sceneKey != null && sceneKey == guidePaintSceneKey) {
+        draft?.let {
+            if (it.rendersAppearance && it.visible && isVectorGuideGroupVisible(it.id)) {
+                guideVisibleScratch.add(it)
+                if (it.appearance?.needsBackdrop == true) effects = true
+            }
+        }
+        return effects
+    }
+
+    private fun guideMightHit(guide: VectorGuideObject, x: Float, y: Float, margin: Float): Boolean {
+        val style = guide.appearance ?: return false
+        if (style.engineId != "parametric" || style.needsBackdrop) return true
+        val cached = guide.cachedPaint
+        if (cached != null) {
+            return x >= cached.x - margin && x <= cached.x + cached.bitmap.width + margin &&
+                y >= cached.y - margin && y <= cached.y + cached.bitmap.height + margin
+        }
+        val b = guide.bounds()
+        val pad = if (guide.applyMode == VectorGuideApplyMode.SOLID_FILL) margin + 2f
+            else margin + (style.params.getOrNull(1) ?: 100) * 4f + (style.params.getOrNull(8) ?: 0) * 2f + 16f
+        return x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad
+    }
+
+    fun getRenderBitmap(viewScale: Float = 1f): Bitmap? {
+        val base = rasterBitmap(viewScale) ?: return null
+        if (!hasVisibleAppearanceGuides()) return base
+        val result = if (base.width == width && base.height == height && hasVisibleBackdropGuides()) {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        } else {
+            base.copy(Bitmap.Config.ARGB_8888, true) ?: return null
+        }
+        drawGuidePaint(Canvas(result), base.width.toFloat() / width, base.height.toFloat() / height)
+        return result
+    }
+
+    private fun hasVisibleAppearanceGuides(): Boolean {
+        for (i in vectorGuides.indices) {
+            val g = vectorGuides[i]
+            if (g.rendersAppearance && g.visible && isVectorGuideGroupVisible(g.id)) return true
+        }
+        return false
+    }
+
+    private fun hasVisibleBackdropGuides(): Boolean {
+        for (i in vectorGuides.indices) {
+            val g = vectorGuides[i]
+            if (g.rendersAppearance && g.visible && g.appearance?.needsBackdrop == true && isVectorGuideGroupVisible(g.id)) return true
+        }
+        return false
+    }
+
+    internal fun hitGuidePaint(x: Float, y: Float, margin: Float): VectorGuideObject? {
+        if (vectorGuides.isEmpty()) return null
+        val effects = collectVisibleAppearanceGuides(preview = false)
+        if (guideVisibleScratch.isEmpty()) return null
+        var exact: VectorGuideObject? = null
+        var nearby: VectorGuideObject? = null
+        if (!effects) {
+            for (i in guideVisibleScratch.lastIndex downTo 0) {
+                val guide = guideVisibleScratch[i]
+                if (guide.locked || !guideMightHit(guide, x, y, margin)) continue
+                val image = guide.paintImage(this) ?: continue
+                if (image.containsPaint(x, y, 0f)) return guide
+                if (nearby == null && image.containsPaint(x, y, margin)) nearby = guide
+            }
+            return nearby
+        }
+        val composed = acquireGuideBuffer(guideComposedBuffer).also {
+            guideComposedBuffer = it
+            EsenhoNativeBridge.nativeGuideLayerBitmap(it)
+        }
+        val target = Canvas(composed)
+        for (i in guideVisibleScratch.indices) {
+            val guide = guideVisibleScratch[i]
+            val image = guide.paintImage(this, backdrop = composed, trackChanges = !guide.locked,
+                probeX = x, probeY = y, probeMargin = margin) ?: continue
+            val bmp = image.bitmap
+            if (!guide.locked) {
+                if (image.containsPaint(x, y, 0f)) exact = guide
+                else if (exact == null && image.containsPaint(x, y, margin)) nearby = guide
+            }
+            val paint = if (guide.appearance?.needsBackdrop == true) guideReplacementPaint else guideFilterPaint
+            target.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), paint)
+            if (guide.appearance?.needsBackdrop == true) bmp.recycle()
+        }
+        return exact ?: nearby
+    }
+
+    internal fun drawGuidePaint(canvas: Canvas?, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false,
+        onPaint: ((VectorGuideObject, GuidePaintImage) -> Unit)? = null, rasterBackground: Bitmap? = null,
+        backgroundPaint: Paint? = null) {
+        val effects = collectVisibleAppearanceGuides(preview)
+        if (guideVisibleScratch.isEmpty()) {
+            if (rasterBackground != null && canvas != null) {
+                guideDestRect.set(0f, 0f, width * sx, height * sy)
+                canvas.drawBitmap(rasterBackground, null, guideDestRect, backgroundPaint ?: guideFilterPaint)
+            }
+            return
+        }
+        val canCacheScene = effects && onPaint == null
+        val epoch = if (canCacheScene) EsenhoNativeBridge.nativeGuideRasterEpoch() else -1L
+        if (canCacheScene && matchesGuideScene(epoch, guideVisibleScratch)) {
             guidePaintScene?.let {
-                canvas?.drawBitmap(it, null, RectF(0f, 0f, width * sx, height * sy),
-                    if (rasterBackground == null) replacementPaint else Paint(Paint.FILTER_BITMAP_FLAG))
+                if (canvas != null) {
+                    guideDestRect.set(0f, 0f, width * sx, height * sy)
+                    canvas.drawBitmap(it, null, guideDestRect,
+                        if (rasterBackground == null) guideReplacementPaint else guideFilterPaint)
+                }
                 return
             }
         }
-        guidePaintScene?.recycle()
-        guidePaintScene = null
-        guidePaintSceneKey = null
         // Replay on a private copy of the destination layer, then use its actual layer composition.
-        val composed = if (effects)
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
-                EsenhoNativeBridge.nativeGuideLayerBitmap(bitmap)
-            } else null
-        if (composed == null && rasterBackground != null) canvas?.drawBitmap(rasterBackground, null,
-            RectF(0f, 0f, width * sx, height * sy), Paint(Paint.FILTER_BITMAP_FLAG))
+        val composed = if (effects) acquireGuideBuffer(guideComposedBuffer).also { bitmap ->
+            guideComposedBuffer = bitmap
+            EsenhoNativeBridge.nativeGuideLayerBitmap(bitmap)
+        } else null
+        if (composed == null && rasterBackground != null && canvas != null) {
+            guideDestRect.set(0f, 0f, width * sx, height * sy)
+            canvas.drawBitmap(rasterBackground, null, guideDestRect, backgroundPaint ?: guideFilterPaint)
+        }
         val target = composed?.let(::Canvas) ?: canvas
         val scaleX = if (composed != null) 1f else sx
         val scaleY = if (composed != null) 1f else sy
-        for (guide in visible) {
+        for (i in guideVisibleScratch.indices) {
+            val guide = guideVisibleScratch[i]
             val image = guide.paintImage(this, backdrop = composed, trackChanges = onPaint != null) ?: continue
             val bmp = image.bitmap
             onPaint?.invoke(guide, image)
-            val paint = if (guide.appearance?.needsBackdrop == true) replacementPaint else Paint(Paint.FILTER_BITMAP_FLAG)
-            if (scaleX == 1f && scaleY == 1f) target?.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), paint)
-            else target?.drawBitmap(bmp, null, RectF(image.x * scaleX, image.y * scaleY,
-                (image.x + bmp.width) * scaleX, (image.y + bmp.height) * scaleY), paint)
+            val paint = if (guide.appearance?.needsBackdrop == true) guideReplacementPaint else guideFilterPaint
+            if (target != null) {
+                if (scaleX == 1f && scaleY == 1f) target.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), paint)
+                else {
+                    guideDestRect.set(image.x * scaleX, image.y * scaleY,
+                        (image.x + bmp.width) * scaleX, (image.y + bmp.height) * scaleY)
+                    target.drawBitmap(bmp, null, guideDestRect, paint)
+                }
+            }
             if (guide.appearance?.needsBackdrop == true) bmp.recycle()
         }
-        if (composed != null) {
-            val scene = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        if (composed != null && canvas != null) {
+            val scene = acquireGuideBuffer(guidePaintScene)
+            guidePaintScene = scene
             EsenhoNativeBridge.nativeCompositeGuideLayer(composed, scene)
-            canvas?.drawBitmap(scene, null, RectF(0f, 0f, width * sx, height * sy),
-                if (rasterBackground == null) replacementPaint else Paint(Paint.FILTER_BITMAP_FLAG))
-            composed.recycle()
-            if (sceneKey != null) { guidePaintScene = scene; guidePaintSceneKey = sceneKey }
-            else scene.recycle()
+            guideDestRect.set(0f, 0f, width * sx, height * sy)
+            canvas.drawBitmap(scene, null, guideDestRect,
+                if (rasterBackground == null) guideReplacementPaint else guideFilterPaint)
+            if (canCacheScene) {
+                guideSceneEpoch = epoch
+                guideSceneLayer = activeLayerIndex
+                guideSceneWidth = width
+                guideSceneHeight = height
+                guideSceneEntries.clear()
+                for (i in guideVisibleScratch.indices) {
+                    val g = guideVisibleScratch[i]
+                    guideSceneEntries.add(GuideSceneEntry(g, g.geometryVersion, g.closed, g.evenOdd,
+                        g.applyMode, g.fillConfig, g.appearance, g.stroke, g.widthProfile))
+                }
+            } else {
+                guideSceneEpoch = -1L
+                guideSceneEntries.clear()
+            }
         }
     }
 

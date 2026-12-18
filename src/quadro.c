@@ -95,6 +95,10 @@ static void *canvas_alloc(uint32_t size) {
     return (void*)cur;
 }
 
+static void canvas_free(void *ptr) {
+    (void)ptr;
+}
+
 static void *canvas_resize_buffer(void *ptr, uint32_t old_size, uint32_t size) {
     uint8_t *next = (uint8_t*)canvas_alloc(size);
     if (!next) return 0;
@@ -112,6 +116,10 @@ static void *canvas_alloc(uint32_t size) {
     return ptr;
 }
 
+static void canvas_free(void *ptr) {
+    free(ptr);
+}
+
 static void *canvas_resize_buffer(void *ptr, uint32_t old_size, uint32_t size) {
     (void)old_size;
     return realloc(ptr, size);
@@ -119,7 +127,11 @@ static void *canvas_resize_buffer(void *ptr, uint32_t old_size, uint32_t size) {
 #endif
 
 static void canvas_clear_bytes(uint8_t *ptr, uint32_t size) {
+#if defined(__wasm__) || defined(__wasm32__)
     for (uint32_t i = 0; i < size; ++i) ptr[i] = 0;
+#else
+    if (ptr && size) memset(ptr, 0, size);
+#endif
 }
 
 W_EXPORT void *w_canvas_alloc(uint32_t size) {
@@ -604,7 +616,10 @@ static void composite_region(int rx0, int ry0, int rx1, int ry1) {
     if (w < 1 || h < 1) return;
 
     if (!out_pixels || (w * h) > out_pixels_cap) {
-        out_pixels = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
+        uint32_t *next_out = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
+        if (!next_out) return;
+        canvas_free(out_pixels);
+        out_pixels = next_out;
         out_pixels_cap = w * h;
     }
 
@@ -619,9 +634,9 @@ static void composite_region(int rx0, int ry0, int rx1, int ry1) {
     // Checkerboard background for dirty region only
     for (int y = ry0; y <= ry1; y++) {
         int row = y * w;
-        int check_y = (y / 16);
+        int check_y = (y >> 4);
         for (int x = rx0; x <= rx1; x++) {
-            int check = ((x / 16) + check_y) & 1;
+            int check = ((x >> 4) + check_y) & 1;
             out_pixels[row + x] = check ? 0xFF2A2A2A : 0xFF222222;
         }
     }
@@ -802,7 +817,12 @@ static void resize_surface(uint32_t new_w, uint32_t new_h) {
 
     uint32_t new_pixels = new_w * new_h;
 
-    out_pixels = (uint32_t*)canvas_alloc(new_pixels * sizeof(uint32_t));
+    uint32_t *next_out = (uint32_t*)canvas_alloc(new_pixels * sizeof(uint32_t));
+    if (next_out) {
+        canvas_free(out_pixels);
+        out_pixels = next_out;
+        out_pixels_cap = new_pixels;
+    }
 
     for (int l = 0; l < layer_count; l++) {
         if (!layers[l].in_use) continue;
@@ -814,15 +834,19 @@ static void resize_surface(uint32_t new_w, uint32_t new_h) {
             uint32_t cur_copy_h = lh < new_h ? lh : new_h;
             uint32_t *old_buf = layers[l].pixels;
             uint32_t *new_buf = (uint32_t*)canvas_alloc(new_pixels * sizeof(uint32_t));
-
-            clear_layer_pixels(new_buf, new_pixels);
+            if (!new_buf) continue;
 
             if (old_buf) {
                 for (uint32_t y = 0; y < cur_copy_h; y++) {
+#if defined(__wasm__) || defined(__wasm32__)
                     for (uint32_t x = 0; x < cur_copy_w; x++) {
                         new_buf[y * new_w + x] = old_buf[y * lw + x];
                     }
+#else
+                    memcpy(new_buf + (size_t)y * new_w, old_buf + (size_t)y * lw, (size_t)cur_copy_w * sizeof(uint32_t));
+#endif
                 }
+                canvas_free(old_buf);
             }
 
             layers[l].pixels = new_buf;
@@ -1101,21 +1125,24 @@ static uint32_t paint_physics_cap = 0;
 
 static void ensure_paint_physics_buffers(uint32_t required_pixels) {
     if (required_pixels > paint_physics_cap) {
-        paint_physics_cap = required_pixels;
-        g_water_map = (uint8_t*)canvas_alloc(required_pixels * sizeof(uint8_t));
-        g_height_map = (uint8_t*)canvas_alloc(required_pixels * sizeof(uint8_t));
-        for (uint32_t i = 0; i < required_pixels; i++) {
-            g_water_map[i] = 0;
-            g_height_map[i] = 0;
+        uint8_t *next_water = (uint8_t*)canvas_alloc(required_pixels * sizeof(uint8_t));
+        uint8_t *next_height = (uint8_t*)canvas_alloc(required_pixels * sizeof(uint8_t));
+        if (!next_water || !next_height) {
+            canvas_free(next_water);
+            canvas_free(next_height);
+            return;
         }
+        canvas_free(g_water_map);
+        canvas_free(g_height_map);
+        g_water_map = next_water;
+        g_height_map = next_height;
+        paint_physics_cap = required_pixels;
     }
 }
 
 W_EXPORT void w_dry_all_water(void) {
     if (g_water_map && paint_physics_cap > 0) {
-        for (uint32_t i = 0; i < paint_physics_cap; i++) {
-            g_water_map[i] = 0;
-        }
+        canvas_clear_bytes(g_water_map, paint_physics_cap);
     }
 }
 
@@ -1131,16 +1158,26 @@ W_EXPORT uint8_t* w_get_height_map(void) {
 
 static void ensure_stroke_buffers(uint32_t required_pixels) {
     if (required_pixels > stroke_buf_cap) {
-        stroke_buf_cap = required_pixels;
-        stroke_tag = (uint32_t*)canvas_alloc(required_pixels * sizeof(uint32_t));
-        stroke_mask = (uint8_t*)canvas_alloc(required_pixels * sizeof(uint8_t));
-        stroke_subpixel_mask = (uint32_t*)canvas_alloc(required_pixels * sizeof(uint32_t));
-        stroke_orig = (uint32_t*)canvas_alloc(required_pixels * sizeof(uint32_t));
-        for (uint32_t i = 0; i < required_pixels; i++) {
-            stroke_tag[i] = 0;
-            stroke_mask[i] = 0;
-            stroke_orig[i] = 0;
+        uint32_t *next_tag = (uint32_t*)canvas_alloc(required_pixels * sizeof(uint32_t));
+        uint8_t *next_mask = (uint8_t*)canvas_alloc(required_pixels * sizeof(uint8_t));
+        uint32_t *next_subpixel = (uint32_t*)canvas_alloc(required_pixels * sizeof(uint32_t));
+        uint32_t *next_orig = (uint32_t*)canvas_alloc(required_pixels * sizeof(uint32_t));
+        if (!next_tag || !next_mask || !next_subpixel || !next_orig) {
+            canvas_free(next_tag);
+            canvas_free(next_mask);
+            canvas_free(next_subpixel);
+            canvas_free(next_orig);
+            return;
         }
+        canvas_free(stroke_tag);
+        canvas_free(stroke_mask);
+        canvas_free(stroke_subpixel_mask);
+        canvas_free(stroke_orig);
+        stroke_tag = next_tag;
+        stroke_mask = next_mask;
+        stroke_subpixel_mask = next_subpixel;
+        stroke_orig = next_orig;
+        stroke_buf_cap = required_pixels;
         stroke_generation = 1;
     }
 }
@@ -3956,11 +3993,16 @@ W_EXPORT int32_t w_layer_transform(int32_t src_layer_idx, int32_t dst_layer_idx,
     int sw = sl->width, sh = sl->height;
     int dw = dl->width, dh = dl->height;
 
-    uint32_t *src_copy = (uint32_t*)canvas_alloc(sw * sh * 4);
+    uint32_t *src_copy = (uint32_t*)canvas_alloc((uint32_t)sw * (uint32_t)sh * 4);
+    if (!src_copy) return 0;
+#if defined(__wasm__) || defined(__wasm32__)
     for (int i = 0; i < sw * sh; i++) src_copy[i] = sl->pixels[i];
+#else
+    memcpy(src_copy, sl->pixels, (size_t)sw * (size_t)sh * sizeof(uint32_t));
+#endif
 
     uint32_t *dst_pix = dl->pixels;
-    for (int i = 0; i < dw * dh; i++) dst_pix[i] = 0;
+    clear_layer_pixels(dst_pix, (uint32_t)dw * (uint32_t)dh);
 
     int sx_pct = (scale_x_pct != 0) ? scale_x_pct : 100;
     int sy_pct = (scale_y_pct != 0) ? scale_y_pct : 100;
@@ -3999,6 +4041,7 @@ W_EXPORT int32_t w_layer_transform(int32_t src_layer_idx, int32_t dst_layer_idx,
         }
     }
 
+    canvas_free(src_copy);
     force_composite();
     return 1;
 }
@@ -6030,6 +6073,12 @@ W_EXPORT int32_t w_vector_boolean_shapes(int32_t op_type, int32_t subj_obj_id, i
     int32_t *s_xy = (int32_t*)canvas_alloc(subj->point_count * 2 * sizeof(int32_t));
     int32_t *c_xy = (int32_t*)canvas_alloc(clip->point_count * 2 * sizeof(int32_t));
     int32_t *out_xy = (int32_t*)canvas_alloc(256 * 2 * sizeof(int32_t));
+    if (!s_xy || !c_xy || !out_xy) {
+        canvas_free(s_xy);
+        canvas_free(c_xy);
+        canvas_free(out_xy);
+        return -1;
+    }
 
     for (int i = 0; i < subj->point_count; i++) {
         s_xy[i * 2] = subj->points[i].x;
@@ -6041,7 +6090,12 @@ W_EXPORT int32_t w_vector_boolean_shapes(int32_t op_type, int32_t subj_obj_id, i
     }
 
     int32_t out_count = w_polygon_clip(op_type, s_xy, subj->point_count, c_xy, clip->point_count, out_xy, 256);
-    if (out_count < 3) return -1;
+    if (out_count < 3) {
+        canvas_free(s_xy);
+        canvas_free(c_xy);
+        canvas_free(out_xy);
+        return -1;
+    }
 
     int lidx = target_layer_idx >= 0 ? target_layer_idx : (active_layer >= 0 ? active_layer : 0);
     ensure_vlayer_capacity(lidx + 1);
@@ -6070,6 +6124,9 @@ W_EXPORT int32_t w_vector_boolean_shapes(int32_t op_type, int32_t subj_obj_id, i
         pt->tilt_y = 0;
     }
 
+    canvas_free(s_xy);
+    canvas_free(c_xy);
+    canvas_free(out_xy);
     recalculate_bbox(st);
     return st->id;
 }

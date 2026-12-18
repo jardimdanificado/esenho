@@ -81,7 +81,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var nodeDragSlop = 4f
     private var gestureHitRadius = 18f
     private var prevPenGuideId: String? = null
-    private var gestureBefore: Pair<List<org.json.JSONObject>, String?>? = null
+    private var gestureBefore: VectorGuideSnapshot? = null
     private var gestureMutated = false
 
     private val samples = mutableListOf<GuideSample>()
@@ -1392,10 +1392,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val before = gestureBefore
         if (before != null && gestureMutated) {
             engine.vectorGuides.clear()
-            before.first.forEach { obj ->
-                runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { engine.vectorGuides.add(it) }
-            }
-            engine.selectedVectorGuideId = before.second
+            before.guides.forEach { snap -> engine.vectorGuides.add(snap.deepCopy(preserveCachedPaint = true)) }
+            engine.selectedVectorGuideId = before.selectedId
             if (tool == VectorGuideTool.PEN) {
                 penGuideId = prevPenGuideId
             }
