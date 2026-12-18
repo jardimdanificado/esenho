@@ -125,7 +125,7 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "timeline" -> { activePanel = null; animationBarVisible = true; refreshState(false) }
-            "compact" -> { activePanel = null; animationBarVisible = false; layersBarVisible = false; quickSlidersOpen = false; refreshState(false) }
+            "compact" -> { activePanel = null; animationBarVisible = false; layersBarVisible = false; guidesBarVisible = false; quickSlidersOpen = false; refreshState(false) }
             "quickParams" -> { activePanel = null; quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { activePanel = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {

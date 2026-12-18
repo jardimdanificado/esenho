@@ -13,13 +13,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -554,7 +556,7 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     }
 }
 
-/** Contextual guide controls stay on one row, with shorter selectors in narrow windows. */
+/** Dense single-row bar for vector guide controls with horizontal scroll. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VectorGuideCompactBar(
@@ -571,6 +573,7 @@ fun VectorGuideCompactBar(
     var subMenu by remember { mutableStateOf(false) }
     var optionsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
+    var selMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var showJsDialog by remember { mutableStateOf(false) }
 
@@ -606,523 +609,549 @@ fun VectorGuideCompactBar(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val compact = maxWidth < 800.dp
-        CompactBarSurface(Modifier.semantics { contentDescription = "Barra de propriedades da guia" }) {
-            // Grid, Rulers & Edit Snap popover
-            run {
-                var snapGridPopup by remember { mutableStateOf(false) }
-                val cfg = engine.guideSnapConfig
-                val activeCount = (if (cfg.showGrid) 1 else 0) + (if (cfg.showRulers) 1 else 0)
-                Box {
-                    WorkspaceBarSelector(
-                        if (compact) "" else if (activeCount > 0) "Grade ($activeCount)" else "Grade",
-                        "Configurar Grid, Réguas e Snap",
-                        modifier = if (compact) Modifier.width(48.dp) else Modifier,
-                        icon = SnapGuideIcon,
-                        selected = engine.vectorGuideSnapEnabled || cfg.snapEnabled,
-                    ) { snapGridPopup = true }
-                    AnchoredWorkspacePopup(
-                        snapGridPopup,
-                        { snapGridPopup = false },
-                        modifier = Modifier.width(304.dp),
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                "Grid, Réguas & Snap",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            GuideOption("Snap nas guias", engine.vectorGuideSnapEnabled, true) {
-                                engine.vectorGuideSnapEnabled = it
-                                engine.notifyVectorGuidesChanged()
-                                onChanged()
-                            }
-                            HorizontalDivider()
-                            GuideOption("Mostrar Grid", cfg.showGrid, true) {
-                                cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            if (cfg.showGrid || cfg.snapToGrid) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    CanvasGridType.entries.forEach { gt ->
-                                        FilterChip(
-                                            selected = cfg.gridType == gt,
-                                            onClick = { cfg.gridType = gt; engine.notifyGuideOverlayChanged(); onChanged() },
-                                            label = { Text(gt.label, style = MaterialTheme.typography.labelSmall) },
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                }
-                                LabeledWorkspaceSlider(
-                                    label = "Passo do Grid",
-                                    valueText = "${cfg.gridStep.roundToInt()}px",
-                                    value = cfg.gridStep,
-                                    valueRange = 8f..128f,
-                                    onValueChange = { cfg.gridStep = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
-                                LabeledWorkspaceSlider(
-                                    label = "Subdivisões",
-                                    valueText = "${cfg.gridSubdivisions}x",
-                                    value = cfg.gridSubdivisions.toFloat(),
-                                    valueRange = 1f..4f,
-                                    onValueChange = {
-                                        cfg.gridSubdivisions = it.roundToInt().coerceIn(1, 4)
-                                        engine.notifyGuideOverlayChanged()
-                                        onChanged()
-                                    },
-                                )
-                            }
-                            HorizontalDivider()
-                            GuideOption("Mostrar Réguas", cfg.showRulers, true) {
-                                cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            if (engine.rulerGuides.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { engine.clearRulerGuides(); onChanged() },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                            HorizontalDivider()
-                            GuideOption("Snap de Edição", cfg.snapEnabled, true) {
-                                cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            if (cfg.snapEnabled) {
-                                GuideOption("Snap no Grid", cfg.snapToGrid, true) {
-                                    cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
-                                }
-                                GuideOption("Snap nas Réguas", cfg.snapToRulerGuides, true) {
-                                    cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
-                                }
-                                GuideOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
-                                    cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged()
-                                }
-                                GuideOption("Smart Guides (outras guias)", cfg.snapToSmartGuides, true) {
-                                    cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
-                                }
-                                GuideOption("Snap Angular (15°)", cfg.snapAngle, true) {
-                                    cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged()
-                                }
-                                LabeledWorkspaceSlider(
-                                    label = "Tolerância",
-                                    valueText = "${cfg.snapToleranceDp.roundToInt()}dp",
-                                    value = cfg.snapToleranceDp,
-                                    valueRange = 4f..24f,
-                                    onValueChange = { cfg.snapToleranceDp = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    CompactBarSurface(
+        modifier.semantics { contentDescription = "Barra de propriedades da guia" },
+        scrollable = true,
+    ) {
+        Text(
+            "Guia",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            maxLines = 1,
+        )
 
-            // Pen active path controls
-            if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
-                BarIconButton(
-                    ClosePathIcon,
-                    "Fechar caminho da caneta",
-                    enabled = guide?.geometryEditable == true,
-                    tint = MaterialTheme.colorScheme.primary,
-                ) {
-                    ctrl.closePen(); onChanged()
-                }
-                BarIconButton(
-                    Icons.Default.Check,
-                    "Concluir caminho aberto",
-                    tint = MaterialTheme.colorScheme.primary,
-                ) {
-                    ctrl.finishPen(); onChanged()
-                }
-            } else if (guide != null && !guide.closed && guide.nodes.isNotEmpty()) {
-                BarIconButton(
-                    ContinuePathIcon,
-                    "Continuar desenhando path a partir do último nó",
-                    enabled = guide.geometryEditable,
-                    tint = MaterialTheme.colorScheme.primary,
-                ) {
-                    ctrl.penGuideId = guide.id
-                    ctrl.tool = VectorGuideTool.PEN
-                    ctrl.selectedNodeIndex = guide.nodes.lastIndex
+        // Manual Vector Guide Snap toggle (works with any tool)
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text("Snap nas guias vetoriais (qualquer ferramenta)") } },
+            state = rememberTooltipState(),
+        ) {
+            FilledIconToggleButton(
+                checked = engine.vectorGuideSnapEnabled,
+                onCheckedChange = {
+                    engine.vectorGuideSnapEnabled = !engine.vectorGuideSnapEnabled
+                    engine.notifyVectorGuidesChanged()
                     onChanged()
-                }
+                },
+                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconToggleButtonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            ) {
+                Icon(SnapGuideIcon, "Snap nas guias", Modifier.size(17.dp))
             }
+        }
 
-            // Node tool multi-select & node actions
-            if (ctrl.tool == VectorGuideTool.NODES) {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = { PlainTooltip { Text("Somar/Alternar múltiplos nós na seleção") } },
-                    state = rememberTooltipState(),
+        // Grid, Rulers & Edit Snap popover
+        run {
+            var snapGridPopup by remember { mutableStateOf(false) }
+            val cfg = engine.guideSnapConfig
+            val activeCount = (if (cfg.showGrid) 1 else 0) + (if (cfg.showRulers) 1 else 0)
+            Box {
+                WorkspaceBarSelector(
+                    if (activeCount > 0) "Grade ($activeCount)" else "Grade",
+                    "Configurar Grid, Réguas e Snap",
+                    icon = Icons.Default.GridOn,
+                    selected = cfg.showGrid || cfg.showRulers || cfg.snapEnabled,
+                ) { snapGridPopup = true }
+                AnchoredWorkspacePopup(
+                    snapGridPopup,
+                    { snapGridPopup = false },
+                    modifier = Modifier.width(304.dp),
                 ) {
-                    FilledIconToggleButton(
-                        checked = ctrl.nodeAdditiveSelect,
-                        onCheckedChange = { ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect; onChanged() },
-                        modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-                        shape = CircleShape,
-                        colors = IconButtonDefaults.filledIconToggleButtonColors(
-                            containerColor = Color.Transparent,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    ) {
-                        Icon(SelectRectIcon, "Somar nós", Modifier.size(17.dp))
-                    }
-                }
-                if (guide != null) {
-                    Box {
-                        val selCount = ctrl.selectedNodeIndices.size
-                        val nodeLabel = if (selCount > 1) "Nós ($selCount)" else "Nós"
-                        TooltipBox(
-                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                            tooltip = { PlainTooltip { Text("Dois toques ou cliques no traçado inserem um nó") } },
-                            state = rememberTooltipState(),
-                        ) {
-                            WorkspaceBarSelector(
-                                if (compact) "Nós" else nodeLabel,
-                                "Opções dos nós",
-                                modifier = if (compact) Modifier.widthIn(max = 64.dp) else Modifier,
-                            ) { nodeMenu = true }
-                        }
-                        DropdownMenu(nodeMenu, { nodeMenu = false }) {
-                            VectorGuideNodeType.entries.forEach { nt ->
-                                DropdownMenuItem(
-                                    enabled = guide.geometryEditable,
-                                    text = { Text(nt.label) },
-                                    onClick = { nodeMenu = false; ctrl.setSelectedNodeType(nt); onChanged() },
-                                )
-                            }
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Selecionar todos os nós") },
-                                onClick = { nodeMenu = false; ctrl.selectAllNodes(); onChanged() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Limpar seleção de nós") },
-                                onClick = { nodeMenu = false; ctrl.clearNodeSelection(); onChanged() },
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                enabled = guide.geometryEditable,
-                                text = { Text("Inserir nó no meio") },
-                                onClick = { nodeMenu = false; ctrl.insertMidpointNode(); onChanged() },
-                            )
-                            DropdownMenuItem(
-                                enabled = guide.geometryEditable,
-                                text = { Text("Remover nó(s)") },
-                                onClick = { nodeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (ctrl.tool == VectorGuideTool.REFINE) {
-                if (ctrl.hasPendingTopology) {
-                    val joining = ctrl.refineSettings.mode == GuideRefineMode.JOIN
-                    BarIconButton(Icons.Default.Check, if (joining) "Confirmar união" else "Confirmar corte") { ctrl.finishTopology(true); onChanged() }
-                    BarIconButton(Icons.Default.Close, if (joining) "Cancelar união" else "Cancelar corte") { ctrl.finishTopology(false); onChanged() }
-                    if (joining) {
-                        val sources = ctrl.topologyAppearanceSources
-                        var appearancePopup by remember { mutableStateOf(false) }
-                        Box {
-                            WorkspaceBarSelector(
-                                if (compact) "${ctrl.topologyAppearanceIndex + 1}/${sources.size}"
-                                else "Aparência: ${sources[ctrl.topologyAppearanceIndex].name.take(16)}",
-                                "Escolher aparência da união",
-                                modifier = (if (compact) Modifier.width(64.dp) else Modifier).semantics {
-                                    stateDescription = "Fonte ${ctrl.topologyAppearanceIndex + 1} de ${sources.size}: ${sources[ctrl.topologyAppearanceIndex].name}"
-                                },
-                            ) { appearancePopup = true }
-                            AnchoredWorkspacePopup(appearancePopup, { appearancePopup = false }, modifier = Modifier.width(304.dp)) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text("Aparência da união", style = MaterialTheme.typography.titleSmall)
-                                    sources.forEachIndexed { i, source ->
-                                        WorkspaceChoiceChip(ctrl.topologyAppearanceIndex == i, { ctrl.chooseTopologyAppearance(i); onChanged() }, {
-                                            Text("${i + 1}: ${source.name}", style = MaterialTheme.typography.labelMedium)
-                                        })
-                                    }
-                                    val style = sources[ctrl.topologyAppearanceIndex].appearance
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        if (style != null) Box(Modifier.size(16.dp).background(Color(style.color), CircleShape))
-                                        Text(style?.name ?: "Sem pintura", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if (ctrl.hasPendingRedraw) {
-                    BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
-                    BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
-                } else {
-                    var refinePopup by remember { mutableStateOf(false) }
-                    Box {
-                        WorkspaceBarSelector(
-                            if (compact) "Refinar" else ctrl.refineSettings.mode.label,
-                            "Propriedades do refino local",
-                            modifier = if (compact) Modifier.widthIn(max = 76.dp) else Modifier,
-                        ) { refinePopup = true }
-                        AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
-                            GuideRefinePopup(engine, onChanged)
-                        }
-                    }
-                }
-            }
-
-            if (ctrl.tool == VectorGuideTool.DRAW) {
-                var drawPropsPopup by remember { mutableStateOf(false) }
-                Box {
-                    WorkspaceBarSelector(
-                        if (!compact && ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
-                        "Propriedades do pincel vetorial",
-                        modifier = if (compact) Modifier.widthIn(max = 76.dp) else Modifier,
-                    ) { drawPropsPopup = true }
-                    AnchoredWorkspacePopup(
-                        drawPropsPopup,
-                        { drawPropsPopup = false },
-                        modifier = Modifier.width(304.dp),
-                    ) {
-                        GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
-                    }
-                }
-            }
-
-            if (guide != null) {
-                // Painting keeps its mode, pattern/filter and values in one place.
-                Box {
-                    WorkspaceBarSelector(
-                        if (multiple && compact) "Visual"
-                        else if (multiple) "Aparência (${engine.selectedVectorGuides().size})"
-                        else if (guide.applyMode == VectorGuideApplyMode.STROKE) "Contorno" else guide.applyMode.label,
-                        "Parâmetros da guia",
-                        modifier = if (compact) Modifier.widthIn(max = 76.dp) else Modifier,
-                    ) { optionsPopup = true }
-                    AnchoredWorkspacePopup(
-                        optionsPopup,
-                        { optionsPopup = false },
-                        modifier = Modifier.width(304.dp),
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            "Parâmetros da guia",
+                            "Grid, Réguas & Snap",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        // Apply mode selector.
-                        if (!multiple) Box {
-                            CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
-                            DropdownMenu(modeMenu, { modeMenu = false }) {
-                                VectorGuideApplyMode.entries.forEach { mode ->
-                                    DropdownMenuItem(
-                                        enabled = !guide.locked,
-                                        text = { Text(mode.label) },
-                                        trailingIcon = if (guide.applyMode == mode) {
-                                            { Icon(Icons.Default.Check, null) }
-                                        } else null,
-                                        onClick = {
-                                            modeMenu = false
-                                            engine.setGuidePaint(guide, mode = mode)
-                                            onChanged()
-                                        },
+                        GuideOption("Snap nas guias", engine.vectorGuideSnapEnabled, true) {
+                            engine.vectorGuideSnapEnabled = it
+                            engine.notifyVectorGuidesChanged()
+                            onChanged()
+                        }
+                        HorizontalDivider()
+                        GuideOption("Mostrar Grid", cfg.showGrid, true) {
+                            cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
+                        }
+                        if (cfg.showGrid || cfg.snapToGrid) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CanvasGridType.entries.forEach { gt ->
+                                    FilterChip(
+                                        selected = cfg.gridType == gt,
+                                        onClick = { cfg.gridType = gt; engine.notifyGuideOverlayChanged(); onChanged() },
+                                        label = { Text(gt.label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            LabeledWorkspaceSlider(
+                                label = "Passo do Grid",
+                                valueText = "${cfg.gridStep.roundToInt()}px",
+                                value = cfg.gridStep,
+                                valueRange = 8f..128f,
+                                onValueChange = { cfg.gridStep = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                            LabeledWorkspaceSlider(
+                                label = "Subdivisões",
+                                valueText = "${cfg.gridSubdivisions}x",
+                                value = cfg.gridSubdivisions.toFloat(),
+                                valueRange = 1f..4f,
+                                onValueChange = {
+                                    cfg.gridSubdivisions = it.roundToInt().coerceIn(1, 4)
+                                    engine.notifyGuideOverlayChanged()
+                                    onChanged()
+                                },
+                            )
+                        }
+                        HorizontalDivider()
+                        GuideOption("Mostrar Réguas", cfg.showRulers, true) {
+                            cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
+                        }
+                        if (engine.rulerGuides.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { engine.clearRulerGuides(); onChanged() },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        HorizontalDivider()
+                        GuideOption("Snap de Edição", cfg.snapEnabled, true) {
+                            cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged()
+                        }
+                        if (cfg.snapEnabled) {
+                            GuideOption("Snap no Grid", cfg.snapToGrid, true) {
+                                cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
+                            }
+                            GuideOption("Snap nas Réguas", cfg.snapToRulerGuides, true) {
+                                cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
+                            }
+                            GuideOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
+                                cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged()
+                            }
+                            GuideOption("Smart Guides (outras guias)", cfg.snapToSmartGuides, true) {
+                                cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
+                            }
+                            GuideOption("Snap Angular (15°)", cfg.snapAngle, true) {
+                                cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged()
+                            }
+                            LabeledWorkspaceSlider(
+                                label = "Tolerância",
+                                valueText = "${cfg.snapToleranceDp.roundToInt()}dp",
+                                value = cfg.snapToleranceDp,
+                                valueRange = 4f..24f,
+                                onValueChange = { cfg.snapToleranceDp = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pen active path controls
+        if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
+            BarIconButton(
+                ClosePathIcon,
+                "Fechar caminho da caneta",
+                enabled = guide?.geometryEditable == true,
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
+                ctrl.closePen(); onChanged()
+            }
+            BarIconButton(
+                Icons.Default.Check,
+                "Concluir caminho aberto",
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
+                ctrl.finishPen(); onChanged()
+            }
+        } else if (guide != null && !guide.closed && guide.nodes.isNotEmpty()) {
+            BarIconButton(
+                ContinuePathIcon,
+                "Continuar desenhando path a partir do último nó",
+                enabled = guide.geometryEditable,
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
+                ctrl.penGuideId = guide.id
+                ctrl.tool = VectorGuideTool.PEN
+                ctrl.selectedNodeIndex = guide.nodes.lastIndex
+                onChanged()
+            }
+        }
+
+        // Node tool multi-select & node actions
+        if (ctrl.tool == VectorGuideTool.NODES) {
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text("Somar/Alternar múltiplos nós na seleção") } },
+                state = rememberTooltipState(),
+            ) {
+                FilledIconToggleButton(
+                    checked = ctrl.nodeAdditiveSelect,
+                    onCheckedChange = { ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect; onChanged() },
+                    modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledIconToggleButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                ) {
+                    Icon(SelectRectIcon, "Somar nós", Modifier.size(17.dp))
+                }
+            }
+            if (guide != null) {
+                Box {
+                    val selCount = ctrl.selectedNodeIndices.size
+                    val nodeLabel = if (selCount > 1) "Nós ($selCount)" else "Nós"
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                        tooltip = { PlainTooltip { Text("Dois toques ou cliques no traçado inserem um nó") } },
+                        state = rememberTooltipState(),
+                    ) {
+                        WorkspaceBarSelector(nodeLabel, "Opções dos nós") { nodeMenu = true }
+                    }
+                    DropdownMenu(nodeMenu, { nodeMenu = false }) {
+                        VectorGuideNodeType.entries.forEach { nt ->
+                            DropdownMenuItem(
+                                enabled = guide.geometryEditable,
+                                text = { Text(nt.label) },
+                                onClick = { nodeMenu = false; ctrl.setSelectedNodeType(nt); onChanged() },
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Selecionar todos os nós") },
+                            onClick = { nodeMenu = false; ctrl.selectAllNodes(); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Limpar seleção de nós") },
+                            onClick = { nodeMenu = false; ctrl.clearNodeSelection(); onChanged() },
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            enabled = guide.geometryEditable,
+                            text = { Text("Inserir nó no meio") },
+                            onClick = { nodeMenu = false; ctrl.insertMidpointNode(); onChanged() },
+                        )
+                        DropdownMenuItem(
+                            enabled = guide.geometryEditable,
+                            text = { Text("Remover nó(s)") },
+                            onClick = { nodeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (ctrl.tool == VectorGuideTool.REFINE) {
+            if (ctrl.hasPendingTopology) {
+                val joining = ctrl.refineSettings.mode == GuideRefineMode.JOIN
+                BarIconButton(Icons.Default.Check, if (joining) "Confirmar união" else "Confirmar corte") { ctrl.finishTopology(true); onChanged() }
+                BarIconButton(Icons.Default.Close, if (joining) "Cancelar união" else "Cancelar corte") { ctrl.finishTopology(false); onChanged() }
+                if (joining) {
+                    val sources = ctrl.topologyAppearanceSources
+                    var appearancePopup by remember { mutableStateOf(false) }
+                    Box {
+                        WorkspaceBarSelector(
+                            "Aparência: ${sources[ctrl.topologyAppearanceIndex].name.take(16)}",
+                            "Escolher aparência da união",
+                            modifier = Modifier.semantics {
+                                stateDescription = "Fonte ${ctrl.topologyAppearanceIndex + 1} de ${sources.size}: ${sources[ctrl.topologyAppearanceIndex].name}"
+                            },
+                        ) { appearancePopup = true }
+                        AnchoredWorkspacePopup(appearancePopup, { appearancePopup = false }, modifier = Modifier.width(304.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text("Aparência da união", style = MaterialTheme.typography.titleSmall)
+                                sources.forEachIndexed { i, source ->
+                                    WorkspaceChoiceChip(ctrl.topologyAppearanceIndex == i, { ctrl.chooseTopologyAppearance(i); onChanged() }, {
+                                        Text("${i + 1}: ${source.name}", style = MaterialTheme.typography.labelMedium)
+                                    })
+                                }
+                                val style = sources[ctrl.topologyAppearanceIndex].appearance
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (style != null) Box(Modifier.size(16.dp).background(Color(style.color), CircleShape))
+                                    Text(style?.name ?: "Sem pintura", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (ctrl.hasPendingRedraw) {
+                BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
+                BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
+            } else {
+                var refinePopup by remember { mutableStateOf(false) }
+                Box {
+                    WorkspaceBarSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
+                    AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
+                        GuideRefinePopup(engine, onChanged)
+                    }
+                }
+            }
+        }
+
+        if (ctrl.tool == VectorGuideTool.DRAW) {
+            var drawPropsPopup by remember { mutableStateOf(false) }
+            Box {
+                WorkspaceBarSelector(
+                    if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
+                    "Propriedades do pincel vetorial",
+                ) { drawPropsPopup = true }
+                AnchoredWorkspacePopup(
+                    drawPropsPopup,
+                    { drawPropsPopup = false },
+                    modifier = Modifier.width(304.dp),
+                ) {
+                    GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
+                }
+            }
+        }
+
+        BarIconButton(
+            if (ctrl.showAuxiliaries) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+            if (ctrl.showAuxiliaries) "Ocultar linhas e nós" else "Mostrar linhas e nós",
+        ) {
+            ctrl.showAuxiliaries = !ctrl.showAuxiliaries
+            onChanged()
+        }
+
+        if (guide != null) {
+            if (!multiple) Box {
+                CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
+                DropdownMenu(modeMenu, { modeMenu = false }) {
+                    VectorGuideApplyMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            enabled = !guide.locked,
+                            text = { Text(mode.label) },
+                            trailingIcon = if (guide.applyMode == mode) {
+                                { Icon(Icons.Default.Check, null) }
+                            } else null,
+                            onClick = {
+                                modeMenu = false
+                                engine.setGuidePaint(guide, mode = mode)
+                                onChanged()
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (!multiple && guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                Box {
+                    CompactPillSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") { subMenu = true }
+                    DropdownMenu(subMenu, { subMenu = false }) {
+                        BrushFillPattern.entries.forEach { pat ->
+                            DropdownMenuItem(
+                                enabled = !guide.locked,
+                                text = { Text(pat.label) },
+                                trailingIcon = if (guide.fillConfig.pattern == pat) {
+                                    { Icon(Icons.Default.Check, null) }
+                                } else null,
+                                onClick = {
+                                    subMenu = false
+                                    if (pat == BrushFillPattern.CUSTOM_JS) showJsDialog = true
+                                    else engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
+                                    onChanged()
+                                },
+                            )
+                        }
+                    }
+                }
+                if (guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS) {
+                    BarIconButton(Icons.Default.Code, "Editar cálculo JS") { showJsDialog = true }
+                }
+            } else if (!multiple && guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+                val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
+                    ?: engine.filterCatalog.firstOrNull()
+                Box {
+                    CompactPillSelector(activeFilter?.title ?: guide.lensConfig.filterId, "Filtro da lente") { subMenu = true }
+                    DropdownMenu(subMenu, { subMenu = false }) {
+                        engine.filterCatalog.take(30).forEach { f ->
+                            DropdownMenuItem(
+                                text = { Text(f.title) },
+                                trailingIcon = if (guide.lensConfig.filterId == f.id) {
+                                    { Icon(Icons.Default.Check, null) }
+                                } else null,
+                                onClick = {
+                                    subMenu = false
+                                    engine.updateVectorGuide(guide.id) {
+                                        it.lensConfig = it.lensConfig.copy(filterId = f.id)
+                                    }
+                                    onChanged()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box {
+                if (multiple) {
+                    WorkspaceBarSelector("Aparência (${engine.selectedVectorGuides().size})", "Parâmetros da guia") {
+                        optionsPopup = true
+                    }
+                } else {
+                    BarIconButton(Icons.Default.Tune, "Parâmetros da guia") { optionsPopup = true }
+                }
+                AnchoredWorkspacePopup(
+                    optionsPopup,
+                    { optionsPopup = false },
+                    modifier = Modifier.width(304.dp),
+                ) {
+                    Text(
+                        "Parâmetros da guia",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (multiple) {
+                        GuideSelectionAppearance(engine, onChanged)
+                    } else if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                        var popupTab by remember { mutableIntStateOf(0) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("Parâmetros", "Cálculo JS").forEachIndexed { idx, tabTitle ->
+                                val selected = popupTab == idx
+                                Surface(
+                                    onClick = {
+                                        if (idx == 1) {
+                                            optionsPopup = false
+                                            showJsDialog = true
+                                        } else {
+                                            popupTab = idx
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                                ) {
+                                    Text(
+                                        tabTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     )
                                 }
                             }
                         }
-
-                        // Pattern for fill, filter for lens.
-                        if (!multiple && guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                            Box {
-                                CompactPillSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") { subMenu = true }
-                                DropdownMenu(subMenu, { subMenu = false }) {
-                                    BrushFillPattern.entries.forEach { pat ->
-                                        DropdownMenuItem(
-                                            enabled = !guide.locked,
-                                            text = { Text(pat.label) },
-                                            trailingIcon = if (guide.fillConfig.pattern == pat) {
-                                                { Icon(Icons.Default.Check, null) }
-                                            } else null,
-                                            onClick = {
-                                                subMenu = false
-                                                if (pat == BrushFillPattern.CUSTOM_JS) { optionsPopup = false; showJsDialog = true }
-                                                else engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
-                                                onChanged()
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                            if (guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS) {
-                                BarIconButton(Icons.Default.Code, "Editar cálculo JS") { optionsPopup = false; showJsDialog = true }
-                            }
-                        } else if (!multiple && guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
-                            val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
-                                ?: engine.filterCatalog.firstOrNull()
-                            Box {
-                                CompactPillSelector(activeFilter?.title ?: guide.lensConfig.filterId, "Filtro da lente") { subMenu = true }
-                                DropdownMenu(subMenu, { subMenu = false }) {
-                                    engine.filterCatalog.take(30).forEach { f ->
-                                        DropdownMenuItem(
-                                            text = { Text(f.title) },
-                                            trailingIcon = if (guide.lensConfig.filterId == f.id) {
-                                                { Icon(Icons.Default.Check, null) }
-                                            } else null,
-                                            onClick = {
-                                                subMenu = false
-                                                engine.updateVectorGuide(guide.id) {
-                                                    it.lensConfig = it.lensConfig.copy(filterId = f.id)
-                                                }
-                                                onChanged()
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                            BarIconButton(
-                                if (guide.previewEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                if (guide.previewEnabled) "Ocultar preview" else "Mostrar preview",
-                                tint = if (guide.previewEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            ) {
-                                engine.updateVectorGuide(guide.id) { it.previewEnabled = !it.previewEnabled }
+                        GuideHatchControls(engine, guide, onChanged)
+                        GuideAppearanceControls(engine, guide, onChanged)
+                    } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+                        LabeledWorkspaceSlider(
+                            label = "Intensidade",
+                            valueText = "${guide.lensConfig.param1}",
+                            value = guide.lensConfig.param1.toFloat(),
+                            valueRange = 0f..100f,
+                            onValueChange = { v ->
+                                engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }
                                 onChanged()
-                            }
-                        }
-
-                        HorizontalDivider()
-                        if (multiple) {
-                            GuideSelectionAppearance(engine, onChanged)
-                        } else if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                            var popupTab by remember { mutableIntStateOf(0) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf("Parâmetros", "Cálculo JS").forEachIndexed { idx, tabTitle ->
-                                    val selected = popupTab == idx
-                                    Surface(
-                                        onClick = {
-                                            if (idx == 1) {
-                                                optionsPopup = false
-                                                showJsDialog = true
-                                            } else {
-                                                popupTab = idx
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                                        color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                                    ) {
-                                        Text(
-                                            tabTitle,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            GuideHatchControls(engine, guide, onChanged)
-                            GuideAppearanceControls(engine, guide, onChanged)
-                        } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
-                            LabeledWorkspaceSlider(
-                                label = "Intensidade",
-                                valueText = "${guide.lensConfig.param1}",
-                                value = guide.lensConfig.param1.toFloat(),
-                                valueRange = 0f..100f,
-                                onValueChange = { v ->
-                                    engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }
-                                    onChanged()
-                                },
-                            )
-                        } else if (guide.applyMode == VectorGuideApplyMode.STROKE || guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
-                            GuideAppearanceControls(engine, guide, onChanged)
-                        } else {
-                            Text(
-                                "Traça o contorno da guia usando o pincel e cor atuais.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                BarIconButton(
-                    ApplyGuideIcon,
-                    "Aplicar na camada ativa",
-                    tint = MaterialTheme.colorScheme.primary,
-                ) {
-                    if (engine.selectedVectorGuides().size > 1) {
-                        engine.applySelectedVectorGuides(keepGuide = true)
+                            },
+                        )
+                    } else if (guide.applyMode == VectorGuideApplyMode.STROKE || guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
+                        GuideAppearanceControls(engine, guide, onChanged)
                     } else {
-                        engine.applyVectorGuide(guide.id, keepGuide = true)
+                        Text(
+                            "Traça o contorno da guia usando o pincel e cor atuais.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    onChanged()
                 }
-
             }
 
-            Box {
-                if (compact) {
-                    BarIconButton(Icons.Default.MoreHoriz, "Mais ações da guia") { moreMenu = true }
-                } else {
-                    WorkspaceBarSelector("Ações", "Mais ações da guia") { moreMenu = true }
+            if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                BarIconButton(
+                    if (guide.previewEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                    if (guide.previewEnabled) "Ocultar preview" else "Mostrar preview",
+                    tint = if (guide.previewEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    engine.updateVectorGuide(guide.id) { it.previewEnabled = !it.previewEnabled }
+                    onChanged()
                 }
-                DropdownMenu(moreMenu, { moreMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(if (ctrl.showAuxiliaries) "Ocultar linhas e nós" else "Mostrar linhas e nós") },
-                        leadingIcon = { Icon(if (ctrl.showAuxiliaries) Icons.Default.Visibility else Icons.Default.VisibilityOff, null) },
-                        onClick = { ctrl.showAuxiliaries = !ctrl.showAuxiliaries; moreMenu = false; onChanged() },
-                    )
-                    if (guide != null) {
-                        DropdownMenuItem(text = { Text("Duplicar guia") },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                            onClick = { moreMenu = false; engine.duplicateVectorGuide(guide.id); onChanged() })
-                        DropdownMenuItem(text = { Text("Excluir guia") },
-                            leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                            onClick = { moreMenu = false; engine.removeVectorGuide(guide.id); onChanged() })
-                        if (guide.closed) {
-                            HorizontalDivider()
-                            listOf(
-                                SelectionOp.REPLACE to "Selecionar área (Substituir)",
-                                SelectionOp.ADD to "Adicionar à seleção (+)",
-                                SelectionOp.SUB to "Subtrair da seleção (−)",
-                                SelectionOp.INTERSECT to "Interseção com seleção",
-                            ).forEach { (op, label) ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    moreMenu = false
-                                    if (engine.selectVectorGuideArea(guide.id, op)) onConvertedToSelection()
-                                    else onChanged()
-                                })
-                            }
-                        }
-                        HorizontalDivider()
-                    }
-                    if (guide != null && engine.selectedVectorGuides().size == 1)
-                        GuideQuickActionItems(engine, guide, { moreMenu = false }, onChanged)
-                    if (guide != null && engine.vectorGuides.count { it.visible && it.closed } >= 2) {
-                        VectorGuideBooleanOp.entries.forEach { op ->
+            }
+
+            BarIconButton(
+                ApplyGuideIcon,
+                "Aplicar na camada ativa",
+                tint = MaterialTheme.colorScheme.primary,
+            ) {
+                if (engine.selectedVectorGuides().size > 1) {
+                    engine.applySelectedVectorGuides(keepGuide = true)
+                } else {
+                    engine.applyVectorGuide(guide.id, keepGuide = true)
+                }
+                onChanged()
+            }
+
+            if (guide.closed) {
+                Box {
+                    CompactPillSelector("Seleção", "Criar ou editar seleção a partir da área da guia") { selMenu = true }
+                    DropdownMenu(selMenu, { selMenu = false }) {
+                        listOf(
+                            SelectionOp.REPLACE to "Selecionar área (Substituir)",
+                            SelectionOp.ADD to "Adicionar à seleção (+)",
+                            SelectionOp.SUB to "Subtrair da seleção (−)",
+                            SelectionOp.INTERSECT to "Interseção com seleção",
+                        ).forEach { (op, label) ->
                             DropdownMenuItem(
-                                text = { Text("Booleana: ${op.label}") },
+                                text = { Text(label) },
                                 onClick = {
-                                    moreMenu = false
-                                    val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
-                                    val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
-                                    engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
-                                    onChanged()
+                                    selMenu = false
+                                    if (engine.selectVectorGuideArea(guide.id, op)) {
+                                        onConvertedToSelection()
+                                    } else {
+                                        onChanged()
+                                    }
                                 },
                             )
                         }
-                        HorizontalDivider()
                     }
-                    DropdownMenuItem(
-                        text = { Text("Fechar barra de guias") },
-                        onClick = {
-                            moreMenu = false
-                            onClose()
-                        },
-                    )
                 }
+            }
+
+            BarIconButton(Icons.Default.ContentCopy, "Duplicar guia") {
+                engine.duplicateVectorGuide(guide.id); onChanged()
+            }
+            BarIconButton(Icons.Default.DeleteOutline, "Excluir guia") {
+                engine.removeVectorGuide(guide.id); onChanged()
+            }
+        }
+
+        Box {
+            BarIconButton(Icons.Default.MoreVert, "Mais ações da guia") { moreMenu = true }
+            DropdownMenu(moreMenu, { moreMenu = false }) {
+                if (guide != null && engine.selectedVectorGuides().size == 1)
+                    GuideQuickActionItems(engine, guide, { moreMenu = false }, onChanged)
+                if (guide != null && engine.vectorGuides.count { it.visible && it.closed } >= 2) {
+                    VectorGuideBooleanOp.entries.forEach { op ->
+                        DropdownMenuItem(
+                            text = { Text("Booleana: ${op.label}") },
+                            onClick = {
+                                moreMenu = false
+                                val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
+                                val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
+                                engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
+                                onChanged()
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                }
+                DropdownMenuItem(
+                    text = { Text("Fechar barra de guias") },
+                    onClick = {
+                        moreMenu = false
+                        onClose()
+                    },
+                )
             }
         }
     }

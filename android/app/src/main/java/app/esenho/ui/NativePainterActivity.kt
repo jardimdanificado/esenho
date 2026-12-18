@@ -1085,28 +1085,19 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onChanged = { refreshState(false) },
                         )
                     }
-                    if (guidesBarVisible || layersBarVisible) {
-                        CompactBarSurface(Modifier.semantics { contentDescription = "Barra de camadas e guias" }) {
-                            Row(
-                                Modifier.widthIn(max = if (guidesBarVisible && layersBarVisible) 400.dp else 197.dp)
-                                    .fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.GroupGap),
-                            ) {
-                                if (layersBarVisible) LayersCompactBar(
-                                    engine,
-                                    engineRevision,
-                                    onChanged = { refreshState(false) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (guidesBarVisible) GuidesCompactBar(
-                                    engine,
-                                    engineRevision,
-                                    onChanged = { refreshState(false) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                    if (guidesBarVisible) {
+                        GuidesCompactBar(
+                            engine,
+                            engineRevision,
+                            onChanged = { refreshState(false) },
+                        )
+                    }
+                    if (layersBarVisible) {
+                        LayersCompactBar(
+                            engine,
+                            engineRevision,
+                            onChanged = { refreshState(false) },
+                        )
                     }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
                         engine = engine,

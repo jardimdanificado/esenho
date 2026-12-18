@@ -1,11 +1,13 @@
 package app.esenho.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,10 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.TransformState
 
-/**
- * Transform controls as a single dense bar, matching the rest of the editor.
- * It replaces the old panel of oversized action buttons.
- */
+/** Transform controls with exposed interpolation on a scrollable dense bar and pinned Apply/Cancel. */
 @Composable
 fun TransformCompactBar(
     mode: TransformState.Mode,
@@ -55,50 +55,91 @@ fun TransformCompactBar(
     modifier: Modifier = Modifier,
 ) {
     var modeMenu by remember { mutableStateOf(false) }
-    var adjustments by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
     CompactBarSurface(modifier.semantics { contentDescription = "Barra de transformação" }) {
-        Box {
-            WorkspaceBarSelector(mode.title, "Modo de transformação") { modeMenu = true }
-            DropdownMenu(modeMenu, { modeMenu = false }) {
-                TransformState.Mode.values().forEach { option ->
-                    DropdownMenuItem(text = { Text(option.title) },
-                        trailingIcon = if (mode == option) { { Icon(Icons.Default.Check, null) } } else null,
-                        onClick = { modeMenu = false; onModeChange(option) })
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
+        ) {
+            Text(
+                "Transformar",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+                maxLines = 1,
+            )
+            Box {
+                WorkspaceBarSelector(mode.title, "Modo de transformação") { modeMenu = true }
+                DropdownMenu(modeMenu, { modeMenu = false }) {
+                    TransformState.Mode.values().forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.title) },
+                            trailingIcon = if (mode == option) { { Icon(Icons.Default.Check, null) } } else null,
+                            onClick = { modeMenu = false; onModeChange(option) },
+                        )
+                    }
                 }
             }
-        }
-        IconButton(onClick = onToggleLockAspect, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-            Icon(if (lockAspect) Icons.Default.Lock else Icons.Default.LockOpen,
-                if (lockAspect) "Proporção bloqueada" else "Proporção livre", Modifier.size(17.dp),
-                tint = if (lockAspect) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onFlipH, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-            Icon(Icons.Default.Flip, "Espelhar horizontal", Modifier.size(17.dp))
-        }
-        IconButton(onClick = { onRotate(90f) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-            Icon(Icons.Default.RotateRight, "Girar 90°", Modifier.size(17.dp))
-        }
-        Box {
-            WorkspaceBarSelector("Ajustes", "Ajustes de transformação") { adjustments = true }
-            DropdownMenu(adjustments, { adjustments = false }) {
-                DropdownMenuItem(text = { Text("Interpolação: ${interpolation.title}") },
-                    onClick = { onToggleInterpolation() })
-                DropdownMenuItem(text = { Text("Girar 90° anti-horário") }, onClick = { adjustments = false; onRotate(-90f) })
-                DropdownMenuItem(text = { Text("Girar 180°") }, onClick = { adjustments = false; onRotate(180f) })
-                DropdownMenuItem(text = { Text("Centralizar no canvas") }, onClick = { adjustments = false; onCenter() })
-                DropdownMenuItem(text = { Text("Ajustar ao canvas") }, onClick = { adjustments = false; onFit() })
-                DropdownMenuItem(text = { Text("Redefinir transformação") }, onClick = { adjustments = false; onReset() })
+            Surface(
+                onClick = onToggleInterpolation,
+                modifier = Modifier.height(WorkspaceStyle.ButtonSize)
+                    .semantics { contentDescription = "Interpolação da transformação" },
+                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (interpolation == TransformState.Interpolation.NEAREST) "Nítido" else "Suave",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
+            }
+            IconButton(onClick = onToggleLockAspect, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(
+                    if (lockAspect) Icons.Default.Lock else Icons.Default.LockOpen,
+                    if (lockAspect) "Proporção bloqueada" else "Proporção livre",
+                    Modifier.size(17.dp),
+                    tint = if (lockAspect) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onFlipH, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(Icons.Default.Flip, "Espelhar horizontal", Modifier.size(17.dp))
+            }
+            IconButton(onClick = { onRotate(90f) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(Icons.Default.RotateRight, "Girar 90°", Modifier.size(17.dp))
+            }
+            Box {
+                IconButton(onClick = { moreMenu = true }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                    Icon(Icons.Default.MoreVert, "Mais ações de transformação", Modifier.size(17.dp))
+                }
+                DropdownMenu(moreMenu, { moreMenu = false }) {
+                    DropdownMenuItem(text = { Text("Girar 90° anti-horário") }, onClick = { moreMenu = false; onRotate(-90f) })
+                    DropdownMenuItem(text = { Text("Girar 180°") }, onClick = { moreMenu = false; onRotate(180f) })
+                    DropdownMenuItem(text = { Text("Centralizar no canvas") }, onClick = { moreMenu = false; onCenter() })
+                    DropdownMenuItem(text = { Text("Ajustar ao canvas") }, onClick = { moreMenu = false; onFit() })
+                    DropdownMenuItem(text = { Text("Redefinir transformação") }, onClick = { moreMenu = false; onReset() })
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCancel, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                 Icon(Icons.Default.Close, "Cancelar transformação", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.error)
             }
-            Surface(onClick = onConfirm, modifier = Modifier.height(WorkspaceStyle.ButtonSize),
+            Surface(
+                onClick = onConfirm,
+                modifier = Modifier.height(WorkspaceStyle.ButtonSize),
                 shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Icon(Icons.Default.Check, null, Modifier.size(15.dp))
                     Text("Aplicar", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
