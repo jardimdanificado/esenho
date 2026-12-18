@@ -840,6 +840,15 @@ fun EditorToolStrip(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,
         )
+        guideTools.forEach { tool ->
+            EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
+        }
+        EditorToolDropdown("Guia: Formas", guideShapes, defaultLabel = VectorGuideTool.RECT.label)
+        EditorToolButton(false, "Guia: Texto", Icons.Default.Title) { showTextDialog = true }
+        VerticalDivider(
+            Modifier.height(18.dp).padding(horizontal = 2.dp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
         EditorToolDropdown("Seleção", selectionTools)
         EditorToolDropdown("Formas", shapeTools, defaultLabel = ToolMode.RECTANGLE.displayName)
         VerticalDivider(
@@ -849,15 +858,6 @@ fun EditorToolStrip(
         utilityTools.forEach { tool ->
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
-        VerticalDivider(
-            Modifier.height(18.dp).padding(horizontal = 2.dp),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        guideTools.forEach { tool ->
-            EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
-        }
-        EditorToolDropdown("Guia: Formas", guideShapes, defaultLabel = VectorGuideTool.RECT.label)
-        EditorToolButton(false, "Guia: Texto", Icons.Default.Title) { showTextDialog = true }
     }
 }
 
