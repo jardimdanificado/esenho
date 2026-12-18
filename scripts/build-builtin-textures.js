@@ -1,13 +1,13 @@
 /**
  * scripts/build-builtin-textures.js
  *
- * Extracts exact procedural textures and tip shapes from src/esenho.js
+ * Generates procedural textures and tip shapes for the native core
  * and generates src/include/builtin_textures.h with 100% bit-exact pixel parity.
  */
 
 const fs = require('fs');
 const path = require('path');
-const { createProceduralTextures } = require('../src/esenho.js');
+const { createProceduralTextures } = require('./lib/procedural-textures.js');
 const { CURATED_BRUSH_PRESETS } = require('../src/presets_data.js');
 
 const textures = createProceduralTextures();

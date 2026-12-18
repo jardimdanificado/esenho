@@ -34,7 +34,7 @@ tasks.register('buildNative', Exec) {
     inputs.files fileTree('../src') { include '**/*.c', '**/*.h', '**/*.brush.json', 'presets_data.js', 'brush*.json' }
     inputs.file '../scripts/native-studio-brushes.js'
     inputs.files fileTree('../android/app/src/main/cpp') { include '**/*.c', '**/*.h' }
-    inputs.files '../scripts/generate-native-plugins.js', '../data.json'
+    inputs.file '../scripts/generate-native-plugins.js'
     inputs.files 'CMakeLists.txt', 'build-native.sh', 'native/bitmap_compat.h', 'native/tablet_input.c'
     outputs.files 'build/native/libesenho_core.so', 'build/native/libesenho_script.so'
 }

@@ -6,7 +6,7 @@
  *
  * Unifies:
  *   1. Built-in Quadro stroke kernels (quadro.c / quadro_brush_dynamics.c)
- *   2. Plugin brushes (src/plugins/brushes/ C sources or .wasm)
+ *   2. Plugin brushes (src/plugins/brushes/ C sources)
  *   3. Response-curve evaluation (matching Android BrushCurveRuntime)
  *   4. Synthetic SVG path sampling (pressure, tilt, velocity, time from static paths)
  *   5. Dual output: RGBA pixel buffer or expanded SVG vector paths
