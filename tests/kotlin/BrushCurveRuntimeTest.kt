@@ -16,7 +16,8 @@ class EsenhoStorageManager(private val file: File) {
     }
 }
 data class TestPreset(val shape: String = "circle", val texture: String = "none", val shapeId: Int = 17, val dynamicConfig: JSONObject = JSONObject())
-data class TestParameter(val name: String, val min: Int = 0, val max: Int = 100, val currentVal: Int = 78, val id: String = name)
+data class TestParameter(val name: String, val min: Int = 0, val max: Int = 100, val currentVal: Int = 78, val id: String = name,
+    val hidden: Boolean = false)
 data class TestKernel(val id: String, val params: List<TestParameter>)
 enum class ToolMode { BRUSH, ERASER }
 class EsenhoEngine(val storage: EsenhoStorageManager) {
@@ -86,6 +87,13 @@ fun main(args: Array<String>) {
     engine.brushCurves.activate("preset:test", emptyList())
     check(engine.brushCurves.bind(binding))
     val runtime = BrushCurveRuntime(engine)
+    check(!runtime.supports(BrushCurveTarget(25, "Afinar Final", 0f, 200f)))
+    engine.selectedBrush = TestKernel("legacy", listOf(
+        TestParameter("Unused", hidden = true), TestParameter("Active")))
+    val hidden = BrushCurveTarget(10000, "Unused", 0f, 100f, owner = "wasm:legacy")
+    val following = BrushCurveTarget(10001, "Active", 0f, 100f, owner = "wasm:legacy")
+    check(!runtime.supports(hidden) && runtime.supports(following))
+    engine.selectedBrush = null
     runtime.begin(0f, 0f, .5f, 0, 0)
     runtime.applyAt(0f, 0f)
     near(EsenhoNativeBridge.size, 14f * .2f)

@@ -48,19 +48,22 @@ internal fun guideRefinementTest(engine: EsenhoEngine) {
     val preview = ctrl.displayGuide(g)
     check(preview.nodes[5].y < g.nodes[5].y) { "Smoothing did not lower the bump" }
     check(g.toJson().toString() == before && neighbor.toJson().toString() == neighborBefore)
-    val live = pixels(true)
-    check(!live.contentEquals(exported) && pixels(false).contentEquals(exported)) { "Preview leaked into export" }
+    check(pixels(true).all { it == 0 } && preview.cachedPaint == null) { "Refinement replayed paint during the gesture" }
+    check(pixels(false).contentEquals(exported)) { "Preview leaked into export" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(120f, 102f, 1f) }
     check(ctrl.displayGuide(g).nodes == preview.nodes) { "Repeated pointer events amplified smoothing" }
     ctrl.onCancel()
     check(ctrl.displayGuide(g) === g && g.toJson().toString() == before && ctrl.refineCursor == null)
+    check(pixels(true).contentEquals(exported)) { "Cancellation did not restore the appearance" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
 
     ctrl.onDown(120f, 102f, 1f, 1f)
     ctrl.onUp(120f, 102f, 1f)
     val after = g.toJson().toString()
-    check(pixels(false).contentEquals(live)) { "Release changed the rendered refinement" }
+    check(!pixels(false).contentEquals(exported) && pixels(true).contentEquals(pixels(false))) {
+        "Release did not render the final refinement"
+    }
     check(g.nodes[5] != originalNodes[5] && g.nodes[5].pressure == originalNodes[5].pressure)
     for (i in listOf(0, 1, 2, 3, 7, 8, 9, 10)) check(g.nodes[i] == originalNodes[i]) { "Moved node outside brush: $i" }
     check(g.appearance === preview.appearance && neighbor.toJson().toString() == neighborBefore)
@@ -198,5 +201,6 @@ internal fun guideRefinementTest(engine: EsenhoEngine) {
     check(closed.closed && closed.nodes.size >= 3)
     ctrl.refineSettings = defaults
     ctrl.tool = VectorGuideTool.NONE
+    guideEditingPaintTest(engine)
     println("Desktop guide refinement: local geometry, pressure, preview/export, cancellation, undo/redo, zoom and batching passed")
 }

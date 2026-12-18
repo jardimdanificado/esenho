@@ -31,7 +31,14 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
     fun supports(target: BrushCurveTarget): Boolean {
         val brush = engine.selectedBrush
         if (target.id < 0 && target.id !in setOf(-3001, -3002, -2001, -2002, -2003)) return false
-        val name = if (target.id >= 10000) brush?.params?.getOrNull(target.id - 10000)?.name ?: return false else ""
+        if (target.id == 25) return false
+        val name = if (target.id >= 10000) {
+            val param = brush?.params?.getOrNull(target.id - 10000) ?: return false
+            if (param.hidden) return false
+            param.name
+        } else ""
+        // Contextual controls remain valid curve targets: another binding may
+        // enable their tip, texture or paint mode during the same stroke.
         return BrushParameterScope.matches(target.owner, if (target.id >= 10000) target.name else "",
             brush?.id, target.id, name)
     }

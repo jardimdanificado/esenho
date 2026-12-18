@@ -42,12 +42,14 @@ fun WorkspaceQuickShelf(
 
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(
-            Modifier.fillMaxWidth().height(40.dp),
+            Modifier.fillMaxWidth().height(WorkspaceStyle.BarHeight)
+                .padding(horizontal = WorkspaceStyle.BarPadding)
+                .semantics { contentDescription = "Barra de amostras de cor" },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Box(
-                Modifier.size(32.dp).clickable(onClick = onColor).semantics {
+                Modifier.size(WorkspaceStyle.ButtonSize).clickable(onClick = onColor).semantics {
                     contentDescription =
                         "Cor atual #%06X; abrir Color Studio"
                             .format(engine.currentColor and 0xFFFFFF)
@@ -99,7 +101,7 @@ fun WorkspaceQuickShelf(
                 }
             }
             Box(
-                Modifier.size(32.dp).clickable(onClick = onToggleColorsRecent).semantics {
+                Modifier.size(WorkspaceStyle.ButtonSize).clickable(onClick = onToggleColorsRecent).semantics {
                     contentDescription =
                         if (colorsRecent) "Mostrar cores favoritas"
                         else "Mostrar cores recentes"

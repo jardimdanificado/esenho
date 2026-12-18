@@ -27,7 +27,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":140,"
         "\"params\":["
             "{\"name\":\"Branch Density\",\"min\":2,\"max\":8,\"default\":5,\"unit\":\"axes\"},"
-            "{\"name\":\"Facet Sharpness\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
+            "{\"name\":\"Facet Sharpness\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Ice Opacity\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Prism Shimmer\",\"min\":0,\"max\":100,\"default\":70,\"unit\":\"%\"}"
         "]"

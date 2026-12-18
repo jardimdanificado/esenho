@@ -3,6 +3,10 @@ package app.esenho.desktop
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.VectorGuideTool
 import app.esenho.nativeengine.VectorGuideObject
+import app.esenho.nativeengine.VectorGuideNode
+import app.esenho.nativeengine.GuideAppearance
+import app.esenho.nativeengine.GuideRefineMode
+import app.esenho.nativeengine.GuideRefineSettings
 import app.esenho.nativeengine.VectorGuideApplyMode
 import app.esenho.nativeengine.BrushFillPattern
 import app.esenho.nativeengine.ColorPaletteModel
@@ -78,6 +82,19 @@ private fun checkBarBounds(control: BarControl, label: String) {
 
 private suspend fun assertBarVisible(window: Window, label: String, prefix: Boolean = false): BarControl =
     awaitBarControl(window, label, prefix).also { checkBarBounds(it, label) }
+
+private suspend fun assertUniformBar(window: Window, label: String, controls: List<String>) {
+    assertBarVisible(window, label)
+    val bar = checkNotNull(compactBarLabelBounds(window, label))
+    check(bar.height == 30) { "$label must be 30dp tall: $bar" }
+    controls.forEach { control ->
+        assertBarVisible(window, control)
+        val bounds = checkNotNull(compactBarLabelBounds(window, control))
+        check(bar.contains(bounds) && kotlin.math.abs(bounds.centerY - bar.centerY) <= 1.0) {
+            "$control must fit and stay centered in $label: control=$bounds bar=$bar"
+        }
+    }
+}
 
 internal suspend fun clickBarControl(window: Window, label: String, prefix: Boolean = false) {
     assertBarVisible(window, label, prefix)
@@ -165,6 +182,7 @@ private suspend fun exerciseScrollableSwatches(window: Window, name: String) {
     check(engine.currentColor == colors.last()) { "Scrolled swatch did not select its color" }
     assertBarVisible(window, "Cor atual #", prefix = true)
     assertBarVisible(window, "Mostrar cores recentes")
+    assertUniformBar(window, "Barra de amostras de cor", listOf("Mostrar cores recentes", "Amostras de cor"))
     captureEditor(window, File("desktop/build/ui-compact-colors-$name.png"))
 }
 
@@ -188,6 +206,70 @@ private suspend fun exercisePinnedNumericValue(window: Window, name: String) {
     clickEditor(window, 2, 45)
 }
 
+/** The most crowded guide states must keep one 30dp row even at 360dp. */
+private suspend fun exerciseGuideContextBar(window: Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val ctrl = engine.vectorGuideController
+    val command = checkNotNull(desktopUiTestCommand)
+    val savedGuides = engine.vectorGuides.toList()
+    val savedSelection = engine.selectedVectorGuides().map { it.id }
+    val savedRefineSettings = ctrl.refineSettings
+    val appearance = GuideAppearance.capture(engine)
+    fun segment(label: String, x0: Float, x1: Float) = VectorGuideObject(
+        name = label,
+        closed = false,
+        appearance = appearance,
+        nodes = mutableListOf(VectorGuideNode(x0, 100f, .6f), VectorGuideNode(x1, 100f, .6f)),
+    )
+    val first = segment("Primeiro traço aberto com nome comprido", 30f, 110f)
+    val second = segment("Segundo traço aberto com nome comprido", 180f, 280f)
+    ctrl.onCancel()
+    engine.vectorGuides.clear()
+    engine.vectorGuides.add(first)
+    engine.selectVectorGuide(first.id)
+    command("guideBrush")
+    clickBarControl(window, "Guia:", true)
+    clickBarControl(window, "Editar nós")
+    check(ctrl.tool == VectorGuideTool.NODES)
+    assertUniformBar(window, "Barra de propriedades da guia", listOf(
+        "Configurar Grid, Réguas e Snap", "Continuar desenhando path a partir do último nó",
+        "Somar nós", "Opções dos nós", "Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia",
+    ))
+    clickBarControl(window, "Opções dos nós")
+    clickBarControl(window, "Selecionar todos os nós")
+    check(ctrl.selectedNodeIndices.size == first.nodes.size)
+    assertUniformBar(window, "Barra de propriedades da guia", listOf("Opções dos nós", "Mais ações da guia"))
+    captureEditor(window, File("desktop/build/ui-compact-guide-nodes-$name.png"))
+
+    engine.vectorGuides.add(second)
+    engine.selectVectorGuide(first.id)
+    engine.selectVectorGuide(second.id, additive = true)
+    ctrl.refineSettings = GuideRefineSettings(mode = GuideRefineMode.JOIN, radius = 12f)
+    command("guideRefine")
+    ctrl.onDown(110f, 100f, 1f, 1f)
+    for (step in 1..12) ctrl.onMove(110f + 70f * step / 12f, 100f, 1f)
+    ctrl.onUp(180f, 100f, 1f)
+    check(ctrl.hasPendingTopology) { "Guide join fixture did not produce a pending preview" }
+    // Refresh the actual UI while preserving the pending session and tool.
+    command("guideRefine")
+    assertUniformBar(window, "Barra de propriedades da guia", listOf(
+        "Configurar Grid, Réguas e Snap", "Confirmar união", "Cancelar união",
+        "Escolher aparência da união", "Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia",
+    ))
+    captureEditor(window, File("desktop/build/ui-compact-guide-join-$name.png"))
+    clickBarControl(window, "Cancelar união")
+    check(!ctrl.hasPendingTopology && engine.vectorGuides.map { it.id } == listOf(first.id, second.id)) {
+        "Canceling the compact join preview changed the source paths"
+    }
+    ctrl.onCancel()
+    engine.vectorGuides.clear()
+    engine.vectorGuides.addAll(savedGuides)
+    engine.selectVectorGuide(savedSelection.firstOrNull())
+    savedSelection.drop(1).forEach { engine.selectVectorGuide(it, additive = true) }
+    ctrl.refineSettings = savedRefineSettings
+    command("guideBrush")
+}
+
 /** Exercises shared managers, contextual controls, numeric editing and scrollable swatches. */
 internal suspend fun exerciseCompactBars(window: Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
@@ -207,12 +289,15 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(familyBounds.zipWithNext().all { (left, right) -> left.x < right.x }) {
         "Tool families are out of order: $familyBounds"
     }
+    assertUniformBar(window, "Barra de ferramentas", listOf("Raster:", "Guia:", "Seleção:", "Formas:")
+        .map { checkNotNull(compactBarFamilyName(window, it)) })
     assertBarVisible(window, "Pincéis e presets")
     val presetBounds = checkNotNull(compactBarLabelBounds(window, "Pincéis e presets"))
     val sizeLabel = checkNotNull(compactBarFamilyName(window, "Tamanho (Diâmetro); arraste para ajustar"))
     check(presetBounds.x < checkNotNull(compactBarLabelBounds(window, sizeLabel)).x) {
         "Brush/preset button must precede pinned parameters"
     }
+    assertUniformBar(window, "Barra de parâmetros", listOf("Pincéis e presets", sizeLabel))
     clickBarControl(window, "Raster:", true)
     clickBarControl(window, "Borracha")
     check(engine.currentTool == ToolMode.ERASER)
@@ -228,6 +313,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("selectionBar")
     delay(300)
     assertBarVisible(window, "Opções da varinha mágica")
+    assertUniformBar(window, "Barra de seleção", listOf("Modo e ações de seleção", "Opções da varinha mágica", "Deselecionar"))
     clickBarControl(window, "Seleção:", true)
     clickBarControl(window, "Seleção Retangular")
     check(engine.currentTool == ToolMode.SELECT_RECT)
@@ -235,6 +321,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     for (control in listOf("Modo e ações de seleção", "Copiar seleção", "Colar seleção", "Transformar seleção", "Editar pixels da seleção", "Deselecionar")) {
         assertBarVisible(window, control)
     }
+    assertUniformBar(window, "Barra de seleção", listOf("Modo e ações de seleção", "Copiar seleção", "Editar pixels da seleção", "Deselecionar"))
     captureEditor(window, File("desktop/build/ui-compact-selection-$name.png"))
     clickBarControl(window, "Editar pixels da seleção")
     assertBarVisible(window, "Criar textura de grão")
@@ -245,6 +332,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     delay(350)
     check(engine.transformState != null)
     for (control in listOf("Modo de transformação", "Ajustes de transformação", "Cancelar transformação", "Aplicar")) assertBarVisible(window, control)
+    assertUniformBar(window, "Barra de transformação", listOf("Modo de transformação", "Ajustes de transformação", "Cancelar transformação", "Aplicar"))
     captureEditor(window, File("desktop/build/ui-compact-transform-$name.png"))
     clickBarControl(window, "Ajustes de transformação")
     clickBarControl(window, "Girar 180°")
@@ -276,9 +364,17 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         "Layers and guides did not share one row: $layerBounds / $guideBounds"
     }
     check(!layerBounds.intersects(guideBounds)) { "Layers and guides overlap" }
-    check(layerBounds.width <= 160 && layerBounds.x < guideBounds.x) {
-        "Layer selector must stay compact and precede guides: $layerBounds / $guideBounds"
+    check(layerBounds.width <= 197 && layerBounds.x < guideBounds.x &&
+        kotlin.math.abs(layerBounds.width - guideBounds.width) <= 1 && layerBounds.height == guideBounds.height) {
+        "Layer and guide selectors must stay compact and balanced: $layerBounds / $guideBounds"
     }
+    assertUniformBar(window, "Barra de camadas e guias", listOf("Todas as camadas", "Abrir grade de guias"))
+    clickBarControl(window, "Abrir grade de guias")
+    assertBarVisible(window, "Nova guia")
+    clickBarControl(window, "Opções de guias")
+    assertBarVisible(window, "Selecionar várias guias (grade e canvas)")
+    assertBarVisible(window, "Ocultar todas as guias")
+    clickEditor(window, 2, 45)
     clickBarControl(window, "Todas as camadas")
     clickBarControl(window, "Ocultar camada ${targetLayer.name}")
     check(!engine.layers.first { it.id == targetLayer.id }.visible)
@@ -302,10 +398,16 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("timeline")
     delay(400)
     for (control in listOf("Quadro anterior", "Reproduzir", "Próximo quadro", "Todos os quadros", "Ajustes de animação")) assertBarVisible(window, control)
+    assertUniformBar(window, "Barra de animação", listOf("Quadro anterior", "Reproduzir", "Próximo quadro", "Todos os quadros", "Ajustes de animação"))
     clickBarControl(window, "Todos os quadros")
     clickBarControl(window, "Quadro 1")
     check(engine.currentFrameIndex == 0)
     assertBarVisible(window, "Quadro 1, duração 1x")
+    assertUniformBar(window, "Barra de animação", listOf("Todos os quadros", "Quadro 1, duração 1x", "Ajustes de animação"))
+    clickBarControl(window, "Ajustes de animação")
+    clickBarControl(window, "Velocidade: ${engine.animationFps} fps")
+    clickBarControl(window, "12 fps")
+    check(engine.animationFps == 12)
     captureEditor(window, File("desktop/build/ui-compact-animation-$name.png"))
     command("compact")
 
@@ -382,6 +484,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(engine.selectionActive) { "Guide area action did not create a selection" }
     check(engine.vectorGuides.any { it.id == guide.id }) { "Guide conversion removed the source guide" }
     captureEditor(window, File("desktop/build/ui-compact-guide-selection-$name.png"))
+    exerciseGuideContextBar(window, name)
     command("brush")
     println("Desktop compact bars ($name): grouped tools, shared layer/guide row, layer dropdown, parameter-bar brush picker, scrollable swatches, numeric parameters and guide menus passed")
 }

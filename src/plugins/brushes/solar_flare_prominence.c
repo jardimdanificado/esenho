@@ -27,8 +27,8 @@ const char* w_brush_get_info(void) {
         "\"params\":["
             "{\"name\":\"Loop Arch Height\",\"min\":20,\"max\":150,\"default\":80,\"unit\":\"px\"},"
             "{\"name\":\"Plasma Heat\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
-            "{\"name\":\"Flux Filaments\",\"min\":2,\"max\":12,\"default\":6,\"unit\":\"tubes\"},"
-            "{\"name\":\"Footpoint Kernel\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"}"
+            "{\"name\":\"Flux Filaments\",\"hidden\":true,\"min\":2,\"max\":12,\"default\":6,\"unit\":\"tubes\"},"
+            "{\"name\":\"Footpoint Kernel\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"}"
         "]"
     "}";
 }

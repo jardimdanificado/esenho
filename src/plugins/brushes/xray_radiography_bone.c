@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":140,"
         "\"params\":["
             "{\"name\":\"Bone Radiopacity\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
-            "{\"name\":\"Soft Tissue Envelope\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
+            "{\"name\":\"Soft Tissue Envelope\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Emulsion Grain\",\"min\":0,\"max\":100,\"default\":45,\"unit\":\"%\"},"
             "{\"name\":\"Fluoroscopy Invert\",\"type\":\"toggle\",\"min\":0,\"max\":1,\"default\":0}"
         "]"

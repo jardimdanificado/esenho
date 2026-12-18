@@ -34,8 +34,8 @@ const char* w_brush_get_info(void) {
         "\"params\":["
             "{\"name\":\"Simulation Steps\",\"min\":1,\"max\":5,\"default\":2,\"unit\":\"gen\"},"
             "{\"name\":\"Spark Injection\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"},"
-            "{\"name\":\"Firing Glow\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
-            "{\"name\":\"Refractory Hue\",\"min\":0,\"max\":100,\"default\":50,\"unit\":\"%\"}"
+            "{\"name\":\"Firing Glow\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
+            "{\"name\":\"Refractory Hue\",\"hidden\":true,\"min\":0,\"max\":100,\"default\":50,\"unit\":\"%\"}"
         "]"
     "}";
 }

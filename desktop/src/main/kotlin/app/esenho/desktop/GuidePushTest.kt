@@ -65,15 +65,17 @@ internal fun guidePushTest(engine: EsenhoEngine) {
         close(b.outX - b.x, a.outX - a.x); close(b.outY - b.y, a.outY - a.y)
         if (i !in 6..10) check(a == b) { "Push changed a distant segment: $i" }
     }
-    val live = pixels(true)
-    check(!live.contentEquals(original) && pixels().contentEquals(original)) { "Push preview leaked into export" }
+    check(pixels(true).all { it == 0 } && preview.cachedPaint == null) { "Push replayed paint during the gesture" }
+    check(pixels().contentEquals(original)) { "Push preview leaked into export" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(160f, 108f, 1f); check(ctrl.displayGuide(g).nodes == preview.nodes) }
     ctrl.onCancel()
     check(ctrl.displayGuide(g) === g && g.toJson().toString() == before && ctrl.refineCursor == null)
+    check(pixels(true).contentEquals(original)) { "Cancellation did not restore the pushed appearance" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     gesture()
-    check(pixels().contentEquals(live)) { "Releasing changed the push preview" }
+    val live = pixels()
+    check(!live.contentEquals(original) && pixels(true).contentEquals(live)) { "Release did not render the pushed guide" }
     val after = g.toJson().toString()
     check(engine.undo() && engine.vectorGuides.first().toJson().toString() == before)
     check(EsenhoNativeBridge.nativePeekUndoToken() == token) { "Push recorded multiple undo entries" }

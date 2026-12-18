@@ -27,7 +27,7 @@ const char* w_brush_get_info(void) {
         "\"params\":["
             "{\"name\":\"Ray Split Distance\",\"min\":2,\"max\":30,\"default\":12,\"unit\":\"px\"},"
             "{\"name\":\"Optic Axis Angle\",\"min\":0,\"max\":180,\"default\":45,\"unit\":\"deg\"},"
-            "{\"name\":\"Polarization Split\",\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"},"
+            "{\"name\":\"Polarization Split\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"Cleavage Gloss\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"}"
         "]"
     "}";

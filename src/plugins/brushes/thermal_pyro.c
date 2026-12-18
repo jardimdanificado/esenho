@@ -36,7 +36,7 @@ const char* w_brush_get_info(void) {
         "\"params\":["
             "{\"name\":\"Ignition Heat\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"Heat Diffusion\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
-            "{\"name\":\"Carbon Charring\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
+            "{\"name\":\"Carbon Charring\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
             "{\"name\":\"Ember Sparks\",\"min\":0,\"max\":100,\"default\":75,\"unit\":\"%\"}"
         "]"
     "}";

@@ -230,6 +230,17 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return listOf(displayGuide(guide))
     }
 
+    /** Keep geometry interactive without replaying its brush until the pointer lifts. */
+    internal fun suspendsAppearance(guide: VectorGuideObject): Boolean {
+        if (!isDragging) return false
+        return when (tool) {
+            VectorGuideTool.NODES -> activeHandle >= 0 && activeGuide() === guide
+            VectorGuideTool.REFINE -> refinement?.guide === guide || redrawSession()?.guide === guide ||
+                topologySession()?.guides?.any { it === guide } == true
+            else -> false
+        }
+    }
+
     private fun redrawSession(): GuideRedraw? {
         val edit = redraw ?: return null
         if (edit.guide !== refinableGuide(GuideRefineMode.REDRAW) || !edit.unchanged) {

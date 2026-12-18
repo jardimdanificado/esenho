@@ -15,6 +15,7 @@ data class BrushParamModel(
     val type: String = "slider",
     val options: List<String> = emptyList(),
     val group: String = "basic",
+    val hidden: Boolean = false,
 ) {
     companion object {
         fun fromJson(p: JSONObject): BrushParamModel {
@@ -35,7 +36,8 @@ data class BrushParamModel(
             require(max > min) { "Intervalo inválido: $id" }
             val value = p.optInt("default", if (type == "slider") 50 else 0).coerceIn(min, max)
             return BrushParamModel(name, min, max, value, p.optString("unit", "%"), value, id,
-                p.optString("label", name), type, options, p.optString("group", "basic"))
+                p.optString("label", name), type, options, p.optString("group", "basic"),
+                p.optBoolean("hidden", false))
         }
     }
 }
@@ -78,6 +80,13 @@ data class BrushEditor(
 private fun presetEngine(id: String) = when (id.lowercase()) {
     "", "default", "classic", "dynamic", "mypaint" -> "parametric"
     else -> id
+}
+
+private fun presetShape(shape: String) = when (shape) {
+    "0" -> "circle"
+    "1" -> "square"
+    "2" -> "chisel"
+    else -> shape
 }
 
 data class BrushPresetModel(
@@ -141,13 +150,15 @@ data class BrushPresetModel(
     var pluginState: JSONObject? = null,
     var dynamicConfig: JSONObject = JSONObject(),
     var realismConfig: JSONObject = JSONObject(),
-    var curveBindings: List<BrushParameterCurve> = emptyList()
+    var curveBindings: List<BrushParameterCurve> = emptyList(),
+    var brushSnapshot: JSONObject? = null,
 ) {
     fun editableCopy() = copy(
         dynamicConfig = JSONObject(dynamicConfig.toString()),
         realismConfig = JSONObject(realismConfig.toString()),
         pluginState = pluginState?.let { JSONObject(it.toString()) },
         curveBindings = curveBindings.toList(),
+        brushSnapshot = brushSnapshot?.let { JSONObject(it.toString()) },
     )
 
     fun validateSettings(model: BrushModel) {
@@ -234,6 +245,7 @@ data class BrushPresetModel(
         obj.put("color", color)
         obj.put("engine", engine)
         pluginState?.let { obj.put("plugin_state", JSONObject(it.toString())) }
+        brushSnapshot?.let { obj.put("brush_snapshot", JSONObject(it.toString())) }
         obj.put("curve_bindings", JSONArray().also { arr -> curveBindings.forEach { arr.put(it.toJson()) } })
         val realismKeys = realismConfig.keys()
         while (realismKeys.hasNext()) {
@@ -256,7 +268,7 @@ data class BrushPresetModel(
                 desc = obj.optString("desc", ""),
                 category = obj.optString("category", "Personalizado"),
                 isCustom = obj.optBoolean("isCustom", true),
-                shape = obj.optString("shape", "circle"),
+                shape = presetShape(obj.optString("shape", "circle")),
                 shapeId = obj.optInt("shape_id", 0),
                 customShapeAsset = obj.optString("custom_shape_asset", ""),
                 customTextureAsset = obj.optString("custom_texture_asset", ""),
@@ -309,6 +321,7 @@ data class BrushPresetModel(
                 color = obj.optString("color", ""),
                 engine = presetEngine(obj.optString("engine")),
                 pluginState = obj.optJSONObject("plugin_state")?.let { JSONObject(it.toString()) },
+                brushSnapshot = obj.optJSONObject("brush_snapshot")?.let { JSONObject(it.toString()) },
                 realismConfig = brushRealismConfig(obj),
                 curveBindings = readBrushParameterCurves(obj.optJSONArray("curve_bindings")),
                 dynamicConfig = JSONObject().also { config ->

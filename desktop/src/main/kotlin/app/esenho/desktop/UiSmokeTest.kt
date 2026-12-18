@@ -396,7 +396,7 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     val guides = (0..2).map { i -> VectorGuideObject(closed = false,
         nodes = mutableListOf(VectorGuideNode(p[0], p[1] + i * 100f), VectorGuideNode(p[2], p[3] + i * 100f)),
         appearance = style.copy(color = listOf(0xff19568b, 0xffd65345, 0xff619a42)[i].toInt(),
-            params = style.params.toMutableList().apply { set(1, 10 + i * 20) }, reversed = i == 0)) }
+            params = style.params.toMutableList().apply { set(1, 10 + i * 20) }, reversed = i == 0, scaleWidth = false)) }
     engine.vectorGuides.clear()
     engine.vectorGuides.addAll(guides)
     engine.selectVectorGuide(guides[0].id)
@@ -405,29 +405,34 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     delay(200)
     clickGuideControl(window, "Parâmetros da guia")
     awaitGuideControl(window, "Aparência (3 guias)")
-    awaitGuideControl(window, "Cores mistas")
-    check(guideControl(window, "Misto") != null)
+    // triStateToggleable merges its children, so the mixed value belongs to
+    // the labeled checkbox rather than a separately accessible "Misto" text.
+    val mixedDirection = awaitGuideControl(window, "Inverter direção").accessibleStateSet
+    check(mixedDirection.contains(javax.accessibility.AccessibleState.INDETERMINATE)) {
+        "Mixed guide directions must expose an indeterminate checkbox: $mixedDirection"
+    }
+    for (control in listOf("Tamanho da seleção", "Opacidade da seleção", "Fluxo da seleção", "Usar cor atual"))
+        check(guideControl(window, control) == null) { "Guide parameters still expose brush control: $control" }
     captureEditor(window, File("desktop/build/ui-guide-selection-mixed-$name.png"))
     val before = guides.map { it.toJson().toString() }
-    val slider = awaitGuideControl(window, "Tamanho da seleção").accessibleComponent!!
     val canvas = children(window).filterIsInstance<SkiaLayer>().first().canvas
-    val point = slider.locationOnScreen
-    val origin = canvas.locationOnScreen
-    clickEditor(window, point.x - origin.x + slider.size.width * 2 / 3, point.y - origin.y + slider.size.height / 2)
-    check(guides.map { it.appearance!!.params[1] }.distinct().size == 1)
+    clickGuideControl(window, "Inverter direção")
+    check(guides.all { it.appearance!!.reversed })
+    val unifiedDirection = awaitGuideControl(window, "Inverter direção").accessibleStateSet
+    check(unifiedDirection.contains(javax.accessibility.AccessibleState.CHECKED) &&
+        !unifiedDirection.contains(javax.accessibility.AccessibleState.INDETERMINATE)) {
+        "Unified guide directions must expose a checked checkbox: $unifiedDirection"
+    }
     guides.forEachIndexed { i, guide ->
         val old = VectorGuideObject.fromJson(org.json.JSONObject(before[i]))
-        check(guide.nodes == old.nodes && guide.appearance!!.color == old.appearance!!.color && guide.appearance!!.reversed == old.appearance!!.reversed)
+        check(guide.nodes == old.nodes && guide.appearance == old.appearance!!.copy(reversed = true))
     }
-    captureEditor(window, File("desktop/build/ui-guide-selection-size-$name.png"))
-    val firstSize = guides.first().appearance!!.params[1]
-    val secondSlider = awaitGuideControl(window, "Tamanho da seleção").accessibleComponent!!
-    val secondPoint = secondSlider.locationOnScreen
-    clickEditor(window, secondPoint.x - origin.x + secondSlider.size.width / 3, secondPoint.y - origin.y + secondSlider.size.height / 2)
-    check(guides.map { it.appearance!!.params[1] }.distinct().size == 1 && guides.first().appearance!!.params[1] != firstSize)
+    clickGuideControl(window, "Escalar espessura")
+    check(guides.all { it.appearance!!.scaleWidth })
+    captureEditor(window, File("desktop/build/ui-guide-selection-options-$name.png"))
     clickEditor(window, canvas.width - 16, 72)
     checkNotNull(desktopUiTestCommand)("undo")
-    check(engine.vectorGuides.all { it.appearance!!.params[1] == firstSize })
+    check(engine.vectorGuides.all { !it.appearance!!.scaleWidth && it.appearance!!.reversed })
     checkNotNull(desktopUiTestCommand)("undo")
     check(engine.vectorGuides.map { it.toJson().toString() } == before && engine.selectedVectorGuides().size == 3)
     engine.vectorGuides[0].locked = true
@@ -441,12 +446,32 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     clickEditor(window, canvas.width - 16, 72)
     checkNotNull(desktopUiTestCommand)("undo")
     check(engine.vectorGuides[0].locked && engine.vectorGuides[1].geometryLocked && !engine.vectorGuides[1].appearance!!.reversed)
+    val source = engine.vectorGuides[2]
+    val appearance = checkNotNull(source.appearance)
+    engine.selectVectorGuide(source.id)
+    engine.brushSize = 7f
+    engine.currentColor = 0xffa83280.toInt()
+    checkNotNull(desktopUiTestCommand)("guideBrush")
+    delay(200)
+    clickGuideControl(window, "Parâmetros da guia")
+    for (control in listOf("Renderizar traço", "Inverter direção", "Escalar espessura", "Atualizar do pincel atual", "Usar pincel da guia"))
+        awaitGuideControl(window, control)
+    for (control in listOf("Tamanho", "Opacidade", "Fluxo", "Usar cor atual"))
+        check(guideControl(window, control) == null) { "Guide parameters still expose brush control: $control" }
+    val document = engine.vectorGuides.map { it.toJson().toString() }
+    val token = EsenhoNativeBridge.nativePeekUndoToken()
+    clickGuideControl(window, "Usar pincel da guia")
+    val current = checkNotNull(GuideAppearance.capture(engine))
+    check(current.name == appearance.name && current.color == appearance.color && current.params == appearance.params)
+    check(engine.vectorGuides.map { it.toJson().toString() } == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    captureEditor(window, File("desktop/build/ui-guide-brush-restored-$name.png"))
+    clickEditor(window, canvas.width - 16, 72)
     engine.vectorGuides.clear()
     engine.vectorGuides.addAll(saved)
     engine.selectVectorGuide(selected)
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
-    println("Desktop selection appearance UI ($name): mixed values, three colors, size-only edit, locks and one undo passed")
+    println("Desktop guide parameters UI ($name): exclusive options, mixed selection, locks, undo and brush restoration passed")
 }
 
 internal suspend fun exerciseGuideDailyActions(window: java.awt.Window, name: String) {
@@ -681,7 +706,7 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     else checkNotNull(desktopUiTestCommand)("guideRefine")
     delay(250)
     check(ctrl.tool == VectorGuideTool.REFINE)
-    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Propriedades do refino local")
     awaitGuideControl(window, "Refino local")
     captureEditor(window, File("desktop/build/ui-guide-refine-popup-$name.png"))
     // Choose each mode through the visible control, retaining the same pressure and radius.
@@ -715,7 +740,7 @@ internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: Stri
     check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
     check(engine.redo() && engine.vectorGuides.single().toJson().toString() != before)
     ctrl.showAuxiliaries = true
-    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Simplificar")
     clickEditor(window, x, y - 120)
     delay(150)
@@ -760,7 +785,7 @@ internal suspend fun exerciseGuideTopology(window: java.awt.Window, name: String
     ctrl.showAuxiliaries = false
     checkNotNull(desktopUiTestCommand)("guideRefine")
     delay(200)
-    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Cortar")
     check(ctrl.refineSettings.mode == GuideRefineMode.CUT)
     captureEditor(window, File("desktop/build/ui-guide-cut-popup-$name.png"))
@@ -798,7 +823,7 @@ internal suspend fun exerciseGuideTopology(window: java.awt.Window, name: String
     engine.selectVectorGuide(first.id); engine.selectVectorGuide(second.id, additive = true)
     checkNotNull(desktopUiTestCommand)("guideRefine")
     delay(150)
-    clickGuideControl(window, "Cortar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Unir pontas")
     check(ctrl.refineSettings.mode == GuideRefineMode.JOIN)
     clickEditor(window, x, y - 170)
@@ -853,7 +878,7 @@ internal suspend fun exerciseGuideRedraw(window: java.awt.Window, name: String) 
     ctrl.showAuxiliaries = false
     checkNotNull(desktopUiTestCommand)("guideRefine")
     delay(200)
-    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Redesenhar")
     check(ctrl.refineSettings.mode == GuideRefineMode.REDRAW)
     awaitGuideControl(window, "Encaixe")
@@ -922,7 +947,7 @@ internal suspend fun exerciseGuidePush(window: java.awt.Window, name: String) {
     ctrl.refineSettings = GuideRefineSettings(radius = 60f, strength = 1f)
     checkNotNull(desktopUiTestCommand)("guideRefine")
     delay(200)
-    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Empurrar")
     check(ctrl.refineSettings.mode == GuideRefineMode.PUSH)
     check(guideControl(window, "Proteger cantos") == null)
@@ -996,7 +1021,7 @@ internal suspend fun exerciseGuideWidth(window: java.awt.Window, name: String) {
     ctrl.showAuxiliaries = false
     checkNotNull(desktopUiTestCommand)("guideRefine")
     delay(200)
-    clickGuideControl(window, "Suavizar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Engrossar")
     check(ctrl.refineSettings.mode == GuideRefineMode.THICKEN)
     captureEditor(window, File("desktop/build/ui-guide-width-popup-$name.png"))
@@ -1018,7 +1043,7 @@ internal suspend fun exerciseGuideWidth(window: java.awt.Window, name: String) {
     val after = guide.toJson().toString()
     check(engine.undo() && engine.vectorGuides.single().toJson().toString() == before)
     check(engine.redo() && engine.vectorGuides.single().toJson().toString() == after)
-    clickGuideControl(window, "Engrossar")
+    clickGuideControl(window, "Propriedades do refino local")
     clickGuideControl(window, "Afinar")
     check(ctrl.refineSettings.mode == GuideRefineMode.THIN)
     clickEditor(window, x, y - 140)

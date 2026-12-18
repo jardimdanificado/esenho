@@ -28,7 +28,7 @@ W_EXPORT const char* w_brush_get_info(void) {
             "{\"name\":\"Core Intensity\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"Glow Spread\",\"min\":10,\"max\":100,\"default\":50,\"unit\":\"%\"},"
             "{\"name\":\"Additive Luminosity\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
-            "{\"name\":\"Color Saturation\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"}"
+            "{\"name\":\"Color Saturation\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"}"
         "]"
     "}";
 }

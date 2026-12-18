@@ -22,7 +22,7 @@ internal fun compactCollectionRange(count: Int, active: Int, capacity: Int): Int
     return start until start + size
 }
 
-/** Selectors keep their label readable; narrow bars wrap whole controls. */
+/** One-line selectors share the same height across every bottom editor bar. */
 @Composable
 internal fun WorkspaceBarSelector(
     label: String,
@@ -31,11 +31,12 @@ internal fun WorkspaceBarSelector(
     icon: ImageVector? = null,
     selected: Boolean = false,
     dense: Boolean = false,
+    leadingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = if (dense) WorkspaceStyle.DenseButtonSize else WorkspaceStyle.ButtonSize)
+        modifier = modifier.height(if (dense) WorkspaceStyle.DenseButtonSize else WorkspaceStyle.ButtonSize)
             .semantics { contentDescription = description },
         shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -46,7 +47,8 @@ internal fun WorkspaceBarSelector(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (icon != null) Icon(icon, null, Modifier.size(18.dp))
+            if (leadingContent != null) leadingContent()
+            else if (icon != null) Icon(icon, null, Modifier.size(18.dp))
             if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 156.dp))
             Icon(Icons.Default.ExpandMore, null, Modifier.size(14.dp))

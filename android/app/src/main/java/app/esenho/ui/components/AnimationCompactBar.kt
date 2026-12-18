@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,132 +65,139 @@ fun AnimationCompactBar(
 
     val currentDuration = engine.animationFrames.getOrNull(currentIdx)?.duration?.coerceAtLeast(1) ?: 1
 
-    Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
-        Column {
-            CompactBarSurface(wrapContent = true) {
-                // Keep the three transport buttons together when the bar wraps.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { goTo(currentIdx - 1) }, enabled = frameCount > 0,
-                        modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                        Icon(Icons.Default.SkipPrevious, "Quadro anterior", Modifier.size(18.dp))
-                    }
-                    FilledIconButton(
-                        onClick = {
-                            if (playing) engine.isAnimationPlaying = false else engine.startAnimationPlayback()
-                            sync()
-                        },
-                        enabled = frameCount > 0,
-                        modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-                    ) {
-                        Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (playing) "Pausar" else "Reproduzir", Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = { goTo(currentIdx + 1) }, enabled = frameCount > 0,
-                        modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                        Icon(Icons.Default.SkipNext, "Próximo quadro", Modifier.size(18.dp))
-                    }
-                }
-                IconButton(onClick = { engine.addAnimationFrame(); sync() }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                    Icon(Icons.Default.Add, "Novo quadro", Modifier.size(18.dp))
-                }
+    CompactBarSurface(modifier.semantics { contentDescription = "Barra de animação" }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { goTo(currentIdx - 1) }, enabled = frameCount > 0,
+                modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(Icons.Default.SkipPrevious, "Quadro anterior", Modifier.size(18.dp))
+            }
+            FilledIconButton(
+                onClick = {
+                    if (playing) engine.isAnimationPlaying = false else engine.startAnimationPlayback()
+                    sync()
+                },
+                enabled = frameCount > 0,
+                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+            ) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (playing) "Pausar" else "Reproduzir", Modifier.size(18.dp))
+            }
+            IconButton(onClick = { goTo(currentIdx + 1) }, enabled = frameCount > 0,
+                modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(Icons.Default.SkipNext, "Próximo quadro", Modifier.size(18.dp))
+            }
+        }
+        IconButton(onClick = { engine.addAnimationFrame(); sync() }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+            Icon(Icons.Default.Add, "Novo quadro", Modifier.size(18.dp))
+        }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val capacity = ((maxWidth - 104.dp) / 66.dp).toInt().coerceAtLeast(0)
+            val visible = compactCollectionRange(frameCount, currentIdx, capacity)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 Box {
-                    WorkspaceBarSelector("$fps fps", "Velocidade da animação") { fpsMenu = true }
-                    DropdownMenu(fpsMenu, { fpsMenu = false }) {
-                        listOf(4, 6, 8, 12, 15, 24, 30, 48, 60).forEach { rate ->
+                    WorkspaceBarSelector(
+                        "Quadros",
+                        "Todos os quadros",
+                        modifier = Modifier.width(102.dp).semantics { stateDescription = "$frameCount quadros" },
+                        icon = Icons.Default.Movie,
+                    ) { allFrames = true }
+                    DropdownMenu(allFrames, { allFrames = false }) {
+                        Text("Todos os quadros ($frameCount)", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium)
+                        repeat(frameCount) { index ->
+                            val duration = engine.animationFrames.getOrNull(index)?.duration?.coerceAtLeast(1) ?: 1
                             DropdownMenuItem(
-                                text = { Text("$rate fps") },
-                                trailingIcon = if (fps == rate) { { Icon(Icons.Default.Check, null) } } else null,
-                                onClick = { engine.animationFps = rate; fpsMenu = false; sync() },
+                                text = { Text("Quadro ${index + 1}${if (duration > 1) " · ${duration}x" else ""}") },
+                                trailingIcon = if (index == currentIdx) { { Icon(Icons.Default.Check, null) } } else null,
+                                onClick = { allFrames = false; frameMenuIdx = -1; goTo(index) },
                             )
                         }
                     }
                 }
-                Box {
-                    WorkspaceBarSelector("Ajustes", "Ajustes de animação") { settingsMenu = true }
-                    DropdownMenu(settingsMenu, { settingsMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Onion Skin (transparência de quadros)") },
-                            trailingIcon = if (onionSkin) { { Icon(Icons.Default.Check, null) } } else null,
-                            onClick = { engine.onionSkinEnabled = !onionSkin; sync() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Repetir em loop") },
-                            trailingIcon = if (loop) { { Icon(Icons.Default.Check, null) } } else null,
-                            onClick = { engine.animationLoop = !loop; sync() },
-                        )
-                        HorizontalDivider()
-                        FrameDurationControl(currentDuration, frameCount > 0) { duration ->
-                            engine.setCurrentFrameDuration(duration)
-                            sync()
+                visible.forEach { index ->
+                    val isCurrent = index == currentIdx
+                    val duration = engine.animationFrames.getOrNull(index)?.duration?.coerceAtLeast(1) ?: 1
+                    Box {
+                        Box(
+                            Modifier.width(64.dp).height(WorkspaceStyle.ButtonSize).clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+                                .background(if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { if (isCurrent) frameMenuIdx = index else goTo(index) }
+                                .semantics { contentDescription = "Quadro ${index + 1}, duração ${duration}x" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("${index + 1}${if (duration > 1) " · ${duration}x" else ""}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal),
+                                color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        DropdownMenuItem(text = { Text("Duplicar quadro") }, enabled = frameCount > 0,
-                            onClick = { settingsMenu = false; engine.duplicateAnimationFrame(); sync() })
-                        DropdownMenuItem(text = { Text("Mover quadro para esquerda") }, enabled = currentIdx > 0,
-                            onClick = { settingsMenu = false; engine.moveAnimationFrame(currentIdx, currentIdx - 1); sync() })
-                        DropdownMenuItem(text = { Text("Mover quadro para direita") }, enabled = currentIdx < frameCount - 1,
-                            onClick = { settingsMenu = false; engine.moveAnimationFrame(currentIdx, currentIdx + 1); sync() })
-                        DropdownMenuItem(text = { Text("Limpar quadro atual") }, enabled = frameCount > 0,
-                            onClick = { settingsMenu = false; engine.clearCurrentAnimationFrame(); sync() })
-                        DropdownMenuItem(text = { Text("Excluir quadro") }, enabled = frameCount > 1,
-                            onClick = { settingsMenu = false; engine.deleteAnimationFrame(); sync() })
+                        DropdownMenu(frameMenuIdx == index, { frameMenuIdx = -1 }) {
+                            FrameDurationControl(duration, isCurrent) { value -> engine.setCurrentFrameDuration(value); sync() }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Duplicar quadro") },
+                                onClick = { frameMenuIdx = -1; engine.duplicateAnimationFrame(); sync() })
+                            DropdownMenuItem(text = { Text("Limpar quadro") },
+                                onClick = { frameMenuIdx = -1; engine.clearCurrentAnimationFrame(); sync() })
+                            DropdownMenuItem(text = { Text("Excluir quadro") }, enabled = frameCount > 1,
+                                onClick = { frameMenuIdx = -1; engine.deleteAnimationFrame(); sync() })
+                        }
                     }
                 }
             }
-
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-                val capacity = ((maxWidth - 120.dp) / 66.dp).toInt().coerceAtLeast(0)
-                val visible = compactCollectionRange(frameCount, currentIdx, capacity)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Box {
-                        WorkspaceBarSelector(
-                            if (frameCount > 0) "Todos ($frameCount)" else "Sem quadros",
-                            "Todos os quadros",
-                            modifier = Modifier.width(116.dp),
-                            icon = Icons.Default.Movie,
-                        ) { allFrames = true }
-                        DropdownMenu(allFrames, { allFrames = false }) {
-                            Text("Todos os quadros ($frameCount)", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium)
-                            repeat(frameCount) { index ->
-                                val duration = engine.animationFrames.getOrNull(index)?.duration?.coerceAtLeast(1) ?: 1
-                                DropdownMenuItem(
-                                    text = { Text("Quadro ${index + 1}${if (duration > 1) " · ${duration}x" else ""}") },
-                                    trailingIcon = if (index == currentIdx) { { Icon(Icons.Default.Check, null) } } else null,
-                                    onClick = { allFrames = false; frameMenuIdx = -1; goTo(index) },
-                                )
-                            }
-                        }
-                    }
-                    visible.forEach { index ->
-                        val isCurrent = index == currentIdx
-                        val duration = engine.animationFrames.getOrNull(index)?.duration?.coerceAtLeast(1) ?: 1
-                        Box {
-                            Box(
-                                Modifier.width(64.dp).height(32.dp).clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                                    .background(if (isCurrent) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable { if (isCurrent) frameMenuIdx = index else goTo(index) }
-                                    .semantics { contentDescription = "Quadro ${index + 1}, duração ${duration}x" },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("${index + 1}${if (duration > 1) " · ${duration}x" else ""}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal),
-                                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            DropdownMenu(frameMenuIdx == index, { frameMenuIdx = -1 }) {
-                                FrameDurationControl(duration, isCurrent) { value -> engine.setCurrentFrameDuration(value); sync() }
-                                HorizontalDivider()
-                                DropdownMenuItem(text = { Text("Duplicar quadro") },
-                                    onClick = { frameMenuIdx = -1; engine.duplicateAnimationFrame(); sync() })
-                                DropdownMenuItem(text = { Text("Limpar quadro") },
-                                    onClick = { frameMenuIdx = -1; engine.clearCurrentAnimationFrame(); sync() })
-                                DropdownMenuItem(text = { Text("Excluir quadro") }, enabled = frameCount > 1,
-                                    onClick = { frameMenuIdx = -1; engine.deleteAnimationFrame(); sync() })
-                            }
-                        }
-                    }
+        }
+        Box {
+            IconButton(onClick = { settingsMenu = true }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(Icons.Default.Tune, "Ajustes de animação", Modifier.size(18.dp))
+            }
+            AnchoredWorkspacePopup(
+                settingsMenu,
+                { settingsMenu = false },
+                modifier = Modifier.width(304.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Velocidade: $fps fps") },
+                    onClick = { settingsMenu = false; fpsMenu = true },
+                )
+                DropdownMenuItem(
+                    text = { Text("Onion Skin (transparência de quadros)") },
+                    trailingIcon = if (onionSkin) { { Icon(Icons.Default.Check, null) } } else null,
+                    onClick = { engine.onionSkinEnabled = !onionSkin; sync() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Repetir em loop") },
+                    trailingIcon = if (loop) { { Icon(Icons.Default.Check, null) } } else null,
+                    onClick = { engine.animationLoop = !loop; sync() },
+                )
+                HorizontalDivider()
+                FrameDurationControl(currentDuration, frameCount > 0) { duration ->
+                    engine.setCurrentFrameDuration(duration)
+                    sync()
+                }
+                DropdownMenuItem(text = { Text("Duplicar quadro") }, enabled = frameCount > 0,
+                    onClick = { settingsMenu = false; engine.duplicateAnimationFrame(); sync() })
+                DropdownMenuItem(text = { Text("Mover quadro para esquerda") }, enabled = currentIdx > 0,
+                    onClick = { settingsMenu = false; engine.moveAnimationFrame(currentIdx, currentIdx - 1); sync() })
+                DropdownMenuItem(text = { Text("Mover quadro para direita") }, enabled = currentIdx < frameCount - 1,
+                    onClick = { settingsMenu = false; engine.moveAnimationFrame(currentIdx, currentIdx + 1); sync() })
+                DropdownMenuItem(text = { Text("Limpar quadro atual") }, enabled = frameCount > 0,
+                    onClick = { settingsMenu = false; engine.clearCurrentAnimationFrame(); sync() })
+                DropdownMenuItem(text = { Text("Excluir quadro") }, enabled = frameCount > 1,
+                    onClick = { settingsMenu = false; engine.deleteAnimationFrame(); sync() })
+            }
+            AnchoredWorkspacePopup(
+                fpsMenu,
+                { fpsMenu = false },
+                modifier = Modifier.width(160.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                listOf(4, 6, 8, 12, 15, 24, 30, 48, 60).forEach { rate ->
+                    DropdownMenuItem(
+                        text = { Text("$rate fps") },
+                        trailingIcon = if (fps == rate) { { Icon(Icons.Default.Check, null) } } else null,
+                        onClick = { engine.animationFps = rate; fpsMenu = false; sync() },
+                    )
                 }
             }
         }

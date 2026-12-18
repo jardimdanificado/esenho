@@ -26,9 +26,9 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":160,"
         "\"params\":["
             "{\"name\":\"Scale Pitch\",\"min\":6,\"max\":28,\"default\":12,\"unit\":\"px\"},"
-            "{\"name\":\"3D Relief Depth\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
-            "{\"name\":\"Dorsal Ridge\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
-            "{\"name\":\"Reptilian Sheen\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"}"
+            "{\"name\":\"3D Relief Depth\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
+            "{\"name\":\"Dorsal Ridge\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
+            "{\"name\":\"Reptilian Sheen\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"}"
         "]"
     "}";
 }

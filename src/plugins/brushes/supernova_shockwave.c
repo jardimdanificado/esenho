@@ -25,7 +25,7 @@ const char* w_brush_get_info(void) {
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
         "\"params\":["
-            "{\"name\":\"Shock Sharpness\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
+            "{\"name\":\"Shock Sharpness\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"RT Instability Fingers\",\"min\":4,\"max\":24,\"default\":12,\"unit\":\"lobes\"},"
             "{\"name\":\"Ejecta Turbulence\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Synchrotron Glow\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"}"

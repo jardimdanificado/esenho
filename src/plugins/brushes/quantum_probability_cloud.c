@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":150,"
         "\"params\":["
             "{\"name\":\"Orbital Type (0=s,1=p,2=d,3=hyb)\",\"label\":\"Orbital\",\"type\":\"select\",\"options\":[\"s\",\"p\",\"d\",\"Híbrido\"],\"min\":0,\"max\":3,\"default\":2},"
-            "{\"name\":\"Cloud Density\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
+            "{\"name\":\"Cloud Density\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
             "{\"name\":\"Stochastic Hits\",\"min\":0,\"max\":100,\"default\":40,\"unit\":\"dots\"},"
             "{\"name\":\"Phase Glow\",\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"}"
         "]"

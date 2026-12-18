@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.TransformState
 
@@ -53,7 +56,7 @@ fun TransformCompactBar(
 ) {
     var modeMenu by remember { mutableStateOf(false) }
     var adjustments by remember { mutableStateOf(false) }
-    CompactBarSurface(modifier, wrapContent = true) {
+    CompactBarSurface(modifier.semantics { contentDescription = "Barra de transformação" }) {
         Box {
             WorkspaceBarSelector(mode.title, "Modo de transformação") { modeMenu = true }
             DropdownMenu(modeMenu, { modeMenu = false }) {
@@ -91,9 +94,10 @@ fun TransformCompactBar(
             IconButton(onClick = onCancel, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                 Icon(Icons.Default.Close, "Cancelar transformação", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.error)
             }
-            Surface(onClick = onConfirm, shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+            Surface(onClick = onConfirm, modifier = Modifier.height(WorkspaceStyle.ButtonSize),
+                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
                 color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Default.Check, null, Modifier.size(15.dp))
                     Text("Aplicar", style = MaterialTheme.typography.labelSmall, maxLines = 1)

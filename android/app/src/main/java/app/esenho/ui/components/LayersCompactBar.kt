@@ -36,7 +36,7 @@ fun LayersCompactBar(
         onChanged()
     }
 
-    CompactBarSurface(modifier.widthIn(max = 160.dp), dense = true) {
+    Box(modifier) {
         Box(Modifier.fillMaxWidth()) {
             WorkspaceBarSelector(
                 layers.firstOrNull { it.id == activeId }?.name ?: "Camadas",

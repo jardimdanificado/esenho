@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":140,"
         "\"params\":["
             "{\"name\":\"Trace Width\",\"min\":1,\"max\":5,\"default\":2,\"unit\":\"px\"},"
-            "{\"name\":\"Via Pad Density\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
+            "{\"name\":\"Via Pad Density\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Neon Radiance\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Grid Pitch\",\"min\":4,\"max\":16,\"default\":8,\"unit\":\"px\"}"
         "]"

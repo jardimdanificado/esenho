@@ -110,8 +110,9 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
     val libraryRevision = engine.brushCurves.revision + version
     val configs = availableSliderParameters(engine).filter { engine.supportsCurveTarget(curveTarget(engine, it)) }
     if (configs.isEmpty()) return
-    var parameterId by remember(key, focusParameter) { mutableIntStateOf(focusParameter ?: configs.first().paramId) }
-    val config = configs.firstOrNull { it.paramId == parameterId } ?: configs.first()
+    var selectedParameterId by remember(key, focusParameter) { mutableIntStateOf(focusParameter ?: configs.first().paramId) }
+    val config = configs.firstOrNull { it.paramId == selectedParameterId } ?: configs.first()
+    val parameterId = config.paramId
     val target = curveTarget(engine, config)
     val existing = engine.brushCurves.bindings.firstOrNull { it.target.id == target.id && engine.supportsCurveTarget(it.target) }
     val curves = remember(key, libraryRevision) { engine.brushCurves.curves }
@@ -160,7 +161,7 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
         }
         HorizontalDivider()
         Text("Vincular ao pincel", style = MaterialTheme.typography.labelLarge)
-        CompactOptionDropdown("Parâmetro", parameterId.toString(), configs.map { it.paramId.toString() to it.name }) { parameterId = it.toInt() }
+        CompactOptionDropdown("Parâmetro", parameterId.toString(), configs.map { it.paramId.toString() to it.name }) { selectedParameterId = it.toInt() }
         CompactOptionDropdown("Entrada", input, CURVE_INPUTS) {
             input = it
             scale = when (it) { "speed" -> 800f; "time" -> 2f; "noise" -> 60f; else -> 200f }
@@ -201,9 +202,10 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
             HorizontalDivider()
             Text("Vínculos deste brush", style = MaterialTheme.typography.titleSmall)
             engine.brushCurves.bindings.forEach { binding ->
-                val name = configs.firstOrNull { it.paramId == binding.target.id }?.name ?: binding.target.name
+                val editable = configs.firstOrNull { it.paramId == binding.target.id }
+                val name = editable?.name ?: binding.target.name
                 val supported = engine.supportsCurveTarget(binding.target)
-                Row(Modifier.fillMaxWidth().clickable(enabled = supported) { parameterId = binding.target.id }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable(enabled = supported && editable != null) { selectedParameterId = binding.target.id }, verticalAlignment = Alignment.CenterVertically) {
                     Text("$name · ${curves.firstOrNull { it.id == binding.curveId }?.name ?: "Curva ausente"} · ${CURVE_INPUTS.firstOrNull { it.first == binding.input }?.second.orEmpty()}",
                         Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     CompactSwitch(

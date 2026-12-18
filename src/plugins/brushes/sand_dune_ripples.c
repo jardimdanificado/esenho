@@ -28,7 +28,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Ripple Pitch\",\"min\":4,\"max\":24,\"default\":10,\"unit\":\"px\"},"
             "{\"name\":\"Slope Relief\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
             "{\"name\":\"Grain Texture\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
-            "{\"name\":\"Dune Warmth\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"}"
+            "{\"name\":\"Dune Warmth\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"}"
         "]"
     "}";
 }

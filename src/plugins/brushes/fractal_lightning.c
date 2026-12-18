@@ -31,7 +31,7 @@ const char* w_brush_get_info(void) {
         "\"params\":["
             "{\"name\":\"Voltage Branching\",\"min\":1,\"max\":10,\"default\":5,\"unit\":\"depth\"},"
             "{\"name\":\"Arc Jitter / Chaos\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
-            "{\"name\":\"Core Intensity\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
+            "{\"name\":\"Core Intensity\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
             "{\"name\":\"Ground Attraction\",\"min\":0,\"max\":100,\"default\":70,\"unit\":\"%\"}"
         "]"
     "}";

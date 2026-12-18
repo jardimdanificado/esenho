@@ -57,17 +57,19 @@ internal fun guideWidthTest(engine: EsenhoEngine) {
     check(preview !== guide && preview.nodes == nodes && preview.stroke === stroke)
     close(preview.widthProfile!!.at(.5f), 2f)
     close(preview.widthProfile!!.at(.1f), 1f)
-    val live = pixels(true)
-    check(thickness(live, 160) > thickness(original, 160) + 6) { "Width didn't change rendered pixels" }
-    check((0 until 240).all { live[it * 320 + 90] == original[it * 320 + 90] }) { "Width affected distant pixels" }
+    check(pixels(true).all { it == 0 } && preview.cachedPaint == null) { "Width replayed paint during the gesture" }
     check(pixels().contentEquals(original) && guide.toJson().toString() == before)
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(160f, 120f, 1f) }
     close(ctrl.displayGuide(guide).widthProfile!!.at(.5f), 2f)
     ctrl.onCancel()
     check(ctrl.displayGuide(guide) === guide && guide.widthProfile == null && pixels().contentEquals(original))
+    check(pixels(true).contentEquals(original)) { "Cancellation did not restore the width appearance" }
     gesture()
-    check(pixels().contentEquals(live)) { "Release changed width preview" }
+    val live = pixels()
+    check(pixels(true).contentEquals(live)) { "Release did not restore the width appearance" }
+    check(thickness(live, 160) > thickness(original, 160) + 6) { "Width didn't change rendered pixels" }
+    check((0 until 240).all { live[it * 320 + 90] == original[it * 320 + 90] }) { "Width affected distant pixels" }
     check(guide.nodes == nodes && guide.stroke === stroke && guide.sampleContours(rawPressure = true) == raw && guide.sampleContours() == sampled)
     check(guide.appearance === preview.appearance)
     check(neighbor.toJson().toString() == adjacent) { "Width edited neighboring guide" }

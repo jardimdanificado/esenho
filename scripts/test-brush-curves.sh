@@ -6,6 +6,8 @@ curve_json_jar="${BRUSH_CURVE_JSON_JAR:-$HOME/.local/share/android-studio/plugin
 curve_java_home="${BRUSH_CURVE_JAVA_HOME:-$HOME/.local/share/android-studio/jbr}"
 curve_test_dir="$(mktemp -d /tmp/esenho-curve-tests.XXXXXX)"
 cd "$curve_repo_root"
+node tests/test_native_brush_parameter_metadata.js
+node tests/test_native_preset_shapes.js
 "$curve_java_home/bin/javac" --release 17 -d "$curve_test_dir" \
   android/app/src/main/java/app/esenho/nativeengine/BrushResponseCurve.java \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveInputs.java \
@@ -18,8 +20,12 @@ JAVA_HOME="$curve_java_home" "$curve_kotlinc" -nowarn -jvm-target 17 \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveModels.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushRealism.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushPresetModels.kt \
+  android/app/src/main/java/app/esenho/nativeengine/BrushParameterAvailability.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveLibrary.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveRuntime.kt \
-  tests/kotlin/BrushCurveRuntimeTest.kt
+  tests/kotlin/BrushCurveRuntimeTest.kt \
+  tests/kotlin/BrushParameterAvailabilityTest.kt
 "$curve_java_home/bin/java" -cp "$curve_test_dir/runtime-tests.jar:$curve_test_dir:$curve_json_jar" \
   app.esenho.nativeengine.BrushCurveRuntimeTestKt "$curve_repo_root" "$curve_test_dir"
+"$curve_java_home/bin/java" -cp "$curve_test_dir/runtime-tests.jar:$curve_test_dir:$curve_json_jar" \
+  app.esenho.nativeengine.BrushParameterAvailabilityTestKt

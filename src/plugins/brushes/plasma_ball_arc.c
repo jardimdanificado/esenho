@@ -28,7 +28,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Streamer Count\",\"min\":2,\"max\":12,\"default\":6,\"unit\":\"filaments\"},"
             "{\"name\":\"Filament Jitter\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
             "{\"name\":\"Electrode Glow\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
-            "{\"name\":\"Touch Hotspot\",\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"}"
+            "{\"name\":\"Touch Hotspot\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"}"
         "]"
     "}";
 }
