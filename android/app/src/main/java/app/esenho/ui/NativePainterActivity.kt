@@ -39,6 +39,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -1084,22 +1086,26 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         )
                     }
                     if (guidesBarVisible || layersBarVisible) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.GroupGap),
-                        ) {
-                            if (layersBarVisible) LayersCompactBar(
-                                engine,
-                                engineRevision,
-                                onChanged = { refreshState(false) },
-                            )
-                            if (guidesBarVisible) GuidesCompactBar(
-                                engine,
-                                engineRevision,
-                                onChanged = { refreshState(false) },
-                                modifier = Modifier.weight(1f),
-                            )
+                        CompactBarSurface(Modifier.semantics { contentDescription = "Barra de camadas e guias" }) {
+                            Row(
+                                Modifier.widthIn(max = if (guidesBarVisible && layersBarVisible) 400.dp else 197.dp)
+                                    .fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.GroupGap),
+                            ) {
+                                if (layersBarVisible) LayersCompactBar(
+                                    engine,
+                                    engineRevision,
+                                    onChanged = { refreshState(false) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (guidesBarVisible) GuidesCompactBar(
+                                    engine,
+                                    engineRevision,
+                                    onChanged = { refreshState(false) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(

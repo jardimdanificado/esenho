@@ -166,7 +166,7 @@ if (fs.existsSync(presetsPath)) {
         if (!v || !v.name || !v.category) continue;
 
         // Unpack nested tip/dynamics/wet/jitter objects if present
-        let shape = v.shape || 'circle';
+        let shape = v.shape ?? 'circle';
         let size = v.size || 10;
         let hardness = v.hardness != null ? v.hardness : 70;
         let roundness = v.roundness != null ? v.roundness : 100;
@@ -226,10 +226,13 @@ if (fs.existsSync(presetsPath)) {
           if (v.jitter.color != null) color_jitter = v.jitter.color;
         }
 
+        // The native shape lookup accepts names, while legacy presets use enum values.
+        const primitiveShape = ['0', '1', '2'].indexOf(String(shape));
+        if (primitiveShape >= 0) shape = ['circle', 'square', 'chisel'][primitiveShape];
         let shape_id = 0;
         const shLower = String(shape).toLowerCase();
-        if (shLower === 'square' || shape === 1) shape_id = 1;
-        else if (shLower === 'chisel' || shLower === 'flat' || shLower === 'dagger' || shLower === 'rake' || shape === 2) shape_id = 2;
+        if (shLower === 'square') shape_id = 1;
+        else if (shLower === 'chisel' || shLower === 'flat' || shLower === 'dagger' || shLower === 'rake') shape_id = 2;
 
         let water = v.water != null ? v.water : (v.wet && v.wet.water != null ? v.wet.water : 0);
         let bleed = v.bleed != null ? v.bleed : (v.wet && v.wet.bleed != null ? v.wet.bleed : 0);

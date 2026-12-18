@@ -28,7 +28,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Ring Diameter\",\"min\":20,\"max\":100,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Torus Thickness\",\"min\":10,\"max\":80,\"default\":35,\"unit\":\"%\"},"
             "{\"name\":\"Vortex Swirl\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"},"
-            "{\"name\":\"Dissipation\",\"min\":10,\"max\":100,\"default\":50,\"unit\":\"%\"}"
+            "{\"name\":\"Dissipation\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":50,\"unit\":\"%\"}"
         "]"
     "}";
 }

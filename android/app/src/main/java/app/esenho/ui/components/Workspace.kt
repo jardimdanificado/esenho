@@ -67,7 +67,7 @@ fun CompactBarSurface(
         Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
             if (wrapContent) {
                 FlowRow(
-                    Modifier.fillMaxWidth().heightIn(min = barHeight).padding(horizontal = barPadding, vertical = 4.dp),
+                    Modifier.fillMaxWidth().heightIn(min = barHeight).padding(horizontal = barPadding, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) { content() }
@@ -94,7 +94,7 @@ fun WorkspaceHeader(
     CompactControls {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Row(
-                Modifier.fillMaxWidth().height(WorkspaceStyle.BarHeight).padding(horizontal = WorkspaceStyle.BarPadding),
+                Modifier.fillMaxWidth().height(WorkspaceStyle.HeaderHeight).padding(horizontal = WorkspaceStyle.BarPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -290,7 +290,7 @@ fun WorkspaceProperties(
     val relevantSliders = relevantQuickSliders(engine, configuredSliders)
     val pinnedSliders = relevantSliders.filter { it.pinned }
     CompactControls {
-        CompactBarSurface {
+        CompactBarSurface(Modifier.semantics { contentDescription = "Barra de parâmetros" }) {
             BoxWithConstraints(Modifier.weight(1f)) {
                 val capacity = ((maxWidth - 40.dp) / (WorkspaceStyle.ParameterWidth + WorkspaceStyle.ItemGap)).toInt().coerceAtLeast(0)
                 val visiblePins = pinnedSliders.take(capacity)
@@ -677,7 +677,7 @@ private fun EditorToolButton(
         FilledIconToggleButton(
             checked = checked,
             onCheckedChange = { onClick() },
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
             shape = CircleShape,
             colors =
                 IconButtonDefaults.filledIconToggleButtonColors(
@@ -794,7 +794,7 @@ fun EditorToolStrip(
         Triple(VectorGuideTool.PEN, "Caneta", PenToolIcon),
         Triple(VectorGuideTool.DRAW, "Traço vetorial", Icons.Default.Brush),
         Triple(VectorGuideTool.NODES, "Editar nós", NodeEditIcon),
-        Triple(VectorGuideTool.REFINE, "Refinar", Icons.Default.Tune),
+        Triple(VectorGuideTool.REFINE, "Refinar", NodeRefineIcon),
         Triple(VectorGuideTool.TRANSFORM, "Mover/escalar", Icons.Default.OpenWith),
     ).map { (tool, label, icon) ->
         ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleGuideTool(tool) }
@@ -809,7 +809,7 @@ fun EditorToolStrip(
     )
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val labels = maxWidth >= 600.dp
-        CompactBarSurface(wrapContent = true) {
+        CompactBarSurface(Modifier.semantics { contentDescription = "Barra de ferramentas" }, wrapContent = true) {
             EditorToolFamily("Raster", listOf(ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE,
                 ToolMode.BLEND, ToolMode.FILL, ToolMode.LASSO_FILL).map(rasterTool), labels)
             EditorToolFamily("Guia", guideTools, labels)

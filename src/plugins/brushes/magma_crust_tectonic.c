@@ -27,8 +27,8 @@ const char* w_brush_get_info(void) {
         "\"params\":["
             "{\"name\":\"Fissure Width\",\"min\":20,\"max\":100,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Magma Heat\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
-            "{\"name\":\"Crust Roughness\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
-            "{\"name\":\"Glow Radiance\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"}"
+            "{\"name\":\"Crust Roughness\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
+            "{\"name\":\"Glow Radiance\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"}"
         "]"
     "}";
 }

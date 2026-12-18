@@ -34,6 +34,7 @@ data class GuideAppearance(
     val engineId: String = "parametric", val pluginParams: List<Pair<String, Int>> = emptyList(),
     val jsCode: String = "", val jsParams: String = "{}", val jsSpacing: Float = .12f,
     val eraser: Boolean = false,
+    val jsDefinition: String = "",
 ) {
     val needsBackdrop get() = hasBrush && (eraser || engineId != "parametric" ||
         listOf(10, 11, 34).any { id ->
@@ -51,6 +52,7 @@ data class GuideAppearance(
         .put("engine", engineId).put("parameters", JSONArray().also { array -> pluginParams.forEach { (id, value) ->
             array.put(JSONObject().put("id", id).put("value", value))
         } }).put("jsCode", jsCode).put("jsParams", jsParams).put("jsSpacing", jsSpacing.toDouble()).put("eraser", eraser)
+        .put("jsDefinition", jsDefinition)
         .put("shape", shape).put("texture", texture).put("customShape", customShape).put("customTexture", customTexture)
         .put("pressureMin", pressureMin).put("pressureMax", pressureMax).put("pressureCurve", pressureCurve)
         .put("curves", JSONArray().also { array -> curves.forEach { (binding, curve) ->
@@ -86,7 +88,8 @@ data class GuideAppearance(
                 engineId = model.id, pluginParams = model.params.map { it.id to it.currentVal },
                 jsCode = script?.code.orEmpty(), jsParams = script?.valuesFor(model)?.toString() ?: "{}",
                 jsSpacing = script?.spacing ?: model.spacing,
-                eraser = engine.selectedPreset?.eraser == 1 || engine.currentTool == ToolMode.ERASER)
+                eraser = engine.selectedPreset?.eraser == 1 || engine.currentTool == ToolMode.ERASER,
+                jsDefinition = if (script != null) model.guideJsDefinition() else "")
         }
 
         fun fromJson(json: JSONObject): GuideAppearance {
@@ -104,7 +107,8 @@ data class GuideAppearance(
                 json.optString("engine", "parametric"), List(parameters.length()) { parameters.getJSONObject(it).let { p ->
                     p.getString("id") to p.getInt("value")
                 } }, json.optString("jsCode"), json.optString("jsParams", "{}"),
-                json.optDouble("jsSpacing", .12).toFloat().coerceIn(.02f, 1f), json.optBoolean("eraser"))
+                json.optDouble("jsSpacing", .12).toFloat().coerceIn(.02f, 1f), json.optBoolean("eraser"),
+                json.optString("jsDefinition"))
         }
     }
 }

@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":160,"
         "\"params\":["
             "{\"name\":\"Einstein Radius\",\"min\":10,\"max\":100,\"default\":55,\"unit\":\"%\"},"
-            "{\"name\":\"Mass Compactness\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
+            "{\"name\":\"Mass Compactness\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
             "{\"name\":\"Photon Sphere Glow\",\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"Gravitational Redshift\",\"min\":0,\"max\":100,\"default\":65,\"unit\":\"%\"}"
         "]"

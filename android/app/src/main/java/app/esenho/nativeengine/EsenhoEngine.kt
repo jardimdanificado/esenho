@@ -261,6 +261,7 @@ class EsenhoEngine(
         val preset = brushSettings ?: return
         val slot = customBrushAssetSlots[preset.customTextureAsset]
             ?: EsenhoNativeBridge.nativeSelectTexture(preset.texture.ifBlank { "none" })
+        parametricTextureSlot = slot
         EsenhoNativeBridge.nativeBrushSetParam(18, slot)
         EsenhoNativeBridge.nativeBrushSetParam(13, preset.texMode)
     }
@@ -319,6 +320,14 @@ class EsenhoEngine(
         private set
     private var baseSettings: BrushPresetModel? = null
     internal val brushSettings get() = selectedPreset ?: baseSettings
+    private var parametricTextureSlot = -1
+    internal fun parametricParameterState() = ParametricBrushParameterState(
+        shapeId = getPresetParam(14),
+        hasTexture = getPresetParam(13) > 0 || parametricTextureSlot >= 0,
+        granulation = getPresetParam(52),
+        mode = getPresetParam(15),
+        paperResponse = getPresetParam(67),
+    )
     private val liveBrushSliderParams = mutableMapOf(
         3 to 75, 4 to 100, 5 to 5, 6 to 0, 7 to 100, 8 to 0, 9 to 32,
         10 to 0, 11 to 0, 12 to 0, 17 to 100, 19 to 30, 20 to 50, 21 to 100,
@@ -414,7 +423,7 @@ class EsenhoEngine(
         presetCatalog.removeAll { !it.isCustom && it.engine == "js:${def.id}" }
         presetCatalog.addAll(builtins)
         lastPresetByBrush.remove("js:${def.id}")
-        if (selectedJsBrush?.id == def.id) activateJsBrush(def, null, null)
+        if (selectedJsBrush?.id == def.id && selectedPreset?.brushSnapshot == null) activateJsBrush(def, null, null)
         proceduralToolStates.remove("js:${def.id}")
         jsBrushesRevision++
         return true
@@ -425,6 +434,34 @@ class EsenhoEngine(
         val model = modelFor("js:$id") ?: return false
         if (selectDefaultPreset(model)) return true
         activateJsBrush(def, proceduralToolStates[model.id] ?: storageManager.loadFavoriteToolState(model.id), null)
+        return true
+    }
+
+    /** Activate a guide snapshot without adding it to the user's catalog. */
+    internal fun selectCapturedBrush(preset: BrushPresetModel, script: JsProceduralBrushDef?): Boolean {
+        if (script != null) {
+            activateJsBrush(script, preset.pluginState, preset.editableCopy())
+        } else {
+            if (modelFor(preset.engine) == null) return false
+            selectPreset(preset.copy(brushSnapshot = null), restoreFavoriteState = false)
+        }
+        selectedPreset?.brushSnapshot = preset.brushSnapshot?.let { JSONObject(it.toString()) }
+        if (selectedBrush != null) {
+            fun assetSlot(id: String): Int? = customBrushAssetSlots[id]
+                ?: storageManager.loadCustomBrushAsset(id)?.let { bitmap ->
+                    try { EsenhoNativeBridge.nativeCreateBrushAsset(bitmap).takeIf { it >= 0 }
+                        ?.also { customBrushAssetSlots[id] = it } }
+                    finally { bitmap.recycle() }
+                }
+            if (preset.customShapeAsset.isNotBlank()) assetSlot(preset.customShapeAsset)?.let { slot ->
+                brushSettings?.customShapeAsset = preset.customShapeAsset
+                EsenhoNativeBridge.nativeBrushSetParam(14, slot)
+            }
+            if (preset.customTextureAsset.isNotBlank()) assetSlot(preset.customTextureAsset)?.let { slot ->
+                brushSettings?.customTextureAsset = preset.customTextureAsset
+                EsenhoNativeBridge.nativeBrushSetParam(18, slot)
+            }
+        }
         return true
     }
 
@@ -454,16 +491,17 @@ class EsenhoEngine(
 
     fun deleteJsBrush(id: String): Boolean {
         val owner = "js:$id"
+        fun dependsOnSource(preset: BrushPresetModel) = preset.engine == owner && preset.brushSnapshot == null
         if (jsBrushCatalog.none { it.id == id }) return false
         if (!storageManager.saveJsBrushes(jsBrushCatalog.filterNot { it.id == id })) return false
-        if (presetCatalog.any { it.isCustom && it.engine == owner } &&
-            !storageManager.saveCustomPresets(presetCatalog.filter { it.isCustom && it.engine != owner })) {
+        if (presetCatalog.any { it.isCustom && dependsOnSource(it) } &&
+            !storageManager.saveCustomPresets(presetCatalog.filter { it.isCustom && !dependsOnSource(it) })) {
             storageManager.saveJsBrushes(jsBrushCatalog)
             return false
         }
         jsBrushCatalog.removeAll { it.id == id }
-        presetCatalog.removeAll { it.engine == owner }
-        if (selectedJsBrush?.id == id) {
+        presetCatalog.removeAll { dependsOnSource(it) }
+        if (selectedJsBrush?.id == id && selectedPreset?.brushSnapshot == null) {
             presetCatalog.firstOrNull()?.let { selectPreset(it) }
             storageManager.saveSessionState(selectedPreset?.id, activePaletteId, currentColor)
         }
@@ -1441,7 +1479,7 @@ class EsenhoEngine(
                         presetCatalog.find { it.id == session.lastPresetId }
                     } else null
                     val initial = brushCatalog.find { it.editor.curated }?.editor?.defaultId
-                    val defaultPreset = restorePreset?.takeIf { modelFor(it.engine) != null }
+                    val defaultPreset = restorePreset?.takeIf { it.brushSnapshot != null || modelFor(it.engine) != null }
                         ?: presetCatalog.find { it.id == initial } ?: presetCatalog.first()
                     selectPreset(defaultPreset)
                 }
@@ -1795,9 +1833,9 @@ class EsenhoEngine(
     fun selectPresetById(id: String): Boolean {
         val canonical = BrushPresetAliases.canonicalPresetId(id)
         val preset = presetCatalog.firstOrNull { it.id == canonical } ?: return false
-        if (modelFor(preset.engine) == null) return false
+        if (preset.brushSnapshot == null && modelFor(preset.engine) == null) return false
         selectPreset(preset)
-        return true
+        return preset.brushSnapshot == null || selectedPreset?.id == preset.id
     }
 
     private fun selectDefaultPreset(model: BrushModel): Boolean {
@@ -1821,6 +1859,10 @@ class EsenhoEngine(
         // Never mutate the catalog while editing a preset or saving a copy.
         val preset = saved?.let { BrushPresetModel.fromJson(it) } ?: sourcePreset.editableCopy()
         lastPresetByBrush[preset.engine] = preset.id
+        preset.brushSnapshot?.let { snapshot ->
+            GuideAppearance.fromJson(snapshot).restoreBrush(this, preset)
+            return
+        }
         if (preset.pluginState != null) {
             if (preset.engine.startsWith("js:")) {
                 val def = jsBrushCatalog.find { "js:${it.id}" == preset.engine } ?: return
@@ -1853,6 +1895,7 @@ class EsenhoEngine(
         brushOpacity = preset.opacity / 100f
         brushHardness = preset.hardness
         brushSmooth = preset.smoothing
+        parametricTextureSlot = -1
 
         // Select exact tip shape and grain texture from builtin library
         if (preset.customShapeAsset.isNotBlank()) {
@@ -1885,6 +1928,7 @@ class EsenhoEngine(
                 }
             if (slot != null && slot >= 0) {
                 customBrushAssetSlots[preset.customTextureAsset] = slot
+                parametricTextureSlot = slot
                 EsenhoNativeBridge.nativeBrushSetParam(18, slot)
                 if (preset.texMode == 0) preset.texMode = 1
             } else {
@@ -1894,6 +1938,7 @@ class EsenhoEngine(
         } else if (preset.texture.isNotBlank() && preset.texture != "none") {
             val texSlot = EsenhoNativeBridge.nativeSelectTexture(preset.texture)
             if (texSlot >= 0) {
+                parametricTextureSlot = texSlot
                 EsenhoNativeBridge.nativeBrushSetParam(18, texSlot)
                 if (preset.texMode == 0) preset.texMode = 1
             }
@@ -2151,12 +2196,14 @@ class EsenhoEngine(
         p.customTextureAsset = ""
         if (textureName.isNotBlank() && textureName != "none") {
             val slot = EsenhoNativeBridge.nativeSelectTexture(textureName)
+            parametricTextureSlot = slot
             if (slot >= 0) {
                 EsenhoNativeBridge.nativeBrushSetParam(18, slot)
                 p.texMode = 1
                 EsenhoNativeBridge.nativeBrushSetParam(13, 1)
             }
         } else {
+            parametricTextureSlot = -1
             EsenhoNativeBridge.nativeSelectTexture("none")
             EsenhoNativeBridge.nativeBrushSetParam(18, -1)
             p.texMode = 0
@@ -2242,6 +2289,7 @@ class EsenhoEngine(
             // A procedural variant owns its settings even when only the base is a favorite.
             if (id !in storageManager.loadFavoriteBrushes()) return null
             selectedBrush?.let { preset.pluginState = proceduralToolState(it) }
+            if (preset.brushSnapshot != null) preset.brushSnapshot = captureCurrentBrushSnapshot()
             return id to JSONObject().put("kind", "preset").put("preset", preset.toJson().put("curve_bindings",
                 JSONArray().also { arr -> brushCurves.bindings.forEach { arr.put(it.toJson()) } }))
         }
@@ -2327,8 +2375,15 @@ class EsenhoEngine(
             color = String.format("#%06X", 0xFFFFFF and currentColor),
             engine = model.id, pluginState = selectedBrush?.let(::proceduralToolState),
             curveBindings = brushCurves.bindings.toList(),
+            brushSnapshot = if (base.brushSnapshot != null) captureCurrentBrushSnapshot() else null,
         )
     }
+
+    private fun captureCurrentBrushSnapshot(): JSONObject? = GuideAppearance.capture(this)?.copy(
+        curves = brushCurves.bindings.mapNotNull { binding ->
+            brushCurves.curves.firstOrNull { it.id == binding.curveId }?.let { binding to it }
+        },
+    )?.toJson()
 
     private fun storePreset(data: BrushPresetModel, replaceId: String?): BrushPresetModel {
         require(data.name.isNotBlank()) { "Digite um nome para o preset" }
@@ -4859,6 +4914,7 @@ class EsenhoEngine(
         var draft = if (preview) vectorGuideController.paintPreview() else null
         val guides = mutableListOf<VectorGuideObject>()
         for (stored in vectorGuides) {
+            if (preview && vectorGuideController.suspendsAppearance(stored)) continue
             val replacement = draft
             if (replacement != null && replacement.id == stored.id) {
                 guides += replacement

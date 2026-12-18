@@ -39,6 +39,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
+import app.esenho.nativeengine.editableParameters
+import app.esenho.nativeengine.isParametricBrushParameterAvailable
 import kotlin.math.roundToInt
 
 enum class QuickParameterKind { SLIDER, SWITCH, CHOICE }
@@ -121,10 +123,14 @@ internal const val PROCEDURAL_PARAM_BASE = 10000
 private val COMMON_PROCEDURAL_PARAMS = setOf(1, 2, 4, 5, 19, 20)
 
 internal fun availableSliderParameters(engine: EsenhoEngine): List<SliderParamConfig> {
-    val brush = engine.selectedBrush ?: return AVAILABLE_SLIDER_PARAMS + engine.realismParameters.map { param ->
-        SliderParamConfig(param.id, param.label, param.shortLabel, param.min.toFloat(), param.max.toFloat(), param.unit,
-            when { param.isSwitch -> QuickParameterKind.SWITCH; param.options.isNotEmpty() -> QuickParameterKind.CHOICE; else -> QuickParameterKind.SLIDER },
-            param.options.mapIndexed { index, name -> index.toString() to name })
+    val brush = engine.selectedBrush
+    if (brush == null) {
+        val state = engine.parametricParameterState()
+        return (AVAILABLE_SLIDER_PARAMS + engine.realismParameters.map { param ->
+            SliderParamConfig(param.id, param.label, param.shortLabel, param.min.toFloat(), param.max.toFloat(), param.unit,
+                when { param.isSwitch -> QuickParameterKind.SWITCH; param.options.isNotEmpty() -> QuickParameterKind.CHOICE; else -> QuickParameterKind.SLIDER },
+                param.options.mapIndexed { index, name -> index.toString() to name })
+        }).filter { isParametricBrushParameterAvailable(it.paramId, state) }
     }
     val common = if (engine.selectedJsBrush != null) setOf(1, 2, 4, 5) else COMMON_PROCEDURAL_PARAMS
     val images = CHOICE_PARAMS.filter {
@@ -133,8 +139,8 @@ internal fun availableSliderParameters(engine: EsenhoEngine): List<SliderParamCo
     }
     return STANDARD_SLIDER_PARAMS.filter { it.paramId in common }
         .map { if (it.paramId == 5) it.copy(minVal = 2f) else it } + images +
-        brush.params.mapIndexedNotNull { index, param ->
-            if (param.type == "color") return@mapIndexedNotNull null
+        brush.editableParameters().mapNotNull { (index, param) ->
+            if (param.type == "color") return@mapNotNull null
             SliderParamConfig(PROCEDURAL_PARAM_BASE + index, param.name, param.label.take(7),
                 param.min.toFloat(), param.max.toFloat(), param.unit,
                 when (param.type) { "toggle" -> QuickParameterKind.SWITCH; "select" -> QuickParameterKind.CHOICE; else -> QuickParameterKind.SLIDER },

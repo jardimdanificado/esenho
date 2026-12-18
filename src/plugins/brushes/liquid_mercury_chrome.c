@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":140,"
         "\"params\":["
             "{\"name\":\"Reflectivity\",\"min\":30,\"max\":100,\"default\":90,\"unit\":\"%\"},"
-            "{\"name\":\"Meniscus Bulge\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
+            "{\"name\":\"Meniscus Bulge\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Fresnel Rim\",\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"Horizon Contrast\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"}"
         "]"

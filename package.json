@@ -1,12 +1,12 @@
 {
   "name": "esenho",
-  "version": "0.21.25",
+  "version": "0.21.27",
   "scripts": {
-    "test": "node scripts/generate-native-plugins.js && node tests/test_android_scripting_v2.mjs && node tests/test_brush_realism.js && node tests/test_natural_brushes.js && node tests/test_unstamped_brushes.js && node tests/test_saved_brush_curves.js && npm run test:e2e",
+    "test": "node scripts/generate-native-plugins.js && node tests/test_native_brush_parameter_metadata.js && node tests/test_native_preset_shapes.js && node tests/test_android_scripting_v2.mjs && node tests/test_brush_realism.js && node tests/test_natural_brushes.js && node tests/test_unstamped_brushes.js && node tests/test_saved_brush_curves.js && npm run test:e2e",
     "test:e2e": "node tests/test_e2e_opaque_box.js",
     "build:data": "node scripts/generate-native-plugins.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "jardimdanificado",
   "description": ""
 }

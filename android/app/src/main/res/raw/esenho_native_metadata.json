@@ -1004,7 +1004,7 @@
       "name": "Calligraphy Chisel",
       "desc": "Traditional 45-degree edged chisel nib for blackletter and italic calligraphy",
       "category": "ink",
-      "shape": "2",
+      "shape": "chisel",
       "shape_id": 2,
       "size": 10,
       "opacity": 100,
@@ -1224,7 +1224,7 @@
       "name": "Oil Impasto Knife",
       "desc": "Thick 3D paint relief ridges with directional lighting and physical pigment mixing",
       "category": "paint",
-      "shape": "2",
+      "shape": "chisel",
       "shape_id": 2,
       "size": 28,
       "opacity": 100,
@@ -1499,7 +1499,7 @@
       "name": "Palette Knife",
       "desc": "Angular painting knife for bold directional impasto planes and clean scraping",
       "category": "paint",
-      "shape": "2",
+      "shape": "chisel",
       "shape_id": 2,
       "size": 32,
       "opacity": 100,
@@ -1829,7 +1829,7 @@
       "name": "Art Marker (Copic Style)",
       "desc": "Chisel alcohol art marker with authentic multiply layer stacking and subtle fiber bleed",
       "category": "marker",
-      "shape": "2",
+      "shape": "chisel",
       "shape_id": 2,
       "size": 26,
       "opacity": 55,
@@ -1939,7 +1939,7 @@
       "name": "Fluo Highlighter",
       "desc": "Wide chisel fluorescent highlighter with transparent multiply ink",
       "category": "marker",
-      "shape": "2",
+      "shape": "chisel",
       "shape_id": 2,
       "size": 38,
       "opacity": 28,
@@ -5445,6 +5445,7 @@
         },
         {
           "name": "Spatula Spread",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 60,
@@ -5685,6 +5686,7 @@
         },
         {
           "name": "Deep Water Attenuation",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 70,
@@ -5720,6 +5722,7 @@
         },
         {
           "name": "Firing Glow",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 90,
@@ -5728,6 +5731,7 @@
         },
         {
           "name": "Refractory Hue",
+          "hidden": true,
           "min": 0,
           "max": 100,
           "default": 50,
@@ -5951,6 +5955,7 @@
         },
         {
           "name": "Polarization Split",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 80,
@@ -5986,6 +5991,7 @@
         },
         {
           "name": "Facet Sharpness",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 65,
@@ -6147,6 +6153,7 @@
         },
         {
           "name": "3D Relief Depth",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 75,
@@ -6155,6 +6162,7 @@
         },
         {
           "name": "Dorsal Ridge",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 70,
@@ -6163,6 +6171,7 @@
         },
         {
           "name": "Reptilian Sheen",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 60,
@@ -6695,6 +6704,7 @@
         },
         {
           "name": "Core Intensity",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 90,
@@ -6945,6 +6955,7 @@
         },
         {
           "name": "Mass Compactness",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 75,
@@ -7356,6 +7367,7 @@
         },
         {
           "name": "Cortex Texture",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 65,
@@ -7383,6 +7395,7 @@
         },
         {
           "name": "Meniscus Bulge",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 65,
@@ -7487,6 +7500,7 @@
         },
         {
           "name": "Crust Roughness",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 70,
@@ -7495,6 +7509,7 @@
         },
         {
           "name": "Glow Radiance",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 75,
@@ -7581,6 +7596,7 @@
         },
         {
           "name": "Transmittance",
+          "hidden": true,
           "min": 30,
           "max": 100,
           "default": 90,
@@ -7780,6 +7796,7 @@
         },
         {
           "name": "Via Pad Density",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 65,
@@ -7839,6 +7856,7 @@
         },
         {
           "name": "Color Saturation",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 90,
@@ -8192,6 +8210,7 @@
         },
         {
           "name": "Touch Hotspot",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 80,
@@ -8414,6 +8433,7 @@
         },
         {
           "name": "Cloud Density",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 75,
@@ -8610,6 +8630,7 @@
         },
         {
           "name": "Dune Warmth",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 80,
@@ -8825,6 +8846,7 @@
         },
         {
           "name": "Dissipation",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 50,
@@ -8903,6 +8925,7 @@
         },
         {
           "name": "Flux Filaments",
+          "hidden": true,
           "min": 2,
           "max": 12,
           "default": 6,
@@ -8911,6 +8934,7 @@
         },
         {
           "name": "Footpoint Kernel",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 85,
@@ -8997,6 +9021,7 @@
         },
         {
           "name": "Plate Damping",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 65,
@@ -9118,6 +9143,7 @@
         },
         {
           "name": "Singularity Sharpness",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 85,
@@ -9153,6 +9179,7 @@
       "params": [
         {
           "name": "Shock Sharpness",
+          "hidden": true,
           "min": 20,
           "max": 100,
           "default": 80,
@@ -9212,6 +9239,7 @@
         },
         {
           "name": "Carbon Charring",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 70,
@@ -9477,6 +9505,7 @@
         },
         {
           "name": "Soft Tissue Envelope",
+          "hidden": true,
           "min": 10,
           "max": 100,
           "default": 60,

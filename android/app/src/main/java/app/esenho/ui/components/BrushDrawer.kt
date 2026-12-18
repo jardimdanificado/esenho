@@ -34,6 +34,7 @@ import app.esenho.nativeengine.BrushPresetModel
 import app.esenho.nativeengine.BrushModel
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.JsProceduralBrushDef
+import app.esenho.nativeengine.editableParameters
 
 @Composable
 internal fun brushIcon(brush: LibraryBrush): ImageVector {
@@ -522,7 +523,7 @@ fun BrushPropertiesPanel(
                     }
                 }
             }
-            model.params.forEachIndexed { index, param ->
+            model.editableParameters().forEach { (index, param) ->
                 if (param.group == group.id) item {
                     if (param.type == "color") BrushColor(param.label, param.currentVal or 0xff000000.toInt()) {
                         engine.setBrushCustomParam(index, it and 0xffffff); update()

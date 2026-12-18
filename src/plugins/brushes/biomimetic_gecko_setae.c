@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":140,"
         "\"params\":["
             "{\"name\":\"Setae Density\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
-            "{\"name\":\"Spatula Spread\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
+            "{\"name\":\"Spatula Spread\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Adhesion Grip\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Shear Rake Angle\",\"min\":0,\"max\":60,\"default\":30,\"unit\":\"deg\"}"
         "]"

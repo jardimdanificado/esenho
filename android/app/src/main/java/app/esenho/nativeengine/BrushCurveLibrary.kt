@@ -39,7 +39,9 @@ class BrushCurveLibrary(private val storage: EsenhoStorageManager) {
     private var builtins = emptyList<SavedBrushCurve>()
     private var activeKey = ""
     private var defaults = emptyList<BrushParameterCurve>()
-    val curves: List<SavedBrushCurve> get() = builtins + state.curves
+    private var capturedCurves = emptyList<SavedBrushCurve>()
+    val curves: List<SavedBrushCurve> get() = capturedCurves +
+        (builtins + state.curves).filterNot { curve -> capturedCurves.any { it.id == curve.id } }
     val bindings: List<BrushParameterCurve> get() = state.bindings[activeKey] ?: defaults
     var revision: Int = 0
         private set
@@ -53,13 +55,21 @@ class BrushCurveLibrary(private val storage: EsenhoStorageManager) {
     fun activate(toolKey: String, defaults: List<BrushParameterCurve>) {
         activeKey = toolKey
         this.defaults = defaults
+        capturedCurves = emptyList()
         revision++
+    }
+    /** A guide owns its curves even after the saved library changes. */
+    internal fun activateSnapshot(toolKey: String, snapshot: List<Pair<BrushParameterCurve, SavedBrushCurve>>) {
+        activate(toolKey, snapshot.map { it.first })
+        capturedCurves = snapshot.map { it.second }.distinctBy { it.id }
     }
     fun save(curve: SavedBrushCurve): Boolean {
         require(!curve.builtin && curve.name.isNotBlank())
         if (curves.any { it.id != curve.id && it.name.equals(curve.name.trim(), true) }) return false
         val next = state.copy(curves = state.curves.filterNot { it.id == curve.id } + curve.copy(name = curve.name.trim()))
-        return commit(next)
+        if (!commit(next)) return false
+        capturedCurves = capturedCurves.map { if (it.id == curve.id) curve.copy(name = curve.name.trim()) else it }
+        return true
     }
     fun bind(binding: BrushParameterCurve): Boolean {
         if (activeKey.isBlank() || curves.none { it.id == binding.curveId }) return false
@@ -75,7 +85,9 @@ class BrushCurveLibrary(private val storage: EsenhoStorageManager) {
         val all = presetDefaults + state.bindings + (activeKey to bindings)
         val cleaned = all.mapValues { (_, bindings) -> bindings.filterNot { it.curveId == curveId } }
         val next = state.copy(curves = state.curves.filterNot { it.id == curveId }, bindings = cleaned)
-        return commit(next)
+        if (!commit(next)) return false
+        capturedCurves = capturedCurves.filterNot { it.id == curveId }
+        return true
     }
     private fun commit(next: BrushCurveLibraryState): Boolean {
         if (!storage.saveBrushCurveLibrary(next)) return false

@@ -43,18 +43,19 @@ import androidx.compose.ui.unit.sp
  * with a filled surface plus text color, never with a colored outline.
  */
 object WorkspaceStyle {
-    /** Height of every full-width bar (header, parameters, tools, layers, animation, shelf). */
-    val BarHeight = 40.dp
-    /** Ultra-compact bar height for manager strips (layers, guides). */
-    val DenseBarHeight = 30.dp
+    /** The document header keeps its own height above the canvas. */
+    val HeaderHeight = 40.dp
+    /** Shared height of each bottom editor bar. */
+    val BarHeight = 30.dp
+    val DenseBarHeight = BarHeight
     /** Height of compact rows and chips inside a bar. */
-    val ItemHeight = 28.dp
-    /** Height of ultra-compact chips inside dense manager strips. */
-    val DenseItemHeight = 22.dp
+    val ItemHeight = 26.dp
+    /** Manager selectors use the same item height as other editor bars. */
+    val DenseItemHeight = ItemHeight
     /** Square touch target inside a bar. */
-    val ButtonSize = 32.dp
+    val ButtonSize = 26.dp
     /** Square touch target inside dense manager strips. */
-    val DenseButtonSize = 26.dp
+    val DenseButtonSize = ButtonSize
     /** Horizontal bar padding. */
     val BarPadding = 4.dp
     /** Horizontal padding inside dense manager strips. */
@@ -201,7 +202,7 @@ fun WorkspaceSlider(
     }
 }
 
-/** Compact search field: 28 dp tall, square corners, no floating label. */
+/** Compact search field with square corners and no floating label. */
 @Composable
 fun WorkspaceSearchField(
     value: String,

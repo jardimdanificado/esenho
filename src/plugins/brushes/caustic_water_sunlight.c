@@ -28,7 +28,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Wave Frequency\",\"min\":20,\"max\":120,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Focus Sharpness\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
             "{\"name\":\"Prism Dispersion\",\"min\":0,\"max\":100,\"default\":65,\"unit\":\"%\"},"
-            "{\"name\":\"Deep Water Attenuation\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"}"
+            "{\"name\":\"Deep Water Attenuation\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"}"
         "]"
     "}";
 }

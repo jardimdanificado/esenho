@@ -29,7 +29,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Harmonic Mode M\",\"min\":1,\"max\":8,\"default\":3,\"unit\":\"mode\"},"
             "{\"name\":\"Harmonic Mode N\",\"min\":1,\"max\":8,\"default\":5,\"unit\":\"mode\"},"
             "{\"name\":\"Nodal Sharpness\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
-            "{\"name\":\"Plate Damping\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"}"
+            "{\"name\":\"Plate Damping\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"}"
         "]"
     "}";
 }

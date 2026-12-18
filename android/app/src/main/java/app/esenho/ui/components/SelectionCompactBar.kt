@@ -27,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.SelectionOp
@@ -62,7 +64,7 @@ fun SelectionCompactBar(
     var editMenu by remember { mutableStateOf(false) }
     var tolerance by remember(engine.wandTolerance) { mutableFloatStateOf(engine.wandTolerance.toFloat()) }
 
-    CompactBarSurface(modifier, wrapContent = true) {
+    CompactBarSurface(modifier.semantics { contentDescription = "Barra de seleção" }) {
         Box {
             WorkspaceBarSelector(engine.selectionOp.displayName, "Modo e ações de seleção") { opMenu = true }
             DropdownMenu(opMenu, { opMenu = false }) {

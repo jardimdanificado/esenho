@@ -141,5 +141,6 @@ internal fun guideDailyActionsTest(engine: EsenhoEngine) {
     val fresh = engine.addVectorGuide(VectorGuideObject(closed = false, nodes = mutableListOf(VectorGuideNode(50f, 50f), VectorGuideNode(150f, 50f))))
     check(engine.pasteGuideAppearance(fresh.id) && fresh.nodes.size == 2 && !fresh.geometryLocked)
     ctrl.showAuxiliaries = true
+    guideBrushRestoreTest(engine)
     println("Desktop guide daily actions: appearance copy/paste, last brush, repeated simplification, geometry lock, history and project compatibility passed")
 }

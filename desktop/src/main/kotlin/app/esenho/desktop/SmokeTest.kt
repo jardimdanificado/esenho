@@ -32,6 +32,7 @@ fun smokeTest() {
     val engine = EsenhoEngine(context, 128, 128)
     check(EsenhoNativeBridge.nativeGetBrushCount() > 0)
     check(EsenhoNativeBridge.nativeGetFilterCount() > 0)
+    testBrushParameterControls(engine)
     val previewPixels = intArrayOf(0xff1030c0.toInt(), 0x80ff0000.toInt(), 0, 0xff00ff00.toInt())
     val preview = Bitmap.createBitmap(previewPixels, 2, 2, Bitmap.Config.ARGB_8888).asImageBitmap()
     val converted = IntArray(4)

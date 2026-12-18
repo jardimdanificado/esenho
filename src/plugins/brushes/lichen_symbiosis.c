@@ -28,7 +28,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Lobe Scale\",\"min\":4,\"max\":24,\"default\":10,\"unit\":\"px\"},"
             "{\"name\":\"Algal Vibrance\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
             "{\"name\":\"Apothecia Discs\",\"min\":0,\"max\":100,\"default\":50,\"unit\":\"%\"},"
-            "{\"name\":\"Cortex Texture\",\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"}"
+            "{\"name\":\"Cortex Texture\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"}"
         "]"
     "}";
 }

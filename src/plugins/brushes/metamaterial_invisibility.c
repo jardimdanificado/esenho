@@ -28,7 +28,7 @@ const char* w_brush_get_info(void) {
             "{\"name\":\"Cloaking Radius\",\"min\":20,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Negative Index N\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"},"
             "{\"name\":\"Evanescent Glow\",\"min\":10,\"max\":100,\"default\":80,\"unit\":\"%\"},"
-            "{\"name\":\"Transmittance\",\"min\":30,\"max\":100,\"default\":90,\"unit\":\"%\"}"
+            "{\"name\":\"Transmittance\",\"hidden\":true,\"min\":30,\"max\":100,\"default\":90,\"unit\":\"%\"}"
         "]"
     "}";
 }

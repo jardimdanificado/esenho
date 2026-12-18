@@ -72,6 +72,7 @@ já lê `count`. Para variar a distribuição, o autor precisa ler `pattern` em
 | --- | --- |
 | `type` | `slider` inteiro por padrão, `toggle` 0 ou 1, `select` com índice a partir de 0, `color` RGB inteiro de 24 bits |
 | `group` | Grupo do parâmetro, `basic` por padrão. Os parâmetros aparecem após os controles compartilhados do grupo. |
+| `hidden` | `true` oculta um parâmetro de plugin sem removê-lo de `params`; ausente ou `false` mantém o controle disponível. |
 | `controls` | 1 tamanho, 2 opacidade, 4 fluxo, 5 espaçamento em porcentagem. Em C também há 19 suavização e 20 ponto médio. |
 | Controles por nome | `surface`, `color`, `tip`, `texture`, `curves`, `dry` e `diffuse`. O renderizador precisa usar os recursos selecionados. |
 | `presets.items` | Cada ID local é único dentro do pincel e não contém `:`. A chave `default` seleciona um desses IDs. |
@@ -84,6 +85,23 @@ para dois presets locais de um plugin C. O [Paramétrico](../src/plugins/brushes
 usa `source: "curated"` para manter os IDs históricos de [presets_data.js](../src/presets_data.js),
 incluindo os aliases `inker` e `airbrush`. Os controles `pressureCurve` e
 `realism` usam a configuração de pintura desse motor.
+
+Use `hidden: true` para retirar do editor um parâmetro que o renderizador ainda
+não usa. Preserve seu ID, posição, intervalo, padrão e setter: presets pessoais,
+favoritos e aparências de guias continuam guardando seus valores. A lista de
+parâmetros do motor mantém a ordem original, inclusive nas chamadas por índice.
+
+No paramétrico, os controles disponíveis também dependem da configuração atual.
+A dureza exige a ponta circular; ângulo, escala e contraste de textura exigem
+textura ativa. Escalar a textura com o tamanho também se aplica à granulação.
+Impasto aparece no modo de pintura, e umidade depende do modo de mistura ou da
+resposta ao papel. Parâmetros sem consumo, como `taper_out`, ficam fora dos
+controles disponíveis. Essa seleção vale para o painel completo, os parâmetros
+rápidos, os controles fixados e os alvos de curvas, preservando os valores salvos.
+
+Formas primitivas antigas `0`, `1` e `2`, inclusive como strings, são convertidas
+em `circle`, `square` e `chisel`. O catálogo nativo usa esses nomes para selecionar
+a ponta correspondente.
 
 ## Plugins C
 

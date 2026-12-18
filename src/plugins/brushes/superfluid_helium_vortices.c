@@ -26,7 +26,7 @@ const char* w_brush_get_info(void) {
         "\"maxRadius\":140,"
         "\"params\":["
             "{\"name\":\"Vortex Lattice Pitch\",\"min\":6,\"max\":28,\"default\":12,\"unit\":\"px\"},"
-            "{\"name\":\"Singularity Sharpness\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
+            "{\"name\":\"Singularity Sharpness\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Quantum Circulation\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
             "{\"name\":\"Condensate Coherence\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"}"
         "]"
