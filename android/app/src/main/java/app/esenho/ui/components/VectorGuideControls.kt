@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -130,6 +132,35 @@ private val ApplyGuideIcon: ImageVector by lazy {
                 pathData = addPathNodes(p),
                 stroke = stroke,
                 strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val GuideToSelectionIcon: ImageVector by lazy {
+    ImageVector.Builder("GuideToSelection", 24.dp, 24.dp, 24f, 24f).apply {
+        val white = SolidColor(Color.White)
+        addPath(
+            pathData = addPathNodes("M8 8h8v8H8z"),
+            fill = white,
+            fillAlpha = 0.28f,
+        )
+        listOf(
+            "M4 7.5V5.5A1.5 1.5 0 0 1 5.5 4H7.5",
+            "M10.5 4H13.5",
+            "M16.5 4H18.5A1.5 1.5 0 0 1 20 5.5V7.5",
+            "M20 10.5V13.5",
+            "M20 16.5V18.5A1.5 1.5 0 0 1 18.5 20H16.5",
+            "M13.5 20H10.5",
+            "M7.5 20H5.5A1.5 1.5 0 0 1 4 18.5V16.5",
+            "M4 13.5V10.5",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = white,
+                strokeLineWidth = 1.85f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             )
@@ -309,16 +340,48 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
         Box(Modifier.size(14.dp).background(Color(appearance.color), CircleShape))
         Text("Pincel: ${appearance.name}", style = MaterialTheme.typography.labelMedium)
     }
-    TextButton(enabled = supported && !guide.locked, onClick = {
-        update(GuideAppearance.capture(engine)?.copy(enabled = appearance.enabled,
-            reversed = appearance.reversed, scaleWidth = appearance.scaleWidth))
-    }) {
-        Text("Salvar pincel do editor na guia")
+    @Composable
+    fun BrushTransferButton(from: String, to: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        val label = "$from → $to"
+        OutlinedButton(
+            enabled = enabled,
+            onClick = onClick,
+            modifier = modifier.semantics { contentDescription = label },
+            shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Row(
+                Modifier.clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(from, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(14.dp))
+                Text(to, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
     }
-    TextButton(enabled = appearance.canUseAsCurrentBrush(engine), onClick = {
-        if (appearance.useAsCurrentBrush(engine)) onChanged()
-    }) {
-        Text("Carregar pincel da guia no editor")
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BrushTransferButton(
+            "Editor",
+            "Guia",
+            enabled = supported && !guide.locked,
+            modifier = Modifier.weight(1f),
+        ) {
+            update(GuideAppearance.capture(engine)?.copy(enabled = appearance.enabled,
+                reversed = appearance.reversed, scaleWidth = appearance.scaleWidth))
+        }
+        BrushTransferButton(
+            "Guia",
+            "Editor",
+            enabled = appearance.canUseAsCurrentBrush(engine),
+            modifier = Modifier.weight(1f),
+        ) {
+            if (appearance.useAsCurrentBrush(engine)) onChanged()
+        }
     }
 }
 
@@ -1157,7 +1220,7 @@ fun VectorGuideCompactBar(
 
             if (guide.closed) {
                 Box {
-                    BarIconButton(SelectRectIcon, "Criar ou editar seleção a partir da área da guia") { selMenu = true }
+                    BarIconButton(GuideToSelectionIcon, "Criar ou editar seleção a partir da área da guia") { selMenu = true }
                     GuideBarMenu(selMenu, { selMenu = false }) {
                         listOf(
                             SelectionOp.REPLACE to "Selecionar área (Substituir)",
