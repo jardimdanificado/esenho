@@ -36,28 +36,31 @@ for src in base.rglob('*'):
             "undo" -> { engine.undo(); refreshState() }
             "redo" -> { engine.redo(); refreshState() }
             "toggleTools" -> { toggleTools() }
-            "color" -> { activePanel = WorkspacePanel.COLOR; refreshState(false) }
-            "layers" -> activePanel = WorkspacePanel.LAYERS
+            "color" -> {
+                openPopup(WorkspacePopup.COLOR)
+                refreshState(false)
+            }
+            "layers" -> openPopup(WorkspacePopup.LAYERS)
             "guideBrush" -> {
-                activePanel = null
+                activePopup = null
                 engine.vectorGuideController.tool = VectorGuideTool.DRAW
                 guidesBarVisible = true
                 refreshState(false)
             }
             "guideRefine" -> {
-                activePanel = null
+                activePopup = null
                 engine.vectorGuideController.tool = VectorGuideTool.REFINE
                 guidesBarVisible = true
                 refreshState(false)
             }
             "layersBar" -> {
-                activePanel = null
+                activePopup = null
                 animationBarVisible = false
                 layersBarVisible = true
                 refreshState(false)
             }
             "managersBar" -> {
-                activePanel = null
+                activePopup = null
                 animationBarVisible = false
                 layersBarVisible = true
                 guidesBarVisible = true
@@ -65,13 +68,13 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "selectionBar" -> {
-                activePanel = null
+                activePopup = null
                 selectionBarVisible = true
                 engine.selectAll()
                 refreshState(false)
             }
             "pinnedParams" -> {
-                activePanel = null
+                activePopup = null
                 animationBarVisible = false
                 layersBarVisible = false
                 selectionBarVisible = false
@@ -88,7 +91,7 @@ for src in base.rglob('*'):
                 if (engine.beginTransform(selectionOnly = engine.selectionActive)) {
                     isTransformActive = true
                     transformLockAspect = engine.transformState?.lockAspect ?: false
-                    activePanel = null
+                    activePopup = null
                     currentTool = ToolMode.TRANSFORM
                     refreshState(false)
                 }
@@ -124,12 +127,12 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "timeline" -> { activePanel = null; animationBarVisible = true; refreshState(false) }
-            "compact" -> { activePanel = null; animationBarVisible = false; layersBarVisible = false; guidesBarVisible = false; quickSlidersOpen = false; refreshState(false) }
-            "quickParams" -> { activePanel = null; quickSlidersOpen = true; refreshState(false) }
-            "brushes" -> { activePanel = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
+            "timeline" -> { activePopup = null; animationBarVisible = true; refreshState(false) }
+            "compact" -> { activePopup = null; animationBarVisible = false; layersBarVisible = false; guidesBarVisible = false; quickSlidersOpen = false; refreshState(false) }
+            "quickParams" -> { activePopup = null; quickSlidersOpen = true; refreshState(false) }
+            "brushes" -> { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {
-                activePanel = null
+                activePopup = null
                 quickSlidersTab = 2
                 quickSlidersOpen = true
                 brushSectionRequest = null
@@ -144,7 +147,7 @@ for src in base.rglob('*'):
                     "brushCurvas" -> BrushSection.CURVES
                     else -> BrushSection.BASIC
                 }
-                activePanel = null
+                activePopup = null
                 quickSlidersTab = if (section == BrushSection.CURVES) 3 else 2
                 quickSlidersOpen = true
                 brushSectionRequest = section
@@ -152,16 +155,17 @@ for src in base.rglob('*'):
             }
             "newProject" -> { showNewProjectDialog = true }
             "exportDialog" -> { showExportDialog = true }
-            "dismissDialogs" -> { showNewProjectDialog = false; showExportDialog = false; refreshState(false) }
-            "scripts" -> activePanel = WorkspacePanel.SCRIPTS
-            "filters" -> activePanel = WorkspacePanel.EFFECTS
+            "themeDialog" -> { showThemeDialog = true }
+            "dismissDialogs" -> { showNewProjectDialog = false; showExportDialog = false; showThemeDialog = false; refreshState(false) }
+            "scripts" -> openPopup(WorkspacePopup.SCRIPTS)
+            "filters" -> openPopup(WorkspacePopup.EFFECTS)
             "brush" -> chooseTool(ToolMode.BRUSH)
             "eraser" -> chooseTool(ToolMode.ERASER)
             "eyedropper" -> chooseTool(ToolMode.EYEDROPPER)
             "pan" -> chooseTool(ToolMode.PAN)
             "resetView" -> canvasViewRef?.resetView()
             "shelfShow" -> {
-                activePanel = null
+                activePopup = null
                 animationBarVisible = false
                 layersBarVisible = false
                 rasterToolsVisible = true
@@ -171,19 +175,19 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "swatchesOnly" -> {
-                activePanel = null
+                activePopup = null
                 swatchesBarVisible = true
                 refreshState(false)
             }
             "brushesOnly" -> {
-                activePanel = null
+                activePopup = null
                 swatchesBarVisible = false
                 quickSlidersTab = 0
                 quickSlidersOpen = true
                 refreshState(false)
             }
             "shelfHidden" -> {
-                activePanel = null
+                activePopup = null
                 swatchesBarVisible = false
                 refreshState(false)
             }

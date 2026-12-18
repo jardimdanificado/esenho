@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import app.esenho.nativeengine.ColorPaletteModel
 import app.esenho.nativeengine.EsenhoEngine
 import kotlin.math.*
@@ -42,7 +43,38 @@ fun ColorStudioModal(
     recentColors: List<Int>,
     onColorChanged: (Int) -> Unit,
     onDismiss: () -> Unit,
-    embedded: Boolean = false,
+    onPaletteChanged: () -> Unit = {},
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.width(320.dp),
+            shape = RoundedCornerShape(WorkspaceStyle.PanelRadius),
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ColorStudioContent(
+                    engine = engine,
+                    initialColor = initialColor,
+                    recentColors = recentColors,
+                    onColorChanged = onColorChanged,
+                    onDismiss = onDismiss,
+                    onPaletteChanged = onPaletteChanged,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ColorStudioContent(
+    engine: EsenhoEngine? = null,
+    initialColor: Int,
+    recentColors: List<Int>,
+    onColorChanged: (Int) -> Unit,
+    onDismiss: () -> Unit,
     onPaletteChanged: () -> Unit = {},
 ) {
     val hsv = remember { FloatArray(3).also { AndroidColor.colorToHSV(initialColor, it) } }
@@ -81,13 +113,7 @@ fun ColorStudioModal(
     var paletteError by remember { mutableStateOf<String?>(null) }
     var deletePalette by remember { mutableStateOf(false) }
     val modes = listOf("HSV", "Roda", "RGB")
-    WorkspaceDialogContainer(embedded, onDismiss) {
-        Surface(modifier = if (embedded) Modifier.fillMaxSize() else Modifier.width(320.dp)) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 EditorPanelHeader("Cores", onDismiss, actions = {
                     Box {
                         TextButton(
@@ -136,7 +162,7 @@ fun ColorStudioModal(
                 when (mode) {
                     0 ->
                         Row(
-                            Modifier.fillMaxWidth().height(100.dp),
+                            Modifier.fillMaxWidth().height(120.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SaturationValuePlane(
@@ -165,7 +191,7 @@ fun ColorStudioModal(
                         }
                     1 ->
                         Row(
-                            Modifier.fillMaxWidth().height(100.dp),
+                            Modifier.fillMaxWidth().height(120.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -175,7 +201,7 @@ fun ColorStudioModal(
                                 value,
                                 { emit(h = it) },
                                 { s, v -> emit(s = s, v = v) },
-                                Modifier.size(100.dp),
+                                Modifier.size(120.dp),
                             )
                             Column(
                                 Modifier.weight(1f),
@@ -207,7 +233,7 @@ fun ColorStudioModal(
                         }
                     else ->
                         Column(
-                            Modifier.fillMaxWidth().height(100.dp),
+                            Modifier.fillMaxWidth().height(120.dp),
                             verticalArrangement = Arrangement.SpaceEvenly,
                         ) {
                             val channels =
@@ -414,8 +440,6 @@ fun ColorStudioModal(
                             }
                         }
                     }
-            }
-        }
     }
     if (hexOpen) {
         val parsed =
@@ -512,7 +536,7 @@ fun ColorStudioModal(
 }
 
 @Composable
-private fun ColorTrack(
+internal fun ColorTrack(
     value: Float,
     colors: List<Color>,
     onChange: (Float) -> Unit,
@@ -566,7 +590,7 @@ private fun ColorTrack(
 }
 
 @Composable
-private fun SaturationValuePlane(
+internal fun SaturationValuePlane(
     hue: Float,
     sat: Float,
     value: Float,

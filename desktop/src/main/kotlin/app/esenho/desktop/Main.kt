@@ -203,6 +203,7 @@ fun main(args: Array<String>) {
                         captureEditor(window, File("desktop/build/ui-export-dialog.png"))
                         checkNotNull(desktopUiTestCommand)("dismissDialogs")
                         kotlinx.coroutines.delay(300)
+                        exerciseThemes(window)
                         exitApplication()
                     }
                 }
@@ -216,7 +217,11 @@ fun main(args: Array<String>) {
                             state.size.height.value.toInt(),
                         ),
                 ) {
-                    EsenhoNativeTheme { EsenhoMainScreen(onExport = ::export) }
+                    EsenhoNativeTheme(
+                        onThemeChanged = { theme ->
+                            window.background = java.awt.Color(theme.colors.background)
+                        }
+                    ) { EsenhoMainScreen(onExport = ::export) }
                 }
             }
         }

@@ -240,8 +240,9 @@ class Toast private constructor(private val message: String, private val duratio
                 focusableWindowState = false
                 contentPane.add(
                     JLabel(message).apply {
-                        foreground = java.awt.Color(0xEBDBB2)
-                        background = java.awt.Color(0x3C3836)
+                        val themeColors = app.esenho.ui.components.ActiveEditorThemeState.current.colors
+                        foreground = java.awt.Color(themeColors.onSurface)
+                        background = java.awt.Color(themeColors.surfaceVariant)
                         isOpaque = true
                         border = BorderFactory.createEmptyBorder(10, 16, 10, 16)
                     }

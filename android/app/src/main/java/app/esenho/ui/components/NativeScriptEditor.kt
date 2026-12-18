@@ -94,7 +94,8 @@ fun NativeScriptEditor(
         keyboard?.hide()
     }
     var tab by remember { mutableIntStateOf(0) }
-    val highlight = remember { JavaScriptHighlight() }
+    val syntaxColors = LocalEditorTheme.current.syntax
+    val highlight = remember(syntaxColors) { JavaScriptHighlight(syntaxColors) }
     var scriptsExpanded by remember { mutableStateOf(false) }
     var presetQuery by remember { mutableStateOf("") }
     var actionsExpanded by remember { mutableStateOf(false) }
@@ -103,7 +104,7 @@ fun NativeScriptEditor(
     val selected = presets.firstOrNull { it.id == selectedPresetId }
     val modified = selected != null && source != selected.source
     Column(
-        Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 4.dp),
+        Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         EditorPanelHeader("Scripts JavaScript", { releaseEditorFocus(); onDismiss() })

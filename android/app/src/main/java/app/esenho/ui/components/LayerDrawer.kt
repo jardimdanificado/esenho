@@ -50,7 +50,6 @@ fun LayerDrawer(
     onLayersUpdated: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    embedded: Boolean = false,
     revision: Int = 0,
 ) {
     var layersList by remember { mutableStateOf(engine.layers.toList().reversed()) }
@@ -101,11 +100,7 @@ fun LayerDrawer(
         }
     }
 
-    Surface(
-        modifier = if (embedded) modifier.fillMaxSize() else modifier.fillMaxWidth().height(320.dp),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 4.dp)) {
+    Column(modifier.fillMaxWidth().heightIn(max = 428.dp)) {
             EditorPanelHeader("Camadas e guias · ${layersList.size + engine.vectorGuides.size}", onDismiss) {
                 IconButton(
                     onClick = {
@@ -180,7 +175,7 @@ fun LayerDrawer(
             }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 items(treeRows, key = { it.key }) { entry ->
@@ -616,7 +611,6 @@ fun LayerDrawer(
                     }
                 }
             }
-        }
     }
     renamingLayerId?.let { id ->
         engine.layers.firstOrNull { it.id == id }?.let { layer ->

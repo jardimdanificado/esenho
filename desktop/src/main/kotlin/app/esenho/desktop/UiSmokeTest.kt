@@ -1372,3 +1372,45 @@ suspend fun exerciseWheelZoomMapping() {
     view.updateInverseMatrix()
     println("Desktop UI: wheel zoom keeps the stroke mapping OK")
 }
+
+suspend fun exerciseThemes(window: java.awt.Window) {
+    val canvas = checkNotNull(desktopUiTestCanvas)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Tema · Gruvbox Dark")
+    delay(350)
+    captureEditor(window, File("desktop/build/ui-theme-palettes.png"))
+
+    clickBarControl(window, "Tema Ink")
+    delay(350)
+    check(app.esenho.ui.components.ActiveEditorThemeState.current.id == "ink") {
+        "Theme Ink did not activate: ${app.esenho.ui.components.ActiveEditorThemeState.current.id}"
+    }
+    check(!app.esenho.ui.components.ActiveEditorThemeState.current.isDark)
+    check(canvas.canvasThemeColors.canvasBackground == app.esenho.ui.components.EditorThemes.ink.colors.canvasBackground)
+    captureEditor(window, File("desktop/build/ui-theme-ink.png"))
+
+    clickBarControl(window, "Tema Monokai")
+    delay(350)
+    check(app.esenho.ui.components.ActiveEditorThemeState.current.id == "monokai")
+    check(canvas.canvasThemeColors.canvasBackground == app.esenho.ui.components.EditorThemes.monokai.colors.canvasBackground)
+    captureEditor(window, File("desktop/build/ui-theme-monokai.png"))
+
+    clickBarControl(window, "Personalizado")
+    delay(350)
+    captureEditor(window, File("desktop/build/ui-theme-custom.png"))
+
+    clickBarControl(window, "Editar Fundo do canvas")
+    delay(350)
+    captureEditor(window, File("desktop/build/ui-theme-color-picker.png"))
+    clickBarControl(window, "Aplicar")
+    delay(250)
+    check(app.esenho.ui.components.ActiveEditorThemeState.current.id == app.esenho.ui.components.EditorThemes.CUSTOM_ID)
+
+    clickBarControl(window, "Paletas")
+    delay(250)
+    clickBarControl(window, "Tema Gruvbox Dark")
+    delay(250)
+    clickBarControl(window, "Fechar Tema da interface")
+    delay(250)
+    println("Desktop UI: themes (Gruvbox Dark, Ink, Monokai, Custom color picker) OK")
+}
