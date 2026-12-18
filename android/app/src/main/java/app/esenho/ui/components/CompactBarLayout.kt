@@ -48,7 +48,7 @@ internal fun WorkspaceBarSelector(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (leadingContent != null) leadingContent()
-            else if (icon != null) Icon(icon, null, Modifier.size(18.dp))
+            else if (icon != null) Icon(icon, null, Modifier.size(WorkspaceStyle.BarIconSize))
             if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 156.dp))
             Icon(Icons.Default.ExpandMore, null, Modifier.size(14.dp))

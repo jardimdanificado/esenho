@@ -256,11 +256,20 @@ fun EsenhoNativeTheme(content: @Composable () -> Unit) {
                 errorContainer = Color(0xFF9D0006),
                 onErrorContainer = Color(0xFFFBF1C7),
                 surface = Color(0xFF282828),
+                surfaceBright = Color(0xFF3C3836),
+                surfaceDim = Color(0xFF1D2021),
                 surfaceVariant = Color(0xFF3C3836),
+                surfaceContainerLowest = Color(0xFF1D2021),
+                surfaceContainerLow = Color(0xFF282828),
+                surfaceContainer = Color(0xFF282828),
+                surfaceContainerHigh = Color(0xFF32302F),
+                surfaceContainerHighest = Color(0xFF3C3836),
                 background = Color(0xFF1D2021),
                 onBackground = Color(0xFFEBDBB2),
                 onSurface = Color(0xFFEBDBB2),
                 onSurfaceVariant = Color(0xFFA89984),
+                inverseSurface = Color(0xFF3C3836),
+                inverseOnSurface = Color(0xFFFBF1C7),
                 outline = Color(0xFF928374),
                 outlineVariant = Color(0xFF504945),
                 scrim = Color(0x99000000),
@@ -383,6 +392,22 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             .putBoolean("swatches_bar_visible", swatchesBarVisible)
             .putBoolean("color_shelf_recent", colorShelfRecent)
             .apply()
+    }
+    var largeHandles by remember {
+        mutableStateOf(workspacePreferences.getBoolean("large_handles", false))
+    }
+    var uiScale by remember {
+        mutableFloatStateOf(workspacePreferences.getFloat("ui_scale", 1f).coerceIn(0.75f, 1.5f))
+    }
+    var barScale by remember {
+        mutableFloatStateOf(workspacePreferences.getFloat("bar_scale", 1f).coerceIn(0.85f, 1.5f))
+    }
+    LaunchedEffect(largeHandles) {
+        HandleMetrics.largeHandles = largeHandles
+        canvasViewRef?.invalidate()
+    }
+    LaunchedEffect(barScale) {
+        WorkspaceStyle.barScale = barScale
     }
 
     var quickSlidersOpen by remember { mutableStateOf(false) }
@@ -828,12 +853,21 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     // Screens narrower than 700 dp (or portrait tablets) dock panels at the bottom.
     // The decision is hoisted so the bottom bars can step aside while a panel is open.
     val layoutConfiguration = LocalConfiguration.current
+    val scaledWidthDp = layoutConfiguration.screenWidthDp / uiScale.coerceAtLeast(0.5f)
+    val scaledHeightDp = layoutConfiguration.screenHeightDp / uiScale.coerceAtLeast(0.5f)
     val sideLayout =
-        layoutConfiguration.screenWidthDp >= 700 ||
-            (layoutConfiguration.screenWidthDp >= 600 &&
-                layoutConfiguration.screenWidthDp > layoutConfiguration.screenHeightDp * 1.4f)
+        scaledWidthDp >= 700f ||
+            (scaledWidthDp >= 600f && scaledWidthDp > scaledHeightDp * 1.4f)
     val bottomPanelCoversBars = !sideLayout && activePanel != null
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, uiScale) {
+        androidx.compose.ui.unit.Density(baseDensity.density * uiScale, baseDensity.fontScale)
+    }
 
+    CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
+        LocalUiScale provides uiScale,
+    ) {
     Scaffold(
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
             .then(if (activePanel == WorkspacePanel.SCRIPTS) Modifier.imePadding() else Modifier),
@@ -917,6 +951,24 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onToggleVirtualMouse = {
                                 virtualMouseEnabled = !virtualMouseEnabled
                                 canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                            },
+                            largeHandles = largeHandles,
+                            onToggleLargeHandles = {
+                                largeHandles = !largeHandles
+                                HandleMetrics.largeHandles = largeHandles
+                                workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply()
+                                canvasViewRef?.invalidate()
+                            },
+                            uiScale = uiScale,
+                            onUiScaleChange = { next ->
+                                uiScale = next.coerceIn(0.75f, 1.5f)
+                                workspacePreferences.edit().putFloat("ui_scale", uiScale).apply()
+                            },
+                            barScale = barScale,
+                            onBarScaleChange = { next ->
+                                barScale = next.coerceIn(0.85f, 1.5f)
+                                WorkspaceStyle.barScale = barScale
+                                workspacePreferences.edit().putFloat("bar_scale", barScale).apply()
                             },
                         )
                     },
@@ -1075,6 +1127,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 vectorGuideBarVisible = false
                                 selectionBarVisible = true
                                 refreshState(false)
+                            },
+                            largeHandles = largeHandles,
+                            onLargeHandlesChange = { enabled ->
+                                largeHandles = enabled
+                                HandleMetrics.largeHandles = enabled
+                                workspacePreferences.edit().putBoolean("large_handles", enabled).apply()
+                                canvasViewRef?.invalidate()
                             },
                         )
                     }
@@ -2096,6 +2155,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 onDismiss = { showExportDialog = false },
             )
         }
+    }
 }
 
 private fun Modifier.blockScriptTouches(blocked: Boolean): Modifier = pointerInput(blocked) {

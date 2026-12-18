@@ -10,10 +10,21 @@ package app.esenho.nativeengine
  */
 object HandleMetrics {
     var density: Float = 1f
+    var largeHandles: Boolean = false
+
+    val handleScale: Float
+        get() = if (largeHandles) 1.75f else 1f
+
+    val rotOffsetScale: Float
+        get() = if (largeHandles) 1.3f else 1f
 
     /** Convert a dp length to document units at the current view scale. */
     fun dp(value: Float, scale: Float): Float =
         value * density / scale.coerceAtLeast(.01f)
+
+    /** Convert a handle/hit dp length with optional accessibility handle enlargement. */
+    fun handleDp(value: Float, scale: Float): Float =
+        dp(value * handleScale, scale)
 
     const val NODE_HIT_DP = 18f
     const val NODE_DOT_DP = 6f

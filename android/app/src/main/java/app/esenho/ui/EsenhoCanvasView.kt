@@ -381,7 +381,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val (cx, cy) = mapToCanvas(screenX, screenY)
         transformMatrix.getValues(matrixValues)
         val scale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(.01f)
-        val radius = HandleMetrics.dp(HandleMetrics.GUIDE_HIT_DP, scale)
+        val radius = HandleMetrics.handleDp(HandleMetrics.GUIDE_HIT_DP, scale)
         for (index in eng.canvasGuides.indices.reversed()) {
             val guide = eng.canvasGuides[index]
             if (guide.paths.any { path ->
@@ -776,8 +776,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
-        val nodeR = 6.5f * dp * invScale
-        val handleR = 5.0f * dp * invScale
+        val hs = app.esenho.nativeengine.HandleMetrics.handleScale
+        val nodeR = 6.5f * dp * hs * invScale
+        val handleR = 5.0f * dp * hs * invScale
         vectorGuidePaint.strokeWidth = 2.0f * dp * invScale
         vectorGuideSelectedPaint.strokeWidth = 2.6f * dp * invScale
         vectorGuidePreviewPaint.strokeWidth = 1.6f * dp * invScale
@@ -803,7 +804,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 if (ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM && guide.nodes.isNotEmpty()) {
                     val b = ctrl.transformTargetBounds(guide)
                     canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorGuideHandleLinePaint)
-                    val rotY = b.top - 28f * dp * invScale
+                    val rotY = b.top - 28f * dp * app.esenho.nativeengine.HandleMetrics.rotOffsetScale * invScale
                     canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
                     canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorGuideSelectedNodePaint)
                     canvas.drawCircle(b.left, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.top, nodeR, vectorGuideSelectedPaint)
@@ -1991,7 +1992,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     transformMatrix.getValues(matrixValues)
                     val currentScale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
                     val (cx, cy) = mapToCanvas(x, y)
-                    val handleRadius = HandleMetrics.dp(HandleMetrics.TRANSFORM_HIT_DP, currentScale)
+                    val handleRadius = HandleMetrics.handleDp(HandleMetrics.TRANSFORM_HIT_DP, currentScale)
                     val hit = tState.hitTest(cx, cy, handleRadius, currentScale)
                     if (hit != app.esenho.nativeengine.TransformState.Handle.NONE) {
                         tState.beginGesture()

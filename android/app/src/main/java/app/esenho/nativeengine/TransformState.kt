@@ -671,7 +671,7 @@ class TransformState(
         val dx = midTopX - c.x
         val dy = midTopY - c.y
         val len = hypot(dx, dy)
-        val offset = HandleMetrics.dp(HandleMetrics.TRANSFORM_ROT_OFFSET_DP, canvasScale)
+        val offset = HandleMetrics.dp(HandleMetrics.TRANSFORM_ROT_OFFSET_DP * HandleMetrics.rotOffsetScale, canvasScale)
         return if (len > 0.001f) {
             PointF(midTopX + (dx / len) * offset, midTopY + (dy / len) * offset)
         } else {
@@ -758,7 +758,7 @@ class TransformState(
         drawPreviewBitmap(canvas)
 
         // 2. Render Bounding Box Quad
-        val handleRadius = HandleMetrics.dp(HandleMetrics.TRANSFORM_DOT_DP, canvasScale)
+        val handleRadius = HandleMetrics.handleDp(HandleMetrics.TRANSFORM_DOT_DP, canvasScale)
         val strokeW = HandleMetrics.dp(1.5f, canvasScale)
         quadPaint.strokeWidth = strokeW
         quadShadowPaint.strokeWidth = strokeW * 2f

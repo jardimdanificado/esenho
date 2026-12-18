@@ -71,8 +71,9 @@ internal fun AnchoredWorkspacePopup(
     val gap = with(density) { 4.dp.roundToPx() }
     val margin = with(density) { windowMargin.roundToPx() }
     val position = remember(gap, margin) { AnchoredPositionProvider(gap, margin) }
-    val maxWidth = (configuration.screenWidthDp.dp - windowMargin * 2).coerceAtLeast(0.dp)
-    val maxHeight = (configuration.screenHeightDp.dp - windowMargin * 2).coerceAtLeast(0.dp)
+    val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
+    val maxWidth = ((configuration.screenWidthDp / uiScale).dp - windowMargin * 2).coerceAtLeast(0.dp)
+    val maxHeight = ((configuration.screenHeightDp / uiScale).dp - windowMargin * 2).coerceAtLeast(0.dp)
     Popup(
         popupPositionProvider = position,
         onDismissRequest = onDismiss,

@@ -89,7 +89,8 @@ internal fun BrushCurveLinkButton(engine: EsenhoEngine, config: SliderParamConfi
 
 @Composable
 private fun CurveWindow(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val height = (LocalConfiguration.current.screenHeightDp - 64).coerceAtLeast(240).dp
+    val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
+    val height = ((LocalConfiguration.current.screenHeightDp / uiScale) - 64).coerceAtLeast(240f).dp
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth(.96f).widthIn(max = 640.dp).heightIn(max = height), shape = RoundedCornerShape(8.dp)) {
             Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
