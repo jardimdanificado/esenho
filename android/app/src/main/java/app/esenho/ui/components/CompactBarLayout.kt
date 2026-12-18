@@ -50,7 +50,7 @@ internal fun WorkspaceBarSelector(
             if (leadingContent != null) leadingContent()
             else if (icon != null) Icon(icon, null, Modifier.size(18.dp))
             if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 156.dp))
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 156.dp))
             Icon(Icons.Default.ExpandMore, null, Modifier.size(14.dp))
         }
     }

@@ -141,22 +141,17 @@ private suspend fun awaitGuideControl(window: java.awt.Window, name: String): ja
     error("Guide popup did not expose control: $name")
 }
 
-private suspend fun clickGuideControl(window: java.awt.Window, name: String, resolveGuideTool: Boolean = true) {
-    val controlName = if (!resolveGuideTool) name else when (name) {
-        "Guia: Mover/Escalar/Rotacionar", "Guia: Mover/Escalar" -> "Mover/escalar"
-        "Guia: Editar Nós" -> "Editar nós"
-        "Guia: Traço Vetorial" -> "Traço vetorial"
-        "Guia: Caneta Bézier" -> "Caneta"
-        else -> name.removePrefix("Guia: ")
+private suspend fun clickGuideControl(window: java.awt.Window, name: String) {
+    if (name.startsWith("Guia: ") && guideControl(window, name) != null) {
+        scrollBarToControl(window, "Barra de ferramentas", name)
+    } else if (guideControl(window, name) == null && guideControl(window, "Barra de propriedades da guia") != null) {
+        scrollBarToControl(window, "Barra de propriedades da guia", name)
     }
-    if (resolveGuideTool && name.startsWith("Guia: ") && guideControl(window, controlName) == null) {
-        clickGuideControl(window, checkNotNull(compactBarFamilyName(window, "Guia:")), resolveGuideTool = false)
-    }
-    awaitGuideControl(window, controlName)
+    awaitGuideControl(window, name)
     // Let popup placement settle before translating accessibility bounds into a mouse target.
     delay(120)
-    val component = checkNotNull(awaitGuideControl(window, controlName).accessibleComponent)
-    val owner = guideWindows(window).lastOrNull { guideControl(it, controlName) != null } ?: window
+    val component = checkNotNull(awaitGuideControl(window, name).accessibleComponent)
+    val owner = guideWindows(window).lastOrNull { guideControl(it, name) != null } ?: window
     val target = children(owner).filterIsInstance<SkiaLayer>().first().canvas
     val point = component.locationOnScreen
     val origin = target.locationOnScreen
@@ -627,18 +622,9 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     clickEditor(window, edge.first, edge.second)
     check(engine.selectedVectorGuideId == second.id && ctrl.selectedNodeIndices.isEmpty())
     checkNodes("second", second)
-    clickGuideControl(window, "Mais ações da guia")
     clickGuideControl(window, "Ocultar linhas e nós")
     check(!ctrl.showAuxiliaries)
-    // A menu action changes the controller before its closing popup leaves the
-    // window. Wait for dismissal before sending a canvas press through AWT.
-    for (attempt in 0 until 30) {
-        if (guideControl(window, "Ocultar linhas e nós") == null &&
-            guideControl(window, "Mostrar linhas e nós") == null) break
-        delay(60)
-    }
-    check(guideControl(window, "Ocultar linhas e nós") == null &&
-        guideControl(window, "Mostrar linhas e nós") == null) { "Guide actions menu did not dismiss" }
+    delay(150)
     val firstCenter = screen((first.nodes.first().x + first.nodes.last().x) / 2f, first.nodes.first().y)
     clickEditor(window, firstCenter.first, firstCenter.second)
     check(engine.selectedVectorGuideId == first.id && ctrl.selectedNodeIndices.isEmpty()) {
@@ -1187,28 +1173,61 @@ suspend fun clickEditor(window: java.awt.Window, x: Int, y: Int) {
     kotlinx.coroutines.delay(400)
 }
 
-/** Reorders a layer twice through the dropdown and checks stack identity and order. */
+/** Long-press drags a layer chip sideways and checks the stack order really moved. */
 suspend fun exerciseLayerReordering(window: java.awt.Window) {
     val engine = checkNotNull(desktopUiTestCanvas).engine!!
     checkNotNull(desktopUiTestCommand)("layersBar")
     kotlinx.coroutines.delay(450)
     val before = engine.layers.map { it.id }
     check(before.size >= 3) { "expected at least three layers, got $before" }
+    val target = children(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
     val topLayer = engine.layers.last()
-    clickBarControl(window, "Todas as camadas")
-    clickBarControl(window, topLayer.name)
-    repeat(2) {
-        clickBarControl(window, "Todas as camadas")
-        clickBarControl(window, "Opções de camadas")
-        clickBarControl(window, "Mover para baixo")
+    scrollBarToControl(window, "Barra de camadas", topLayer.name)
+    val chipBounds = checkNotNull(compactBarLabelBounds(window, topLayer.name)) {
+        "Layer chip ${topLayer.name} is not visible in Barra de camadas"
     }
+    val startX = chipBounds.centerX.toInt()
+    val y = chipBounds.centerY.toInt()
+    var stamp = System.currentTimeMillis()
+    fun event(id: Int, x: Int, mask: Int) {
+        stamp += 30
+        target.dispatchEvent(
+            java.awt.event.MouseEvent(
+                target,
+                id,
+                stamp,
+                mask,
+                x,
+                y,
+                1,
+                false,
+                1,
+            )
+        )
+    }
+    event(java.awt.event.MouseEvent.MOUSE_PRESSED, startX, java.awt.event.InputEvent.BUTTON1_DOWN_MASK)
+    kotlinx.coroutines.delay(700)
+    val dragSteps = 20
+    for (step in 1..dragSteps) {
+        event(
+            java.awt.event.MouseEvent.MOUSE_DRAGGED,
+            startX + step * 10,
+            java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+        )
+        kotlinx.coroutines.delay(40)
+    }
+    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + dragSteps * 10, 0)
+    kotlinx.coroutines.delay(500)
     val after = engine.layers.map { it.id }
-    check(after.toSet() == before.toSet()) { "layer menu lost a layer: $before -> $after" }
-    check(after.indexOf(topLayer.id) == before.indexOf(topLayer.id) - 2) {
-        "layer menu did not move twice: $before -> $after"
-    }
-    captureEditor(window, File("desktop/build/ui-layers-reordered.png"))
-    println("Desktop UI: layer dropdown reorder OK")
+    check(after.toSet() == before.toSet()) { "layer drag lost a layer: $before -> $after" }
+    check(after != before) { "layer drag did not reorder the stack: $before" }
+    val biggestMove =
+        before.indices.maxOf { index ->
+            kotlin.math.abs(after.indexOf(before[index]) - index)
+        }
+    check(biggestMove >= 2) { "layer drag only moved one position: $before -> $after" }
+    captureEditor(window, File("desktop/build/ui-layers-dragged.png"))
+    println("Desktop UI: layer chip long-press reorder OK")
 }
 
 /** A vertical drag over a slider must scroll the list and keep the brush value unchanged. */

@@ -1,18 +1,28 @@
 package app.esenho.ui.components
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 
-/** Layer selection and management share one dropdown in the guides/layers bar. */
+/** Ultra-compact single-row layer picker with scrollable chips and long-press reorder. */
 @Composable
 fun LayersCompactBar(
     engine: EsenhoEngine,
@@ -23,8 +33,13 @@ fun LayersCompactBar(
     var layers by remember { mutableStateOf(engine.layers.toList().reversed()) }
     var activeId by remember { mutableIntStateOf(engine.activeLayerIndex) }
     var menu by remember { mutableStateOf(false) }
-    var allLayers by remember { mutableStateOf(false) }
     var renamingLayerId by remember { mutableStateOf<Int?>(null) }
+    var draggingId by remember { mutableStateOf<Int?>(null) }
+    val defaultChipPixels =
+        with(androidx.compose.ui.platform.LocalDensity.current) {
+            48.dp.toPx()
+        }
+
     LaunchedEffect(revision) {
         layers = engine.layers.toList().reversed()
         activeId = engine.activeLayerIndex
@@ -36,49 +51,119 @@ fun LayersCompactBar(
         onChanged()
     }
 
-    Box(modifier) {
-        Box(Modifier.fillMaxWidth()) {
-            WorkspaceBarSelector(
-                layers.firstOrNull { it.id == activeId }?.name ?: "Camadas",
-                "Todas as camadas",
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Default.Layers,
-                selected = allLayers || menu,
-                dense = true,
-            ) { allLayers = true }
-            DropdownMenu(allLayers, { allLayers = false }, modifier = Modifier.width(260.dp)) {
-                Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
-                    layers.forEach { layer ->
-                        DropdownMenuItem(
-                            text = { Text(layer.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = {
-                                IconButton(
-                                    onClick = { engine.setLayerVisible(layer.id, !layer.visible); refresh() },
-                                    modifier = Modifier.size(28.dp),
-                                ) {
-                                    Icon(
-                                        if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                        if (layer.visible) "Ocultar camada ${layer.name}" else "Mostrar camada ${layer.name}",
-                                        Modifier.size(18.dp),
+    CompactBarSurface(
+        modifier.semantics { contentDescription = "Barra de camadas" },
+        dense = true,
+    ) {
+        IconButton(
+            onClick = { engine.addLayer(); refresh() },
+            modifier = Modifier.size(WorkspaceStyle.DenseButtonSize),
+        ) {
+            Icon(Icons.Default.Add, "Adicionar camada", Modifier.size(WorkspaceStyle.DenseIconSize))
+        }
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            layers.forEach { layer ->
+                // Stable identity + root-space drag tracking keeps multi-step reordering smooth.
+                key(layer.id) {
+                    val drag = remember(layer.id) { LayerReorderDrag() }
+                    var chipCoordinates by remember(layer.id) { mutableStateOf<LayoutCoordinates?>(null) }
+                    var reorderToken by remember(layer.id) { mutableLongStateOf(0L) }
+                    Surface(
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color =
+                            when {
+                                draggingId == layer.id ->
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                layer.id == activeId ->
+                                    MaterialTheme.colorScheme.primaryContainer
+                                else ->
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            },
+                        modifier =
+                            Modifier
+                                .height(WorkspaceStyle.DenseItemHeight)
+                                .onGloballyPositioned { chipCoordinates = it }
+                                .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+                                .pointerInput(layer.id, defaultChipPixels) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { offset ->
+                                            engine.selectLayer(layer.id)
+                                            draggingId = layer.id
+                                            reorderToken = engine.beginLayerOrderChange()
+                                            val rootX = chipCoordinates?.takeIf { it.isAttached }?.localToRoot(offset)?.x ?: offset.x
+                                            drag.start(rootX)
+                                            refresh()
+                                        },
+                                        onDragEnd = {
+                                            draggingId = null
+                                            reorderToken = 0L
+                                        },
+                                        onDragCancel = {
+                                            draggingId = null
+                                            reorderToken = 0L
+                                        },
+                                        onDrag = { change, _ ->
+                                            change.consume()
+                                            val coords = chipCoordinates?.takeIf { it.isAttached } ?: return@detectDragGesturesAfterLongPress
+                                            val stepWidth = coords.size.width.toFloat().coerceAtLeast(defaultChipPixels)
+                                            val steps = drag.move(coords.localToRoot(change.position).x, stepWidth)
+                                            if (steps != 0) {
+                                                engine.moveLayerByOrderDelta(
+                                                    layer.id,
+                                                    steps,
+                                                    captureUndo = false,
+                                                    orderHistoryToken = reorderToken,
+                                                )
+                                                refresh()
+                                            }
+                                        },
                                     )
                                 }
-                            },
-                            trailingIcon = if (layer.id == activeId) { { Icon(Icons.Default.Check, null) } } else null,
-                            onClick = { engine.selectLayer(layer.id); allLayers = false; refresh() },
-                        )
+                                .clickable {
+                                    engine.selectLayer(layer.id)
+                                    refresh()
+                                },
+                    ) {
+                        Row(
+                            Modifier.padding(end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Box(
+                                Modifier.width(24.dp).fillMaxHeight().clickable {
+                                    engine.setLayerVisible(layer.id, !layer.visible)
+                                    refresh()
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    if (layer.visible) "Ocultar camada ${layer.name}" else "Mostrar camada ${layer.name}",
+                                    Modifier.size(WorkspaceStyle.DenseIconSize),
+                                )
+                            }
+                            Text(
+                                layer.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 72.dp),
+                                color =
+                                    if (layer.id == activeId) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text("Adicionar camada") },
-                    leadingIcon = { Icon(Icons.Default.Add, null) },
-                    onClick = { engine.addLayer(); allLayers = false; refresh() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Opções de camadas") },
-                    leadingIcon = { Icon(Icons.Default.Settings, null) },
-                    onClick = { allLayers = false; menu = true },
-                )
+            }
+        }
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(WorkspaceStyle.DenseButtonSize)) {
+                Icon(Icons.Default.MoreVert, "Opções de camadas", Modifier.size(WorkspaceStyle.DenseIconSize))
             }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(
