@@ -29,6 +29,8 @@ fun LayersCompactBar(
     revision: Int,
     onChanged: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDrawer: (() -> Unit)? = null,
+    layersPopup: @Composable () -> Unit = {},
 ) {
     var layers by remember { mutableStateOf(engine.layers.toList().reversed()) }
     var activeId by remember { mutableIntStateOf(engine.activeLayerIndex) }
@@ -53,13 +55,12 @@ fun LayersCompactBar(
 
     CompactBarSurface(
         modifier.semantics { contentDescription = "Barra de camadas" },
-        dense = true,
     ) {
         IconButton(
             onClick = { engine.addLayer(); refresh() },
-            modifier = Modifier.size(WorkspaceStyle.DenseButtonSize),
+            modifier = Modifier.size(WorkspaceStyle.ButtonSize),
         ) {
-            Icon(Icons.Default.Add, "Adicionar camada", Modifier.size(WorkspaceStyle.DenseIconSize))
+            Icon(Icons.Default.Add, "Adicionar camada", Modifier.size(WorkspaceStyle.BarIconSize))
         }
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -162,10 +163,19 @@ fun LayersCompactBar(
             }
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.size(WorkspaceStyle.DenseButtonSize)) {
-                Icon(Icons.Default.MoreVert, "Opções de camadas", Modifier.size(WorkspaceStyle.DenseIconSize))
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                Icon(Icons.Default.MoreVert, "Opções de camadas", Modifier.size(WorkspaceStyle.BarIconSize))
             }
+            layersPopup()
             DropdownMenu(menu, { menu = false }) {
+                if (onOpenDrawer != null) {
+                    DropdownMenuItem(
+                        text = { Text("Gerenciar camadas e grupos…") },
+                        leadingIcon = { Icon(Icons.Default.Layers, null) },
+                        onClick = { menu = false; onOpenDrawer() },
+                    )
+                    HorizontalDivider()
+                }
                 DropdownMenuItem(
                     text = { Text("Adicionar camada") },
                     onClick = { engine.addLayer(); menu = false; refresh() },

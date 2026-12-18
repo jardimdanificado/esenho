@@ -15,18 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.VectorGuideObject
@@ -116,7 +111,7 @@ internal fun GuideAddButton(
     }
 }
 
-/** Bordered shape thumbnail + 2x2 grid badge button opening the multi-guide selector grid. */
+/** Shape thumbnail + index/total pill opening the multi-guide selector grid, without a "Guia" word prefix. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GuideShapePickerButton(
@@ -129,13 +124,18 @@ internal fun GuideShapePickerButton(
     var gridOpen by remember { mutableStateOf(false) }
     val anyVisible = guides.any { it.visible }
     val multiSelect = engine.vectorGuideController.guideAdditiveSelect
-    val active = gridOpen || selectedGuides.isNotEmpty()
-    val tint = if (active) {
+    val selectedIndex = guides.indexOfFirst { it.id == engine.selectedVectorGuideId }
+    val summaryText = when {
+        guides.isEmpty() -> "0/0"
+        selectedGuides.size > 1 -> "${selectedGuides.size} sel. / ${guides.size}"
+        selectedIndex >= 0 -> "${selectedIndex + 1}/${guides.size}"
+        else -> "0/${guides.size}"
+    }
+    val summaryTint = if (selectedGuides.isNotEmpty()) {
         MaterialTheme.colorScheme.onTertiaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val displayGuide = selectedGuide ?: guides.firstOrNull()
 
     Box {
         TooltipBox(
@@ -151,61 +151,38 @@ internal fun GuideShapePickerButton(
         ) {
             Surface(
                 shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                color = if (active) {
-                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (gridOpen) 1f else 0.78f)
+                color = if (gridOpen || selectedGuides.isNotEmpty()) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (gridOpen) 1f else 0.7f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (guides.isEmpty()) 0.45f else 0.8f)
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                 },
-                border = BorderStroke(
-                    1.dp,
-                    if (active) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (guides.isEmpty()) 0.45f else 0.9f)
-                    },
-                ),
                 modifier = Modifier
                     .height(WorkspaceStyle.ItemHeight)
-                    .alpha(if (guides.isEmpty()) 0.55f else 1f)
                     .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
                     .clickable(enabled = guides.isNotEmpty()) { gridOpen = !gridOpen }
-                    .semantics {
-                        contentDescription = "Abrir grade de guias"
-                        stateDescription = "${guides.size} guias"
-                    },
+                    .semantics { contentDescription = "Abrir grade de guias" },
             ) {
                 Row(
-                    Modifier.padding(horizontal = 5.dp),
+                    Modifier.padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    if (displayGuide != null) {
-                        GuideShapeThumbnail(
-                            displayGuide,
-                            tint,
-                            Modifier.size((15f * WorkspaceStyle.barScale).dp),
-                        )
-                    } else {
-                        Canvas(Modifier.size((13f * WorkspaceStyle.barScale).dp)) {
-                            drawRoundRect(
-                                color = tint,
-                                cornerRadius = CornerRadius(2.dp.toPx()),
-                                style = Stroke(
-                                    width = 1.2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
-                                ),
-                            )
-                        }
+                    if (selectedGuide != null && selectedGuides.size <= 1) {
+                        GuideShapeThumbnail(selectedGuide, summaryTint, Modifier.size((16f * WorkspaceStyle.barScale).dp))
                     }
-                    Canvas(Modifier.size((7f * WorkspaceStyle.barScale).dp)) {
-                        val dot = size.width * 0.36f
-                        val r = CornerRadius(dot * 0.3f)
-                        val gap = size.width - dot
-                        val badgeColor = tint.copy(alpha = 0.9f)
-                        drawRoundRect(badgeColor, Offset.Zero, Size(dot, dot), r)
-                        drawRoundRect(badgeColor, Offset(gap, 0f), Size(dot, dot), r)
-                        drawRoundRect(badgeColor, Offset(0f, gap), Size(dot, dot), r)
-                        drawRoundRect(badgeColor, Offset(gap, gap), Size(dot, dot), r)
+                    Text(
+                        summaryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        color = summaryTint,
+                    )
+                    if (guides.isNotEmpty()) {
+                        Icon(
+                            Icons.Default.ExpandMore,
+                            null,
+                            Modifier.size((13f * WorkspaceStyle.barScale).dp),
+                            tint = summaryTint,
+                        )
                     }
                 }
             }

@@ -1,14 +1,9 @@
 package app.esenho.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,27 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.VectorGuideTool
-
-enum class WorkspacePanel(val title: String, val icon: ImageVector) {
-    BRUSHES("Pincéis", Icons.Default.Brush),
-    COLOR("Cores", Icons.Default.Palette),
-    LAYERS("Camadas", Icons.Default.Layers),
-    EFFECTS("Efeitos", Icons.Default.AutoAwesome),
-    SCRIPTS("Scripts", Icons.Default.Code),
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,10 +234,6 @@ fun WorkspaceToolPicker(
 
 @Composable
 fun WorkspaceProperties(
-    toolName: String,
-    onToolOptions: () -> Unit,
-    brushName: String,
-    color: Int,
     engine: EsenhoEngine,
     configuredSliders: List<SideSliderSetting>,
     revision: Int,
@@ -266,28 +244,15 @@ fun WorkspaceProperties(
     onReorderFinished: () -> Unit,
     onTogglePin: (String) -> Unit,
     onBrush: () -> Unit,
-    onColor: () -> Unit,
-    onBrushProperties: () -> Unit,
-    activePanel: WorkspacePanel?,
-    onLayers: () -> Unit,
-    onAnimation: () -> Unit,
-    onEffects: () -> Unit,
-    onScripts: () -> Unit,
     quickScripts: List<app.esenho.scripting.NativeScriptPreset> = emptyList(),
     onRunQuickScript: (app.esenho.scripting.NativeScriptPreset) -> Unit = {},
-    onOpenScripts: () -> Unit = onScripts,
+    onOpenScripts: () -> Unit = {},
     quickSlidersTab: Int = 1,
     onQuickSlidersTabChange: (Int) -> Unit = {},
     favoriteBrushIds: Set<String> = emptySet(),
     requestedBrushSection: BrushSection? = null,
     onToggleFavorite: (String) -> Unit = {},
     quickSlidersCurveParamId: Int? = null,
-    toolsVisible: Boolean = true,
-    onToggleTools: () -> Unit = {},
-    animationBarVisible: Boolean = false,
-    onToggleAnimationBar: () -> Unit = {},
-    layersBarVisible: Boolean = false,
-    onToggleLayersBar: () -> Unit = {},
 ) {
     val relevantSliders = relevantQuickSliders(engine, configuredSliders)
     val pinnedSliders = relevantSliders.filter { it.pinned }
@@ -377,6 +342,8 @@ fun WorkspaceOverflowMenu(
     onToggleVirtualMouse: () -> Unit = {},
     largeHandles: Boolean = false,
     onToggleLargeHandles: () -> Unit = {},
+    themeName: String = "Gruvbox Dark",
+    onTheme: () -> Unit = {},
     uiScale: Float = 1f,
     onUiScaleChange: (Float) -> Unit = {},
     barScale: Float = 1f,
@@ -426,6 +393,11 @@ fun WorkspaceOverflowMenu(
             trailingIcon = if (largeHandles) {
                 { Icon(Icons.Default.Check, null) }
             } else null,
+        )
+        DropdownMenuItem(
+            text = { Text("Tema · $themeName") },
+            onClick = { more = false; onTheme() },
+            leadingIcon = { Icon(Icons.Default.ColorLens, null) },
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -509,158 +481,6 @@ fun WorkspaceOverflowMenu(
         }
     }
     }
-}
-
-@Composable
-private fun CompactPanelButton(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(36.dp),
-        colors =
-            IconButtonDefaults.iconButtonColors(
-                containerColor =
-                    if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                contentColor =
-                    if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-    ) {
-        Icon(icon, label, Modifier.size(19.dp))
-    }
-}
-
-@Composable
-fun WorkspaceInspector(
-    panel: WorkspacePanel,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-    onResize: ((Float) -> Unit)? = null,
-    sideDock: Boolean = false,
-    onToggleResize: (() -> Unit)? = null,
-) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
-        border =
-            androidx.compose.foundation.BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            ),
-    ) {
-        CompactControls {
-            if (sideDock) {
-                Row(Modifier.fillMaxSize()) {
-                    if (onResize != null) DockResizeHandle(true, onResize, onToggleResize)
-                    Box(Modifier.weight(1f).fillMaxHeight()) { key(panel) { content() } }
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    if (onResize != null) DockResizeHandle(false, onResize, onToggleResize)
-                    Box(Modifier.weight(1f)) { key(panel) { content() } }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockResizeHandle(
-    sideDock: Boolean,
-    onResize: (Float) -> Unit,
-    onToggle: (() -> Unit)?,
-) {
-    // Size changes recompose this handle during a drag. Keep the gesture coroutine
-    // alive and use fresh callbacks so every delta reaches the current size state.
-    val latestResize by rememberUpdatedState(onResize)
-    val latestToggle by rememberUpdatedState(onToggle)
-    val step = with(LocalDensity.current) { 32.dp.toPx() }
-    Box(
-        Modifier.then(
-                if (sideDock) Modifier.width(16.dp).fillMaxHeight()
-                else Modifier.fillMaxWidth().height(20.dp)
-            )
-            .pointerInput(sideDock) {
-                if (sideDock)
-                    detectHorizontalDragGestures { change, amount ->
-                        change.consume()
-                        latestResize(amount)
-                    }
-                else
-                    detectVerticalDragGestures { change, amount ->
-                        change.consume()
-                        latestResize(amount)
-                    }
-            }
-            .then(if (onToggle != null) Modifier.clickable { latestToggle?.invoke() } else Modifier)
-            .semantics {
-                contentDescription =
-                    if (sideDock) "Arraste para ajustar a largura do painel"
-                    else "Arraste para ajustar a altura do painel"
-                customActions =
-                    listOf(
-                        CustomAccessibilityAction("Aumentar painel") {
-                            latestResize(-step)
-                            true
-                        },
-                        CustomAccessibilityAction("Diminuir painel") {
-                            latestResize(step)
-                            true
-                        },
-                    )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.then(
-                    if (sideDock) Modifier.width(3.dp).height(32.dp)
-                    else Modifier.width(32.dp).height(3.dp)
-                )
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
-    }
-}
-
-/** All workspace panels can live in the same inspector without opening another modal. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun WorkspacePanelContainer(
-    embedded: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    if (embedded)
-        Column(
-            Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-            content = content,
-        )
-    else
-        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface,
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
-                    content = content,
-                )
-            }
-        }
-}
-
-@Composable
-fun WorkspaceDialogContainer(
-    embedded: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    if (embedded) content() else Dialog(onDismissRequest = onDismiss, content = content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

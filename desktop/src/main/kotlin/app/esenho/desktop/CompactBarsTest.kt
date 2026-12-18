@@ -67,7 +67,14 @@ private suspend fun awaitBarControl(window: Window, label: String, prefix: Boole
         barControl(window) { if (prefix) it.startsWith(label) else it == label }?.let { return it }
         delay(60)
     }
-    error("Compact bar did not expose '$label'")
+    val visible = mutableListOf<String>()
+    fun collect(accessible: Accessible) {
+        val ctx = accessible.accessibleContext ?: return
+        listOfNotNull(ctx.accessibleName, ctx.accessibleDescription).forEach { visible.add(it) }
+        for (i in 0 until ctx.accessibleChildrenCount) ctx.getAccessibleChild(i)?.let(::collect)
+    }
+    barWindows(window).forEach(::collect)
+    error("Compact bar did not expose '$label'; visible=$visible")
 }
 
 private fun checkBarBounds(control: BarControl, label: String) {
@@ -414,6 +421,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     val command = checkNotNull(desktopUiTestCommand)
     engine.createDocument(320, 240)
     engine.selectPreset(engine.presetCatalog.first())
+    command("compact")
     command("shelfShow")
     command("shelfFill")
     command("pinnedParams")
@@ -454,6 +462,15 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(engine.currentTool == ToolMode.ERASER)
     clickBarControl(window, "Pincel")
     check(engine.currentTool == ToolMode.BRUSH)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Opções: Pincel")
+    assertBarVisible(window, "Pincel & Parâmetros")
+    assertBarVisible(window, "Completo")
+    check(barControl(window) { it == "Barra de seleção" } == null) {
+        "Tool options for Brush unexpectedly opened selection bar"
+    }
+    clickEditor(window, 2, 45)
+    delay(150)
     scrollBarToControl(window, "Barra de ferramentas", "Formas:", prefix = true)
     clickBarControl(window, "Formas:", true)
     clickBarControl(window, "Elipse")
@@ -464,29 +481,36 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(engine.currentTool == ToolMode.SELECT_WAND)
     command("selectionBar")
     delay(300)
+    check(barControl(window) { it == "Seleção" } == null) { "Selection bar must not show redundant 'Seleção' prefix" }
+    check(barControl(window) { it == "Suavizar borda" } == null) { "Feather belongs inside selection dropdown" }
+    check(barControl(window) { it == "Cortar tela para seleção" } == null) { "Crop belongs inside selection dropdown" }
     assertBarVisible(window, "Opções da varinha mágica")
-    assertUniformBar(window, "Barra de seleção", listOf("Modo de seleção", "Opções da varinha mágica", "Inverter seleção", "Deselecionar"))
+    assertUniformBar(
+        window,
+        "Barra de seleção",
+        listOf("Modo de seleção", "Opções da varinha mágica", "Deselecionar", "Inverter seleção"),
+    )
     clickBarControl(window, "Seleção:", true)
     clickBarControl(window, "Seleção Retangular")
     check(engine.currentTool == ToolMode.SELECT_RECT)
-    for (control in listOf(
-        "Modo de seleção", "Opções da varinha mágica", "Inverter seleção",
-        "Suavizar borda", "Deselecionar", "Selecionar tudo", "Copiar seleção",
-    )) {
-        assertBarVisible(window, control)
-    }
-    scrollBarToControl(window, "Barra de seleção", "Mais ações de seleção")
-    for (control in listOf(
-        "Recortar seleção", "Colar seleção", "Preencher seleção",
-        "Cortar tela para seleção", "Transformar seleção", "Apagar pixels selecionados", "Mais ações de seleção",
-    )) {
-        assertBarVisible(window, control)
-    }
+    assertUniformBar(
+        window,
+        "Barra de seleção",
+        listOf(
+            "Modo de seleção", "Opções da varinha mágica",
+            "Deselecionar", "Inverter seleção", "Transformar seleção",
+            "Apagar pixels selecionados", "Mais ações de seleção",
+        ),
+    )
     captureEditor(window, File("desktop/build/ui-compact-selection-$name.png"))
     clickBarControl(window, "Mais ações de seleção")
-    assertBarVisible(window, "Criar textura de grão")
-    clickEditor(window, 2, 45)
-    scrollBarToControl(window, "Barra de seleção", "Copiar seleção")
+    for (item in listOf(
+        "Selecionar tudo", "Suavizar borda", "Copiar seleção", "Recortar seleção",
+        "Colar seleção", "Preencher seleção", "Cortar tela para seleção",
+        "Criar ponta de pincel", "Criar textura de grão",
+    )) {
+        assertBarVisible(window, item)
+    }
     clickBarControl(window, "Copiar seleção")
     check(engine.hasSelectionClipboard)
 
@@ -547,6 +571,20 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         "Multi-guide button must stay inside guide selection grid window"
     }
     assertUniformBar(window, "Barra de camadas", listOf("Adicionar camada", targetLayer.name, "Ocultar camada ${targetLayer.name}", "Opções de camadas"))
+    val addGuideBounds = checkNotNull(compactBarLabelBounds(window, "Nova guia"))
+    val addLayerBounds = checkNotNull(compactBarLabelBounds(window, "Adicionar camada"))
+    check(addGuideBounds.size == addLayerBounds.size && addGuideBounds.x == addLayerBounds.x) {
+        "Guide and layer '+' buttons must share size and alignment: guide=$addGuideBounds layer=$addLayerBounds"
+    }
+    val guidePicker = checkNotNull(barControl(window) { it == "Abrir grade de guias" })
+    val hasFraction = guidePicker.context.accessibleName?.contains("1/1") == true ||
+        (0 until guidePicker.context.accessibleChildrenCount).any {
+            guidePicker.context.getAccessibleChild(it)?.accessibleContext?.accessibleName == "1/1"
+        } ||
+        barControl(window) { it == "1/1" } != null
+    check(hasFraction && compactBarFamilyName(window, "Guia ") == null) {
+        "Guide picker must show fraction '1/1' without 'Guia' prefix, name='${guidePicker.context.accessibleName}'"
+    }
     clickBarControl(window, "Abrir grade de guias")
     assertBarVisible(window, "Ocultar todas")
     assertBarVisible(window, "Multi")
@@ -589,6 +627,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         "Picker selected ${engine.selectedPreset?.id}; expected ${targetPreset.id}"
     }
     exerciseScrollableSwatches(window, name)
+    exerciseWorkspacePopups(window, name)
 
     repeat(13) { engine.addAnimationFrame() }
     command("timeline")
@@ -717,4 +756,60 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     exerciseGuideContextBar(window, name)
     command("brush")
     println("Desktop compact bars ($name): scrollable tools, exposed controls, separate layer/guide bars, scrollable swatches and numeric parameters passed")
+}
+
+private suspend fun exerciseWorkspacePopups(window: Window, name: String) {
+    clickBarControl(window, "Cor atual #", prefix = true)
+    assertBarVisible(window, "Saturação e valor")
+    for (bar in listOf("Barra de parâmetros", "Barra de ferramentas", "Barra de amostras de cor")) {
+        assertBarVisible(window, bar)
+    }
+    captureEditor(window, File("desktop/build/ui-compact-popup-color-$name.png"))
+    clickEditor(window, 2, 45)
+    delay(150)
+    check(barControl(window) { it == "Saturação e valor" } == null) { "Color popup did not dismiss" }
+
+    desktopUiTestCommand?.invoke("shelfHidden")
+    delay(250)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Cores")
+    assertBarVisible(window, "Saturação e valor")
+    assertBarVisible(window, "Barra de parâmetros")
+    assertBarVisible(window, "Barra de ferramentas")
+    clickEditor(window, 2, 45)
+    delay(150)
+    check(barControl(window) { it == "Saturação e valor" } == null) { "Overflow color popup did not dismiss" }
+
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Efeitos")
+    assertBarVisible(window, "Filtros · ", prefix = true)
+    assertBarVisible(window, "Barra de parâmetros")
+    assertBarVisible(window, "Barra de ferramentas")
+    captureEditor(window, File("desktop/build/ui-compact-popup-effects-$name.png"))
+    clickEditor(window, 2, 45)
+    delay(150)
+    check(compactBarFamilyName(window, "Filtros · ") == null) { "Effects popup did not dismiss" }
+
+    desktopUiTestCommand?.invoke("layersBar")
+    delay(250)
+    clickBarControl(window, "Opções de camadas")
+    clickBarControl(window, "Gerenciar camadas e grupos…")
+    assertBarVisible(window, "Camadas e guias · ", prefix = true)
+    assertBarVisible(window, "Barra de parâmetros")
+    assertBarVisible(window, "Barra de camadas")
+    captureEditor(window, File("desktop/build/ui-compact-popup-layers-$name.png"))
+    clickEditor(window, 2, 45)
+    delay(150)
+    check(compactBarFamilyName(window, "Camadas e guias · ") == null) { "Layers popup did not dismiss" }
+
+    clickBarControl(window, "Scripts JavaScript")
+    assertBarVisible(window, "Executar script")
+    assertBarVisible(window, "Barra de parâmetros")
+    assertBarVisible(window, "Barra de ferramentas")
+    captureEditor(window, File("desktop/build/ui-compact-popup-scripts-$name.png"))
+    clickEditor(window, 2, 45)
+    delay(150)
+    check(barControl(window) { it == "Executar script" } == null) { "Scripts popup did not dismiss" }
+    desktopUiTestCommand?.invoke("compact")
+    delay(200)
 }

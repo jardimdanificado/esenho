@@ -711,6 +711,23 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var draggingRulerGuide: app.esenho.nativeengine.RulerGuide? = null
     private val rulerScreenPt = FloatArray(2)
 
+    var canvasThemeColors: app.esenho.ui.components.CanvasThemeColors =
+        app.esenho.ui.components.CanvasThemeColors.DEFAULT
+        set(value) {
+            if (field == value) return
+            field = value
+            bgPaint.color = value.canvasBackground
+            shadowPaint.color = value.documentShadow
+            pixelGridPaint.color = value.pixelGrid
+            designGridMajorPaint.color = value.designGridMajor
+            designGridMinorPaint.color = value.designGridMinor
+            rulerBgPaint.color = value.rulerBackground
+            rulerBorderPaint.color = value.rulerBorder
+            rulerTickPaint.color = value.rulerTick
+            rulerTextPaint.color = value.rulerText
+            invalidate()
+        }
+
     fun setVirtualMouseButton(pressed: Boolean) {
         if (pressed == virtualMousePressed) return
         if (virtualCursorX < 0f || virtualCursorY < 0f) {

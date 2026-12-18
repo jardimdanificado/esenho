@@ -30,6 +30,7 @@ class ScriptSession(
     private val onLog: (String) -> Unit,
     private val onFinished: (String?) -> Unit,
     private val onRequest: (String, JSONObject, (Any?) -> Unit) -> Unit = { _, _, _ -> error("Interação não disponível") },
+    private val onPickActive: (Boolean) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "Esenho-JavaScript") }
@@ -110,10 +111,11 @@ class ScriptSession(
         pending.add(future)
         try {
             onUi {
+                onPickActive(true)
                 onStatus(args.optString("message", "Toque e arraste para orientar o pivot"))
                 api.canvas.scripting.pick(args, persistent = false) { future.complete(it) }
             }
-            return await(future).also { onUi { onStatus("Executando script…") } }
+            return await(future).also { onUi { onPickActive(false); onStatus("Executando script…") } }
         } finally { pending.remove(future) }
     }
 

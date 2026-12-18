@@ -246,11 +246,12 @@ private fun formatCurveNumber(value: Float): String = java.lang.String.format(ja
 @Composable
 private fun CurvePreview(curve: SavedBrushCurve, modifier: Modifier) {
     val color = MaterialTheme.colorScheme.primary
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
     Canvas(modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))) {
         val pad = 12.dp.toPx(); val w = size.width-2*pad; val h = size.height-2*pad
         for (i in 0..4) {
-            drawLine(Color.Gray.copy(alpha = .25f), Offset(pad+w*i/4, pad), Offset(pad+w*i/4, pad+h))
-            drawLine(Color.Gray.copy(alpha = .25f), Offset(pad, pad+h*i/4), Offset(pad+w, pad+h*i/4))
+            drawLine(gridColor, Offset(pad+w*i/4, pad), Offset(pad+w*i/4, pad+h))
+            drawLine(gridColor, Offset(pad, pad+h*i/4), Offset(pad+w, pad+h*i/4))
         }
         val path = Path()
         for (i in 0..160) {
@@ -275,6 +276,7 @@ private fun CurveEditorDialog(source: SavedBrushCurve, copy: Boolean, onDismiss:
     CurveWindow(if (copy) "Criar curva a partir de ${source.name}" else "Editar curva", onDismiss) {
         OutlinedTextField(name, { name = it.take(64) }, label = { Text("Nome da curva") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         CompactOptionDropdown("Interpolação", interpolation, CURVE_INTERPOLATIONS) { interpolation = it }
+        val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
         Canvas(Modifier.fillMaxWidth().height(210.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
             .semantics { contentDescription = "Editor de curva com ${points.size} pontos; entrada e saída de zero a cem por cento" }
             .pointerInput(source.id) {
@@ -311,8 +313,8 @@ private fun CurveEditorDialog(source: SavedBrushCurve, copy: Boolean, onDismiss:
             }) {
             val pad = 12.dp.toPx(); val w = size.width-2*pad; val h = size.height-2*pad
             for (i in 0..4) {
-                drawLine(Color.Gray.copy(alpha = .3f), Offset(pad+w*i/4, pad), Offset(pad+w*i/4, pad+h))
-                drawLine(Color.Gray.copy(alpha = .3f), Offset(pad, pad+h*i/4), Offset(pad+w, pad+h*i/4))
+                drawLine(gridColor, Offset(pad+w*i/4, pad), Offset(pad+w*i/4, pad+h))
+                drawLine(gridColor, Offset(pad, pad+h*i/4), Offset(pad+w, pad+h*i/4))
             }
             val path = Path()
             for (i in 0..160) {

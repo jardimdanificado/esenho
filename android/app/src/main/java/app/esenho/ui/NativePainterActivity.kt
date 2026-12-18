@@ -37,13 +37,11 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -71,7 +69,22 @@ class NativePainterActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        setContent { EsenhoNativeTheme { EsenhoMainScreen(onExport = ::export) } }
+        setContent {
+            EsenhoNativeTheme(
+                onThemeChanged = { theme ->
+                    val bg = theme.colors.background
+                    window.statusBarColor = bg
+                    window.navigationBarColor = bg
+                    window.decorView.setBackgroundColor(bg)
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !theme.isDark
+                        isAppearanceLightNavigationBars = !theme.isDark
+                    }
+                }
+            ) {
+                EsenhoMainScreen(onExport = ::export)
+            }
+        }
         PerfTrace.attach(window)
     }
 
@@ -234,48 +247,24 @@ class NativePainterActivity : ComponentActivity() {
 }
 
 @Composable
-fun EsenhoNativeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme =
-            darkColorScheme(
-                // Gruvbox Dark: warm surfaces, cream text and yellow interaction accents.
-                primary = Color(0xFFFABD2F),
-                onPrimary = Color(0xFF282828),
-                onPrimaryContainer = Color(0xFFFBF1C7),
-                primaryContainer = Color(0xFF504945),
-                secondary = Color(0xFFB8BB26),
-                onSecondary = Color(0xFF282828),
-                secondaryContainer = Color(0xFF3C3836),
-                onSecondaryContainer = Color(0xFFEBDBB2),
-                tertiary = Color(0xFF83A598),
-                onTertiary = Color(0xFF282828),
-                tertiaryContainer = Color(0xFF3C3836),
-                onTertiaryContainer = Color(0xFFEBDBB2),
-                error = Color(0xFFFB4934),
-                onError = Color(0xFF282828),
-                errorContainer = Color(0xFF9D0006),
-                onErrorContainer = Color(0xFFFBF1C7),
-                surface = Color(0xFF282828),
-                surfaceBright = Color(0xFF3C3836),
-                surfaceDim = Color(0xFF1D2021),
-                surfaceVariant = Color(0xFF3C3836),
-                surfaceContainerLowest = Color(0xFF1D2021),
-                surfaceContainerLow = Color(0xFF282828),
-                surfaceContainer = Color(0xFF282828),
-                surfaceContainerHigh = Color(0xFF32302F),
-                surfaceContainerHighest = Color(0xFF3C3836),
-                background = Color(0xFF1D2021),
-                onBackground = Color(0xFFEBDBB2),
-                onSurface = Color(0xFFEBDBB2),
-                onSurfaceVariant = Color(0xFFA89984),
-                inverseSurface = Color(0xFF3C3836),
-                inverseOnSurface = Color(0xFFFBF1C7),
-                outline = Color(0xFF928374),
-                outlineVariant = Color(0xFF504945),
-                scrim = Color(0x99000000),
-                surfaceTint = Color.Transparent,
-            ),
-        typography =
+fun EsenhoNativeTheme(
+    onThemeChanged: ((EditorTheme) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val themeController = remember(context) { EditorThemeController(context) }
+    val activeTheme = themeController.activeTheme
+    SideEffect {
+        ActiveEditorThemeState.current = activeTheme
+        onThemeChanged?.invoke(activeTheme)
+    }
+    CompositionLocalProvider(
+        LocalEditorTheme provides activeTheme,
+        LocalEditorThemeController provides themeController,
+    ) {
+        MaterialTheme(
+            colorScheme = activeTheme.toMaterialColorScheme(),
+            typography =
             Typography(
                 titleLarge =
                     TextStyle(
@@ -305,17 +294,20 @@ fun EsenhoNativeTheme(content: @Composable () -> Unit) {
                 labelSmall =
                     TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
             ),
-        shapes =
-            Shapes(
-                extraSmall = RoundedCornerShape(2.dp),
-                small = RoundedCornerShape(3.dp),
-                medium = RoundedCornerShape(6.dp),
-                large = RoundedCornerShape(8.dp),
-                extraLarge = RoundedCornerShape(8.dp),
-            ),
-        content = content,
-    )
+            shapes =
+                Shapes(
+                    extraSmall = RoundedCornerShape(2.dp),
+                    small = RoundedCornerShape(3.dp),
+                    medium = RoundedCornerShape(6.dp),
+                    large = RoundedCornerShape(8.dp),
+                    extraLarge = RoundedCornerShape(8.dp),
+                ),
+            content = content,
+        )
+    }
 }
+
+private enum class WorkspacePopup { COLOR, LAYERS, EFFECTS, SCRIPTS }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -363,6 +355,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var guidesBarVisible by remember {
         mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
     }
+    var guideOptionsRequest by remember { mutableIntStateOf(0) }
     val activeVgTool = engine.vectorGuideController.tool
     val activeVgId = engine.selectedVectorGuideId
     LaunchedEffect(activeVgTool, activeVgId) {
@@ -413,13 +406,17 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var quickSlidersTab by remember { mutableIntStateOf(1) }
     var quickSlidersCurveParamId by remember { mutableStateOf<Int?>(null) }
     var virtualMouseEnabled by remember { mutableStateOf(false) }
-    var activePanel by remember { mutableStateOf<WorkspacePanel?>(null) }
+    var activePopup by remember { mutableStateOf<WorkspacePopup?>(null) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var documentTab by remember { mutableIntStateOf(0) }
     var showAssistMenu by remember { mutableStateOf(false) }
 
     // UI Dialog & Drawer States
     var showExportDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    val themeController = LocalEditorThemeController.current
+    val activeTheme = LocalEditorTheme.current
+    val canvasThemeColors = remember(activeTheme) { activeTheme.toCanvasThemeColors() }
     val scriptPreferences = remember { context.getSharedPreferences("esenho_native_scripts", android.content.Context.MODE_PRIVATE) }
     var scriptSource by remember { mutableStateOf(scriptPreferences.getString("draft", NativeScriptExamples.radial) ?: NativeScriptExamples.radial) }
     val scriptPresetStore = remember { NativeScriptPresets(scriptPreferences) }
@@ -501,8 +498,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun chooseTool(mode: ToolMode) {
         showSelectMenu = false
         toolMenuCategory = null
+        engine.vectorGuideController.tool = VectorGuideTool.NONE
+        engine.vectorGuideController.penGuideId = null
         if (mode.name.startsWith("SELECT_") || mode == ToolMode.LASSO_FILL) {
-            activePanel = null
+            activePopup = null
             selectionBarVisible = true
         }
         if (mode == ToolMode.SELECT_WAND) {
@@ -514,7 +513,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             if (engine.beginTransform(selectionOnly = engine.selectionActive)) {
                 isTransformActive = true
                 transformLockAspect = engine.transformState?.lockAspect ?: false
-                activePanel = null
+                activePopup = null
                 currentTool = mode
             }
         } else {
@@ -582,6 +581,18 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         callback?.invoke(uri?.toString())
     }
 
+    fun togglePopup(target: WorkspacePopup) {
+        quickSlidersOpen = false
+        canvasViewRef?.previewBrushSize = 0f
+        activePopup = if (activePopup == target) null else target
+    }
+
+    fun openPopup(target: WorkspacePopup) {
+        quickSlidersOpen = false
+        canvasViewRef?.previewBrushSize = 0f
+        activePopup = target
+    }
+
     fun runScript(source: String = scriptSource) {
         val canvas = canvasViewRef ?: return
         if (scriptSession != null) return
@@ -596,16 +607,32 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 }
                 if (args.has("swatchesBarVisible")) swatchesBarVisible = args.getBoolean("swatchesBarVisible")
                 if (args.has("colorShelfRecent")) colorShelfRecent = args.getBoolean("colorShelfRecent")
-                if (args.has("quickParameters")) quickSlidersOpen = args.getBoolean("quickParameters")
+                if (args.has("quickParameters")) {
+                    quickSlidersOpen = args.getBoolean("quickParameters")
+                    if (quickSlidersOpen) activePopup = null
+                }
                 persistShelfVisibility()
+            } else if (args.isNull("name")) {
+                activePopup = null
+                quickSlidersOpen = false
             } else {
-                if (args.optString("name").equals("animation", ignoreCase = true)) {
-                    animationBarVisible = true
-                    workspacePreferences.edit().putBoolean("animation_bar_visible", true).apply()
-                    activePanel = null
-                } else activePanel = if (args.isNull("name")) null else WorkspacePanel.values().firstOrNull {
-                    it.name.equals(args.getString("name"), ignoreCase = true)
-                } ?: error("Painel desconhecido: ${args.optString("name")}")
+                when (args.optString("name").lowercase()) {
+                    "animation" -> {
+                        animationBarVisible = true
+                        workspacePreferences.edit().putBoolean("animation_bar_visible", true).apply()
+                        activePopup = null
+                    }
+                    "brushes" -> {
+                        activePopup = null
+                        quickSlidersTab = 0
+                        quickSlidersOpen = true
+                    }
+                    "color" -> openPopup(WorkspacePopup.COLOR)
+                    "layers" -> openPopup(WorkspacePopup.LAYERS)
+                    "effects" -> openPopup(WorkspacePopup.EFFECTS)
+                    "scripts" -> openPopup(WorkspacePopup.SCRIPTS)
+                    else -> error("Painel desconhecido: ${args.optString("name")}")
+                }
             }
         }
         val session = ScriptSession(context, api,
@@ -620,7 +647,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 scriptFileCallback = null
                 scriptStatus = error ?: "Script concluído"
                 scriptOutput = (scriptOutput + (error ?: "Script concluído")).takeLast(100)
-                if (error != null) activePanel = WorkspacePanel.SCRIPTS
+                if (error != null) openPopup(WorkspacePopup.SCRIPTS)
             },
             onRequest = { operation, args, complete ->
                 if (operation == "files.pick") {
@@ -629,6 +656,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     else scriptOpenFileLauncher.launch(arrayOf(args.optString("mime","*/*")))
                 } else scriptRequest = app.esenho.scripting.ScriptUiRequest(args,complete)
             },
+            onPickActive = { active -> if (active) activePopup = null },
         )
         scriptSession = session
         session.run(source)
@@ -654,7 +682,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             canvasViewRef?.scripting?.cancelPick()
             markingScriptPivot = false
             scriptStatus = null
-            activePanel = WorkspacePanel.SCRIPTS
+            openPopup(WorkspacePopup.SCRIPTS)
         }
     }
 
@@ -772,6 +800,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun markScriptPivot(anchor: String, name: String? = null) {
         scriptFocusManager.clearFocus()
         scriptKeyboard?.hide()
+        activePopup = null
         canvasViewRef?.let { canvas ->
             engine.cancelActiveStroke(); engine.isAnimationPlaying = false
             markingScriptPivot = true
@@ -780,85 +809,121 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             if (name != null) options.put("name",name)
             canvas.scripting.pick(options, persistent = true) {
                 markingScriptPivot = false; scriptStatus = null
-                activePanel = WorkspacePanel.SCRIPTS
+                openPopup(WorkspacePopup.SCRIPTS)
                 refreshState(persistFavoriteTool=false)
             }
         }
     }
 
-    val panelContent: @Composable () -> Unit = {
-        when (activePanel) {
-            WorkspacePanel.SCRIPTS ->
-                NativeScriptEditor(
-                    source = scriptSource,
-                    onSourceChange = ::updateScriptSource,
-                    presets = bundledScriptPresets + savedScriptPresets,
-                    selectedPresetId = selectedScriptPresetId,
-                    onSelectPreset = ::selectScriptPreset,
-                    onSavePreset = ::saveScriptPreset,
-                    output = scriptOutput,
-                    onRun = { runScript() },
-                    onImport = { importScriptLauncher.launch(arrayOf("text/*", "application/javascript", "application/octet-stream")) },
-                    onExport = { exportScriptLauncher.launch("script.js") },
-                    pivotNames = canvasViewRef?.scripting?.pivots?.keys?.toList().orEmpty(),
-                    onPickPivot = { anchor -> markScriptPivot(anchor) },
-                    pivots = canvasViewRef?.scripting?.pivots?.values?.toList().orEmpty(),
-                    onUpdatePivot = { name, options -> canvasViewRef?.scripting?.update(options.put("name",name)); refreshState(false) },
-                    onMovePivot = { name -> canvasViewRef?.scripting?.pivots?.get(name)?.let { markScriptPivot(it.getString("kind"),name) } },
-                    onRemovePivot = { name -> canvasViewRef?.scripting?.pivots?.remove(name); refreshState(false) },
-                    onClearPivots = { canvasViewRef?.scripting?.pivots?.clear(); refreshState() },
-                    onDismiss = { activePanel = null },
-                )
-            WorkspacePanel.BRUSHES -> Unit
-            WorkspacePanel.COLOR ->
-                ColorStudioModal(
-                    engine = engine,
-                    initialColor = currentColor,
-                    recentColors = engine.recentColors,
-                    embedded = true,
-                    onPaletteChanged = { refreshState() },
-                    onColorChanged = { c ->
-                        currentColor = c
-                        engine.currentColor = c
-                        refreshState()
-                    },
-                    onDismiss = { activePanel = null },
-                )
-            WorkspacePanel.LAYERS ->
-                LayerDrawer(
-                    engine = engine,
-                    revision = engineRevision,
-                    embedded = true,
-                    onLayersUpdated = { refreshState() },
-                    onDismiss = { activePanel = null },
-                )
-            WorkspacePanel.EFFECTS ->
-                FilterModal(
-                    engine = engine,
-                    embedded = true,
-                    onFilterApplied = { refreshState() },
-                    onDismiss = { activePanel = null },
-                )
-            null -> Unit
+    @Composable
+    fun ColorPopupAnchor(expanded: Boolean) {
+        AnchoredWorkspacePopup(
+            expanded = expanded,
+            onDismiss = { activePopup = null },
+            modifier = Modifier.width(320.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            ColorStudioContent(
+                engine = engine,
+                initialColor = currentColor,
+                recentColors = engine.recentColors,
+                onPaletteChanged = { refreshState() },
+                onColorChanged = { c ->
+                    currentColor = c
+                    engine.currentColor = c
+                    refreshState()
+                },
+                onDismiss = { activePopup = null },
+            )
         }
     }
-    BackHandler(enabled = activePanel != null && scriptSession == null && !markingScriptPivot) { activePanel = null }
-    LaunchedEffect(activePanel, showSelectMenu, showWorkspaceActions) {
-        quickSlidersOpen = false
-        canvasViewRef?.previewBrushSize = 0f
+
+    @Composable
+    fun LayersPopupAnchor(expanded: Boolean) {
+        AnchoredWorkspacePopup(
+            expanded = expanded,
+            onDismiss = { activePopup = null },
+            modifier = Modifier.width(320.dp).heightIn(max = 440.dp),
+            scrollContent = false,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            LayerDrawer(
+                engine = engine,
+                revision = engineRevision,
+                onLayersUpdated = { refreshState() },
+                onDismiss = { activePopup = null },
+            )
+        }
     }
 
+    @Composable
+    fun EffectsPopupAnchor(expanded: Boolean) {
+        AnchoredWorkspacePopup(
+            expanded = expanded,
+            onDismiss = { activePopup = null },
+            modifier = Modifier.width(320.dp).heightIn(max = 460.dp),
+            scrollContent = false,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            FilterModal(
+                engine = engine,
+                onFilterApplied = { refreshState() },
+                onDismiss = { activePopup = null },
+            )
+        }
+    }
 
-    // Screens narrower than 700 dp (or portrait tablets) dock panels at the bottom.
-    // The decision is hoisted so the bottom bars can step aside while a panel is open.
-    val layoutConfiguration = LocalConfiguration.current
-    val scaledWidthDp = layoutConfiguration.screenWidthDp / uiScale.coerceAtLeast(0.5f)
-    val scaledHeightDp = layoutConfiguration.screenHeightDp / uiScale.coerceAtLeast(0.5f)
-    val sideLayout =
-        scaledWidthDp >= 700f ||
-            (scaledWidthDp >= 600f && scaledWidthDp > scaledHeightDp * 1.4f)
-    val bottomPanelCoversBars = !sideLayout && activePanel != null
+    @Composable
+    fun ScriptsPopupAnchor(expanded: Boolean) {
+        AnchoredWorkspacePopup(
+            expanded = expanded,
+            onDismiss = {
+                scriptFocusManager.clearFocus()
+                scriptKeyboard?.hide()
+                activePopup = null
+            },
+            modifier = Modifier.width(400.dp).height(460.dp),
+            scrollContent = false,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            NativeScriptEditor(
+                source = scriptSource,
+                onSourceChange = ::updateScriptSource,
+                presets = bundledScriptPresets + savedScriptPresets,
+                selectedPresetId = selectedScriptPresetId,
+                onSelectPreset = ::selectScriptPreset,
+                onSavePreset = ::saveScriptPreset,
+                output = scriptOutput,
+                onRun = { runScript() },
+                onImport = { importScriptLauncher.launch(arrayOf("text/*", "application/javascript", "application/octet-stream")) },
+                onExport = { exportScriptLauncher.launch("script.js") },
+                pivotNames = canvasViewRef?.scripting?.pivots?.keys?.toList().orEmpty(),
+                onPickPivot = { anchor -> markScriptPivot(anchor) },
+                pivots = canvasViewRef?.scripting?.pivots?.values?.toList().orEmpty(),
+                onUpdatePivot = { name, options -> canvasViewRef?.scripting?.update(options.put("name",name)); refreshState(false) },
+                onMovePivot = { name -> canvasViewRef?.scripting?.pivots?.get(name)?.let { markScriptPivot(it.getString("kind"),name) } },
+                onRemovePivot = { name -> canvasViewRef?.scripting?.pivots?.remove(name); refreshState(false) },
+                onClearPivots = { canvasViewRef?.scripting?.pivots?.clear(); refreshState() },
+                onDismiss = {
+                    scriptFocusManager.clearFocus()
+                    scriptKeyboard?.hide()
+                    activePopup = null
+                },
+            )
+        }
+    }
+
+    BackHandler(enabled = activePopup != null && scriptSession == null && !markingScriptPivot) { activePopup = null }
+    LaunchedEffect(showSelectMenu, showWorkspaceActions) {
+        if (showSelectMenu || showWorkspaceActions) {
+            quickSlidersOpen = false
+            activePopup = null
+            canvasViewRef?.previewBrushSize = 0f
+        }
+    }
+
     val baseDensity = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(baseDensity)
     val scaledDensity = remember(baseDensity, uiScale) {
         androidx.compose.ui.unit.Density(baseDensity.density * uiScale, baseDensity.fontScale)
     }
@@ -866,13 +931,17 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalUiScale provides uiScale,
+        LocalImeBottomPx provides imeBottomPx,
     ) {
     Scaffold(
-        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-            .then(if (activePanel == WorkspacePanel.SCRIPTS) Modifier.imePadding() else Modifier),
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            @Suppress("UNUSED_EXPRESSION")
+            engineRevision
             Box(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
                 WorkspaceHeader(
                     dimensions = "${engine.width} × ${engine.height} px",
@@ -888,95 +957,135 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     },
                     onDocument = { showWorkspaceActions = true },
                     actions = {
-                        IconButton(
-                            onClick = {
-                                activePanel =
-                                    if (activePanel == WorkspacePanel.SCRIPTS) null
-                                    else WorkspacePanel.SCRIPTS
-                            },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Code,
-                                "Scripts JavaScript",
-                                Modifier.size(19.dp),
-                            )
+                        Box {
+                            IconButton(
+                                onClick = { togglePopup(WorkspacePopup.SCRIPTS) },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Code,
+                                    "Scripts JavaScript",
+                                    Modifier.size(19.dp),
+                                )
+                            }
+                            ScriptsPopupAnchor(activePopup == WorkspacePopup.SCRIPTS)
                         }
-                        WorkspaceOverflowMenu(
-                            toolName = currentTool.displayName,
-                            toolsVisible = rasterToolsVisible,
-                            onToggleTools = { toggleTools() },
-                            animationBarVisible = animationBarVisible,
-                            onToggleAnimationBar = {
-                                animationBarVisible = !animationBarVisible
-                                workspacePreferences.edit().putBoolean("animation_bar_visible", animationBarVisible).apply()
-                            },
-                            layersBarVisible = layersBarVisible,
-                            onToggleLayersBar = {
-                                layersBarVisible = !layersBarVisible
-                                workspacePreferences.edit().putBoolean("layers_bar_visible", layersBarVisible).apply()
-                            },
-                            swatchesBarVisible = swatchesBarVisible,
-                            onToggleSwatchesBar = {
-                                swatchesBarVisible = !swatchesBarVisible
-                                persistShelfVisibility()
-                            },
-                            onToolOptions = {
-                                selectionBarVisible = !selectionBarVisible
-                            },
-                            onColor = { activePanel = if (activePanel == WorkspacePanel.COLOR) null else WorkspacePanel.COLOR },
-                            onBrush = {
-                                if (quickSlidersOpen && quickSlidersTab == 0) {
-                                    quickSlidersOpen = false
-                                } else {
-                                    quickSlidersTab = 0
+                        val activeGuideTool = engine.vectorGuideController.tool
+                        val activeToolName = when {
+                            isTransformActive -> ToolMode.TRANSFORM.displayName
+                            activeGuideTool != app.esenho.nativeengine.VectorGuideTool.NONE -> "Guia: ${activeGuideTool.label}"
+                            else -> currentTool.displayName
+                        }
+                        fun openActiveToolOptions() {
+                            when {
+                                activeGuideTool != app.esenho.nativeengine.VectorGuideTool.NONE -> {
+                                    guidesBarVisible = true
+                                    workspacePreferences.edit()
+                                        .putBoolean("guides_bar_visible", true).apply()
+                                    guideOptionsRequest++
+                                }
+                                isTransformActive || currentTool == ToolMode.TRANSFORM -> {
+                                    if (!isTransformActive) chooseTool(ToolMode.TRANSFORM)
+                                }
+                                currentTool.name.startsWith("SELECT_") || currentTool == ToolMode.LASSO_FILL -> {
+                                    selectionBarVisible = true
+                                }
+                                currentTool == ToolMode.BRUSH ||
+                                    currentTool == ToolMode.ERASER ||
+                                    currentTool == ToolMode.SMUDGE ||
+                                    currentTool == ToolMode.BLEND ||
+                                    currentTool == ToolMode.LINE ||
+                                    currentTool == ToolMode.RECTANGLE ||
+                                    currentTool == ToolMode.ELLIPSE ||
+                                    currentTool == ToolMode.ERASE_RECTANGLE ||
+                                    currentTool == ToolMode.ERASE_ELLIPSE -> {
+                                    activePopup = null
+                                    quickSlidersTab = 2
                                     quickSlidersOpen = true
                                 }
-                            },
-                            onEffects = {
-                                activePanel = if (activePanel == WorkspacePanel.EFFECTS) null else WorkspacePanel.EFFECTS
-                            },
-                            selectionBarVisible = selectionBarVisible,
-                            onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
-                            guidesBarVisible = guidesBarVisible,
-                            onToggleGuidesBar = {
-                                guidesBarVisible = !guidesBarVisible
-                                workspacePreferences.edit()
-                                    .putBoolean("guides_bar_visible", guidesBarVisible).apply()
-                            },
-                            virtualMouseEnabled = virtualMouseEnabled,
-                            onToggleVirtualMouse = {
-                                virtualMouseEnabled = !virtualMouseEnabled
-                                canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
-                            },
-                            largeHandles = largeHandles,
-                            onToggleLargeHandles = {
-                                largeHandles = !largeHandles
-                                HandleMetrics.largeHandles = largeHandles
-                                workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply()
-                                canvasViewRef?.invalidate()
-                            },
-                            uiScale = uiScale,
-                            onUiScaleChange = { next ->
-                                uiScale = next.coerceIn(0.75f, 1.5f)
-                                workspacePreferences.edit().putFloat("ui_scale", uiScale).apply()
-                            },
-                            barScale = barScale,
-                            onBarScaleChange = { next ->
-                                barScale = next.coerceIn(0.85f, 1.5f)
-                                WorkspaceStyle.barScale = barScale
-                                workspacePreferences.edit().putFloat("bar_scale", barScale).apply()
-                            },
-                        )
+                                else -> {
+                                    activePopup = null
+                                    quickSlidersTab = 1
+                                    quickSlidersOpen = true
+                                }
+                            }
+                        }
+                        Box {
+                            WorkspaceOverflowMenu(
+                                toolName = activeToolName,
+                                toolsVisible = rasterToolsVisible,
+                                onToggleTools = { toggleTools() },
+                                animationBarVisible = animationBarVisible,
+                                onToggleAnimationBar = {
+                                    animationBarVisible = !animationBarVisible
+                                    workspacePreferences.edit().putBoolean("animation_bar_visible", animationBarVisible).apply()
+                                },
+                                layersBarVisible = layersBarVisible,
+                                onToggleLayersBar = {
+                                    layersBarVisible = !layersBarVisible
+                                    workspacePreferences.edit().putBoolean("layers_bar_visible", layersBarVisible).apply()
+                                },
+                                swatchesBarVisible = swatchesBarVisible,
+                                onToggleSwatchesBar = {
+                                    swatchesBarVisible = !swatchesBarVisible
+                                    persistShelfVisibility()
+                                },
+                                onToolOptions = ::openActiveToolOptions,
+                                onColor = { togglePopup(WorkspacePopup.COLOR) },
+                                onBrush = {
+                                    activePopup = null
+                                    if (quickSlidersOpen && quickSlidersTab == 0) {
+                                        quickSlidersOpen = false
+                                    } else {
+                                        quickSlidersTab = 0
+                                        quickSlidersOpen = true
+                                    }
+                                },
+                                onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
+                                selectionBarVisible = selectionBarVisible,
+                                onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
+                                guidesBarVisible = guidesBarVisible,
+                                onToggleGuidesBar = {
+                                    guidesBarVisible = !guidesBarVisible
+                                    workspacePreferences.edit()
+                                        .putBoolean("guides_bar_visible", guidesBarVisible).apply()
+                                },
+                                virtualMouseEnabled = virtualMouseEnabled,
+                                onToggleVirtualMouse = {
+                                    virtualMouseEnabled = !virtualMouseEnabled
+                                    canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                                },
+                                largeHandles = largeHandles,
+                                onToggleLargeHandles = {
+                                    largeHandles = !largeHandles
+                                    HandleMetrics.largeHandles = largeHandles
+                                    workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply()
+                                    canvasViewRef?.invalidate()
+                                },
+                                themeName = activeTheme.name,
+                                onTheme = { showThemeDialog = true },
+                                uiScale = uiScale,
+                                onUiScaleChange = { next ->
+                                    uiScale = next.coerceIn(0.75f, 1.5f)
+                                    workspacePreferences.edit().putFloat("ui_scale", uiScale).apply()
+                                },
+                                barScale = barScale,
+                                onBarScaleChange = { next ->
+                                    barScale = next.coerceIn(0.85f, 1.5f)
+                                    WorkspaceStyle.barScale = barScale
+                                    workspacePreferences.edit().putFloat("bar_scale", barScale).apply()
+                                },
+                            )
+                            EffectsPopupAnchor(activePopup == WorkspacePopup.EFFECTS)
+                            ColorPopupAnchor(activePopup == WorkspacePopup.COLOR && !swatchesBarVisible)
+                            LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS && !layersBarVisible)
+                        }
                     },
                 )
             }
         },
         bottomBar = {
-            // Bottom panels open over the bars, so the bars yield their space instead
-            // of limiting the panel height.
-            if (!bottomPanelCoversBars) {
-                Column(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
+            Column(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
                     if (isTransformActive) {
                         TransformCompactBar(
                             mode = activeTransformMode,
@@ -1093,7 +1202,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     transformLockAspect =
                                         engine.transformState?.lockAspect ?: true
                                     selectionBarVisible = false
-                                    activePanel = null
+                                    activePopup = null
                                     currentTool = ToolMode.TRANSFORM
                                     refreshState()
                                 }
@@ -1130,6 +1239,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 refreshState(false)
                             },
                             revision = engineRevision,
+                            optionsRequest = guideOptionsRequest,
                             largeHandles = largeHandles,
                             onLargeHandlesChange = { enabled ->
                                 largeHandles = enabled
@@ -1151,6 +1261,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             engine,
                             engineRevision,
                             onChanged = { refreshState(false) },
+                            onOpenDrawer = { openPopup(WorkspacePopup.LAYERS) },
+                            layersPopup = {
+                                LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS)
+                            },
                         )
                     }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
@@ -1168,37 +1282,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engineRevision++
                     }) {
                     WorkspaceProperties(
-                        toolsVisible = rasterToolsVisible,
-                        onToggleTools = { toggleTools() },
-                        animationBarVisible = animationBarVisible,
-                        onToggleAnimationBar = {
-                            animationBarVisible = !animationBarVisible
-                            workspacePreferences.edit()
-                                .putBoolean("animation_bar_visible", animationBarVisible).apply()
-                        },
-                        layersBarVisible = layersBarVisible,
-                        onToggleLayersBar = {
-                            layersBarVisible = !layersBarVisible
-                            workspacePreferences.edit()
-                                .putBoolean("layers_bar_visible", layersBarVisible).apply()
-                        },
-                        toolName = currentTool.displayName,
-                        onToolOptions = {
-                            if (currentTool == ToolMode.BRUSH) {
-                                quickSlidersTab = 2
-                                quickSlidersOpen = true
-                            } else if (isTransformActive) Unit
-                            else if (selectionActive || currentTool.name.startsWith("SELECT_"))
-                                selectionBarVisible = !selectionBarVisible
-                            else showSelectMenu = true
-                        },
-                        brushName = activeBrushName,
-                        color = currentColor,
                         engine = engine,
                         configuredSliders = sideSliderSettings,
-                        onMoveParameter = { id, steps -> moveQuickParameter(id, steps) },
-                        onReorderFinished = { storageManager.saveSideSliders(sideSliderSettings) },
-                        onTogglePin = { id -> toggleQuickParameterPin(id) },
                         revision = engineRevision,
                         quickSlidersOpen = quickSlidersOpen,
                         onDismissQuickSliders = {
@@ -1215,7 +1300,11 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 refreshState()
                             }
                         },
+                        onMoveParameter = { id, steps -> moveQuickParameter(id, steps) },
+                        onReorderFinished = { storageManager.saveSideSliders(sideSliderSettings) },
+                        onTogglePin = { id -> toggleQuickParameterPin(id) },
                         onBrush = {
+                            activePopup = null
                             if (quickSlidersOpen && quickSlidersTab == 0) {
                                 quickSlidersOpen = false
                                 canvasViewRef?.previewBrushSize = 0f
@@ -1224,47 +1313,19 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 quickSlidersOpen = true
                             }
                         },
-                        onColor = {
-                            activePanel =
-                                if (activePanel == WorkspacePanel.COLOR) null
-                                else WorkspacePanel.COLOR
-                        },
-                        onBrushProperties = {
-                            quickSlidersTab = 2
-                            quickSlidersOpen = true
-                        },
-                        activePanel = activePanel,
-                        onLayers = {
-                            layersBarVisible = !layersBarVisible
-                            workspacePreferences.edit()
-                                .putBoolean("layers_bar_visible", layersBarVisible).apply()
-                        },
-                        onAnimation = {
-                            animationBarVisible = !animationBarVisible
-                            workspacePreferences.edit()
-                                .putBoolean("animation_bar_visible", animationBarVisible).apply()
-                        },
                         quickScripts = savedScriptPresets,
-                        onOpenScripts = { quickSlidersOpen = false; activePanel = WorkspacePanel.SCRIPTS },
                         onRunQuickScript = { preset -> quickSlidersOpen = false; runScript(preset.source) },
+                        onOpenScripts = { quickSlidersOpen = false; openPopup(WorkspacePopup.SCRIPTS) },
                         quickSlidersTab = quickSlidersTab,
                         onQuickSlidersTabChange = { quickSlidersTab = it },
-                        quickSlidersCurveParamId = quickSlidersCurveParamId,
-                        requestedBrushSection = brushSectionRequest,
                         favoriteBrushIds = favoriteBrushIds,
+                        requestedBrushSection = brushSectionRequest,
                         onToggleFavorite = { id ->
                             val updated = favoriteBrushIds.toMutableSet().apply { if (!add(id)) remove(id) }
                             favoriteBrushIds = updated
                             storageManager.saveFavoriteBrushes(updated)
                         },
-                        onScripts = {
-                            activePanel = if (activePanel == WorkspacePanel.SCRIPTS) null else WorkspacePanel.SCRIPTS
-                        },
-                        onEffects = {
-                            activePanel =
-                                if (activePanel == WorkspacePanel.EFFECTS) null
-                                else WorkspacePanel.EFFECTS
-                        },
+                        quickSlidersCurveParamId = quickSlidersCurveParamId,
                     )
                     }
                     if (rasterToolsVisible) EditorToolStrip(
@@ -1277,60 +1338,37 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engine = engine,
                         revision = engineRevision,
                         onChanged = { refreshState() },
-                        onColor = {
-                            activePanel =
-                                if (activePanel == WorkspacePanel.COLOR) null
-                                else WorkspacePanel.COLOR
-                        },
+                        onColor = { togglePopup(WorkspacePopup.COLOR) },
                         colorsRecent = colorShelfRecent,
                         onToggleColorsRecent = {
                             colorShelfRecent = !colorShelfRecent
                             persistShelfVisibility()
                         },
+                        colorPopup = {
+                            ColorPopupAnchor(activePopup == WorkspacePopup.COLOR)
+                        },
                     )
                 }
-            }
         },
     ) { paddingValues ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(paddingValues)) {
-            val useSideInspector = sideLayout
-            val dockDensity = LocalDensity.current
-            var bottomDockHeight by remember { mutableStateOf<Dp?>(null) }
-            var sideDockWidth by remember { mutableStateOf<Dp?>(null) }
-            val maxDockHeight =
-                (maxHeight - 96.dp.coerceAtMost(maxHeight * 0.35f)).coerceAtLeast(0.dp)
-            val minDockHeight = (if (activePanel == WorkspacePanel.SCRIPTS) 240.dp else 128.dp).coerceAtMost(maxDockHeight)
-            val defaultDockHeight =
-                if (activePanel == WorkspacePanel.SCRIPTS)
-                    (maxHeight * 0.55f).coerceAtMost(480.dp).coerceIn(minDockHeight, maxDockHeight)
-                else (maxHeight * 0.32f).coerceAtMost(240.dp).coerceIn(minDockHeight, maxDockHeight)
-            val mobilePanelHeight =
-                (bottomDockHeight ?: defaultDockHeight).coerceIn(minDockHeight, maxDockHeight)
-            val expandedDockHeight = (maxHeight * 0.62f).coerceIn(minDockHeight, maxDockHeight)
-            val minDockWidth = 220.dp
-            val maxDockWidth = (maxWidth - 240.dp).coerceAtLeast(minDockWidth)
-            val defaultDockWidth =
-                if (activePanel == WorkspacePanel.SCRIPTS)
-                    (maxWidth * 0.42f).coerceIn(300.dp, 440.dp).coerceIn(minDockWidth, maxDockWidth)
-                else (maxWidth * 0.32f).coerceIn(260.dp, 300.dp).coerceIn(minDockWidth, maxDockWidth)
-            val inspectorWidth =
-                (sideDockWidth ?: defaultDockWidth).coerceIn(minDockWidth, maxDockWidth)
-            Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Box(
-                        Modifier.weight(1f)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.background)
-                    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .padding(paddingValues)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.background)
+        ) {
                         LaunchedEffect(virtualMouseEnabled) {
                             canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                        }
+                        LaunchedEffect(canvasThemeColors, canvasViewRef) {
+                            canvasViewRef?.canvasThemeColors = canvasThemeColors
                         }
                         AndroidView(
                             factory = { ctx ->
                                 EsenhoCanvasView(ctx).apply {
                                     this.engine = engine
                                     this.virtualMouseEnabled = virtualMouseEnabled
+                                    this.canvasThemeColors = canvasThemeColors
                                     this.onStateChanged = { refreshState() }
                                     this.onColorPicked = { c ->
                                         currentColor = c
@@ -1441,64 +1479,16 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                                 canvasViewRef?.scripting?.cancelPick()
                                                 markingScriptPivot = false
                                                 scriptStatus = null
-                                                activePanel = WorkspacePanel.SCRIPTS
+                                                openPopup(WorkspacePopup.SCRIPTS)
                                             }
                                         }) { Text("Parar") }
                                     } else {
-                                        TextButton(onClick = { scriptStatus = null; activePanel = WorkspacePanel.SCRIPTS }) { Text("Editor") }
+                                        TextButton(onClick = { scriptStatus = null; openPopup(WorkspacePopup.SCRIPTS) }) { Text("Editor") }
                                         IconButton(onClick = { scriptStatus = null }) { Icon(Icons.Default.Close, "Fechar") }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (!useSideInspector && activePanel != null) {
-                        WorkspaceInspector(
-                            activePanel!!,
-                            Modifier.fillMaxWidth().height(mobilePanelHeight).blockScriptTouches(scriptSession != null || markingScriptPivot),
-                            panelContent,
-                            onResize = { deltaPixels ->
-                                val delta = with(dockDensity) { deltaPixels.toDp() }
-                                bottomDockHeight =
-                                    ((bottomDockHeight ?: defaultDockHeight).coerceIn(
-                                            minDockHeight,
-                                            maxDockHeight,
-                                        ) - delta)
-                                        .coerceIn(minDockHeight, maxDockHeight)
-                            },
-                            onToggleResize = {
-                                bottomDockHeight =
-                                    if (mobilePanelHeight > defaultDockHeight + 1.dp)
-                                        defaultDockHeight
-                                    else expandedDockHeight
-                            },
-                        )
-                    }
-
-                }
-                if (useSideInspector && activePanel != null) {
-                    WorkspaceInspector(
-                        activePanel!!,
-                        Modifier.width(inspectorWidth).fillMaxHeight().blockScriptTouches(scriptSession != null || markingScriptPivot),
-                        panelContent,
-                        sideDock = true,
-                        onResize = { deltaPixels ->
-                            val delta = with(dockDensity) { deltaPixels.toDp() }
-                            sideDockWidth =
-                                ((sideDockWidth ?: defaultDockWidth).coerceIn(
-                                        minDockWidth,
-                                        maxDockWidth,
-                                    ) - delta)
-                                    .coerceIn(minDockWidth, maxDockWidth)
-                        },
-                        onToggleResize = {
-                            sideDockWidth =
-                                if (inspectorWidth > defaultDockWidth + 1.dp) defaultDockWidth
-                                else maxDockWidth
-                        },
-                    )
-                }
-            }
         }
 
 
@@ -2148,6 +2138,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 engine = engine,
                 onExport = onExport,
                 onDismiss = { showExportDialog = false },
+            )
+        }
+
+        if (showThemeDialog && themeController != null) {
+            ThemeSettingsDialog(
+                controller = themeController,
+                onDismiss = { showThemeDialog = false },
             )
         }
     }

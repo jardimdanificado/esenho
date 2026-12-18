@@ -25,7 +25,7 @@ fun FilterModal(
     engine: EsenhoEngine,
     onFilterApplied: () -> Unit,
     onDismiss: () -> Unit,
-    embedded: Boolean = false
+    modifier: Modifier = Modifier,
 ) {
     var selectedFilter by remember { mutableStateOf<FilterModel?>(null) }
     var param1 by remember { mutableFloatStateOf(10f) }
@@ -37,7 +37,7 @@ fun FilterModal(
                 it.id.contains(search.trim(), ignoreCase = true)
         }
 
-    WorkspacePanelContainer(embedded = embedded, onDismiss = onDismiss) {
+    Column(modifier.fillMaxWidth().heightIn(max = 440.dp)) {
         EditorPanelHeader("Filtros · ${engine.filterCatalog.size}", onDismiss)
         WorkspaceSearchField(
             value = search,
@@ -119,63 +119,61 @@ fun FilterModal(
 
         if (visibleFilters.isEmpty()) {
             Text("Nenhum filtro encontrado.", style = MaterialTheme.typography.bodySmall)
-            return@WorkspacePanelContainer
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 84.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(bottom = 8.dp),
-            modifier =
-                if (embedded) Modifier.fillMaxWidth().weight(1f)
-                else Modifier.fillMaxWidth().height(320.dp),
-        ) {
-            items(visibleFilters, key = { it.id }) { filter ->
-                val isSelected = selectedFilter?.id == filter.id
-                Surface(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                            .clickable {
-                                selectedFilter = filter
-                                param1 =
-                                    if (filter.params.isNotEmpty())
-                                        filter.params[0].defaultVal.toFloat()
-                                    else 10f
-                                param2 =
-                                    if (filter.params.size > 1)
-                                        filter.params[1].defaultVal.toFloat()
-                                    else 1f
-                            },
-                    color =
-                        if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 84.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            ) {
+                items(visibleFilters, key = { it.id }) { filter ->
+                    val isSelected = selectedFilter?.id == filter.id
+                    Surface(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .height(54.dp)
+                                .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
+                                .clickable {
+                                    selectedFilter = filter
+                                    param1 =
+                                        if (filter.params.isNotEmpty())
+                                            filter.params[0].defaultVal.toFloat()
+                                        else 10f
+                                    param2 =
+                                        if (filter.params.size > 1)
+                                            filter.params[1].defaultVal.toFloat()
+                                        else 1f
+                                },
+                        color =
+                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                     ) {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint =
-                                if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = filter.title,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color =
-                                if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint =
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = filter.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
             }

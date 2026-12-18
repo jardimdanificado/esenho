@@ -165,12 +165,13 @@ fun VectorGuideJsPatternDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
+                val syntaxColors = LocalEditorTheme.current.syntax
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp),
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
-                    visualTransformation = remember { JavaScriptHighlight() },
+                    visualTransformation = remember(syntaxColors) { JavaScriptHighlight(syntaxColors) },
                 )
 
                 Row(

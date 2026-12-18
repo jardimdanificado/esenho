@@ -579,6 +579,7 @@ fun VectorGuideCompactBar(
     onConvertedToSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
     revision: Int = 0,
+    optionsRequest: Int = 0,
     largeHandles: Boolean = HandleMetrics.largeHandles,
     onLargeHandlesChange: (Boolean) -> Unit = { HandleMetrics.largeHandles = it },
 ) {
@@ -598,11 +599,24 @@ fun VectorGuideCompactBar(
     var modeMenu by remember { mutableStateOf(false) }
     var subMenu by remember { mutableStateOf(false) }
     var optionsPopup by remember { mutableStateOf(false) }
+    var refinePopup by remember { mutableStateOf(false) }
+    var drawPropsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
     var selMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var showJsDialog by remember { mutableStateOf(false) }
     var renamingGuideId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(optionsRequest) {
+        if (optionsRequest > 0) {
+            when (ctrl.tool) {
+                VectorGuideTool.DRAW -> drawPropsPopup = true
+                VectorGuideTool.REFINE -> if (!ctrl.hasPendingTopology && !ctrl.hasPendingRedraw) refinePopup = true
+                VectorGuideTool.NODES -> if (guide != null) nodeMenu = true
+                else -> if (guide != null) optionsPopup = true else moreMenu = true
+            }
+        }
+    }
 
     if (showJsDialog && guide != null) {
         VectorGuideJsPatternDialog(
@@ -921,7 +935,6 @@ fun VectorGuideCompactBar(
                 BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
                 BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
             } else {
-                var refinePopup by remember { mutableStateOf(false) }
                 Box {
                     WorkspaceBarSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
                     AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
@@ -932,7 +945,6 @@ fun VectorGuideCompactBar(
         }
 
         if (ctrl.tool == VectorGuideTool.DRAW) {
-            var drawPropsPopup by remember { mutableStateOf(false) }
             Box {
                 WorkspaceBarSelector(
                     if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",

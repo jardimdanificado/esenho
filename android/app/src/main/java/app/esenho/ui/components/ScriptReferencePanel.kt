@@ -139,14 +139,15 @@ private fun ReferenceText(text: String, heading: Boolean = false) {
 @Composable
 private fun ReferenceCode(block: ScriptReferenceBlock.Code) {
     val clipboard = LocalClipboardManager.current
-    val highlight = remember { JavaScriptHighlight() }
+    val syntaxColors = LocalEditorTheme.current.syntax
+    val highlight = remember(syntaxColors) { JavaScriptHighlight(syntaxColors) }
     var copied by remember(block.text) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(6.dp), color = Color(0xff1d2021), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(block.language.ifBlank { "Código" }, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = Color(0xffbdae93))
+                Text(block.language.ifBlank { "Código" }, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { clipboard.setText(AnnotatedString(block.text)); copied = true }) {
-                    Text(if (copied) "Copiado" else "Copiar", color = Color(0xff83a598))
+                    Text(if (copied) "Copiado" else "Copiar", color = MaterialTheme.colorScheme.tertiary)
                 }
             }
             SelectionContainer {
@@ -154,7 +155,7 @@ private fun ReferenceCode(block: ScriptReferenceBlock.Code) {
                     if (block.language in listOf("js", "javascript", "")) highlight.filter(AnnotatedString(block.text)).text else AnnotatedString(block.text),
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = Color(0xffebdbb2), softWrap = false
+                    color = MaterialTheme.colorScheme.onSurface, softWrap = false
                 )
             }
         }

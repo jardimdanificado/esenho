@@ -122,12 +122,13 @@ fun JsProceduralBrushDialog(
                 OutlinedTextField(parameters, { parameters = it }, label = { Text("Parâmetros JSON") },
                     modifier = Modifier.fillMaxWidth(), maxLines = 3)
 
+                val syntaxColors = LocalEditorTheme.current.syntax
                 OutlinedTextField(
                     value = code,
                     onValueChange = { code = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 240.dp),
                     textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
-                    visualTransformation = remember { JavaScriptHighlight() },
+                    visualTransformation = remember(syntaxColors) { JavaScriptHighlight(syntaxColors) },
                 )
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

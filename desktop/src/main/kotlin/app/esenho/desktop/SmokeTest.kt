@@ -188,8 +188,9 @@ fun smokeTest() {
     guideDailyActionsTest(engine)
     guideSelectionAppearanceTest(engine)
     guideBehaviorPresetTest(engine)
+    themeSmokeTest(context)
     println(
-        "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia e QuickJS OK"
+        "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia, temas e QuickJS OK"
     )
 }
 
@@ -559,4 +560,48 @@ private fun mergeSmokeTest(context: Context) {
         fill(engine, 32, 32, 88, 88, Color.rgb(40, 60, 220))
         engine.setLayerBlendMode(source, LayerBlendMode.MULTIPLY)
     }
+}
+
+private fun themeSmokeTest(context: Context) {
+    val prefs = context.getSharedPreferences(app.esenho.ui.components.EditorThemeController.PREFS_NAME, Context.MODE_PRIVATE)
+    prefs.edit()
+        .remove(app.esenho.ui.components.EditorThemeController.KEY_THEME_ID)
+        .remove(app.esenho.ui.components.EditorThemeController.KEY_CUSTOM_COLORS)
+        .apply()
+
+    val presets = app.esenho.ui.components.EditorThemes.builtInPresets
+    check(presets.any { it.id == "ink" && !it.isDark }) { "Ink light theme missing" }
+    check(presets.any { it.id == "monokai" && it.isDark }) { "Monokai dark theme missing" }
+
+    val controller = app.esenho.ui.components.EditorThemeController(context)
+    check(controller.activeTheme.id == app.esenho.ui.components.EditorThemes.GRUVBOX_DARK_ID)
+
+    controller.selectTheme("monokai")
+    val reloaded = app.esenho.ui.components.EditorThemeController(context)
+    check(reloaded.activeTheme.id == "monokai") { "Persisted theme mismatch: ${reloaded.activeTheme.id}" }
+
+    val canvasColors = reloaded.activeTheme.toCanvasThemeColors()
+    check(canvasColors.canvasBackground == app.esenho.ui.components.EditorThemes.monokai.colors.canvasBackground)
+
+    reloaded.copyPresetToCustom(app.esenho.ui.components.EditorThemes.ink, activate = true)
+    reloaded.updateCustomColor(app.esenho.ui.components.ThemeColorRole.PRIMARY, 0xFFAA2244.toInt(), activate = true)
+    reloaded.updateCustomColor(app.esenho.ui.components.ThemeColorRole.CANVAS_BACKGROUND, 0xFF123456.toInt(), activate = true)
+
+    val customReloaded = app.esenho.ui.components.EditorThemeController(context)
+    check(customReloaded.selectedThemeId == app.esenho.ui.components.EditorThemes.CUSTOM_ID)
+    check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.PRIMARY] == 0xFFAA2244.toInt())
+    check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.CANVAS_BACKGROUND] == 0xFF123456.toInt())
+    check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.SURFACE] == app.esenho.ui.components.EditorThemes.ink.colors.surface)
+
+    customReloaded.setPreview(app.esenho.ui.components.EditorThemes.dracula.colors)
+    check(customReloaded.activeTheme.colors.primary == app.esenho.ui.components.EditorThemes.dracula.colors.primary)
+    customReloaded.setPreview(null)
+    check(customReloaded.activeTheme.colors.primary == 0xFFAA2244.toInt())
+
+    val contrasted = customReloaded.customColors.withAutoContrast()
+    check(contrasted.onPrimary != 0)
+    check(customReloaded.activeTheme.toMaterialColorScheme().primary.value != 0UL)
+
+    // Restore default so subsequent smoke checks start clean.
+    customReloaded.selectTheme(app.esenho.ui.components.EditorThemes.GRUVBOX_DARK_ID)
 }

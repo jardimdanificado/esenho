@@ -31,6 +31,7 @@ fun WorkspaceQuickShelf(
     onColor: () -> Unit,
     colorsRecent: Boolean,
     onToggleColorsRecent: () -> Unit,
+    colorPopup: @Composable () -> Unit = {},
 ) {
     val colors = remember(engine, revision, colorsRecent) {
         (if (colorsRecent) engine.recentColors
@@ -62,6 +63,7 @@ fun WorkspaceQuickShelf(
                         .background(Color(engine.currentColor))
                         .border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
                 )
+                colorPopup()
             }
             if (colors.isEmpty()) {
                 Text(
