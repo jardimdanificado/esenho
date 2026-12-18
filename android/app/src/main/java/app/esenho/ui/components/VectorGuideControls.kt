@@ -1,5 +1,6 @@
 package app.esenho.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -13,14 +14,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -128,6 +130,28 @@ private val ApplyGuideIcon: ImageVector by lazy {
                 pathData = addPathNodes(p),
                 stroke = stroke,
                 strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val GuideNodeIcon: ImageVector by lazy {
+    ImageVector.Builder("GuideNode", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M4 18Q7 11.5 12 11.5Q17 11.5 20 18",
+            "M9.5 6.5h5v5h-5Z",
+            "M5 9h4.5",
+            "M14.5 9H19",
+            "M3 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+            "M19 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.75f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             )
@@ -544,22 +568,7 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     }
 }
 
-@Composable
-private fun GuideBarMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    AnchoredWorkspacePopup(
-        expanded = expanded,
-        onDismiss = onDismiss,
-        modifier = Modifier.width(240.dp),
-        contentPadding = PaddingValues(vertical = 4.dp),
-        content = content,
-    )
-}
-
-/** Dense single-row bar for vector guide controls with horizontal scroll and pinned actions menu. */
+/** Unified single-row guide management and properties bar with pinned overflow actions. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VectorGuideCompactBar(
@@ -569,18 +578,31 @@ fun VectorGuideCompactBar(
     onClose: () -> Unit = {},
     onConvertedToSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
+    revision: Int = 0,
     largeHandles: Boolean = HandleMetrics.largeHandles,
     onLargeHandlesChange: (Boolean) -> Unit = { HandleMetrics.largeHandles = it },
 ) {
     val ctrl = engine.vectorGuideController
+    val guides = remember(revision, engine.vectorGuidesRevision, engine.vectorGuides.size) {
+        engine.vectorGuides.toList()
+    }
+    val selectedGuides = remember(
+        revision,
+        engine.vectorGuidesRevision,
+        engine.selectedVectorGuideId,
+        engine.selectedVectorGuideIds.size,
+    ) {
+        engine.selectedVectorGuides()
+    }
+    val multiple = selectedGuides.size > 1
     var modeMenu by remember { mutableStateOf(false) }
-    val multiple = engine.selectedVectorGuides().size > 1
     var subMenu by remember { mutableStateOf(false) }
     var optionsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
     var selMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     var showJsDialog by remember { mutableStateOf(false) }
+    var renamingGuideId by remember { mutableStateOf<String?>(null) }
 
     if (showJsDialog && guide != null) {
         VectorGuideJsPatternDialog(
@@ -596,7 +618,8 @@ fun VectorGuideCompactBar(
         icon: ImageVector,
         desc: String,
         enabled: Boolean = true,
-        tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+        active: Boolean = false,
+        tint: Color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         onClick: () -> Unit,
     ) {
         TooltipBox(
@@ -607,7 +630,18 @@ fun VectorGuideCompactBar(
             IconButton(
                 enabled = enabled,
                 onClick = onClick,
-                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                modifier = Modifier
+                    .size(WorkspaceStyle.ButtonSize)
+                    .then(
+                        if (active) {
+                            Modifier.background(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 Icon(icon, desc, Modifier.size(WorkspaceStyle.BarIconSize), tint = tint)
             }
@@ -622,17 +656,19 @@ fun VectorGuideCompactBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
         ) {
+        GuideAddButton(engine, onChanged)
+        GuideShapePickerButton(engine, guides, selectedGuides, guide, onChanged)
+
         // Grid, Rulers & Edit Snap popover
         run {
             var snapGridPopup by remember { mutableStateOf(false) }
             val cfg = engine.guideSnapConfig
-            val activeCount = (if (cfg.showGrid) 1 else 0) + (if (cfg.showRulers) 1 else 0)
+            val gridSnapActive = cfg.showGrid || cfg.showRulers || cfg.snapEnabled || engine.vectorGuideSnapEnabled
             Box {
-                WorkspaceBarSelector(
-                    if (activeCount > 0) "Grade ($activeCount)" else "Grade",
-                    "Configurar Grid, Réguas e Snap",
+                BarIconButton(
                     icon = Icons.Default.GridOn,
-                    selected = cfg.showGrid || cfg.showRulers || cfg.snapEnabled || engine.vectorGuideSnapEnabled,
+                    desc = "Configurar Grid, Réguas e Snap",
+                    active = gridSnapActive,
                 ) { snapGridPopup = true }
                 AnchoredWorkspacePopup(
                     snapGridPopup,
@@ -696,11 +732,16 @@ fun VectorGuideCompactBar(
                             cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
                         }
                         if (engine.rulerGuides.isNotEmpty()) {
-                            OutlinedButton(
+                            Surface(
                                 onClick = { engine.clearRulerGuides(); onChanged() },
                                 modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
-                                Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
+                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                                    Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                         HorizontalDivider()
@@ -770,14 +811,37 @@ fun VectorGuideCompactBar(
         // Node actions and multi-node selection mode
         if (ctrl.tool == VectorGuideTool.NODES && guide != null) {
             Box {
-                val selCount = ctrl.selectedNodeIndices.size
-                val nodeLabel = if (selCount > 1) "Nós ($selCount)" else "Nós"
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = { PlainTooltip { Text("Dois toques ou cliques no traçado inserem um nó") } },
+                    tooltip = { PlainTooltip { Text("Opções dos nós (${guide.nodes.size}). Dois toques ou cliques no traçado inserem um nó") } },
                     state = rememberTooltipState(),
                 ) {
-                    WorkspaceBarSelector(nodeLabel, "Opções dos nós", selected = ctrl.nodeAdditiveSelect) { nodeMenu = true }
+                    Surface(
+                        onClick = { nodeMenu = true },
+                        modifier = Modifier
+                            .height(WorkspaceStyle.ButtonSize)
+                            .semantics { contentDescription = "Opções dos nós" },
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = if (ctrl.nodeAdditiveSelect) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (ctrl.nodeAdditiveSelect) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(GuideNodeIcon, null, Modifier.size(WorkspaceStyle.BarIconSize))
+                            Text("${guide.nodes.size}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
                 }
                 GuideBarMenu(nodeMenu, { nodeMenu = false }) {
                     DropdownMenuItem(
@@ -1082,7 +1146,7 @@ fun VectorGuideCompactBar(
 
             if (guide.closed) {
                 Box {
-                    CompactPillSelector("Seleção", "Criar ou editar seleção a partir da área da guia") { selMenu = true }
+                    BarIconButton(SelectRectIcon, "Criar ou editar seleção a partir da área da guia") { selMenu = true }
                     GuideBarMenu(selMenu, { selMenu = false }) {
                         listOf(
                             SelectionOp.REPLACE to "Selecionar área (Substituir)",
@@ -1111,16 +1175,56 @@ fun VectorGuideCompactBar(
         Box {
             BarIconButton(Icons.Default.MoreVert, "Mais ações da guia") { moreMenu = true }
             GuideBarMenu(moreMenu, { moreMenu = false }) {
+                if (guide != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (guide.visible) "Ocultar guia" else "Mostrar guia") },
+                        leadingIcon = { Icon(if (guide.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
+                        onClick = { engine.toggleVectorGuideVisible(guide.id); moreMenu = false; onChanged() },
+                    )
+                }
+                if (guides.isNotEmpty()) {
+                    val anyVisible = guides.any { it.visible }
+                    DropdownMenuItem(
+                        text = { Text(if (anyVisible) "Ocultar todas as guias" else "Mostrar todas as guias") },
+                        leadingIcon = { Icon(if (anyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
+                        onClick = { engine.toggleAllVectorGuidesVisible(); moreMenu = false; onChanged() },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(if (ctrl.showAuxiliaries) "Ocultar linhas e nós" else "Mostrar linhas e nós") },
                     leadingIcon = { Icon(if (ctrl.showAuxiliaries) Icons.Default.Visibility else Icons.Default.VisibilityOff, null) },
                     onClick = { ctrl.showAuxiliaries = !ctrl.showAuxiliaries; moreMenu = false; onChanged() },
                 )
+                if (multiple) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Aplicar (${selectedGuides.size}) na camada") },
+                        onClick = { engine.applySelectedVectorGuides(keepGuide = true); moreMenu = false; onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Combinar em 1 guia") },
+                        onClick = { engine.combineSelectedGuidesCompound(); moreMenu = false; onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Excluir (${selectedGuides.size}) guias") },
+                        onClick = {
+                            selectedGuides.forEach { engine.removeVectorGuide(it.id) }
+                            moreMenu = false
+                            onChanged()
+                        },
+                    )
+                }
                 if (guide != null) {
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Duplicar guia") },
                         leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
                         onClick = { moreMenu = false; engine.duplicateVectorGuide(guide.id); onChanged() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Renomear guia") },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { renamingGuideId = guide.id; moreMenu = false },
                     )
                     DropdownMenuItem(
                         text = { Text("Excluir guia") },
@@ -1129,7 +1233,7 @@ fun VectorGuideCompactBar(
                     )
                     HorizontalDivider()
                 }
-                if (guide != null && engine.selectedVectorGuides().size == 1)
+                if (guide != null && selectedGuides.size == 1)
                     GuideQuickActionItems(engine, guide, { moreMenu = false }, onChanged)
                 if (guide != null && engine.vectorGuides.count { it.visible && it.closed } >= 2) {
                     VectorGuideBooleanOp.entries.forEach { op ->
@@ -1154,6 +1258,21 @@ fun VectorGuideCompactBar(
                     },
                 )
             }
+        }
+    }
+
+    renamingGuideId?.let { id ->
+        guides.firstOrNull { it.id == id }?.let { target ->
+            RenameDialog(
+                title = "Renomear guia",
+                initialName = target.name,
+                onConfirm = { name ->
+                    engine.renameVectorGuide(id, name)
+                    renamingGuideId = null
+                    onChanged()
+                },
+                onDismiss = { renamingGuideId = null },
+            )
         }
     }
 }

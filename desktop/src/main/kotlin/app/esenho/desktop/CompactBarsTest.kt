@@ -293,18 +293,39 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     scrollBarToControl(
         window,
         "Barra de propriedades da guia",
-        "Configurar Grid, Réguas e Snap",
+        "Nova guia",
         rightBoundaryLabel = "Mais ações da guia",
     )
+    check(barControl(window) { it == "Barra de guias" } == null) { "Guide manager and properties bars must be unified into one bar" }
+    check(barControl(window) { it == "Grade" || it.startsWith("Grade (") } == null) { "Grid button must be an icon without 'Grade' text" }
+    check(compactBarFamilyName(window, "Nós") == null) { "Nodes button must show icon + count, without 'Nós' text" }
+    check(compactBarFamilyName(window, "Guia ") == null) { "Guide shape picker must not show 'Guia X/Y' text" }
+    check(barControl(window) { it == "Selecionar várias guias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
+        "Multi-guide toggle belongs inside guide grid window, not on bar"
+    }
     check(barControl(window) { it == "Snap nas guias" } == null) { "Snap nas guias must live inside Grid & Snap popup" }
     check(barControl(window) { it == "Somar nós" } == null) { "Multi-node toggle must live inside Opções dos nós" }
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
     check(barControl(window) { it == "Duplicar guia" } == null)
     check(barControl(window) { it == "Excluir guia" } == null)
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
+        "Nova guia",
+        "Abrir grade de guias",
         "Configurar Grid, Réguas e Snap",
-        "Continuar desenhando path a partir do último nó", "Opções dos nós", "Mais ações da guia",
+        "Continuar desenhando path a partir do último nó",
+        "Opções dos nós",
+        "Mais ações da guia",
     ))
+    val nodesButton = checkNotNull(barControl(window) { it == "Opções dos nós" })
+    val expectedCount = first.nodes.size.toString()
+    val hasNodeCount = nodesButton.context.accessibleName?.contains(expectedCount) == true ||
+        (0 until nodesButton.context.accessibleChildrenCount).any {
+            nodesButton.context.getAccessibleChild(it)?.accessibleContext?.accessibleName == expectedCount
+        } ||
+        barControl(window) { it == expectedCount } != null
+    check(hasNodeCount) {
+        "Nodes button must show node count '$expectedCount', name='${nodesButton.context.accessibleName}'"
+    }
     val guideBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da guia"))
     val pinnedMoreBounds = checkNotNull(compactBarLabelBounds(window, "Mais ações da guia"))
     check(pinnedMoreBounds.x + pinnedMoreBounds.width >= guideBarBounds.x + guideBarBounds.width - 16) {
@@ -506,25 +527,34 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     val targetLayer = engine.layers.last()
     command("managersBar")
     delay(350)
-    assertBarVisible(window, "Barra de guias")
+    check(barControl(window) { it == "Barra de guias" } == null) { "Separate guide manager bar must be unified with guide bar" }
+    assertBarVisible(window, "Barra de propriedades da guia")
     assertBarVisible(window, "Barra de camadas")
-    val guidesBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de guias"))
+    val guidesBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da guia"))
     val layersBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de camadas"))
     check(guidesBarBounds.height == 30 && layersBarBounds.height == 30) {
         "Separate manager bars must be 30dp tall: guides=$guidesBarBounds layers=$layersBarBounds"
     }
     check(!guidesBarBounds.intersects(layersBarBounds) && guidesBarBounds.y < layersBarBounds.y) {
-        "Guides and layers bars must stack on separate rows: guides=$guidesBarBounds layers=$layersBarBounds"
+        "Unified guide bar and layers bar must stack on separate rows: guides=$guidesBarBounds layers=$layersBarBounds"
     }
-    assertUniformBar(window, "Barra de guias", listOf("Nova guia", "Visibilidade da guia", "Abrir grade de guias", "Opções de guias"))
+    assertUniformBar(
+        window,
+        "Barra de propriedades da guia",
+        listOf("Nova guia", "Abrir grade de guias", "Configurar Grid, Réguas e Snap", "Mais ações da guia"),
+    )
+    check(barControl(window) { it == "Selecionar várias guias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
+        "Multi-guide button must stay inside guide selection grid window"
+    }
     assertUniformBar(window, "Barra de camadas", listOf("Adicionar camada", targetLayer.name, "Ocultar camada ${targetLayer.name}", "Opções de camadas"))
     clickBarControl(window, "Abrir grade de guias")
     assertBarVisible(window, "Ocultar todas")
     assertBarVisible(window, "Multi")
     clickEditor(window, 2, 45)
-    clickBarControl(window, "Opções de guias")
-    assertBarVisible(window, "Selecionar várias guias (grade e canvas)")
-    assertBarVisible(window, "Ocultar todas as guias")
+    clickBarControl(window, "Mais ações da guia")
+    for (item in listOf("Ocultar todas as guias", "Ocultar guia", "Renomear guia")) {
+        assertBarVisible(window, item)
+    }
     clickEditor(window, 2, 45)
     clickBarControl(window, "Ocultar camada ${targetLayer.name}")
     check(!engine.layers.first { it.id == targetLayer.id }.visible)
@@ -672,6 +702,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     clickBarControl(window, VectorGuideApplyMode.SOLID_FILL.label)
     check(engine.selectedVectorGuide()?.applyMode == VectorGuideApplyMode.SOLID_FILL)
     clickEditor(window, 2, 45)
+    check(barControl(window) { it == "Seleção" } == null) { "Guide area selection button must be an icon without 'Seleção' text" }
     scrollBarToControl(
         window,
         "Barra de propriedades da guia",

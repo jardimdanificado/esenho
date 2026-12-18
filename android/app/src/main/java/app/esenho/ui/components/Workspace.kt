@@ -371,8 +371,6 @@ fun WorkspaceOverflowMenu(
     onEffects: () -> Unit,
     selectionBarVisible: Boolean = false,
     onToggleSelectionBar: () -> Unit = {},
-    vectorGuideBarVisible: Boolean = false,
-    onToggleVectorGuideBar: () -> Unit = {},
     guidesBarVisible: Boolean = false,
     onToggleGuidesBar: () -> Unit = {},
     virtualMouseEnabled: Boolean = false,
@@ -492,8 +490,7 @@ fun WorkspaceOverflowMenu(
         HorizontalDivider()
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
-            Triple(if (vectorGuideBarVisible) "Ocultar ferramentas de guia" else "Mostrar ferramentas de guia", vectorGuideBarVisible, onToggleVectorGuideBar),
-            Triple(if (guidesBarVisible) "Ocultar lista de guias" else "Mostrar lista de guias", guidesBarVisible, onToggleGuidesBar),
+            Triple(if (guidesBarVisible) "Ocultar barra de guias" else "Mostrar barra de guias", guidesBarVisible, onToggleGuidesBar),
             Triple(if (animationBarVisible) "Ocultar barra de animação" else "Mostrar barra de animação", animationBarVisible, onToggleAnimationBar),
             Triple(if (layersBarVisible) "Ocultar barra de camadas" else "Mostrar barra de camadas", layersBarVisible, onToggleLayersBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),

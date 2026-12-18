@@ -360,20 +360,19 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         mutableStateOf(workspacePreferences.getBoolean("animation_bar_visible", false))
     }
     var selectionBarVisible by remember { mutableStateOf(false) }
-    var vectorGuideBarVisible by remember { mutableStateOf(false) }
+    var guidesBarVisible by remember {
+        mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
+    }
     val activeVgTool = engine.vectorGuideController.tool
     val activeVgId = engine.selectedVectorGuideId
     LaunchedEffect(activeVgTool, activeVgId) {
         if (activeVgTool != app.esenho.nativeengine.VectorGuideTool.NONE || activeVgId != null) {
-            vectorGuideBarVisible = true
+            guidesBarVisible = true
         }
     }
     var brushSectionRequest by remember { mutableStateOf<BrushSection?>(null) }
     var layersBarVisible by remember {
         mutableStateOf(workspacePreferences.getBoolean("layers_bar_visible", false))
-    }
-    var guidesBarVisible by remember {
-        mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
     }
     // Keep the legacy shelf preference as the default for the color strip.
     var swatchesBarVisible by remember {
@@ -939,8 +938,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             },
                             selectionBarVisible = selectionBarVisible,
                             onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
-                            vectorGuideBarVisible = vectorGuideBarVisible,
-                            onToggleVectorGuideBar = { vectorGuideBarVisible = !vectorGuideBarVisible },
                             guidesBarVisible = guidesBarVisible,
                             onToggleGuidesBar = {
                                 guidesBarVisible = !guidesBarVisible
@@ -1115,19 +1112,24 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         )
                     }
                     val selectedGuide = engine.selectedVectorGuide()
-                    if (vectorGuideBarVisible) {
+                    if (guidesBarVisible) {
                         VectorGuideCompactBar(
                             engine,
                             selectedGuide,
                             onChanged = { refreshState(false) },
-                            onClose = { vectorGuideBarVisible = false },
+                            onClose = {
+                                guidesBarVisible = false
+                                workspacePreferences.edit()
+                                    .putBoolean("guides_bar_visible", false).apply()
+                            },
                             onConvertedToSelection = {
                                 engine.vectorGuideController.tool = VectorGuideTool.NONE
                                 engine.selectVectorGuide(null)
-                                vectorGuideBarVisible = false
+                                guidesBarVisible = false
                                 selectionBarVisible = true
                                 refreshState(false)
                             },
+                            revision = engineRevision,
                             largeHandles = largeHandles,
                             onLargeHandlesChange = { enabled ->
                                 largeHandles = enabled
@@ -1139,13 +1141,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     }
                     if (animationBarVisible) {
                         AnimationCompactBar(
-                            engine,
-                            engineRevision,
-                            onChanged = { refreshState(false) },
-                        )
-                    }
-                    if (guidesBarVisible) {
-                        GuidesCompactBar(
                             engine,
                             engineRevision,
                             onChanged = { refreshState(false) },
@@ -1276,7 +1271,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engine,
                         engineRevision,
                         onTool = { chooseTool(it) },
-                        onGuideToolActivated = { vectorGuideBarVisible = true },
+                        onGuideToolActivated = { guidesBarVisible = true },
                     ) { refreshState(false) }
                     if (swatchesBarVisible) WorkspaceQuickShelf(
                         engine = engine,
