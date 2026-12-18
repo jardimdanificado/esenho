@@ -37,9 +37,13 @@ data class GuideAppearance(
     val jsDefinition: String = "",
 ) {
     val needsBackdrop get() = hasBrush && (eraser || engineId != "parametric" ||
-        listOf(10, 11, 34).any { id ->
-            (params.getOrNull(id) ?: 0) > 0 || curves.any { it.first.target.id == id }
-        })
+        hasParamOrCurve(10) || hasParamOrCurve(11) || hasParamOrCurve(34))
+
+    private fun hasParamOrCurve(id: Int): Boolean {
+        if ((params.getOrNull(id) ?: 0) > 0) return true
+        for (i in curves.indices) if (curves[i].first.target.id == id) return true
+        return false
+    }
     fun scaled(factor: Float): GuideAppearance {
         if (!hasBrush || !scaleWidth) return this
         val size = (params[1] * factor).roundToInt().coerceIn(1, 100)
@@ -115,7 +119,17 @@ data class GuideAppearance(
 
 internal class GuidePaintImage(val bitmap: Bitmap, val x: Int, val y: Int, val style: GuideAppearance,
     val documentWidth: Int, val documentHeight: Int, val mode: VectorGuideApplyMode, val fill: VectorGuideFillConfig,
-    private val changedPixels: ByteArray? = null) {
+    private val changedPixels: ByteArray? = null,
+    private val changedOriginX: Int = 0, private val changedOriginY: Int = 0,
+    private val changedWidth: Int = bitmap.width, private val changedHeight: Int = bitmap.height) {
+    private fun changedAt(bx: Int, by: Int): Boolean {
+        val pixels = changedPixels ?: return false
+        val cx = bx - changedOriginX
+        val cy = by - changedOriginY
+        if (cx !in 0 until changedWidth || cy !in 0 until changedHeight) return false
+        return pixels[cy * changedWidth + cx].toInt() != 0
+    }
+
     fun containsPaint(px: Float, py: Float, tolerance: Float): Boolean {
         val cx = px - x; val cy = py - y
         val left = floor(cx - tolerance).toInt().coerceAtLeast(0)
@@ -123,40 +137,62 @@ internal class GuidePaintImage(val bitmap: Bitmap, val x: Int, val y: Int, val s
         val right = floor(cx + tolerance).toInt().coerceAtMost(bitmap.width - 1)
         val bottom = floor(cy + tolerance).toInt().coerceAtMost(bitmap.height - 1)
         if (left > right || top > bottom) return false
-        if (tolerance == 0f) return changedPixels?.let { it[top * bitmap.width + left].toInt() != 0 }
-            ?: (bitmap.getPixel(left, top) ushr 24 != 0)
+        if (tolerance == 0f) return if (changedPixels != null) changedAt(left, top)
+            else (bitmap.getPixel(left, top) ushr 24 != 0)
+        val tolSq = tolerance * tolerance
+        val hasChanged = changedPixels != null
+        if (hasChanged) {
+            for (by in top..bottom) for (bx in left..right) {
+                if (!changedAt(bx, by)) continue
+                val dx = maxOf(bx - cx, 0f, cx - bx - 1f)
+                val dy = maxOf(by - cy, 0f, cy - by - 1f)
+                if (dx * dx + dy * dy <= tolSq) return true
+            }
+            return false
+        }
         val width = right - left + 1; val height = bottom - top + 1
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, left, top, width, height)
         for (j in 0 until height) for (i in 0 until width) {
-            if (changedPixels?.let { it[(top + j) * bitmap.width + left + i].toInt() == 0 }
-                ?: (pixels[j * width + i] ushr 24 == 0)) continue
+            if (pixels[j * width + i] ushr 24 == 0) continue
             // Distance to the pixel square keeps the tolerance in screen units at high zoom.
             val dx = maxOf(left + i - cx, 0f, cx - left - i - 1f)
             val dy = maxOf(top + j - cy, 0f, cy - top - j - 1f)
-            if (dx * dx + dy * dy <= tolerance * tolerance) return true
+            if (dx * dx + dy * dy <= tolSq) return true
         }
         return false
     }
 }
 
-private fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String): Float {
+private val EMPTY_STRING_ARRAY = emptyArray<String>()
+private val GUIDE_CURVE_FLAG_PAIRS = intArrayOf(1, 39, 4, 40, 2, 77)
+
+private fun parsePressureExponent(curve: String): Float =
+    curve.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(.05f, 8f) ?: 1f
+
+private fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String, parsedExp: Float): Float {
     val low = min.coerceIn(0, 99) / 100f
     val high = max.coerceIn(min.coerceIn(0, 99) + 1, 100) / 100f
     val p = (((pressure * 1000).roundToInt().coerceIn(1, 1000) / 1000f - low) / (high - low)).coerceIn(0f, 1f)
     val mapped = when (curve) {
+        "linear" -> p
         "soft" -> p.pow(.6f)
         "hard" -> p.pow(1.8f)
         "s-curve", "sigmoid" -> p * p * (3 - 2 * p)
-        else -> curve.toFloatOrNull()?.takeIf { it.isFinite() }?.let { p.pow(it.coerceIn(.05f, 8f)) } ?: p
+        else -> if (parsedExp == 1f) p else p.pow(parsedExp)
     }
     return (mapped * 1000).roundToInt().toFloat()
 }
 
 internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Boolean = false, backdrop: Bitmap? = null,
-    trackChanges: Boolean = false): GuidePaintImage? {
+    trackChanges: Boolean = false, probeX: Float = Float.NaN, probeY: Float = 0f, probeMargin: Float = 0f): GuidePaintImage? {
     val style = appearance?.takeIf { rendersAppearance } ?: return null
+    val hasProbe = trackChanges && !probeX.isNaN()
     var backdropPixels: IntArray? = null
+    var diffOriginX = 0
+    var diffOriginY = 0
+    var diffWidth = 0
+    var diffHeight = 0
     if (!applyToLayer && !style.needsBackdrop) cachedPaint?.let {
         if (it.style === style && it.mode == applyMode && it.fill == fillConfig &&
             it.documentWidth == engine.width && it.documentHeight == engine.height) return it
@@ -164,12 +200,15 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
     fun image(bitmap: Bitmap, x: Int, y: Int, ok: Boolean): GuidePaintImage? {
         val changed = if (ok && !applyToLayer) backdropPixels?.let { before ->
             val after = IntArray(before.size)
-            bitmap.getPixels(after, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            bitmap.getPixels(after, 0, diffWidth, diffOriginX, diffOriginY, diffWidth, diffHeight)
             ByteArray(after.size) { if (before[it] != after[it]) 1 else 0 }
         } else null
         if (applyToLayer || !ok) bitmap.recycle()
         if (!ok) return null
-        return GuidePaintImage(bitmap, x, y, style, engine.width, engine.height, applyMode, fillConfig, changed).also {
+        val cw = if (changed != null) diffWidth else bitmap.width
+        val ch = if (changed != null) diffHeight else bitmap.height
+        return GuidePaintImage(bitmap, x, y, style, engine.width, engine.height, applyMode, fillConfig,
+            changed, diffOriginX, diffOriginY, cw, ch).also {
             if (!applyToLayer && !style.needsBackdrop) cachedPaint = it
         }
     }
@@ -225,14 +264,31 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
     change(14, engine.guideAsset(style.shape, style.customShape, false))
     for (id in 1..77) if (id !in 14..15 && id != 18 && id !in 35..38 && id !in 43..49) change(id, params[id])
     pluginValues.toList().forEachIndexed { slot, value -> change(10000 + slot, value) }
-    val targets = style.curves.map { it.first.target.id }
-    for ((id, flag) in listOf(1 to 39, 4 to 40, 2 to 77)) if (id in targets && flag !in targets) change(flag, 0)
+    var hasSizeCurve = false
+    for (ci in style.curves.indices) {
+        if (style.curves[ci].first.target.id == 1) { hasSizeCurve = true; break }
+    }
+    for (fi in GUIDE_CURVE_FLAG_PAIRS.indices step 2) {
+        val targetId = GUIDE_CURVE_FLAG_PAIRS[fi]
+        val flagId = GUIDE_CURVE_FLAG_PAIRS[fi + 1]
+        var hasTarget = false
+        var hasFlag = false
+        for (ci in style.curves.indices) {
+            val cid = style.curves[ci].first.target.id
+            if (cid == targetId) hasTarget = true
+            else if (cid == flagId) hasFlag = true
+        }
+        if (hasTarget && !hasFlag) change(flagId, 0)
+    }
     var low = style.pressureMin
     var high = style.pressureMax
     var pressureCurve = style.pressureCurve
+    var pressureExp = if (pressureCurve == "linear" || pressureCurve == "soft" || pressureCurve == "hard" ||
+        pressureCurve == "s-curve" || pressureCurve == "sigmoid") 1f else parsePressureExponent(pressureCurve)
     val metrics = GuideMetrics(lines)
     val width = stroke?.settings?.dynamics?.takeIf { !hatch && !closed && it.shapesWidth }
     val uniform = width?.profile == GuideProfile.UNIFORM
+    val hasWidthAdjust = width != null || (!hatch && widthProfile != null)
     lines.forEachIndexed { lineIndex, line ->
         val path = metrics.path(lineIndex)
         line.forEachIndexed { i, pt ->
@@ -256,7 +312,14 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
                     when (id) {
                         -2001 -> low = value
                         -2002 -> high = value
-                        -2003 -> pressureCurve = option ?: style.pressureCurve
+                        -2003 -> {
+                            val nextCurve = option ?: style.pressureCurve
+                            if (nextCurve != pressureCurve) {
+                                pressureCurve = nextCurve
+                                pressureExp = if (nextCurve == "linear" || nextCurve == "soft" || nextCurve == "hard" ||
+                                    nextCurve == "s-curve" || nextCurve == "sigmoid") 1f else parsePressureExponent(nextCurve)
+                            }
+                        }
                         1 -> size = value
                         -3001 -> if (option != null) change(14, engine.guideAsset(option, "", false))
                         -3002 -> if (option != null) {
@@ -270,14 +333,14 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
             if (uniform) {
                 change(39, 0)
             }
-            if (lineIndex == 0 && (width != null || (!hatch && widthProfile != null))) {
+            if (lineIndex == 0 && hasWidthAdjust) {
                 val t = path.lengths[i] / path.lengths.last().coerceAtLeast(.001f)
                 val local = if (hatch) 1f else widthProfile?.at(if (style.reversed) 1f - t else t) ?: 1f
                 size = (size * (width?.widthAt(t) ?: 1f) * local).roundToInt()
             }
-            if (width != null || (!hatch && widthProfile != null) || 1 in targets) change(1, size)
+            if (hasWidthAdjust || hasSizeCurve) change(1, size)
             points[index * 4] = pt.x; points[index * 4 + 1] = pt.y
-            points[index * 4 + 2] = mappedPressure(pt.pressure, low, high, pressureCurve)
+            points[index * 4 + 2] = mappedPressure(pt.pressure, low, high, pressureCurve, pressureExp)
             points[index * 4 + 3] = if (i == 0) 0f else 1f
             index++
         }
@@ -306,13 +369,31 @@ internal fun VectorGuideObject.paintImage(engine: EsenhoEngine, applyToLayer: Bo
         drawFill(it, x, y, -1)
     } else null
     if (clip && !style.needsBackdrop) drawFill(bitmap, x, y, -1)
-    if (style.needsBackdrop && !applyToLayer && trackChanges) backdropPixels = IntArray(w * h).also {
-        bitmap.getPixels(it, 0, w, 0, 0, w, h)
+    if (style.needsBackdrop && !applyToLayer && trackChanges) {
+        if (hasProbe) {
+            val left = floor(probeX - x - probeMargin).toInt().coerceAtLeast(0)
+            val top = floor(probeY - y - probeMargin).toInt().coerceAtLeast(0)
+            val right = floor(probeX - x + probeMargin).toInt().coerceAtMost(w - 1)
+            val bottom = floor(probeY - y + probeMargin).toInt().coerceAtMost(h - 1)
+            if (left <= right && top <= bottom) {
+                diffOriginX = left; diffOriginY = top
+                diffWidth = right - left + 1; diffHeight = bottom - top + 1
+                backdropPixels = IntArray(diffWidth * diffHeight).also {
+                    bitmap.getPixels(it, 0, diffWidth, left, top, diffWidth, diffHeight)
+                }
+            }
+        } else {
+            diffOriginX = 0; diffOriginY = 0; diffWidth = w; diffHeight = h
+            backdropPixels = IntArray(w * h).also {
+                bitmap.getPixels(it, 0, w, 0, 0, w, h)
+            }
+        }
     }
+    val pluginNames = if (style.pluginParams.isEmpty()) EMPTY_STRING_ARRAY else Array(style.pluginParams.size) { style.pluginParams[it].first }
     val ok = try {
         EsenhoNativeBridge.nativeGuideStroke(bitmap, engine.toNativeColor(style.color), style.seed, style.surface,
             style.engineId, style.jsCode.takeIf { it.isNotEmpty() }?.let { "(\n$it\n)" }, style.jsParams, style.jsSpacing,
-            style.pluginParams.map { it.first }.toTypedArray(), points, changes.toIntArray(),
+            pluginNames, points, changes.toIntArray(),
             if (applyToLayer) x else -1, y, clip, style.needsBackdrop, clipMask, style.eraser)
     } finally { clipMask?.recycle() }
     return image(bitmap, x, y, ok)

@@ -9,6 +9,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Manages persistent JSON storage in app private sandbox (context.filesDir).
@@ -27,7 +31,16 @@ class EsenhoStorageManager(private val context: Context) {
         const val RECENT_COLORS_FILENAME = "esenho_recent_colors.json"
         const val SESSION_FILENAME = "esenho_session_state.json"
         const val FAVORITES_FILENAME = "esenho_favorite_brushes.json"
+        private val writeExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "esenho-storage-io").apply { isDaemon = true }
+        }
     }
+
+    private val writeLock = Any()
+    private val favoriteLock = Any()
+    @Volatile private var favoriteBrushesCache: Set<String>? = null
+    private var favoriteToolStatesCache: MutableMap<String, JSONObject>? = null
+    private val favoriteStatesWriteScheduled = AtomicBoolean(false)
 
     data class SessionState(
         val lastPresetId: String? = null,
@@ -57,13 +70,14 @@ class EsenhoStorageManager(private val context: Context) {
      * Atomically writes content to the target file via temporary file and atomic rename.
      * Guarantees that readers never see partially written or corrupted files.
      */
-    private fun atomicWrite(targetFile: File, content: String): Boolean {
+    private fun atomicWrite(targetFile: File, content: String): Boolean = synchronized(writeLock) {
         val parent = targetFile.parentFile ?: return false
         if (!parent.exists()) {
             parent.mkdirs()
         }
 
-        val tmpFile = File(parent, "${targetFile.name}.tmp")
+        val tmpFile = runCatching { File.createTempFile("${targetFile.name}.", ".tmp", parent) }
+            .getOrElse { File(parent, "${targetFile.name}.${System.nanoTime()}.tmp") }
         try {
             FileOutputStream(tmpFile).use { fos ->
                 val bytes = content.toByteArray(StandardCharsets.UTF_8)
@@ -152,7 +166,7 @@ class EsenhoStorageManager(private val context: Context) {
                     jsonArray.put(p.toJson())
                 }
             }
-            atomicWrite(presetsFile, jsonArray.toString(2))
+            atomicWrite(presetsFile, jsonArray.toString())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save custom presets", e)
             false
@@ -228,7 +242,7 @@ class EsenhoStorageManager(private val context: Context) {
             for (pal in palettes) {
                 jsonArray.put(pal.toJson())
             }
-            atomicWrite(palettesFile, jsonArray.toString(2))
+            atomicWrite(palettesFile, jsonArray.toString())
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save palettes", e)
             false
@@ -419,14 +433,17 @@ class EsenhoStorageManager(private val context: Context) {
     }
 
     fun saveFavoriteBrushes(ids: Collection<String>): Boolean = try {
-        atomicWrite(favoritesFile, JSONArray(ids.map(BrushPresetAliases::canonicalToolId).distinct()).toString())
+        val canonical = ids.map(BrushPresetAliases::canonicalToolId).distinct()
+        favoriteBrushesCache = canonical.toSet()
+        atomicWrite(favoritesFile, JSONArray(canonical).toString())
     } catch (e: Exception) {
         Log.e(TAG, "Failed to save favorite brushes", e)
         false
     }
 
     fun loadFavoriteBrushes(): Set<String> {
-        val content = safeRead(favoritesFile) ?: return emptySet()
+        favoriteBrushesCache?.let { return it }
+        val content = safeRead(favoritesFile) ?: return emptySet<String>().also { favoriteBrushesCache = it }
         return try {
             val arr = JSONArray(content)
             buildSet {
@@ -436,7 +453,7 @@ class EsenhoStorageManager(private val context: Context) {
                         add(BrushPresetAliases.canonicalToolId(id))
                     }
                 }
-            }
+            }.also { favoriteBrushesCache = it }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load favorite brushes", e)
             emptySet()
@@ -444,18 +461,46 @@ class EsenhoStorageManager(private val context: Context) {
     }
 
     fun saveFavoriteToolState(id: String, state: JSONObject): Boolean = try {
-        val states = loadFavoriteToolStates().apply { put(BrushPresetAliases.canonicalToolId(id), state) }
-        val root = JSONObject()
-        states.forEach { (key, value) -> root.put(key, value) }
-        atomicWrite(favoriteStatesFile, root.toString())
+        val canonical = BrushPresetAliases.canonicalToolId(id)
+        synchronized(favoriteLock) {
+            val states = ensureFavoriteToolStatesLoaded()
+            states[canonical] = state
+        }
+        scheduleFavoriteToolStatesFlush()
+        true
     } catch (e: Exception) {
         Log.e(TAG, "Failed to save favorite tool state", e)
         false
     }
 
-    fun loadFavoriteToolState(id: String): JSONObject? = loadFavoriteToolStates()[BrushPresetAliases.canonicalToolId(id)]
+    private fun scheduleFavoriteToolStatesFlush() {
+        if (!favoriteStatesWriteScheduled.compareAndSet(false, true)) return
+        writeExecutor.schedule({
+            favoriteStatesWriteScheduled.set(false)
+            flushFavoriteToolStates()
+        }, 120L, TimeUnit.MILLISECONDS)
+    }
 
-    private fun loadFavoriteToolStates(): MutableMap<String, JSONObject> {
+    fun flushFavoriteToolStates() {
+        val payload = synchronized(favoriteLock) {
+            val states = favoriteToolStatesCache ?: return
+            val root = JSONObject()
+            states.forEach { (key, value) -> root.put(key, value) }
+            root.toString()
+        }
+        atomicWrite(favoriteStatesFile, payload)
+    }
+
+    fun loadFavoriteToolState(id: String): JSONObject? = synchronized(favoriteLock) {
+        ensureFavoriteToolStatesLoaded()[BrushPresetAliases.canonicalToolId(id)]
+    }
+
+    private fun ensureFavoriteToolStatesLoaded(): MutableMap<String, JSONObject> {
+        favoriteToolStatesCache?.let { return it }
+        return loadFavoriteToolStatesFromDisk().also { favoriteToolStatesCache = it }
+    }
+
+    private fun loadFavoriteToolStatesFromDisk(): MutableMap<String, JSONObject> {
         val content = safeRead(favoriteStatesFile) ?: return mutableMapOf()
         return try {
             val root = JSONObject(content)

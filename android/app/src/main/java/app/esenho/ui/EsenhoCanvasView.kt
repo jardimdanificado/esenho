@@ -1662,7 +1662,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         renderNs = System.nanoTime() - bmpStartNs
         if (bmp != null) {
             displayBounds.set(0f, 0f, eng.width.toFloat(), eng.height.toFloat())
-            eng.drawGuidePaint(canvas, preview = true, rasterBackground = bmp)
+            eng.drawGuidePaint(canvas, preview = true, rasterBackground = bmp, backgroundPaint = displayPaint)
         }
 
         // 3. Onion skin must be drawn over the flattened composite: that

@@ -14,7 +14,7 @@ add_library(esenho_script SHARED
 )
 target_include_directories(esenho_script PRIVATE vendor/quickjs)
 target_compile_definitions(esenho_script PRIVATE _GNU_SOURCE CONFIG_VERSION="2026-06-04")
-target_compile_options(esenho_script PRIVATE -O2)
+target_compile_options(esenho_script PRIVATE -O2 -fno-math-errno $<$<NOT:$<CONFIG:Debug>>:-DNDEBUG>)
 target_link_libraries(esenho_script m)
 
 # Include directories
@@ -53,6 +53,11 @@ target_compile_options(esenho_core PRIVATE
     # and the flag does not change any floating point result: it only lets the
     # math builtins inline as instructions.
     -fno-math-errno
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
+    $<$<NOT:$<CONFIG:Debug>>:-DNDEBUG>
+    $<$<NOT:$<CONFIG:Debug>>:-flto=thin>
     -Wall
     -Wextra
     -Wno-unused-parameter
@@ -60,6 +65,11 @@ target_compile_options(esenho_core PRIVATE
     -Wno-misleading-indentation
     -Wno-unused-function
     -Wno-unused-variable
+)
+
+target_link_options(esenho_core PRIVATE
+    -Wl,--gc-sections
+    $<$<NOT:$<CONFIG:Debug>>:-flto=thin>
 )
 
 target_link_libraries(esenho_core

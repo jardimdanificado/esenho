@@ -51,9 +51,11 @@ open class CanvasHost @JvmOverloads constructor(
         scheduleFrame()
     }
 
+    private val scheduleFrameRunnable = Runnable { scheduleFrame() }
+
     override fun postInvalidateDelayed(delayMillis: Long) {
         if (delayMillis <= 0L) scheduleFrame()
-        else postDelayed({ scheduleFrame() }, delayMillis)
+        else postDelayed(scheduleFrameRunnable, delayMillis)
     }
 
     private fun scheduleFrame() {
@@ -108,6 +110,8 @@ open class CanvasHost @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         detached = true
+        frameScheduled = false
+        removeCallbacks(scheduleFrameRunnable)
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         super.onDetachedFromWindow()
     }

@@ -262,9 +262,8 @@ fun EsenhoNativeTheme(
         LocalEditorTheme provides activeTheme,
         LocalEditorThemeController provides themeController,
     ) {
-        MaterialTheme(
-            colorScheme = activeTheme.toMaterialColorScheme(),
-            typography =
+        val colorScheme = remember(activeTheme) { activeTheme.toMaterialColorScheme() }
+        val typography = remember {
             Typography(
                 titleLarge =
                     TextStyle(
@@ -293,15 +292,21 @@ fun EsenhoNativeTheme(
                     TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
                 labelSmall =
                     TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
-            ),
-            shapes =
-                Shapes(
-                    extraSmall = RoundedCornerShape(2.dp),
-                    small = RoundedCornerShape(3.dp),
-                    medium = RoundedCornerShape(6.dp),
-                    large = RoundedCornerShape(8.dp),
-                    extraLarge = RoundedCornerShape(8.dp),
-                ),
+            )
+        }
+        val shapes = remember {
+            Shapes(
+                extraSmall = RoundedCornerShape(2.dp),
+                small = RoundedCornerShape(3.dp),
+                medium = RoundedCornerShape(6.dp),
+                large = RoundedCornerShape(8.dp),
+                extraLarge = RoundedCornerShape(8.dp),
+            )
+        }
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = shapes,
             content = content,
         )
     }
@@ -850,7 +855,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             LayerDrawer(
                 engine = engine,
                 revision = engineRevision,
-                onLayersUpdated = { refreshState() },
+                onLayersUpdated = { refreshState(persistFavoriteTool = false) },
                 onDismiss = { activePopup = null },
             )
         }

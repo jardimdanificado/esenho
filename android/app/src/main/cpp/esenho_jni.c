@@ -330,6 +330,9 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     return JNI_TRUE;
 }
 
+static uint32_t *s_guide_straight = NULL;
+static size_t s_guide_straight_cap = 0;
+
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCompositeGuideLayer(
         JNIEnv *env, jobject thiz, jobject layer_bitmap, jobject output) {
     AndroidBitmapInfo src_info, out_info; void *src = NULL, *out = NULL;
@@ -341,8 +344,13 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         src_info.stride != src_info.width*4 || out_info.stride != out_info.width*4) return JNI_FALSE;
     size_t n = (size_t)src_info.width*src_info.height;
     if (!n || n > SIZE_MAX/4) return JNI_FALSE;
-    uint32_t *straight = malloc(n*4);
-    if (!straight) return JNI_FALSE;
+    if (!s_guide_straight || s_guide_straight_cap < n) {
+        uint32_t *next = realloc(s_guide_straight, n * 4);
+        if (!next) return JNI_FALSE;
+        s_guide_straight = next;
+        s_guide_straight_cap = n;
+    }
+    uint32_t *straight = s_guide_straight;
     int active = w_layer_get_active();
     const uint32_t *original = w_layer_get_width(active) == src_info.width &&
         w_layer_get_height(active) == src_info.height ? w_layer_get_pixels(active) : NULL;
@@ -359,7 +367,6 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     ok = w_preview_guide_layer(&layer, &result) ? JNI_TRUE : JNI_FALSE;
     AndroidBitmap_unlockPixels(env, output);
 finish:
-    free(straight);
     return ok;
 }
 
@@ -757,8 +764,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
     if (dst_pix && w == snap->width && h == snap->height) {
         memcpy(dst_pix, snap->pixels, (size_t)w * (size_t)h * sizeof(uint32_t));
         free_snapshot(snap);
-        force_composite();
         w_invalidate_layers();
+        force_composite();
         return (jlong)token;
     }
 
@@ -793,8 +800,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
     if (dst_pix && w == snap->width && h == snap->height) {
         memcpy(dst_pix, snap->pixels, (size_t)w * (size_t)h * sizeof(uint32_t));
         free_snapshot(snap);
-        force_composite();
         w_invalidate_layers();
+        force_composite();
         return (jlong)token;
     }
 
@@ -831,8 +838,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCancelStroke(
         h = w_layer_get_height(snap->layer_idx);
         if (dst_pix && w == snap->width && h == snap->height) {
             memcpy(dst_pix, snap->pixels, (size_t)w * (size_t)h * sizeof(uint32_t));
-            force_composite();
             w_invalidate_layers();
+            force_composite();
         }
         s_undo_count--;
         free_snapshot(snap);
@@ -1047,19 +1054,21 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                 g_procedural_last_pressure = stroke_pressure;
                 g_procedural_last_ns = now_ns;
                 w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
-                w_invalidate_layers();
             }
         } else if (state == 2) { // Up / end
             if (g_current_brush->stroke_end) {
                 g_current_brush->stroke_end();
             }
-            force_composite();
-            w_invalidate_layers();
+            if (!capture) {
+                w_invalidate_layers();
+                force_composite();
+            }
             g_procedural_last_ns = 0;
         }
         if (capture && box_x1 >= box_x0 && box_y1 >= box_y0) {
             procedural_apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage, textured);
             w_invalidate_layers();
+            if (state == 2) force_composite();
         }
         return;
     }
@@ -1085,6 +1094,9 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGetFilterInfo(
     return (*env)->NewStringUTF(env, info ? info : "{}");
 }
 
+static uint32_t *s_filter_workspace = NULL;
+static size_t s_filter_workspace_cap = 0;
+
 JNIEXPORT jboolean JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyFilter(
     JNIEnv *env, jobject thiz, jstring filter_id, jint p1, jint p2) {
@@ -1107,16 +1119,21 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyFilter(
     size_t workspace_images = strcmp(filter->id, "bloom") == 0 ? 3 : 2;
     if ((size_t)w > SIZE_MAX / (size_t)h / (workspace_images * sizeof(uint32_t))) return JNI_FALSE;
     size_t bytes = (size_t)w * (size_t)h * sizeof(uint32_t);
-    uint32_t *workspace = (uint32_t*)malloc(bytes * workspace_images);
-    if (!workspace) return JNI_FALSE;
+    size_t need = bytes * workspace_images;
+    if (!s_filter_workspace || s_filter_workspace_cap < need) {
+        uint32_t *next = (uint32_t*)realloc(s_filter_workspace, need);
+        if (!next) return JNI_FALSE;
+        s_filter_workspace = next;
+        s_filter_workspace_cap = need;
+    }
+    uint32_t *workspace = s_filter_workspace;
     memcpy(workspace, pix, bytes);
     w_set_layer(workspace, w, h);
     filter->apply(p1, p2);
     memcpy(pix, workspace, bytes);
     w_set_layer(pix, w, h);
-    free(workspace);
-    force_composite();
     w_invalidate_layers();
+    force_composite();
     return JNI_TRUE;
 }
 

@@ -52,8 +52,10 @@ fun LayerDrawer(
     modifier: Modifier = Modifier,
     revision: Int = 0,
 ) {
-    var layersList by remember { mutableStateOf(engine.layers.toList().reversed()) }
-    var activeLayerId by remember { mutableIntStateOf(engine.activeLayerIndex) }
+    var localRefresh by remember { mutableIntStateOf(0) }
+    val guideRevision = engine.vectorGuidesRevision
+    val layersList = remember(revision, guideRevision, localRefresh) { engine.layers.toList().reversed() }
+    val activeLayerId = remember(revision, guideRevision, localRefresh) { engine.activeLayerIndex }
     var confirmAction by remember { mutableStateOf<String?>(null) }
     var showBrushAssetDialog by remember { mutableStateOf(false) }
     var brushAssetKind by remember { mutableStateOf("tip") }
@@ -63,28 +65,23 @@ fun LayerDrawer(
     var showResizeDialog by remember(activeLayerId) { mutableStateOf(false) }
 
     fun refresh() {
-        layersList = engine.layers.toList().reversed()
-        activeLayerId = engine.activeLayerIndex
+        localRefresh++
         onLayersUpdated()
     }
 
-    val guideRevision = engine.vectorGuidesRevision
-    LaunchedEffect(revision, guideRevision) {
-        layersList = engine.layers.toList().reversed()
-        activeLayerId = engine.activeLayerIndex
-    }
     var movingLayer by remember { mutableStateOf<Int?>(null) }
     var movingGuide by remember { mutableStateOf<String?>(null) }
     var draggingLayerId by remember { mutableStateOf<Int?>(null) }
     var guideMenuId by remember { mutableStateOf<String?>(null) }
     var addGuideMenu by remember { mutableStateOf(false) }
-    val treeRows = layerTree(engine,layersList)
+    val treeRows = remember(layersList, guideRevision) { layerTree(engine, layersList) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var layerMenuId by remember { mutableStateOf<Int?>(null) }
     var renamingLayerId by remember { mutableStateOf<Int?>(null) }
     var renamingGuideId by remember { mutableStateOf<String?>(null) }
     val rowPixels = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
-    LaunchedEffect(activeLayerId, layersList.map { it.id }, draggingLayerId) {
+    val layerIds = remember(layersList) { layersList.map { it.id } }
+    LaunchedEffect(activeLayerId, layerIds, draggingLayerId) {
         val index = treeRows.indexOfFirst { it.layer?.id == activeLayerId }
         if (draggingLayerId == null && index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index })
             listState.animateScrollToItem(index)
@@ -491,7 +488,7 @@ fun LayerDrawer(
                     }
                 val selectedGuide = engine.selectedVectorGuide()
                 if (selectedGuide != null) {
-                    item(key = "vector-guide-inspector:${selectedGuide.id}:${engine.vectorGuidesRevision}") {
+                    item(key = "vector-guide-inspector:${selectedGuide.id}") {
                         HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         VectorGuideInspector(engine, selectedGuide, ::refresh)
                     }

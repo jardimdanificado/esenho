@@ -49,33 +49,207 @@ object VectorGuideApplicator {
 
     data class StrokePoint(val x: Float, val y: Float, val pressure: Float = 1f)
 
-    /** Flattens a guide's contours into closed/open polylines for geometric clipping. */
-    private fun flattenPolygons(guide: VectorGuideObject, stepPx: Float = 3f): List<List<Pair<Float, Float>>> =
-        guide.sampleContours(stepPx, includePressure = false).map { pts -> pts.map { it.first to it.second } }
+    private class GuidePolygonIndex(val polys: Array<FloatArray>, val evenOdd: Boolean) {
+        private val count = polys.size
+        private val minX = FloatArray(count)
+        private val minY = FloatArray(count)
+        private val maxX = FloatArray(count)
+        private val maxY = FloatArray(count)
+        var allMinX = Float.POSITIVE_INFINITY
+        var allMinY = Float.POSITIVE_INFINITY
+        var allMaxX = Float.NEGATIVE_INFINITY
+        var allMaxY = Float.NEGATIVE_INFINITY
+        private var lookupMask: ByteArray? = null
+        private var maskX0 = 0
+        private var maskY0 = 0
+        private var maskW = 0
+        private var maskH = 0
 
-    /** Ray-cast point-in-polygon supporting even-odd or non-zero winding across all contours. */
-    private fun containsPoint(polygons: List<List<Pair<Float, Float>>>, x: Float, y: Float, evenOdd: Boolean): Boolean {
-        var insideCount = 0
-        for (poly in polygons) {
-            if (poly.size < 3) continue
-            var inside = false
-            var j = poly.lastIndex
-            for (i in poly.indices) {
-                val (xi, yi) = poly[i]
-                val (xj, yj) = poly[j]
-                val intersect = ((yi > y) != (yj > y)) &&
-                    (x < (xj - xi) * (y - yi) / ((yj - yi).let { if (abs(it) < 1e-6f) 1e-6f else it }) + xi)
-                if (intersect) inside = !inside
-                j = i
+        init {
+            for (p in 0 until count) {
+                val poly = polys[p]
+                var pMinX = Float.POSITIVE_INFINITY
+                var pMinY = Float.POSITIVE_INFINITY
+                var pMaxX = Float.NEGATIVE_INFINITY
+                var pMaxY = Float.NEGATIVE_INFINITY
+                var i = 0
+                while (i + 1 < poly.size) {
+                    val x = poly[i]; val y = poly[i + 1]
+                    if (x < pMinX) pMinX = x
+                    if (x > pMaxX) pMaxX = x
+                    if (y < pMinY) pMinY = y
+                    if (y > pMaxY) pMaxY = y
+                    i += 2
+                }
+                minX[p] = pMinX; minY[p] = pMinY; maxX[p] = pMaxX; maxY[p] = pMaxY
+                if (pMinX < allMinX) allMinX = pMinX
+                if (pMinY < allMinY) allMinY = pMinY
+                if (pMaxX > allMaxX) allMaxX = pMaxX
+                if (pMaxY > allMaxY) allMaxY = pMaxY
             }
-            if (inside) insideCount++
         }
-        return if (evenOdd) (insideCount % 2) == 1 else insideCount > 0
+
+        val isEmpty get() = count == 0
+
+        fun contains(x: Float, y: Float): Boolean {
+            if (x < allMinX || x > allMaxX || y < allMinY || y > allMaxY) return false
+            val mask = lookupMask
+            if (mask != null) {
+                val ix = floor(x).toInt() - maskX0
+                val iy = floor(y).toInt() - maskY0
+                if (ix !in 0 until maskW || iy !in 0 until maskH) return false
+                return mask[iy * maskW + ix].toInt() != 0
+            }
+            return containsExact(x, y)
+        }
+
+        fun containsExact(x: Float, y: Float): Boolean {
+            var insideCount = 0
+            for (p in 0 until count) {
+                val poly = polys[p]
+                val n = poly.size
+                if (n < 6 || y < minY[p] || y > maxY[p] || x < minX[p] || x > maxX[p]) continue
+                var inside = false
+                var j = n - 2
+                var i = 0
+                while (i < n) {
+                    val xi = poly[i]; val yi = poly[i + 1]
+                    val xj = poly[j]; val yj = poly[j + 1]
+                    if ((yi > y) != (yj > y)) {
+                        val dy = yj - yi
+                        val denom = if (abs(dy) < 1e-6f) 1e-6f else dy
+                        if (x < (xj - xi) * (y - yi) / denom + xi) inside = !inside
+                    }
+                    j = i
+                    i += 2
+                }
+                if (inside) {
+                    insideCount++
+                    if (!evenOdd) return true
+                }
+            }
+            return if (evenOdd) (insideCount and 1) == 1 else insideCount > 0
+        }
+
+        fun prepareLookup() {
+            if (lookupMask != null || count == 0) return
+            val x0 = floor(allMinX).toInt() - 1
+            val y0 = floor(allMinY).toInt() - 1
+            val x1 = ceil(allMaxX).toInt() + 1
+            val y1 = ceil(allMaxY).toInt() + 1
+            val w = (x1 - x0 + 1).coerceAtLeast(1)
+            val h = (y1 - y0 + 1).coerceAtLeast(1)
+            if (w.toLong() * h.toLong() > 4_000_000L) return
+            val mask = ByteArray(w * h)
+            rasterizeTo(mask, w, 0, 0, w - 1, h - 1, x0, y0)
+            maskX0 = x0; maskY0 = y0; maskW = w; maskH = h
+            lookupMask = mask
+        }
+
+        fun rasterizeTo(mask: ByteArray, stride: Int, x0: Int, y0: Int, x1: Int, y1: Int, originX: Int = 0, originY: Int = 0) {
+            if (count == 0 || x0 > x1 || y0 > y1) return
+            val width = x1 - x0 + 1
+            var crossings = FloatArray(16)
+            val multi = count > 1
+            val rowCounts = if (multi) IntArray(width) else null
+            for (py in y0..y1) {
+                val y = originY + py + 0.5f
+                if (y < allMinY || y > allMaxY) continue
+                val row = py * stride
+                if (rowCounts != null) java.util.Arrays.fill(rowCounts, 0)
+                for (p in 0 until count) {
+                    val poly = polys[p]
+                    val n = poly.size
+                    if (n < 6 || y < minY[p] || y > maxY[p]) continue
+                    var c = 0
+                    var j = n - 2
+                    var i = 0
+                    while (i < n) {
+                        val xi = poly[i]; val yi = poly[i + 1]
+                        val xj = poly[j]; val yj = poly[j + 1]
+                        if ((yi > y) != (yj > y)) {
+                            val dy = yj - yi
+                            val denom = if (abs(dy) < 1e-6f) 1e-6f else dy
+                            val ix = (xj - xi) * (y - yi) / denom + xi
+                            if (c == crossings.size) crossings = crossings.copyOf(c * 2)
+                            crossings[c++] = ix
+                        }
+                        j = i
+                        i += 2
+                    }
+                    // Insertion sort (tiny crossing counts per scanline).
+                    for (a in 1 until c) {
+                        val key = crossings[a]
+                        var b = a - 1
+                        while (b >= 0 && crossings[b] > key) {
+                            crossings[b + 1] = crossings[b]
+                            b--
+                        }
+                        crossings[b + 1] = key
+                    }
+                    var k = 0
+                    while (k + 1 < c) {
+                        val xa = crossings[k]
+                        val xb = crossings[k + 1]
+                        // Pixel center px + 0.5 lies in [xa, xb) (matches x < ix crossing rule).
+                        var startPx = ceil(xa - 0.5f).toInt() - originX
+                        var endPx = ceil(xb - 0.5f).toInt() - 1 - originX
+                        if (startPx < x0) startPx = x0
+                        if (endPx > x1) endPx = x1
+                        if (startPx <= endPx) {
+                            if (rowCounts != null) {
+                                for (px in startPx..endPx) rowCounts[px - x0]++
+                            } else {
+                                for (px in startPx..endPx) mask[row + px] = 0xFF.toByte()
+                            }
+                        }
+                        k += 2
+                    }
+                }
+                if (rowCounts != null) {
+                    for (dx in 0 until width) {
+                        val cnt = rowCounts[dx]
+                        if (if (evenOdd) (cnt and 1) == 1 else cnt > 0) {
+                            mask[row + x0 + dx] = 0xFF.toByte()
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    /** Generates clipped hatch scanlines at a given angle across the guide's bounding box. */
+    /** Flattens a guide's contours into primitive FloatArrays [x0, y0, ...] for fast clipping. */
+    private fun flattenPolygons(guide: VectorGuideObject, stepPx: Float = 3f): GuidePolygonIndex {
+        val sampled = guide.sampleContours(stepPx, includePressure = false)
+        val polys = ArrayList<FloatArray>(sampled.size)
+        for (ci in sampled.indices) {
+            val pts = sampled[ci]
+            if (pts.isEmpty()) continue
+            val arr = FloatArray(pts.size * 2)
+            for (i in pts.indices) {
+                arr[i * 2] = pts[i].first
+                arr[i * 2 + 1] = pts[i].second
+            }
+            polys.add(arr)
+        }
+        return GuidePolygonIndex(polys.toTypedArray(), guide.evenOdd)
+    }
+
+    private fun sortFloats(arr: FloatArray, count: Int) {
+        for (a in 1 until count) {
+            val key = arr[a]
+            var b = a - 1
+            while (b >= 0 && arr[b] > key) {
+                arr[b + 1] = arr[b]
+                b--
+            }
+            arr[b + 1] = key
+        }
+    }
+
+    /** Generates clipped hatch scanlines analytically by rotating polygons into hatch-aligned space. */
     private fun hatchLinesAtAngle(
-        polygons: List<List<Pair<Float, Float>>>,
+        index: GuidePolygonIndex,
         cx: Float,
         cy: Float,
         radius: Float,
@@ -84,7 +258,6 @@ object VectorGuideApplicator {
         overshoot: Float,
         jitter: Float,
         rng: Random,
-        evenOdd: Boolean,
         wavy: Boolean = false,
     ): List<List<StrokePoint>> {
         val rad = Math.toRadians(angleDeg.toDouble())
@@ -93,33 +266,140 @@ object VectorGuideApplicator {
         val nx = -sinA
         val ny = cosA
         val step = spacing.coerceAtLeast(2f)
-        val scanStep = 2.5f
         val lines = mutableListOf<List<StrokePoint>>()
+        val pCount = index.polys.size
+        val rotPolys = Array(pCount) { p ->
+            val src = index.polys[p]
+            FloatArray(src.size).also { dst ->
+                var i = 0
+                while (i + 1 < src.size) {
+                    val dx = src[i] - cx
+                    val dy = src[i + 1] - cy
+                    dst[i] = dx * cosA + dy * sinA
+                    dst[i + 1] = dx * nx + dy * ny
+                    i += 2
+                }
+            }
+        }
+        val vMin = FloatArray(pCount)
+        val vMax = FloatArray(pCount)
+        for (p in 0 until pCount) {
+            val rp = rotPolys[p]
+            var mn = Float.POSITIVE_INFINITY
+            var mx = Float.NEGATIVE_INFINITY
+            var i = 1
+            while (i < rp.size) {
+                val v = rp[i]
+                if (v < mn) mn = v
+                if (v > mx) mx = v
+                i += 2
+            }
+            vMin[p] = mn; vMax[p] = mx
+        }
+        var crossings = FloatArray(16)
+        var eventU = FloatArray(16)
+        var eventD = IntArray(16)
 
         var offset = -radius
         while (offset <= radius) {
             val jOff = if (jitter > 0f) (rng.nextFloat() - 0.5f) * step * jitter else 0f
-            val ox = cx + nx * (offset + jOff)
-            val oy = cy + ny * (offset + jOff)
+            val vLine = offset + jOff
+            val ox = cx + nx * vLine
+            val oy = cy + ny * vLine
 
-            var inSegment = false
-            var segStart = 0f
-            var t = -radius
-            while (t <= radius) {
-                val px = ox + cosA * t
-                val py = oy + sinA * t
-                val inside = containsPoint(polygons, px, py, evenOdd)
-                if (inside && !inSegment) {
-                    inSegment = true
-                    segStart = t - overshoot
-                } else if (!inside && inSegment) {
-                    inSegment = false
-                    lines += buildLinePoints(ox, oy, cosA, sinA, nx, ny, segStart, t + overshoot, wavy)
+            if (pCount == 1) {
+                val rp = rotPolys[0]
+                if (rp.size >= 6 && vLine >= vMin[0] && vLine <= vMax[0]) {
+                    var c = 0
+                    var j = rp.size - 2
+                    var i = 0
+                    while (i < rp.size) {
+                        val ui = rp[i]; val vi = rp[i + 1]
+                        val uj = rp[j]; val vj = rp[j + 1]
+                        if ((vi > vLine) != (vj > vLine)) {
+                            val dv = vj - vi
+                            val denom = if (abs(dv) < 1e-6f) 1e-6f else dv
+                            val iu = (uj - ui) * (vLine - vi) / denom + ui
+                            if (c == crossings.size) crossings = crossings.copyOf(c * 2)
+                            crossings[c++] = iu
+                        }
+                        j = i
+                        i += 2
+                    }
+                    sortFloats(crossings, c)
+                    var k = 0
+                    while (k + 1 < c) {
+                        val u0 = crossings[k].coerceAtLeast(-radius)
+                        val u1 = crossings[k + 1].coerceAtMost(radius)
+                        if (u1 > u0) {
+                            lines += buildLinePoints(ox, oy, cosA, sinA, nx, ny, u0 - overshoot, u1 + overshoot, wavy)
+                        }
+                        k += 2
+                    }
                 }
-                t += scanStep
-            }
-            if (inSegment) {
-                lines += buildLinePoints(ox, oy, cosA, sinA, nx, ny, segStart, radius + overshoot, wavy)
+            } else {
+                var eCount = 0
+                for (p in 0 until pCount) {
+                    val rp = rotPolys[p]
+                    if (rp.size < 6 || vLine < vMin[p] || vLine > vMax[p]) continue
+                    var c = 0
+                    var j = rp.size - 2
+                    var i = 0
+                    while (i < rp.size) {
+                        val ui = rp[i]; val vi = rp[i + 1]
+                        val uj = rp[j]; val vj = rp[j + 1]
+                        if ((vi > vLine) != (vj > vLine)) {
+                            val dv = vj - vi
+                            val denom = if (abs(dv) < 1e-6f) 1e-6f else dv
+                            val iu = (uj - ui) * (vLine - vi) / denom + ui
+                            if (c == crossings.size) crossings = crossings.copyOf(c * 2)
+                            crossings[c++] = iu
+                        }
+                        j = i
+                        i += 2
+                    }
+                    sortFloats(crossings, c)
+                    var k = 0
+                    while (k + 1 < c) {
+                        if (eCount + 2 > eventU.size) {
+                            eventU = eventU.copyOf((eCount + 2) * 2)
+                            eventD = eventD.copyOf((eCount + 2) * 2)
+                        }
+                        eventU[eCount] = crossings[k]; eventD[eCount] = 1; eCount++
+                        eventU[eCount] = crossings[k + 1]; eventD[eCount] = -1; eCount++
+                        k += 2
+                    }
+                }
+                if (eCount >= 2) {
+                    for (a in 1 until eCount) {
+                        val ku = eventU[a]; val kd = eventD[a]
+                        var b = a - 1
+                        while (b >= 0 && eventU[b] > ku) {
+                            eventU[b + 1] = eventU[b]
+                            eventD[b + 1] = eventD[b]
+                            b--
+                        }
+                        eventU[b + 1] = ku; eventD[b + 1] = kd
+                    }
+                    var depth = 0
+                    var inSpan = false
+                    var spanStart = 0f
+                    for (e in 0 until eCount) {
+                        depth += eventD[e]
+                        val inside = if (index.evenOdd) (depth and 1) == 1 else depth > 0
+                        if (inside && !inSpan) {
+                            inSpan = true
+                            spanStart = eventU[e]
+                        } else if (!inside && inSpan) {
+                            inSpan = false
+                            val u0 = spanStart.coerceAtLeast(-radius)
+                            val u1 = eventU[e].coerceAtMost(radius)
+                            if (u1 > u0) {
+                                lines += buildLinePoints(ox, oy, cosA, sinA, nx, ny, u0 - overshoot, u1 + overshoot, wavy)
+                            }
+                        }
+                    }
+                }
             }
             offset += step
         }
@@ -150,7 +430,7 @@ object VectorGuideApplicator {
     /** Generates polylines for the guide's current BrushFillPattern. */
     fun generateFillPolylines(guide: VectorGuideObject): List<List<StrokePoint>> {
         val polygons = flattenPolygons(guide)
-        if (polygons.isEmpty()) return emptyList()
+        if (polygons.isEmpty) return emptyList()
         val bounds = guide.bounds()
         if (bounds.width() < 1f || bounds.height() < 1f) return emptyList()
         val cx = bounds.centerX()
@@ -161,33 +441,36 @@ object VectorGuideApplicator {
 
         return when (cfg.pattern) {
             BrushFillPattern.PARALLEL -> hatchLinesAtAngle(
-                polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd
+                polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng
             )
-            BrushFillPattern.CROSSHATCH -> {
-                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
-                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+            BrushFillPattern.CROSSHATCH -> ArrayList<List<StrokePoint>>().apply {
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
             }
-            BrushFillPattern.TRIPLE_HATCH -> {
-                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
-                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 60f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
-                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 120f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+            BrushFillPattern.TRIPLE_HATCH -> ArrayList<List<StrokePoint>>().apply {
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 60f, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 120f, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
             }
-            BrushFillPattern.DIAMOND_HATCH -> {
-                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 30f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd) +
-                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg - 30f, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+            BrushFillPattern.DIAMOND_HATCH -> ArrayList<List<StrokePoint>>().apply {
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 30f, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg - 30f, cfg.spacing, cfg.overshoot, cfg.jitter, rng))
             }
             BrushFillPattern.CONTOUR_OUTLINE -> {
                 val out = mutableListOf<List<StrokePoint>>()
-                for (poly in polygons) {
-                    if (poly.size >= 2) out += poly.map { StrokePoint(it.first, it.second, 1f) }
+                for (poly in polygons.polys) {
+                    if (poly.size >= 4) out += List(poly.size / 2) { i -> StrokePoint(poly[i * 2], poly[i * 2 + 1], 1f) }
                 }
                 val scale = (1f - (cfg.spacing / max(bounds.width(), bounds.height()).coerceAtLeast(10f)) * 2f).coerceIn(0.4f, 0.96f)
-                for (poly in polygons) {
-                    if (poly.size >= 2) out += poly.map { (px, py) -> StrokePoint(cx + (px - cx) * scale, cy + (py - cy) * scale, 1f) }
+                for (poly in polygons.polys) {
+                    if (poly.size >= 4) out += List(poly.size / 2) { i ->
+                        StrokePoint(cx + (poly[i * 2] - cx) * scale, cy + (poly[i * 2 + 1] - cy) * scale, 1f)
+                    }
                 }
                 out
             }
             BrushFillPattern.CONCENTRIC_CIRCLES -> {
+                polygons.prepareLookup()
                 val out = mutableListOf<List<StrokePoint>>()
                 val stepR = cfg.spacing.coerceAtLeast(3f)
                 var r = stepR
@@ -198,7 +481,7 @@ object VectorGuideApplicator {
                         val a = (2f * PI.toFloat() * i) / segs
                         val px = cx + r * cos(a)
                         val py = cy + r * sin(a)
-                        if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        if (polygons.contains(px, py)) {
                             cur += StrokePoint(px, py, 1f)
                         } else if (cur.size >= 2) {
                             out += cur; cur = mutableListOf()
@@ -212,6 +495,7 @@ object VectorGuideApplicator {
                 out
             }
             BrushFillPattern.RADIAL_RAYS -> {
+                polygons.prepareLookup()
                 val out = mutableListOf<List<StrokePoint>>()
                 val rayCount = ((2f * PI.toFloat() * radius) / cfg.spacing.coerceAtLeast(4f)).toInt().coerceIn(8, 120)
                 val baseRad = Math.toRadians(cfg.angleDeg.toDouble()).toFloat()
@@ -223,7 +507,7 @@ object VectorGuideApplicator {
                     while (t <= radius) {
                         val px = cx + ca * t
                         val py = cy + sa * t
-                        if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        if (polygons.contains(px, py)) {
                             cur += StrokePoint(px, py, 1f)
                         } else if (cur.size >= 2) {
                             out += cur; cur = mutableListOf()
@@ -237,9 +521,10 @@ object VectorGuideApplicator {
                 out
             }
             BrushFillPattern.BRICK_GRID -> {
+                polygons.prepareLookup()
                 val out = mutableListOf<List<StrokePoint>>()
                 val step = cfg.spacing.coerceAtLeast(4f)
-                val horiz = hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, step, cfg.overshoot, cfg.jitter, rng, guide.evenOdd)
+                val horiz = hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, step, cfg.overshoot, cfg.jitter, rng)
                 out.addAll(horiz)
                 val rad = Math.toRadians((cfg.angleDeg + 90f).toDouble()).toFloat()
                 val cosA = cos(rad); val sinA = sin(rad)
@@ -255,7 +540,7 @@ object VectorGuideApplicator {
                         val p0y = cy + ny * xOff + sinA * yOff
                         val p1x = p0x + cosA * step
                         val p1y = p0y + sinA * step
-                        if (containsPoint(polygons, (p0x + p1x) * 0.5f, (p0y + p1y) * 0.5f, guide.evenOdd)) {
+                        if (polygons.contains((p0x + p1x) * 0.5f, (p0y + p1y) * 0.5f)) {
                             out += listOf(StrokePoint(p0x, p0y, 1f), StrokePoint(p1x, p1y, 1f))
                         }
                         xOff += brickW
@@ -266,6 +551,7 @@ object VectorGuideApplicator {
                 out
             }
             BrushFillPattern.DOT_GRID -> {
+                polygons.prepareLookup()
                 val out = mutableListOf<List<StrokePoint>>()
                 val step = cfg.spacing.coerceAtLeast(3f)
                 val rad = Math.toRadians(cfg.angleDeg.toDouble()).toFloat()
@@ -276,7 +562,7 @@ object VectorGuideApplicator {
                     while (v <= radius) {
                         val px = cx + ca * u - sa * v
                         val py = cy + sa * u + ca * v
-                        if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                        if (polygons.contains(px, py)) {
                             out += listOf(StrokePoint(px, py, 1f))
                         }
                         v += step
@@ -286,6 +572,7 @@ object VectorGuideApplicator {
                 out
             }
             BrushFillPattern.CROSS_STIPPLE -> {
+                polygons.prepareLookup()
                 val out = mutableListOf<List<StrokePoint>>()
                 val step = cfg.spacing.coerceAtLeast(5f)
                 val arm = step * 0.28f
@@ -294,7 +581,7 @@ object VectorGuideApplicator {
                 repeat(count) {
                     val px = bounds.left + rng.nextFloat() * bounds.width()
                     val py = bounds.top + rng.nextFloat() * bounds.height()
-                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                    if (polygons.contains(px, py)) {
                         val a = rng.nextFloat() * PI.toFloat()
                         val ca = cos(a) * arm; val sa = sin(a) * arm
                         out += listOf(StrokePoint(px - ca, py - sa, 0.9f), StrokePoint(px + ca, py + sa, 0.9f))
@@ -303,19 +590,19 @@ object VectorGuideApplicator {
                 }
                 out
             }
-            BrushFillPattern.ORGANIC_WEAVE -> {
-                hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, guide.evenOdd, wavy = true) +
-                    hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, guide.evenOdd, wavy = true)
+            BrushFillPattern.ORGANIC_WEAVE -> ArrayList<List<StrokePoint>>().apply {
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, wavy = true))
+                addAll(hatchLinesAtAngle(polygons, cx, cy, radius, cfg.angleDeg + 90f, cfg.spacing, cfg.overshoot, cfg.jitter.coerceAtLeast(0.25f), rng, wavy = true))
             }
             BrushFillPattern.CUSTOM_JS -> {
                 VectorGuideJsPattern.evaluate(guide).polylines
             }
             BrushFillPattern.WAVY_FLOW -> hatchLinesAtAngle(
-                polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd, wavy = true
+                polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, wavy = true
             )
             BrushFillPattern.ZIGZAG -> {
                 val base = hatchLinesAtAngle(
-                    polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, guide.evenOdd
+                    polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng
                 )
                 if (base.size < 2) base else listOf(buildList {
                     base.forEachIndexed { idx, seg ->
@@ -328,16 +615,17 @@ object VectorGuideApplicator {
                 val maxSteps = (min(bounds.width(), bounds.height()) / (2f * cfg.spacing.coerceAtLeast(2f))).toInt().coerceIn(1, 32)
                 for (s in 0 until maxSteps) {
                     val scale = 1f - (s.toFloat() / maxSteps) * 0.9f
-                    for (poly in polygons) {
-                        if (poly.size < 2) continue
-                        rings += poly.map { (px, py) ->
-                            StrokePoint(cx + (px - cx) * scale, cy + (py - cy) * scale, 1f)
+                    for (poly in polygons.polys) {
+                        if (poly.size < 4) continue
+                        rings += List(poly.size / 2) { i ->
+                            StrokePoint(cx + (poly[i * 2] - cx) * scale, cy + (poly[i * 2 + 1] - cy) * scale, 1f)
                         }
                     }
                 }
                 rings
             }
             BrushFillPattern.SPIRAL -> {
+                polygons.prepareLookup()
                 val spiral = mutableListOf<StrokePoint>()
                 val stepAngle = 0.2f
                 val maxTheta = (radius / cfg.spacing.coerceAtLeast(2f)) * (2f * PI.toFloat())
@@ -347,7 +635,7 @@ object VectorGuideApplicator {
                     val r = (cfg.spacing / (2f * PI.toFloat())) * theta
                     val px = cx + r * cos(theta)
                     val py = cy + r * sin(theta)
-                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                    if (polygons.contains(px, py)) {
                         spiral += StrokePoint(px, py, 1f)
                     } else if (spiral.size >= 2) {
                         out += spiral.toList()
@@ -361,19 +649,21 @@ object VectorGuideApplicator {
                 out
             }
             BrushFillPattern.STIPPLING -> {
+                polygons.prepareLookup()
                 val dots = mutableListOf<List<StrokePoint>>()
                 val area = bounds.width() * bounds.height()
                 val count = (area / (cfg.spacing * cfg.spacing)).toInt().coerceIn(10, 1500)
                 repeat(count) {
                     val px = bounds.left + rng.nextFloat() * bounds.width()
                     val py = bounds.top + rng.nextFloat() * bounds.height()
-                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                    if (polygons.contains(px, py)) {
                         dots += listOf(StrokePoint(px, py, 0.7f + rng.nextFloat() * 0.3f))
                     }
                 }
                 dots
             }
             BrushFillPattern.SCRIBBLE -> {
+                polygons.prepareLookup()
                 val scribble = mutableListOf<StrokePoint>()
                 val count = ((bounds.width() * bounds.height()) / (cfg.spacing * cfg.spacing)).toInt().coerceIn(12, 600)
                 var px = cx
@@ -382,7 +672,7 @@ object VectorGuideApplicator {
                 repeat(count) {
                     val nx = bounds.left + rng.nextFloat() * bounds.width()
                     val ny = bounds.top + rng.nextFloat() * bounds.height()
-                    if (containsPoint(polygons, nx, ny, guide.evenOdd)) {
+                    if (polygons.contains(nx, ny)) {
                         px = nx; py = ny
                         scribble += StrokePoint(px, py, 0.6f + rng.nextFloat() * 0.4f)
                     } else if (scribble.size >= 2) {
@@ -402,13 +692,14 @@ object VectorGuideApplicator {
         polylines: List<List<StrokePoint>>,
     ): List<List<StrokePoint>> {
         val polygons = flattenPolygons(guide)
-        if (polygons.isEmpty()) return polylines
+        if (polygons.isEmpty) return polylines
+        polygons.prepareLookup()
         val out = mutableListOf<List<StrokePoint>>()
         for (poly in polylines) {
             if (poly.isEmpty()) continue
             if (poly.size == 1) {
                 val p = poly[0]
-                if (containsPoint(polygons, p.x, p.y, guide.evenOdd)) out += poly
+                if (polygons.contains(p.x, p.y)) out += poly
                 continue
             }
             var current = mutableListOf<StrokePoint>()
@@ -422,7 +713,7 @@ object VectorGuideApplicator {
                     val px = a.x + (b.x - a.x) * t
                     val py = a.y + (b.y - a.y) * t
                     val pr = a.pressure + (b.pressure - a.pressure) * t
-                    if (containsPoint(polygons, px, py, guide.evenOdd)) {
+                    if (polygons.contains(px, py)) {
                         current += StrokePoint(px, py, pr)
                     } else if (current.size >= 2) {
                         out += current
@@ -433,7 +724,7 @@ object VectorGuideApplicator {
                 }
             }
             val last = poly.last()
-            if (containsPoint(polygons, last.x, last.y, guide.evenOdd)) {
+            if (polygons.contains(last.x, last.y)) {
                 current += last
             }
             if (current.size >= 2) out += current
@@ -455,20 +746,13 @@ object VectorGuideApplicator {
     fun rasterizeMask(guide: VectorGuideObject, width: Int, height: Int): ByteArray {
         val polygons = flattenPolygons(guide, stepPx = 2f)
         val mask = ByteArray(width * height)
-        if (polygons.isEmpty()) return mask
+        if (polygons.isEmpty) return mask
         val bounds = guide.bounds()
         val x0 = bounds.left.toInt().coerceIn(0, width - 1)
         val y0 = bounds.top.toInt().coerceIn(0, height - 1)
         val x1 = ceil(bounds.right).toInt().coerceIn(0, width - 1)
         val y1 = ceil(bounds.bottom).toInt().coerceIn(0, height - 1)
-        for (y in y0..y1) {
-            val row = y * width
-            for (x in x0..x1) {
-                if (containsPoint(polygons, x + 0.5f, y + 0.5f, guide.evenOdd)) {
-                    mask[row + x] = 0xFF.toByte()
-                }
-            }
-        }
+        polygons.rasterizeTo(mask, width, x0, y0, x1, y1)
         return mask
     }
 
@@ -622,29 +906,40 @@ object VectorGuideApplicator {
             canvas.drawPath(guide.toPath(), fillPaint)
 
             if (userSelMask != null || layer.alphaLock) {
-                val beforePx = IntArray(w * h)
-                val afterPx = IntArray(w * h)
-                beforeBmp.getPixels(beforePx, 0, w, 0, 0, w, h)
-                afterBmp.getPixels(afterPx, 0, w, 0, 0, w, h)
-                for (y in 0 until h) {
-                    val row = y * w
-                    for (x in 0 until w) {
-                        val idx = row + x
-                        if (userSelMask != null) {
-                            val insideSel = x in selX until (selX + selW) &&
-                                y in selY until (selY + selH) &&
-                                userSelMask[(y - selY) * selW + (x - selX)].toInt() != 0
-                            if (!insideSel) {
-                                afterPx[idx] = beforePx[idx]
-                                continue
+                val b = guide.bounds()
+                val bx0 = (floor(b.left).toInt() - 2).coerceIn(0, w)
+                val by0 = (floor(b.top).toInt() - 2).coerceIn(0, h)
+                val bx1 = (ceil(b.right).toInt() + 2).coerceIn(0, w)
+                val by1 = (ceil(b.bottom).toInt() + 2).coerceIn(0, h)
+                val bw = bx1 - bx0
+                val bh = by1 - by0
+                if (bw > 0 && bh > 0) {
+                    val beforePx = IntArray(bw * bh)
+                    val afterPx = IntArray(bw * bh)
+                    beforeBmp.getPixels(beforePx, 0, bw, bx0, by0, bw, bh)
+                    afterBmp.getPixels(afterPx, 0, bw, bx0, by0, bw, bh)
+                    for (ry in 0 until bh) {
+                        val y = by0 + ry
+                        val row = ry * bw
+                        for (rx in 0 until bw) {
+                            val x = bx0 + rx
+                            val idx = row + rx
+                            if (userSelMask != null) {
+                                val insideSel = x in selX until (selX + selW) &&
+                                    y in selY until (selY + selH) &&
+                                    userSelMask[(y - selY) * selW + (x - selX)].toInt() != 0
+                                if (!insideSel) {
+                                    afterPx[idx] = beforePx[idx]
+                                    continue
+                                }
+                            }
+                            if (layer.alphaLock) {
+                                afterPx[idx] = (beforePx[idx] and 0xFF000000.toInt()) or (afterPx[idx] and 0x00FFFFFF)
                             }
                         }
-                        if (layer.alphaLock) {
-                            afterPx[idx] = (beforePx[idx] and 0xFF000000.toInt()) or (afterPx[idx] and 0x00FFFFFF)
-                        }
                     }
+                    afterBmp.setPixels(afterPx, 0, bw, bx0, by0, bw, bh)
                 }
-                afterBmp.setPixels(afterPx, 0, w, 0, 0, w, h)
             }
 
             engine.pushUndoSnapshot()
