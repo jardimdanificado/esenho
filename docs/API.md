@@ -2,17 +2,18 @@
 
 ## 1. System Architecture
 
-Esenho is an extensible digital painting engine built on WebAssembly and high-performance raster algorithms:
-- **Core WASM Engine (`plugins/canvas.wasm`)**: Written in C99, compiled to WebAssembly without libc dependencies. Manages linear memory, unified multi-layer framebuffers, parametric dab rendering, procedural grain sampling, integer math, dirty-rect composite generation, native vector path rasterization, font glyph rendering, and polyphonic audio DSP.
-- **Header & ABI (`src/include/quadro.h`)**: Universal interface defining brush engine parameters, layer structures, color conversions, audio DSP, and filter ABI.
-- **Host & Runtime Actor (`src/esenho.js`)**: Executes in Node.js and modern browsers. Implements `EsenhoScreenHost`, `EsenhoModule`, state management, undo/redo snapshot trees, clipboard, and the `papagaio` pattern-matching CLI compiler.
-- **Universal Scripting Platform (`src/script/*`)**: Unified SDK exposing `esenho.*` across raster, vector, animation, audio, and UI domains with an atomic command bus.
-- **Filter Plugins (`plugins/*.wasm`)**: 29 standalone WASM modules implementing image processing kernels (`bloom`, `blur`, `brightness`, `chromatic`, `contrast`, `dither`, `duotone`, `edge`, `emboss`, `fisheye`, `frosted_glass`, `glitch`, `grayscale`, `halftone_dot`, `invert`, `kaleidoscope`, `kuwahara`, `noise`, `pixelate`, `ripple`, `scanline`, `sepia`, `sharpen`, `solarize`, `swirl`, `thermal`, `threshold`, `vignette`).
-- **Browser Host (`src/host-browser.js`)**: Glues canvas elements, multitouch gestures, direct WebGL/2D blitting (`desynchronized: true`), and Dockview UI controls to the WASM core.
+Esenho runs as native Android and Linux applications:
+
+- **C engine (`src/quadro.c`)**: Manages layers, brush rendering, compositing, selection, vector rasterization and audio DSP.
+- **Header & ABI (`src/include/quadro.h`)**: Defines brush parameters, layer structures, color conversions, audio DSP and the filter ABI. The portable brush interface is in `src/include/esenho_brush_abi.h`.
+- **Android editor (`android/app/src/main/java/app/esenho`)**: Kotlin/Compose UI and document state, connected to the C engine through JNI.
+- **Linux editor (`desktop`)**: Shares the Android editor sources through JVM adapters. See the [desktop build instructions](../desktop/README.md).
+- **Native plugins (`src/plugins`)**: C brush and filter sources compiled into the native library. `scripts/generate-native-plugins.js` generates their registry and metadata from the sources, manifests and preset catalogs.
+- **JavaScript scripting**: QuickJS runs inside the native application. See the [scripting API](android-scripting.md).
 
 ---
 
-## 2. WebAssembly C ABI Reference
+## 2. Native C ABI Reference
 
 ### Memory Layout & Framebuffer Types
 
@@ -228,7 +229,7 @@ uint32_t  w_pick_color(int32_t x, int32_t y, int32_t sample_composite);
 
 ## 3. Filter Plugin ABI
 
-Every filter plugin (`plugins/*.wasm`) exports a standard interface:
+Every filter source (`src/plugins/*.c`) defines a standard interface:
 
 ```c
 #include "quadro.h"
@@ -237,73 +238,14 @@ W_EXPORT const char* w_plugin_get_info(void);
 W_EXPORT void        w_filter_apply(int32_t p1, int32_t p2);
 ```
 
-The host sets the active layer buffer via `w_set_layer()` prior to execution. The plugin accesses the target framebuffer via `w_get_layer()`.
+The JNI adapter sets the active layer buffer via `w_set_layer()` prior to execution. The plugin accesses the target framebuffer via `w_get_layer()`.
 
-Catalog of 29 available plugins: `bloom`, `blur`, `brightness`, `chromatic`, `contrast`, `dither`, `duotone`, `edge`, `emboss`, `fisheye`, `frosted_glass`, `glitch`, `grayscale`, `halftone_dot`, `invert`, `kaleidoscope`, `kuwahara`, `noise`, `pixelate`, `ripple`, `scanline`, `sepia`, `sharpen`, `solarize`, `swirl`, `thermal`, `threshold`, `vignette`.
+The generated registry gives each plugin unique native symbols. See the [filter catalog and memory requirements](filtros.md) and [brush plugin documentation](android-brushes.md).
 
 ---
 
-## 4. CLI / REPL Command Reference
+## 4. Scripting API
 
-Esenho includes a full command-line parser implemented through the `papagaio` pattern compiler. Commands run in the browser console (`Ctrl+\``) or automated script batches.
-
-### Core Brush & Canvas Commands
-- `size <N>`: Set brush diameter (1..500).
-- `opacity <N>`: Set brush opacity percentage (0..100).
-- `hardness <N>`: Set brush hardness percentage (0..100).
-- `flow <N>`: Set brush flow rate (1..100).
-- `spacing <N>`: Set dab spacing percentage (1..200).
-- `color <hex>`: Set foreground brush color (`#RGB`, `#RRGGBB`, `#RRGGBBAA`).
-- `color rgb <r> <g> <b>`: Set brush color from 0..255 channel values.
-- `tool <draw|smudge|blend|fill|picker|line|rect|ellipse|select>`: Switch active tool.
-- `clear [layer]`: Fill layer with transparent zeroes.
-- `dump brush` / `export brush`: Dump current brush configuration as executable CLI script.
-
-### Layer Stack Commands
-- `layer new` / `layer add`: Create empty layer above active layer.
-- `layer delete [idx]` / `layer del [idx]`: Delete layer.
-- `layer select <idx>`: Switch active drawing layer.
-- `layer opacity <idx> <val>`: Set layer opacity (0..100).
-- `layer visible <idx> <0|1>`: Toggle layer visibility.
-- `layer merge down`: Merge active layer down.
-- `layer up` / `layer down`: Move layer up or down in stack.
-- `layer lock [idx] <0|1>`: Toggle layer alpha lock.
-- `layer clip [idx] <0|1>`: Toggle clipping mask.
-- `layer blend <idx> <normal|multiply|screen|overlay|dodge|add>`: Set layer blend mode.
-
-### Selection, Clipboard & Transforms
-- `select all`: Select entire canvas.
-- `select none` / `select clear` / `deselect`: Clear active selection.
-- `select lasso`: Enter freehand polygon selection mode.
-- `select wand [tolerance]`: Enter color flood selection mode.
-- `copy`: Copy selected region to clipboard.
-- `cut`: Cut selected region to clipboard.
-- `paste [x y]`: Paste clipboard contents.
-- `transform apply`: Commit active transform.
-- `transform cancel`: Discard active transform.
-
-### Audio & Sound Commands
-- `audio play` / `audio stop`: Start or pause audio DAW transport.
-- `audio bpm <bpm>`: Set audio beats-per-minute tempo (20..300).
-- `audio sfxr <preset> [vol]`: Trigger procedural sound effect (0=laser, 1=explosion, 2=powerup, 3=hit, 4=jump, 5=blip).
-- `audio note <track> <midi> [vel]`: Trigger MIDI note on track.
-
-### Vector Path & SVG Commands
-- `vector recording <on|off>`: Enable or disable real-time vector spine recording.
-- `vector clear [all]`: Clear vector strokes for the active layer or all layers.
-- `vector replay [scale_pct]`: Re-rasterize all vector strokes using original brush physics.
-- `vector export svg [filename]`: Export recorded vector strokes as a standard SVG file.
-
-### Animation Timeline Commands
-- `anim init <frames> [fps]`: Initialize timeline frames and FPS.
-- `anim frame <f>` / `anim goto <f>`: Jump to specific frame.
-- `anim play` / `anim stop`: Play or halt timeline playback.
-- `anim onion <on|off> [prev] [next]`: Configure onion skinning.
-- `anim ik solve <armature> <effector> <x> <y>`: Solve 2D CCD-IK towards target.
-- `anim camera set <x> <y> <z> <zoom> <rot>`: Position 2.5D multiplane camera.
-
-### Maintenance & History
-- `undo` / `redo`: Step through snapshot stack.
-- `save project [file]`: Serialize entire project to `.esen` savefile.
-- `reset cache`: Purge ServiceWorker caches and reload.
-- `reset data`: Clear all IndexedDB/LocalStorage databases.
+The native editor exposes document, brush, layer, selection, animation, vector,
+rigging, filter and UI operations through `esenho.*` in QuickJS.
+See the [native scripting reference and examples](android-scripting.md).

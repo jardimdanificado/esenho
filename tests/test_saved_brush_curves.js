@@ -4,16 +4,12 @@ const curves = require('../src/brush_curves_data.json');
 const procedural = require('../src/brush_curve_brushes.json');
 const metadata = require('../android/app/src/main/res/raw/esenho_native_metadata.json');
 const presets = require('../src/presets_data').CURATED_BRUSH_PRESETS;
-const data = require('../data.json');
-const registry = require('../src/resource_registry');
 const common = new Set([1, 2, 4, 5, 19, 20]);
 
 test('saved curve templates share a valid normalized schema across catalogs', () => {
   assert.equal(curves.length, 9);
   assert.equal(new Set(curves.map(c => c.id)).size, curves.length);
   assert.deepEqual(metadata.responseCurves, curves);
-  assert.deepEqual(data.brushResponseCurves, curves);
-  assert.equal(data.stats.brushResponseCurves, curves.length);
   for (const curve of curves) {
     assert.ok(['smooth', 'linear', 'steps'].includes(curve.interpolation));
     assert.ok(curve.name && curve.points.length >= 2 && curve.points.length <= 32);
@@ -39,7 +35,6 @@ test('five new brushes demonstrate reuse, sensors, cycles and discrete controls'
   const inputs = new Set();
   for (const preset of demos) {
     assert.deepEqual(metadata.presets.find(p => p.id === preset.id).curve_bindings, preset.curve_bindings);
-    assert.deepEqual(registry.get('brush', preset.id).curve_bindings, preset.curve_bindings);
     assert.ok(preset.size <= 100 && preset.texture === 'none');
     for (const binding of preset.curve_bindings) {
       validate(binding); inputs.add(binding.input);

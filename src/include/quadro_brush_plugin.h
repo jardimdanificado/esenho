@@ -3,12 +3,11 @@
 
 /**
  * =========================================================================
- * Quadro WASM Brush Plugin SDK Header (src/include/quadro_brush_plugin.h)
+ * Quadro Brush Plugin SDK Header (src/include/quadro_brush_plugin.h)
  *
- * Defines the Zero-Copy WebAssembly Brush Protocol ABI.
- * WASM Brush plugins share linear memory directly with plugins/canvas.wasm,
- * giving the brush kernel direct pointer read/write access to every pixel of
- * the active layer with zero serialization or buffer copying overhead.
+ * Defines the brush protocol ABI used by the native plugin registry.
+ * Brush kernels receive direct pointer read/write access to the active layer
+ * without serialization or buffer copying.
  * =========================================================================
  */
 
@@ -19,7 +18,7 @@
 extern "C" {
 #endif
 
-/* ── WASM Brush Protocol Input Capabilities Bitmask & Constants ── */
+/* ── Brush Protocol Input Capabilities Bitmask & Constants ── */
 #define W_BRUSH_INPUT_SIZE         (1 << 0)  /* Radius / brush size range */
 #define W_BRUSH_INPUT_PRESSURE     (1 << 1)  /* Stylus pressure dynamics */
 #define W_BRUSH_INPUT_TILT         (1 << 2)  /* Stylus tilt */
