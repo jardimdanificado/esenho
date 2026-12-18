@@ -670,7 +670,6 @@ fun VectorGuideCompactBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
         ) {
-        GuideAddButton(engine, onChanged)
         GuideShapePickerButton(engine, guides, selectedGuides, guide, onChanged)
 
         // Grid, Rulers & Edit Snap popover

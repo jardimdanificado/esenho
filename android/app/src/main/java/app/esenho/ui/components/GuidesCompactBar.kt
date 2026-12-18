@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.VectorGuideObject
-import app.esenho.nativeengine.VectorGuideTool
 
 @Composable
 internal fun GuideBarMenu(
@@ -40,75 +39,6 @@ internal fun GuideBarMenu(
         contentPadding = PaddingValues(vertical = 4.dp),
         content = content,
     )
-}
-
-/** Plus button opening preset shape templates and Bézier pen mode for vector guides. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun GuideAddButton(
-    engine: EsenhoEngine,
-    onChanged: () -> Unit,
-) {
-    var addMenu by remember { mutableStateOf(false) }
-    Box {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text("Nova guia") } },
-            state = rememberTooltipState(),
-        ) {
-            IconButton(
-                onClick = { addMenu = true },
-                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-            ) {
-                Icon(Icons.Default.Add, "Nova guia", Modifier.size(WorkspaceStyle.BarIconSize))
-            }
-        }
-        GuideBarMenu(addMenu, { addMenu = false }) {
-            val cx = engine.width * 0.5f
-            val cy = engine.height * 0.5f
-            val sz = (minOf(engine.width, engine.height) * 0.25f).coerceAtLeast(48f)
-            DropdownMenuItem(
-                text = { Text("Retângulo") },
-                onClick = {
-                    engine.addVectorGuide(VectorGuideObject.rectangle(cx, cy, sz * 1.4f, sz))
-                    addMenu = false
-                    onChanged()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Elipse") },
-                onClick = {
-                    engine.addVectorGuide(VectorGuideObject.ellipse(cx, cy, sz * 0.65f, sz * 0.5f))
-                    addMenu = false
-                    onChanged()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Polígono") },
-                onClick = {
-                    engine.addVectorGuide(VectorGuideObject.polygon(cx, cy, sz * 0.6f, 6))
-                    addMenu = false
-                    onChanged()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Estrela") },
-                onClick = {
-                    engine.addVectorGuide(VectorGuideObject.star(cx, cy, sz * 0.65f, sz * 0.3f, 5))
-                    addMenu = false
-                    onChanged()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text("Caneta Bézier") },
-                onClick = {
-                    engine.vectorGuideController.tool = VectorGuideTool.PEN
-                    addMenu = false
-                    onChanged()
-                },
-            )
-        }
-    }
 }
 
 /** Shape thumbnail + index/total pill opening the multi-guide selector grid, without a "Guia" word prefix. */

@@ -300,9 +300,10 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     scrollBarToControl(
         window,
         "Barra de propriedades da guia",
-        "Nova guia",
+        "Abrir grade de guias",
         rightBoundaryLabel = "Mais ações da guia",
     )
+    check(barControl(window) { it == "Nova guia" } == null) { "Guide '+' button must be removed" }
     check(barControl(window) { it == "Barra de guias" } == null) { "Guide manager and properties bars must be unified into one bar" }
     check(barControl(window) { it == "Grade" || it.startsWith("Grade (") } == null) { "Grid button must be an icon without 'Grade' text" }
     check(compactBarFamilyName(window, "Nós") == null) { "Nodes button must show icon + count, without 'Nós' text" }
@@ -316,7 +317,6 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     check(barControl(window) { it == "Duplicar guia" } == null)
     check(barControl(window) { it == "Excluir guia" } == null)
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
-        "Nova guia",
         "Abrir grade de guias",
         "Configurar Grid, Réguas e Snap",
         "Continuar desenhando path a partir do último nó",
@@ -565,17 +565,13 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     assertUniformBar(
         window,
         "Barra de propriedades da guia",
-        listOf("Nova guia", "Abrir grade de guias", "Configurar Grid, Réguas e Snap", "Mais ações da guia"),
+        listOf("Abrir grade de guias", "Configurar Grid, Réguas e Snap", "Mais ações da guia"),
     )
+    check(barControl(window) { it == "Nova guia" } == null) { "Guide '+' button must be removed" }
     check(barControl(window) { it == "Selecionar várias guias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
         "Multi-guide button must stay inside guide selection grid window"
     }
     assertUniformBar(window, "Barra de camadas", listOf("Adicionar camada", targetLayer.name, "Ocultar camada ${targetLayer.name}", "Opções de camadas"))
-    val addGuideBounds = checkNotNull(compactBarLabelBounds(window, "Nova guia"))
-    val addLayerBounds = checkNotNull(compactBarLabelBounds(window, "Adicionar camada"))
-    check(addGuideBounds.size == addLayerBounds.size && addGuideBounds.x == addLayerBounds.x) {
-        "Guide and layer '+' buttons must share size and alignment: guide=$addGuideBounds layer=$addLayerBounds"
-    }
     val guidePicker = checkNotNull(barControl(window) { it == "Abrir grade de guias" })
     val hasFraction = guidePicker.context.accessibleName?.contains("1/1") == true ||
         (0 until guidePicker.context.accessibleChildrenCount).any {
