@@ -41,13 +41,13 @@ for src in base.rglob('*'):
             "guideBrush" -> {
                 activePanel = null
                 engine.vectorGuideController.tool = VectorGuideTool.DRAW
-                vectorGuideBarVisible = true
+                guidesBarVisible = true
                 refreshState(false)
             }
             "guideRefine" -> {
                 activePanel = null
                 engine.vectorGuideController.tool = VectorGuideTool.REFINE
-                vectorGuideBarVisible = true
+                guidesBarVisible = true
                 refreshState(false)
             }
             "layersBar" -> {
