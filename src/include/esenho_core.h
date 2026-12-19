@@ -628,6 +628,118 @@ EC_API int32_t ec_brush_apply_preset_json(
     int32_t *out_has_color_opt
 );
 
+/* ── Pixel Clipboard (copy / cut / paste honoring selection & alpha lock) ── */
+EC_API int32_t ec_clipboard_copy(int32_t layer_idx, int32_t use_selection);
+EC_API int32_t ec_clipboard_cut(int32_t layer_idx, int32_t use_selection);
+EC_API int32_t ec_clipboard_paste(int32_t dst_layer_idx, int32_t x, int32_t y);
+EC_API void ec_clipboard_clear(void);
+EC_API int32_t ec_clipboard_has_data(void);
+EC_API int32_t ec_clipboard_info(int32_t *out_w, int32_t *out_h, int32_t *out_origin_x, int32_t *out_origin_y);
+
+/* ── Layer Groups ── */
+typedef struct {
+    int32_t id;
+    int32_t parent_id;
+    int32_t visible;
+    int32_t expanded;
+    int32_t opacity;
+    char name[64];
+} ec_group_info_t;
+
+EC_API int32_t ec_group_count(void);
+EC_API int32_t ec_group_create(const char *name, int32_t parent_id);
+EC_API int32_t ec_group_set(
+    int32_t id, const char *name_opt, int32_t parent_id_opt,
+    int32_t visible_opt, int32_t opacity_opt, int32_t expanded_opt
+);
+EC_API int32_t ec_group_remove(int32_t id);
+EC_API int32_t ec_group_move(int32_t id, int32_t delta);
+EC_API int32_t ec_group_assign_layer(int32_t layer_id, int32_t group_id);
+EC_API int32_t ec_group_get_layer_group(int32_t layer_id);
+EC_API int32_t ec_group_get_info(int32_t index, ec_group_info_t *out);
+EC_API void ec_group_clear_all(void);
+
+/* ── Color Palettes ── */
+#define EC_MAX_PALETTE_COLORS 256
+typedef struct {
+    int32_t id;
+    int32_t color_count;
+    char name[64];
+} ec_palette_info_t;
+
+EC_API int32_t ec_palette_count(void);
+EC_API int32_t ec_palette_create(const char *name);
+EC_API int32_t ec_palette_select(int32_t id);
+EC_API int32_t ec_palette_get_active(void);
+EC_API int32_t ec_palette_remove(int32_t id);
+EC_API int32_t ec_palette_add_color(int32_t id, uint32_t rgba_color);
+EC_API int32_t ec_palette_remove_color(int32_t id, int32_t color_index);
+EC_API int32_t ec_palette_get_info(int32_t index, ec_palette_info_t *out);
+EC_API int32_t ec_palette_get_colors(int32_t id, uint32_t *out_colors, int32_t max_count);
+EC_API void ec_palette_clear_all(void);
+
+/* ── In-Memory Custom Brush Preset Catalog ── */
+typedef struct {
+    int32_t id;
+    char name[64];
+    char category[64];
+    const char *json;
+} ec_brush_preset_entry_t;
+
+EC_API int32_t ec_brush_preset_count(void);
+EC_API int32_t ec_brush_preset_save(const char *name, const char *category, const char *preset_json);
+EC_API int32_t ec_brush_preset_get(int32_t index, ec_brush_preset_entry_t *out);
+EC_API int32_t ec_brush_preset_find(int32_t id, ec_brush_preset_entry_t *out);
+EC_API int32_t ec_brush_preset_remove(int32_t id);
+EC_API void ec_brush_preset_clear_all(void);
+
+/* ── Vector Guide Booleans & Selection Conversion ── */
+typedef enum {
+    EC_BOOL_UNION      = 0,
+    EC_BOOL_INTERSECT  = 1,
+    EC_BOOL_DIFFERENCE = 2,
+    EC_BOOL_XOR        = 3
+} ec_bool_op_t;
+
+EC_API int32_t ec_guide_boolean(
+    ec_bool_op_t op,
+    const float *subj_xy, int32_t subj_count,
+    const float *clip_xy, int32_t clip_count,
+    float *out_xy, int32_t max_out_points
+);
+EC_API int32_t ec_guide_poly_to_selection(
+    const float *xy, int32_t point_count, int32_t op_mode
+);
+
+/* ── Vector Guide JS Fill Patterns (VectorGuideJsPattern.kt compatible) ── */
+EC_API int32_t ec_guide_generate_fill_js(
+    const ec_guide_poly_t *polys,
+    int32_t poly_count,
+    const char *js_code,
+    const ec_guide_fill_config_t *cfg,
+    int32_t auto_clip,
+    int32_t timeout_ms,
+    ec_guide_polyline_list_t *out,
+    char *err_buf,
+    size_t err_cap
+);
+
+/* ── Vector Text Outlines (stb_truetype backend) ── */
+EC_API int32_t ec_guide_text_has_backend(void);
+EC_API int32_t ec_guide_text_load_font(const char *ttf_path);
+EC_API int32_t ec_guide_text_load_font_mem(const uint8_t *ttf_data, size_t size);
+EC_API void ec_guide_text_unload_font(void);
+EC_API int32_t ec_guide_text_to_polylines(
+    const char *utf8_text,
+    float x,
+    float y,
+    float size_px,
+    float flatness,
+    ec_guide_polyline_list_t *out,
+    char *err_buf,
+    size_t err_cap
+);
+
 #ifdef __cplusplus
 }
 #endif
