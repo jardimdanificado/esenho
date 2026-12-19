@@ -37,6 +37,9 @@ set(CORE_SOURCES
     esenho_curves.c
     esenho_transform.c
     esenho_guides.c
+    esenho_guide_js.c
+    esenho_collections.c
+    esenho_text.c
     esenho_presets.c
     esenho_io.c
     esenho_js_bridge.c
@@ -62,6 +65,7 @@ endif()
 target_compile_definitions(esenho_wagnostic PRIVATE ESENHO_NATIVE_MATERIALS ESENHO_EXTERNAL_PARAMETRIC _GNU_SOURCE)
 target_include_directories(esenho_wagnostic PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/vendor
     ${ANDROID_CPP}/gen
     ${REPO}/src/include
     ${REPO}/src/plugins
