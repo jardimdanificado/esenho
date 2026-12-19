@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -980,19 +981,17 @@ fun VectorGuideCompactBar(
             }
         }
 
-        if (ctrl.tool == VectorGuideTool.DRAW) {
-            Box {
-                WorkspaceBarSelector(
-                    if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
-                    "Propriedades do pincel vetorial",
-                ) { drawPropsPopup = true }
-                AnchoredWorkspacePopup(
-                    drawPropsPopup,
-                    { drawPropsPopup = false },
-                    modifier = Modifier.width(304.dp),
-                ) {
-                    GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
-                }
+        Box {
+            WorkspaceBarSelector(
+                if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
+                "Propriedades do pincel vetorial",
+            ) { drawPropsPopup = true }
+            AnchoredWorkspacePopup(
+                drawPropsPopup,
+                { drawPropsPopup = false },
+                modifier = Modifier.width(304.dp),
+            ) {
+                GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
             }
         }
 
@@ -1168,12 +1167,45 @@ fun VectorGuideCompactBar(
                 }
             }
 
-            BarIconButton(
-                if (engine.guidePreviewEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                if (engine.guidePreviewEnabled) "Ocultar preview das guias" else "Mostrar preview das guias",
-                tint = if (engine.guidePreviewEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            ) {
-                engine.guidePreviewEnabled = !engine.guidePreviewEnabled
+            val auxVisible = ctrl.showAuxiliaries
+            val previewVisible = engine.guidePreviewEnabled
+            val (visIcon, visDesc, visTint) = when {
+                auxVisible && previewVisible -> Triple(
+                    Icons.Default.Visibility,
+                    "Guia e preview visíveis (alternar visualização)",
+                    MaterialTheme.colorScheme.primary,
+                )
+                auxVisible -> Triple(
+                    Icons.Outlined.Visibility,
+                    "Somente guia visível (alternar visualização)",
+                    MaterialTheme.colorScheme.onSurface,
+                )
+                previewVisible -> Triple(
+                    Icons.Default.Visibility,
+                    "Somente preview visível (alternar visualização)",
+                    MaterialTheme.colorScheme.secondary,
+                )
+                else -> Triple(
+                    Icons.Default.VisibilityOff,
+                    "Guia e preview ocultos (alternar visualização)",
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            BarIconButton(visIcon, visDesc, tint = visTint) {
+                when {
+                    auxVisible && !previewVisible -> {
+                        ctrl.showAuxiliaries = true
+                        engine.guidePreviewEnabled = true
+                    }
+                    auxVisible && previewVisible -> {
+                        ctrl.showAuxiliaries = false
+                        engine.guidePreviewEnabled = false
+                    }
+                    else -> {
+                        ctrl.showAuxiliaries = true
+                        engine.guidePreviewEnabled = false
+                    }
+                }
                 engine.notifyVectorGuidesChanged()
                 onChanged()
             }
