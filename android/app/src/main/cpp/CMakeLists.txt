@@ -26,16 +26,29 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../src/plugins/brushes
 )
 
+option(ESENHO_BUILTIN_PLUGINS "Compile built-in C brushes and filters" ON)
+option(ESENHO_WASM3 "Enable embedded wasm3 runtime for WASM brushes and filters" ON)
+
 # Source files
-file(GLOB BRUSH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen/brushes/*.c)
-file(GLOB FILTER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen/filters/*.c)
+if(ESENHO_BUILTIN_PLUGINS)
+    file(GLOB BRUSH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen/brushes/*.c)
+    file(GLOB FILTER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen/filters/*.c)
+    set(PLUGIN_SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/gen/esenho_plugins_registry.c
+        ${BRUSH_SOURCES}
+        ${FILTER_SOURCES}
+    )
+else()
+    set(PLUGIN_SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/esenho_empty_registry.c
+    )
+endif()
 
 set(CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/esenho_jni.c
     ${CMAKE_CURRENT_SOURCE_DIR}/esenho_js_brush.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/gen/esenho_plugins_registry.c
-    ${BRUSH_SOURCES}
-    ${FILTER_SOURCES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/esenho_wasm_plugin.c
+    ${PLUGIN_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../src/quadro.c
 )
 
@@ -43,6 +56,34 @@ add_library(esenho_core SHARED
     ${CORE_SOURCES}
 )
 target_compile_definitions(esenho_core PRIVATE ESENHO_NATIVE_MATERIALS ESENHO_EXTERNAL_PARAMETRIC)
+if(NOT ESENHO_BUILTIN_PLUGINS)
+    target_compile_definitions(esenho_core PRIVATE ESENHO_NO_BUILTIN_PLUGINS)
+endif()
+if(ESENHO_WASM3)
+    set(WASM3_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vendor/wasm3/source)
+    add_library(esenho_wasm3 STATIC
+        ${WASM3_DIR}/m3_bind.c
+        ${WASM3_DIR}/m3_code.c
+        ${WASM3_DIR}/m3_compile.c
+        ${WASM3_DIR}/m3_core.c
+        ${WASM3_DIR}/m3_deterministic.c
+        ${WASM3_DIR}/m3_env.c
+        ${WASM3_DIR}/m3_exec.c
+        ${WASM3_DIR}/m3_function.c
+        ${WASM3_DIR}/m3_info.c
+        ${WASM3_DIR}/m3_module.c
+        ${WASM3_DIR}/m3_parse.c
+        ${WASM3_DIR}/m3_snapshot.c
+        ${WASM3_DIR}/m3_validate.c
+        ${WASM3_DIR}/m3_xxh64.c
+    )
+    set_target_properties(esenho_wasm3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(esenho_wasm3 PUBLIC ${WASM3_DIR})
+    target_compile_definitions(esenho_wasm3 PRIVATE d_m3HasFloat=1)
+    target_compile_options(esenho_wasm3 PRIVATE -O3 -fno-math-errno -w)
+    target_compile_definitions(esenho_core PRIVATE ESENHO_WASM3=1)
+    target_include_directories(esenho_core PRIVATE ${WASM3_DIR})
+endif()
 
 # Compile flags
 target_compile_options(esenho_core PRIVATE
@@ -74,6 +115,7 @@ target_link_options(esenho_core PRIVATE
 
 target_link_libraries(esenho_core
     esenho_script
+    $<$<BOOL:${ESENHO_WASM3}>:esenho_wasm3>
     android
     jnigraphics
     log

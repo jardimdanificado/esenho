@@ -285,6 +285,22 @@ object EsenhoScriptEngine {
       preview: (id) => call("jsBrush.preview", { id }),
     },
 
+    wasmBrush: {
+      hasBackend: () => call("wasmBrush.hasBackend"),
+      list: () => call("wasmBrush.list"),
+      inspect: (path) => call("wasmBrush.inspect", { path }),
+      loadFile: (path, opts) => call("wasmBrush.loadFile", Object.assign({}, opts || {}, { path })),
+      select: (id) => call("wasmBrush.select", { id }),
+      delete: (id) => call("wasmBrush.delete", { id }),
+      setParam: (index, value) => call("wasmBrush.setParam", { index, value }),
+      preview: (id) => call("wasmBrush.preview", { id }),
+    },
+
+    wasmFilter: {
+      inspect: (path) => call("wasmFilter.inspect", { path }),
+      applyFile: (path, p1, p2) => call("wasmFilter.applyFile", { path, p1, p2 }),
+    },
+
     water: {
       dry: () => call("water.dry"),
       diffuse: (steps) => call("water.diffuse", { steps }),
@@ -1316,6 +1332,67 @@ object EsenhoScriptEngine {
                 JSONObject().put("ok", err == null).put("error", err ?: JSONObject.NULL)
             }
 
+            // Embedded wasm3 brushes & filters
+            map["wasmBrush.hasBackend"] = { EsenhoNativeBridge.nativeWasmHasBackend() }
+            map["wasmBrush.list"] = {
+                JSONArray().also { arr -> engine.wasmBrushCatalog.forEach { arr.put(it.toJson()) } }
+            }
+            map["wasmBrush.inspect"] = { args ->
+                val file = File(args.getString("path"))
+                require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                val raw = EsenhoNativeBridge.nativeWasmBrushInspect(file.readBytes()).toString(Charsets.UTF_8)
+                val obj = JSONObject(raw)
+                if (obj.has("error")) throw IllegalArgumentException(obj.getString("error"))
+                obj
+            }
+            map["wasmBrush.loadFile"] = { args ->
+                val file = File(args.getString("path"))
+                require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                val manifest = if (hasValue(args, "manifest")) args.getJSONObject("manifest") else {
+                    val sidecar = File(file.parentFile, "${file.nameWithoutExtension}.brush.json")
+                    if (sidecar.isFile) JSONObject(sidecar.readText(Charsets.UTF_8)) else null
+                }
+                val def = engine.loadWasmBrush(file.readBytes(), sourcePath = file.absolutePath, manifestJson = manifest)
+                def.toJson()
+            }
+            map["wasmBrush.select"] = { args -> engine.selectWasmBrush(args.getString("id")) }
+            map["wasmBrush.delete"] = { args -> engine.deleteWasmBrush(args.getString("id")) }
+            map["wasmBrush.setParam"] = { args ->
+                engine.setWasmBrushParam(args.getInt("index"), args.getInt("value"))
+            }
+            map["wasmBrush.preview"] = { args ->
+                val id = args.getString("id")
+                val def = engine.wasmBrushCatalog.firstOrNull { it.id == id }
+                    ?: throw IllegalArgumentException("Brush WASM não encontrado: $id")
+                val (pixels, err) = engine.wasmBrushRuntime.evaluatePreview(def)
+                JSONObject()
+                    .put("ok", pixels != null && err == null)
+                    .put("error", err ?: JSONObject.NULL)
+                    .put("width", if (pixels != null) 320 else 0)
+                    .put("height", if (pixels != null) 88 else 0)
+            }
+            map["wasmFilter.inspect"] = { args ->
+                val file = File(args.getString("path"))
+                require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                val raw = EsenhoNativeBridge.nativeWasmFilterInspect(file.readBytes()).toString(Charsets.UTF_8)
+                val obj = JSONObject(raw)
+                if (obj.has("error")) throw IllegalArgumentException(obj.getString("error"))
+                obj
+            }
+            map["wasmFilter.applyFile"] = { args ->
+                val file = File(args.getString("path"))
+                require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                val bytes = file.readBytes()
+                val infoObj = JSONObject(EsenhoNativeBridge.nativeWasmFilterInspect(bytes).toString(Charsets.UTF_8))
+                if (infoObj.has("error")) throw IllegalArgumentException(infoObj.getString("error"))
+                val params = infoObj.optJSONArray("params")
+                val p1 = if (hasValue(args, "p1")) args.getInt("p1") else params?.optJSONObject(0)?.optInt("default", 0) ?: 0
+                val p2 = if (hasValue(args, "p2")) args.getInt("p2") else params?.optJSONObject(1)?.optInt("default", 0) ?: 0
+                val err = engine.applyWasmFilter(bytes, p1, p2)
+                if (err != null) throw IllegalStateException(err)
+                true
+            }
+
             // Wet paint physics
             map["water.dry"] = { engine.dryPaintWater(); true }
             map["water.diffuse"] = { args -> engine.diffusePaintWater(args.optInt("steps", 1)); true }
@@ -1379,6 +1456,9 @@ object EsenhoScriptEngine {
                 }
                 val last = pts.last()
                 engine.onTouchUp(last.x, last.y, 0f, last.tiltX, last.tiltY)
+                if (engine.selectedWasmBrush != null) {
+                    engine.wasmBrushRuntime.error?.let { throw IllegalStateException(it) }
+                }
             } finally {
                 engine.currentColor = prevColor
                 engine.currentTool = prevTool

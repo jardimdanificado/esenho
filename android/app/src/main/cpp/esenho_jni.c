@@ -13,6 +13,7 @@
 #include "esenho_surface.h"
 #include "esenho_plugins_registry.h"
 #include "esenho_js_brush.h"
+#include "esenho_wasm_plugin.h"
 
 #define TAG "EsenhoNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -1828,4 +1829,18 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStepWaterDiffusion(
     (void)env; (void)thiz;
     w_step_water_diffusion(steps);
     force_composite();
+}
+
+void esenho_wasm_get_host(esenho_wasm_host_t *out) {
+    if (!out) return;
+    out->brush_size = g_brush_size;
+    out->procedural_spacing = g_procedural_spacing;
+    out->procedural_opacity = g_procedural_opacity;
+    out->procedural_flow = g_procedural_flow;
+    out->procedural_symmetry = g_procedural_symmetry;
+    out->stroke_replay = g_stroke_replay;
+    out->map_pressure = mapped_pressure;
+    out->capture_region = procedural_capture_region;
+    out->apply_region = procedural_apply_region;
+    out->reach_box = procedural_reach_box;
 }

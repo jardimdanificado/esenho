@@ -98,13 +98,33 @@ apk:
 	cp android/app/build/outputs/apk/release/app-release.apk "esenho-v$${VERSION}.apk" && \
 	echo "Built signed APK: esenho-v$${VERSION}.apk"
 
+wasm-plugins:
+	node scripts/build-wasm-plugins.js
+
 linux:
 	./desktop/package.sh
+
+linux-bare:
+	ESENHO_BUILTIN_PLUGINS=OFF ESENHO_WASM3=ON ./desktop/package.sh
+
+apk-bare:
+	node scripts/generate-native-plugins.js
+	@TOOLS_DIR="$$HOME/.local/share/esenho-android-tools"; \
+	if [ -d "$$TOOLS_DIR/jdk17" ]; then export JAVA_HOME="$$TOOLS_DIR/jdk17"; fi; \
+	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
+	if [ -f "$$TOOLS_DIR/esenho-release.keystore" ] && [ -z "$$ANDROID_KEYSTORE_PATH" ]; then \
+		export ANDROID_KEYSTORE_PATH="$$TOOLS_DIR/esenho-release.keystore"; \
+		export ANDROID_KEYSTORE_PASSWORD="esenho123"; \
+		export ANDROID_KEY_ALIAS="esenho"; \
+		export ANDROID_KEY_PASSWORD="esenho123"; \
+	fi; \
+	export PATH="$$JAVA_HOME/bin:$$PATH"; \
+	./android/gradlew -p android assembleRelease -PesenhoBuiltinPlugins=false -PesenhoWasm3=true --no-daemon
 
 clean:
 	rm -rf bin android/.gradle android/build android/app/build android/app/src/main/assets
 
-.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk linux
+.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk apk-bare linux linux-bare wasm-plugins
 
 bin/test_viewport_filter: tests/test_viewport_filter.c src/include/quadro_viewport_filter.h
 	mkdir -p bin

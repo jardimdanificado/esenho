@@ -27,7 +27,8 @@ make test-brush-curves test-brush-jni
 ## Scripting JS
 
 O editor expõe a engine ativa em QuickJS através de `esenho.*` via
-`EsenhoScriptEngine` (Android e Desktop).
+`EsenhoScriptEngine` (Android e Desktop, inclusive headless com `--script` /
+`--eval`). Guia e cheatsheet completo em [docs/scripting.md](docs/scripting.md).
 
 ## Documentação
 

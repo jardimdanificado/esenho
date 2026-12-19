@@ -153,6 +153,7 @@ fun smokeTest() {
     guideBehaviorPresetTest(engine)
     themeSmokeTest(context)
     scriptEngineSmokeTest(context)
+    wasmPluginSmokeTest(context)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, PNG/JPEG/WebP, filtro, homografia e temas OK"
     )
@@ -817,4 +818,94 @@ private fun scriptEngineSmokeTest(context: Context) {
     } finally {
         tempDir.deleteRecursively()
     }
+}
+
+private fun wasmPluginSmokeTest(context: Context) {
+    val root = java.io.File("bin/wasm-plugins")
+    check(EsenhoNativeBridge.nativeWasmHasBackend()) { "Embedded wasm3 backend must be enabled" }
+    val manifest = java.io.File(root, "manifest.json")
+    if (!manifest.isFile) {
+        println("Desktop wasm plugins: skipped (run 'make wasm-plugins' to build .wasm modules)")
+        return
+    }
+    val json = org.json.JSONObject(manifest.readText())
+    val brushes = json.getJSONArray("brushes")
+    val filters = json.getJSONArray("filters")
+    check(brushes.length() == 106) { "Expected 106 WASM brushes, got ${brushes.length()}" }
+    check(filters.length() == 97) { "Expected 97 WASM filters, got ${filters.length()}" }
+
+    // 1. Parity check for filters: invert, bloom, watercolor_paper (WASM vs native builtin C)
+    val filterIds = listOf("invert", "bloom", "watercolor_paper")
+    val eng = EsenhoEngine(context, 96, 96)
+    for (fid in filterIds) {
+        val wasmFile = java.io.File(root, "filters/$fid.wasm")
+        eng.createDocument(96, 96, Color.rgb(30, 60, 120))
+        EsenhoNativeBridge.nativeDrawRect(16, 16, 64, 64, 0xFF22CCEE.toInt())
+        val nativeFilter = checkNotNull(eng.filterCatalog.firstOrNull { it.id == fid }) { "Missing native filter $fid" }
+        val p1 = nativeFilter.params.getOrNull(0)?.defaultVal ?: 0
+        val p2 = nativeFilter.params.getOrNull(1)?.defaultVal ?: 0
+        check(eng.applyFilter(nativeFilter, p1, p2)) { "Native filter failed: $fid" }
+        val nativePx = IntArray(96 * 96)
+        eng.getRenderBitmap(1f)!!.getPixels(nativePx, 0, 96, 0, 0, 96, 96)
+
+        eng.createDocument(96, 96, Color.rgb(30, 60, 120))
+        EsenhoNativeBridge.nativeDrawRect(16, 16, 64, 64, 0xFF22CCEE.toInt())
+        val err = eng.applyWasmFilter(wasmFile.readBytes(), p1, p2)
+        check(err == null) { "WASM filter $fid failed: $err" }
+        val wasmPx = IntArray(96 * 96)
+        eng.getRenderBitmap(1f)!!.getPixels(wasmPx, 0, 96, 0, 0, 96, 96)
+
+        var maxDiff = 0
+        for (i in nativePx.indices) {
+            val a = nativePx[i]; val b = wasmPx[i]
+            val d = maxOf(
+                kotlin.math.abs(((a ushr 24) and 255) - ((b ushr 24) and 255)),
+                kotlin.math.abs(((a ushr 16) and 255) - ((b ushr 16) and 255)),
+                kotlin.math.abs(((a ushr 8) and 255) - ((b ushr 8) and 255)),
+                kotlin.math.abs((a and 255) - (b and 255)),
+            )
+            if (d > maxDiff) maxDiff = d
+        }
+        check(maxDiff <= 1) { "Filter parity drift for $fid: maxDiff=$maxDiff" }
+    }
+
+    // 2. Execute representative WASM brushes (dab, set_context, studio, segment v2 parametric) through EsenhoScriptEngine
+    val engine = EsenhoEngine(context, 128, 128)
+    val basePath = root.absolutePath.replace("\\", "\\\\")
+    val script = """
+        const assert = (cond, msg) => { if (!cond) throw new Error(msg || "assert failed"); };
+        assert(esenho.wasmBrush.hasBackend() === true, "wasm backend missing");
+        const ids = ["aurora_borealis", "ballpoint_pen", "filbert", "parametric"];
+        for (const id of ids) {
+          esenho.canvas.create(128, 128, "#FFFFFFFF");
+          const path = "$basePath/brushes/" + id + ".wasm";
+          const def = esenho.wasmBrush.loadFile(path);
+          assert(def && def.id === id, "loadFile mismatch for " + id);
+          assert(esenho.wasmBrush.select(id), "select failed for " + id);
+          const prev = esenho.wasmBrush.preview(id);
+          assert(prev.ok && prev.width === 320 && prev.height === 88, "preview failed for " + id + ": " + prev.error);
+          esenho.brush.setColor("#FFCC3344");
+          esenho.brush.setSize(18);
+          esenho.brush.setOpacity(1.0);
+          esenho.brush.stroke([[24, 64, 0.8], [64, 60, 0.9], [104, 68, 0.85]]);
+          const px = esenho.pixels.readRect(20, 40, 88, 48).pixels;
+          const changed = px.some(p => p !== -1);
+          assert(changed, "WASM brush did not paint pixels: " + id);
+          assert(esenho.wasmBrush.delete(id), "delete failed for " + id);
+        }
+        esenho.canvas.create(96, 96, "#FFFFFFFF");
+        esenho.layers.drawShape({ type: "rect", x: 16, y: 16, width: 64, height: 64, color: "#FF224488" });
+        const fInfo = esenho.wasmFilter.inspect("$basePath/filters/invert.wasm");
+        assert(fInfo.title === "Invert", "wasmFilter.inspect mismatch: " + JSON.stringify(fInfo));
+        assert(esenho.wasmFilter.applyFile("$basePath/filters/invert.wasm", 100, 0), "wasmFilter.applyFile failed");
+        const inv = esenho.pixels.get(48, 48);
+        assert(inv.r > inv.b, "wasmFilter invert did not flip channels: " + JSON.stringify(inv));
+        let badWasm = false;
+        try { esenho.wasmFilter.applyFile("/nonexistent/plugin.wasm"); } catch (e) { badWasm = true; }
+        assert(badWasm, "missing wasm file did not throw");
+        esenho.output({ wasmBrushes: ids.length, ok: true });
+    """.trimIndent()
+    val res = app.esenho.scripting.EsenhoScriptEngine.execute(engine, script)
+    check(res.ok) { "WASM plugin script test failed: ${res.error}" }
+    println("Desktop wasm3 plugins: 106/106 brushes & 97/97 filters compiled; filter parity (invert/bloom/watercolor_paper) + dab/context/studio/segment brushes OK")
 }
