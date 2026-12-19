@@ -1,6 +1,6 @@
 # JS Scripting (`esenho.*`)
 
-Quick guide and complete cheatsheet for the **186 commands** exposed by [`EsenhoScriptEngine`](../android/app/src/main/java/app/esenho/scripting/EsenhoScriptEngine.kt) through QuickJS on Android and Desktop (including headless CLI execution), embedded `wasm3` plugin support (`wasmBrush` and `wasmFilter`), and the full built-in catalogs of **106 brushes** and **97 filters**.
+Quick guide and complete cheatsheet for the **189 commands** exposed by [`EsenhoScriptEngine`](../android/app/src/main/java/app/esenho/scripting/EsenhoScriptEngine.kt) through QuickJS on Android and Desktop (including headless CLI execution), embedded `wasm3` plugin support (`wasmBrush`, `wasmFilter`, and `wasmPattern`), and the full built-in catalogs of **106 brushes** and **97 filters**.
 
 ## Running scripts
 
@@ -79,7 +79,7 @@ Every color argument accepts any of these forms:
 | `transform.interpolation` | `NEAREST`, `BILINEAR` |
 | `transform.handle` | `NONE`, `TOP_LEFT`, `TOP`, `TOP_RIGHT`, `RIGHT`, `BOTTOM_RIGHT`, `BOTTOM`, `BOTTOM_LEFT`, `LEFT`, `ROTATION`, `BODY` |
 | `guide.mode` | `STROKE`, `BRUSH_FILL`, `SOLID_FILL`, `LENS_FILTER` |
-| `guide.fill.pattern` | `PARALLEL`, `CROSSHATCH`, `TRIPLE_HATCH`, `DIAMOND_HATCH`, `CONTOUR_INSET`, `CONTOUR_OUTLINE`, `CONCENTRIC_CIRCLES`, `RADIAL_RAYS`, `BRICK_GRID`, `DOT_GRID`, `CROSS_STIPPLE`, `ORGANIC_WEAVE`, `STIPPLING`, `SCRIBBLE`, `ZIGZAG`, `WAVY_FLOW`, `SPIRAL`, `CUSTOM_JS` |
+| `guide.fill.pattern` | `PARALLEL`, `CROSSHATCH`, `TRIPLE_HATCH`, `DIAMOND_HATCH`, `CONTOUR_INSET`, `CONTOUR_OUTLINE`, `CONCENTRIC_CIRCLES`, `RADIAL_RAYS`, `BRICK_GRID`, `DOT_GRID`, `CROSS_STIPPLE`, `ORGANIC_WEAVE`, `STIPPLING`, `SCRIBBLE`, `ZIGZAG`, `WAVY_FLOW`, `SPIRAL`, `CUSTOM_JS`, `CUSTOM_WASM` |
 | `guide.boolean.op` | `UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE` |
 | `node.type` | `CORNER`, `SMOOTH`, `SYMMETRIC`, `LINEAR` |
 | `ruler.axis` | `HORIZONTAL`, `VERTICAL` |
@@ -87,14 +87,14 @@ Every color argument accepts any of these forms:
 
 ---
 
-## Command cheatsheet (186 commands)
+## Command cheatsheet (189 commands)
 
 ### Root / Meta (4 commands + `call`)
 
 | Method | Description |
 | --- | --- |
 | `esenho.call(op, args?)` | Invoke any command by raw name (e.g. `"canvas.info"`). |
-| `esenho.commands()` | Sorted list of all 186 command names. |
+| `esenho.commands()` | Sorted list of all 189 command names. |
 | `esenho.state()` | Full snapshot: `canvas`, `brush`, `selection`, `transform`, `canUndo`, `canRedo`, and catalog counts. |
 | `esenho.output(value)` | Set the JSON value emitted to `stdout` / `ScriptResult.outputJson`. |
 | `esenho.batch(ops)` | Execute an array of `["cmd", args]` or `{ cmd, args }` in a single JNI crossing. |
@@ -226,7 +226,7 @@ Every color argument accepts any of these forms:
 | `fit(margin?)` | Fit to canvas (`margin` defaults to `0.05`). |
 | `commit()` / `cancel()` | Commit or discard transform. |
 
-### `esenho.guides` (31)
+### `esenho.guides` (32)
 
 | Method | Description |
 | --- | --- |
@@ -246,6 +246,7 @@ Every color argument accepts any of these forms:
 | `selectArea(id, op?)` | Convert guide area to raster selection. |
 | `apply(id, keepGuide?)` / `applySelected(keepGuide?)` | Rasterize guide(s) onto active layer (`keepGuide` defaults to `true`). |
 | `evalJsPattern(id, opts?)` | Evaluate `CUSTOM_JS` pattern (`opts`: `{ script?, autoClip?, timeoutMs? }`). |
+| `evalWasmPattern(id, opts?)` | Evaluate `CUSTOM_WASM` pattern (`opts`: `{ path?, wasmBase64?, autoClip? }`). |
 | `rulers()` / `addRuler(axis, position)` / `removeRuler(id)` / `clearRulers()` | Manage ruler guides. |
 | `nodeUpdate(id, index, patch, subPathIndex?)` | Edit a single node (`x`, `y`, `pressure`, `inX`, `inY`, `outX`, `outY`, `type`, `moveHandles?`). Supports undo and geometry lock. |
 | `nodeInsert(id, index, node, subPathIndex?)` | Insert a `VectorGuideNode` JSON object at `index`. |
@@ -344,6 +345,15 @@ Freestanding WebAssembly (`wasm32`) filters executed by the embedded `wasm3` run
 | --- | --- |
 | `inspect(path)` | Validates a `.wasm` filter module and returns its `w_plugin_get_info()` JSON. |
 | `applyFile(path, p1?, p2?)` | Applies a `.wasm` filter onto the active layer (omitted `p1`/`p2` use defaults from `w_plugin_get_info()`). |
+
+### `esenho.wasmPattern` (2)
+
+Freestanding WebAssembly (`wasm32`) vector-guide fill/hatch patterns (`src/include/quadro_pattern_plugin.h`) executed by the embedded `wasm3` runtime with validation, memory cap, deterministic gas limit, and `12000`-point cap.
+
+| Method | Description |
+| --- | --- |
+| `inspect(path)` | Validates a `.wasm` pattern module (`w_pattern_generate`) and returns its `w_pattern_get_info()` JSON. |
+| `applyToGuide(id, path, opts?)` | Embeds a `.wasm` pattern module on guide `id` in `BRUSH_FILL` / `CUSTOM_WASM` mode (`opts`: `{ spacing?, angleDeg?, overshoot?, jitter?, seed?, autoClip?, name? }`). |
 
 #### Compiling all built-ins as `.wasm` and bare builds
 

@@ -154,6 +154,7 @@ fun smokeTest() {
     themeSmokeTest(context)
     scriptEngineSmokeTest(context)
     wasmPluginSmokeTest(context)
+    wasmPatternSmokeTest(context)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, PNG/JPEG/WebP, filtro, homografia e temas OK"
     )
@@ -282,6 +283,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(randomLines.isNotEmpty() && randomLines == VectorGuideObject.fromJson(current().toJson()).previewFillLines())
     check(engine.undo() && current().fillConfig == hatch)
     for (pattern in BrushFillPattern.entries) {
+        if (pattern == BrushFillPattern.CUSTOM_WASM) continue
         val sample = current().copy(fillConfig = hatch.copy(pattern = pattern))
         check(!sample.previewFillPath().isEmpty) { "Missing vector fill preview path for $pattern" }
         check(sample.applyAppearanceToLayer(engine)) { "Missing hatch apply for $pattern" }
@@ -289,6 +291,8 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     }
     val empty = current().copy(fillConfig = custom.copy(customScript = "return [];"))
     check(!empty.applyAppearanceToLayer(engine))
+    val emptyWasm = current().copy(fillConfig = hatch.copy(pattern = BrushFillPattern.CUSTOM_WASM, customWasmBase64 = ""))
+    check(emptyWasm.previewFillLines().isEmpty() && !emptyWasm.applyAppearanceToLayer(engine))
     for (dotPattern in listOf(BrushFillPattern.DOT_GRID, BrushFillPattern.STIPPLING)) {
         val dotGuide = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
         check(!dotGuide.previewFillPath().isEmpty) { "Missing dot preview path for $dotPattern" }
@@ -908,4 +912,187 @@ private fun wasmPluginSmokeTest(context: Context) {
     val res = app.esenho.scripting.EsenhoScriptEngine.execute(engine, script)
     check(res.ok) { "WASM plugin script test failed: ${res.error}" }
     println("Desktop wasm3 plugins: 106/106 brushes & 97/97 filters compiled; filter parity (invert/bloom/watercolor_paper) + dab/context/studio/segment brushes OK")
+}
+
+private fun wasmPatternSmokeTest(context: Context) {
+    check(EsenhoNativeBridge.nativeWasmHasBackend()) { "Embedded wasm3 backend must be enabled" }
+    val clang = System.getenv("WASM_CC") ?: "clang"
+    val hasClang = runCatching {
+        ProcessBuilder(clang, "--version").redirectErrorStream(true).start().waitFor() == 0
+    }.getOrDefault(false)
+    if (!hasClang) {
+        println("Desktop wasm pattern: skipped (clang not available)")
+        return
+    }
+    val tmpDir = java.nio.file.Files.createTempDirectory("esenho-wasm-pat-").toFile()
+    try {
+        val includeDir = java.io.File("src/include").absolutePath
+        fun compile(name: String, code: String): java.io.File {
+            val src = java.io.File(tmpDir, "$name.c").apply { writeText(code) }
+            val out = java.io.File(tmpDir, "$name.wasm")
+            val proc = ProcessBuilder(
+                clang, "--target=wasm32", "-O2", "-ffreestanding", "-nostdlib", "-mno-simd128",
+                "-I$includeDir",
+                "-Wl,--no-entry", "-Wl,--gc-sections",
+                "-Wl,--export-if-defined=w_pattern_get_info",
+                "-Wl,--export-if-defined=w_pattern_generate",
+                "-Wl,--export-if-defined=w_wasm_heap_base",
+                src.absolutePath, "-o", out.absolutePath,
+            ).redirectErrorStream(true).start()
+            val log = proc.inputStream.bufferedReader().readText()
+            check(proc.waitFor() == 0) { "clang failed for $name.c:\n$log" }
+            return out
+        }
+
+        val goodWasm = compile(
+            "diag_hatch",
+            """
+            #include "quadro_pattern_plugin.h"
+            extern unsigned char __heap_base;
+            __attribute__((export_name("w_wasm_heap_base")))
+            uint32_t w_wasm_heap_base(void) {
+                return ((uint32_t)(uintptr_t)&__heap_base + 15u) & ~15u;
+            }
+            __attribute__((export_name("w_pattern_get_info")))
+            const char *w_pattern_get_info(void) {
+                return "{\"id\":\"diag_hatch\",\"title\":\"Hachura WASM\"}";
+            }
+            __attribute__((export_name("w_pattern_generate")))
+            int32_t w_pattern_generate(
+                const w_pattern_input_t *in,
+                float *out_pts, int32_t max_points,
+                int32_t *out_counts, int32_t max_polys
+            ) {
+                float step = in->spacing < 4.0f ? 4.0f : in->spacing;
+                float offset = (float)(in->seed % 5u);
+                int32_t polys = 0, used = 0;
+                for (float y = in->top + offset; y <= in->bottom && polys < max_polys && used + 2 <= max_points; y += step) {
+                    out_pts[used * 3 + 0] = in->left - 12.0f;
+                    out_pts[used * 3 + 1] = y;
+                    out_pts[used * 3 + 2] = 0.0f;
+                    out_pts[(used + 1) * 3 + 0] = in->right + 12.0f;
+                    out_pts[(used + 1) * 3 + 1] = y;
+                    out_pts[(used + 1) * 3 + 2] = 2.0f;
+                    out_counts[polys++] = 2;
+                    used += 2;
+                }
+                if (polys < max_polys && used + 1 <= max_points) {
+                    float nanv = __builtin_nanf("");
+                    out_pts[used * 3 + 0] = nanv;
+                    out_pts[used * 3 + 1] = in->cy;
+                    out_pts[used * 3 + 2] = 0.5f;
+                    out_counts[polys++] = 1;
+                }
+                return polys;
+            }
+            """.trimIndent(),
+        )
+        val badSigWasm = compile(
+            "bad_sig",
+            """
+            __attribute__((export_name("w_pattern_generate")))
+            int w_pattern_generate(int x) { return x; }
+            """.trimIndent(),
+        )
+        val errCodeWasm = compile(
+            "err_code",
+            """
+            #include "quadro_pattern_plugin.h"
+            __attribute__((export_name("w_pattern_generate")))
+            int32_t w_pattern_generate(
+                const w_pattern_input_t *in,
+                float *out_pts, int32_t max_points,
+                int32_t *out_counts, int32_t max_polys
+            ) {
+                (void)in; (void)out_pts; (void)max_points; (void)out_counts; (void)max_polys;
+                return -7;
+            }
+            """.trimIndent(),
+        )
+        val overflowHeapWasm = compile(
+            "overflow_heap",
+            """
+            #include "quadro_pattern_plugin.h"
+            __attribute__((export_name("w_wasm_heap_base")))
+            uint32_t w_wasm_heap_base(void) { return 0xFFFFFFF0u; }
+            __attribute__((export_name("w_pattern_generate")))
+            int32_t w_pattern_generate(
+                const w_pattern_input_t *in,
+                float *out_pts, int32_t max_points,
+                int32_t *out_counts, int32_t max_polys
+            ) {
+                (void)in; (void)out_pts; (void)max_points; (void)out_counts; (void)max_polys;
+                return 0;
+            }
+            """.trimIndent(),
+        )
+
+        val engine = EsenhoEngine(context, 160, 120)
+        engine.createDocument(160, 120, Color.TRANSPARENT)
+        val goodPath = goodWasm.absolutePath.replace("\\", "\\\\")
+        val badSigPath = badSigWasm.absolutePath.replace("\\", "\\\\")
+        val errPath = errCodeWasm.absolutePath.replace("\\", "\\\\")
+        val overflowPath = overflowHeapWasm.absolutePath.replace("\\", "\\\\")
+
+        val script = """
+            const assert = (cond, msg) => { if (!cond) throw new Error(msg || "assert failed"); };
+            const info = esenho.wasmPattern.inspect("$goodPath");
+            assert(info.id === "diag_hatch" && info.title === "Hachura WASM", "inspect mismatch: " + JSON.stringify(info));
+
+            const g = esenho.guides.rectangle(80, 60, 80, 60, { name: "PatGuide", mode: "BRUSH_FILL" });
+            const evalRes = esenho.guides.evalWasmPattern(g.id, { path: "$goodPath", autoClip: true });
+            assert(!evalRes.error && evalRes.polylines.length > 0, "evalWasmPattern failed: " + evalRes.error);
+            for (const poly of evalRes.polylines) {
+              for (const pt of poly) {
+                assert(pt[0] >= 39.5 && pt[0] <= 120.5, "autoClip failed: " + JSON.stringify(pt));
+                assert(pt[2] >= 0.05 && pt[2] <= 1.0, "pressure clamp failed: " + JSON.stringify(pt));
+              }
+            }
+
+            const updated = esenho.wasmPattern.applyToGuide(g.id, "$goodPath", { spacing: 10, seed: 77, autoClip: true });
+            assert(updated.fillConfig.pattern === "CUSTOM_WASM", "pattern not set");
+            assert(updated.fillConfig.customWasmName === "Hachura WASM", "name not set");
+            assert(updated.fillConfig.spacing === 10 && updated.fillConfig.seed === 77, "fill params not set");
+
+            const lines = esenho.guides.generateFill(g.id);
+            assert(lines.length === evalRes.polylines.length || lines.length > 0, "generateFill empty");
+            esenho.brush.setColor("#FF112233");
+            esenho.brush.setSize(4);
+            assert(esenho.guides.apply(g.id, true), "guides.apply CUSTOM_WASM failed");
+            const px = esenho.pixels.readRect(40, 30, 80, 60).pixels;
+            assert(px.some(p => (p >>> 24) > 0), "CUSTOM_WASM apply did not paint pixels");
+
+            const b64Err = esenho.guides.evalWasmPattern(g.id, { wasmBase64: "!!!bad!!!" });
+            assert(!!b64Err.error, "invalid base64 should return error");
+            const errCodeRes = esenho.guides.evalWasmPattern(g.id, { path: "$errPath" });
+            assert(errCodeRes.error && errCodeRes.error.includes("-7"), "negative return should fail: " + JSON.stringify(errCodeRes));
+            const ovRes = esenho.guides.evalWasmPattern(g.id, { path: "$overflowPath" });
+            assert(!!ovRes.error, "overflow heap_base should fail");
+
+            let badSigThrew = false;
+            try { esenho.wasmPattern.inspect("$badSigPath"); } catch (e) { badSigThrew = true; }
+            assert(badSigThrew, "bad signature should throw");
+
+            let missingThrew = false;
+            try { esenho.wasmPattern.applyToGuide(g.id, "/nonexistent/pattern.wasm"); } catch (e) { missingThrew = true; }
+            assert(missingThrew, "missing wasm file should throw");
+
+            esenho.output({ ok: true, lines: lines.length });
+        """.trimIndent()
+        val res = app.esenho.scripting.EsenhoScriptEngine.execute(engine, script)
+        check(res.ok) { "WASM pattern script test failed: ${res.error}" }
+
+        // Verify .esenho project round-trip preserves embedded WASM pattern bytes and output.
+        val gBefore = engine.vectorGuides.first { it.name == "PatGuide" }
+        val linesBefore = gBefore.previewFillLines()
+        val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
+        EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
+        val gAfter = engine.vectorGuides.first { it.name == "PatGuide" }
+        check(gAfter.fillConfig.pattern == BrushFillPattern.CUSTOM_WASM)
+        check(gAfter.fillConfig.customWasmBase64 == gBefore.fillConfig.customWasmBase64)
+        check(gAfter.previewFillLines() == linesBefore)
+        println("Desktop wasm3 pattern: inspect, eval, autoClip, sanitize, apply, error guards and .esenho round-trip OK")
+    } finally {
+        tmpDir.deleteRecursively()
+    }
 }

@@ -160,6 +160,7 @@ enum class BrushFillPattern(val label: String) {
     WAVY_FLOW("Ondulado"),
     SPIRAL("Espiral"),
     CUSTOM_JS("Cálculo JS"),
+    CUSTOM_WASM("Cálculo WASM"),
 }
 
 const val DEFAULT_CUSTOM_PATTERN_JS = """const lines = [];
@@ -181,6 +182,8 @@ data class VectorGuideFillConfig(
     val jitter: Float = 0f,
     val seed: Int = 1337,
     val customScript: String = DEFAULT_CUSTOM_PATTERN_JS,
+    val customWasmBase64: String = "",
+    val customWasmName: String = "",
     val autoClip: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
@@ -192,6 +195,10 @@ data class VectorGuideFillConfig(
         .put("seed", seed)
         .put("customScript", customScript)
         .put("autoClip", autoClip)
+        .also {
+            if (customWasmBase64.isNotEmpty()) it.put("customWasmBase64", customWasmBase64)
+            if (customWasmName.isNotEmpty()) it.put("customWasmName", customWasmName)
+        }
 
     companion object {
         fun fromJson(json: JSONObject?): VectorGuideFillConfig {
@@ -206,6 +213,8 @@ data class VectorGuideFillConfig(
                 jitter = json.optDouble("jitter", 0.0).toFloat().coerceIn(0f, 1f),
                 seed = json.optInt("seed", 1337),
                 customScript = json.optString("customScript", DEFAULT_CUSTOM_PATTERN_JS),
+                customWasmBase64 = json.optString("customWasmBase64", ""),
+                customWasmName = json.optString("customWasmName", ""),
                 autoClip = json.optBoolean("autoClip", true),
             )
         }

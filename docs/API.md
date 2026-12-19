@@ -246,11 +246,11 @@ The generated registry gives each plugin unique native symbols. See the [filter 
 ## 4. Scripting API
 
 The native editor (Android and Desktop, including headless CLI `--script` /
-`--eval`) exposes 186 commands across canvas, layers, history, brushes, curves,
-filters, selection, transform, vector guides (Skia booleans, JS fill patterns,
+`--eval`) exposes 189 commands across canvas, layers, history, brushes, curves,
+filters, selection, transform, vector guides (Skia booleans, JS/WASM fill patterns,
 and granular node editing), raw pixels, host vector text (`VectorFont`),
 clipboard, groups, palettes, presets, direct C procedural JS brushes, embedded
-`wasm3` brushes and filters, wet-paint physics, image/project I/O (`PNG`,
+`wasm3` brushes, filters, and vector guide patterns, wet-paint physics, image/project I/O (`PNG`,
 `JPEG`, `WEBP`, `.esenho`), and batch execution through `esenho.*` in QuickJS
 via `EsenhoScriptEngine`
 (`android/app/src/main/java/app/esenho/scripting/EsenhoScriptEngine.kt`).

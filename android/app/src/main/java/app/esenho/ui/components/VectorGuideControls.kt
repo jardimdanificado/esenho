@@ -1,5 +1,8 @@
 package app.esenho.ui.components
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -39,6 +42,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -273,6 +277,42 @@ private fun GuideHatchControls(engine: EsenhoEngine, guide: VectorGuideObject, o
             }
             WorkspaceSlider(value, { value = it }, Modifier.fillMaxWidth(), range,
                 onValueChangeFinished = { update(commit(value)) }, enabled = !guide.locked)
+        }
+    }
+    if (config.pattern == BrushFillPattern.CUSTOM_WASM) {
+        val context = LocalContext.current
+        val wasmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Não foi possível ler o arquivo")
+                    if (bytes.isEmpty() || bytes.size > VectorGuideWasmPattern.MAX_WASM_BYTES) {
+                        error("Módulo WASM vazio ou grande demais")
+                    }
+                    val info = VectorGuideWasmPattern.inspect(bytes)
+                    if (info.has("error")) error(info.getString("error"))
+                    val name = info.optString("title").takeIf { it.isNotBlank() }
+                        ?: info.optString("id").takeIf { it.isNotBlank() }
+                        ?: uri.toString().substringAfterLast('/').substringBefore('?').ifBlank { "pattern.wasm" }
+                    update(config.copy(
+                        pattern = BrushFillPattern.CUSTOM_WASM,
+                        customWasmBase64 = VectorGuideWasmPattern.encodeBase64(bytes),
+                        customWasmName = name,
+                    ))
+                }.onFailure {
+                    Toast.makeText(context, "Falha ao carregar padrão WASM: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                config.customWasmName.ifBlank { if (config.customWasmBase64.isNotBlank()) "Módulo carregado" else "Nenhum .wasm" },
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+            )
+            TextButton(enabled = !guide.locked, onClick = { wasmLauncher.launch(arrayOf("application/wasm", "application/octet-stream", "*/*")) }) {
+                Text("Carregar .wasm", style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
     parameter("Espaçamento", config.spacing, 4f..60f, " px") { config.copy(spacing = it) }

@@ -28,6 +28,7 @@ import app.esenho.nativeengine.VectorGuideApplyMode
 import app.esenho.nativeengine.VectorGuideBooleanOp
 import app.esenho.nativeengine.VectorGuideFillConfig
 import app.esenho.nativeengine.VectorGuideJsPattern
+import app.esenho.nativeengine.VectorGuideWasmPattern
 import app.esenho.nativeengine.VectorGuideLensConfig
 import app.esenho.nativeengine.VectorGuideNode
 import app.esenho.nativeengine.VectorGuideNodeType
@@ -216,6 +217,7 @@ object EsenhoScriptEngine {
       apply: (id, keepGuide) => call("guides.apply", { id, keepGuide }),
       applySelected: (keepGuide) => call("guides.applySelected", { keepGuide }),
       evalJsPattern: (id, opts) => call("guides.evalJsPattern", Object.assign({}, opts || {}, { id })),
+      evalWasmPattern: (id, opts) => call("guides.evalWasmPattern", Object.assign({}, opts || {}, { id })),
       rulers: () => call("guides.rulers"),
       addRuler: (axis, position) => call("guides.addRuler", { axis, position }),
       removeRuler: (id) => call("guides.removeRuler", { id }),
@@ -299,6 +301,11 @@ object EsenhoScriptEngine {
     wasmFilter: {
       inspect: (path) => call("wasmFilter.inspect", { path }),
       applyFile: (path, p1, p2) => call("wasmFilter.applyFile", { path, p1, p2 }),
+    },
+
+    wasmPattern: {
+      inspect: (path) => call("wasmPattern.inspect", { path }),
+      applyToGuide: (id, path, opts) => call("wasmPattern.applyToGuide", Object.assign({}, opts || {}, { id, path })),
     },
 
     water: {
@@ -1011,6 +1018,29 @@ object EsenhoScriptEngine {
                     .put("polylines", polylinesToJson(res.polylines))
                     .put("error", res.error ?: JSONObject.NULL)
             }
+            map["guides.evalWasmPattern"] = { args ->
+                val g = requireGuide(args.getString("id"))
+                val autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else null
+                val res = when {
+                    hasValue(args, "path") -> {
+                        val file = File(args.getString("path"))
+                        require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                        VectorGuideWasmPattern.evaluate(g, file.readBytes(), autoClip)
+                    }
+                    hasValue(args, "wasmBase64") -> {
+                        val (decoded, err) = VectorGuideWasmPattern.decodeBase64(args.getString("wasmBase64"))
+                        if (decoded == null) {
+                            VectorGuideJsPattern.EvalResult(emptyList(), err ?: "Base64 WASM inválido")
+                        } else {
+                            VectorGuideWasmPattern.evaluate(g, decoded, autoClip)
+                        }
+                    }
+                    else -> VectorGuideWasmPattern.evaluate(g, null, autoClip)
+                }
+                JSONObject()
+                    .put("polylines", polylinesToJson(res.polylines))
+                    .put("error", res.error ?: JSONObject.NULL)
+            }
             map["guides.rulers"] = {
                 JSONArray().also { arr -> engine.rulerGuides.forEach { arr.put(it.toJson()) } }
             }
@@ -1391,6 +1421,40 @@ object EsenhoScriptEngine {
                 val err = engine.applyWasmFilter(bytes, p1, p2)
                 if (err != null) throw IllegalStateException(err)
                 true
+            }
+            map["wasmPattern.inspect"] = { args ->
+                val file = File(args.getString("path"))
+                require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                val obj = VectorGuideWasmPattern.inspect(file.readBytes())
+                if (obj.has("error")) throw IllegalArgumentException(obj.getString("error"))
+                obj
+            }
+            map["wasmPattern.applyToGuide"] = { args ->
+                val g = requireGuide(args.getString("id"))
+                val file = File(args.getString("path"))
+                require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
+                val bytes = file.readBytes()
+                val info = VectorGuideWasmPattern.inspect(bytes)
+                if (info.has("error")) throw IllegalArgumentException(info.getString("error"))
+                val label = if (hasValue(args, "name")) args.getString("name") else (
+                    info.optString("title").takeIf { it.isNotBlank() }
+                        ?: info.optString("id").takeIf { it.isNotBlank() }
+                        ?: file.name
+                )
+                val base = g.fillConfig
+                val nextFill = base.copy(
+                    pattern = BrushFillPattern.CUSTOM_WASM,
+                    spacing = if (hasValue(args, "spacing")) args.getDouble("spacing").toFloat().coerceIn(2f, 200f) else base.spacing,
+                    angleDeg = if (hasValue(args, "angleDeg")) args.getDouble("angleDeg").toFloat() else base.angleDeg,
+                    overshoot = if (hasValue(args, "overshoot")) args.getDouble("overshoot").toFloat().coerceIn(-20f, 100f) else base.overshoot,
+                    jitter = if (hasValue(args, "jitter")) args.getDouble("jitter").toFloat().coerceIn(0f, 1f) else base.jitter,
+                    seed = if (hasValue(args, "seed")) args.getInt("seed") else base.seed,
+                    autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else base.autoClip,
+                    customWasmBase64 = VectorGuideWasmPattern.encodeBase64(bytes),
+                    customWasmName = label,
+                )
+                engine.setGuidePaint(g, mode = VectorGuideApplyMode.BRUSH_FILL, fill = nextFill)
+                g.toJson()
             }
 
             // Wet paint physics
