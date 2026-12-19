@@ -358,13 +358,13 @@ class EsenhoEngine(
         private set
 
     val activeBrushDisplayName: String
-        get() = selectedPreset?.name ?: selectedBrush?.title ?: selectedJsBrush?.title ?: "Pincel"
+        get() = selectedPreset?.name ?: selectedWasmBrush?.title ?: selectedBrush?.title ?: selectedJsBrush?.title ?: "Pincel"
 
     val activeBrushId: String?
         get() = selectedPreset?.let { "preset:${it.id}" } ?: activeLibraryId
 
     val activeLibraryId: String?
-        get() = selectedJsBrush?.let { "js:${it.id}" } ?: activeModel?.let { "brush:${it.id}" }
+        get() = selectedWasmBrush?.let { "wasm:${it.id}" } ?: selectedJsBrush?.let { "js:${it.id}" } ?: activeModel?.let { "brush:${it.id}" }
     val activeModel: BrushModel?
         get() = selectedBrush ?: brushCatalog.find { it.id == selectedPreset?.engine }
     private val lastPresetByBrush = mutableMapOf<String, String>()
@@ -546,6 +546,67 @@ class EsenhoEngine(
         private set
     val jsBrushRuntime = JsProceduralBrushRuntime(this)
 
+    // Embedded wasm3 plugins (brushes & filters)
+    val wasmBrushCatalog = mutableListOf<WasmBrushDef>()
+    var selectedWasmBrush: WasmBrushDef? = null
+    val wasmBrushRuntime = WasmBrushRuntime(this)
+
+    fun loadWasmBrush(bytes: ByteArray, sourcePath: String = "", manifestJson: JSONObject? = null): WasmBrushDef {
+        val def = WasmBrushDef.fromBytes(bytes, sourcePath = sourcePath, manifestJson = manifestJson)
+        val idx = wasmBrushCatalog.indexOfFirst { it.id == def.id }
+        if (idx >= 0) wasmBrushCatalog[idx] = def else wasmBrushCatalog.add(def)
+        if (selectedWasmBrush?.id == def.id) selectedWasmBrush = def
+        return def
+    }
+
+    fun selectWasmBrush(id: String): Boolean {
+        val def = wasmBrushCatalog.firstOrNull { it.id == id } ?: return false
+        withoutGuideToolSync {
+            endCurveStroke()
+            rememberProceduralToolState()
+            selectedPreset = null
+            selectedBrush = null
+            selectedJsBrush = null
+            selectedWasmBrush = def
+            EsenhoNativeBridge.nativeBrushReset()
+            EsenhoNativeBridge.nativeSelectBrush(null)
+            EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
+            EsenhoNativeBridge.nativeBrushSetProceduralSpacing(def.spacing)
+            EsenhoNativeBridge.nativeBrushSetProceduralOpacity(brushOpacity)
+            EsenhoNativeBridge.nativeBrushSetSymmetry(symmetryMode.id)
+            setPresetParam(4, 100)
+            currentTool = ToolMode.BRUSH
+        }
+        return true
+    }
+
+    fun deleteWasmBrush(id: String): Boolean {
+        val removed = wasmBrushCatalog.removeAll { it.id == id }
+        if (removed && selectedWasmBrush?.id == id) {
+            wasmBrushRuntime.cancel()
+            selectedWasmBrush = null
+        }
+        return removed
+    }
+
+    fun setWasmBrushParam(index: Int, value: Int): Boolean {
+        val def = selectedWasmBrush ?: return false
+        val param = def.params.getOrNull(index) ?: return false
+        param.currentVal = value.coerceIn(param.min, param.max)
+        wasmBrushRuntime.setParam(index, param.currentVal)
+        return true
+    }
+
+    fun applyWasmFilter(bytes: ByteArray, p1: Int = 0, p2: Int = 0): String? {
+        EsenhoNativeBridge.nativePushUndo()
+        val err = EsenhoNativeBridge.nativeWasmFilterApply(bytes, p1, p2)?.decodeToString()
+        if (err != null) {
+            EsenhoNativeBridge.nativeUndo()
+            return err
+        }
+        return null
+    }
+
     fun saveJsBrush(def: JsProceduralBrushDef): Boolean {
         val builtins = runCatching { def.model().builtinPresets() }.getOrNull() ?: return false
         if (!storageManager.saveJsBrushes(jsBrushCatalog.filterNot { it.id == def.id } + def)) return false
@@ -616,6 +677,7 @@ class EsenhoEngine(
         withoutGuideToolSync {
             endCurveStroke()
             rememberProceduralToolState()
+            selectedWasmBrush = null
             val model = def.model().withSettings(saved)
             selectedPreset = preset
             selectedBrush = model
@@ -1655,10 +1717,13 @@ class EsenhoEngine(
                 }
             }
 
-            // 1. Curated Presets (from src/presets_data.js)
+            val hasBuiltinBrushes = EsenhoNativeBridge.nativeGetBrushCount() > 0
+            val hasBuiltinFilters = EsenhoNativeBridge.nativeGetFilterCount() > 0
+
+            // 1. Curated Presets (from src/presets_data.js) — skipped on bare builds without builtin brushes
             val presetsArr = root.optJSONArray("presets")
             presetCatalog.clear()
-            if (presetsArr != null) {
+            if (hasBuiltinBrushes && presetsArr != null) {
                 for (i in 0 until presetsArr.length()) {
                     val p = presetsArr.getJSONObject(i)
                     // Keep one catalog entry per brush; storage resolves legacy IDs.
@@ -1671,7 +1736,7 @@ class EsenhoEngine(
             try {
                 val customPresets = storageManager.loadCustomPresets()
                 for (cp in customPresets) {
-                    if (presetCatalog.none { it.id == cp.id }) {
+                    if (hasBuiltinBrushes && presetCatalog.none { it.id == cp.id }) {
                         presetCatalog.add(cp)
                     }
                 }
@@ -1682,7 +1747,7 @@ class EsenhoEngine(
             // 2. Procedural Brushes (from src/plugins/brushes/*.c)
             val brushesArr = root.optJSONArray("brushes")
             brushCatalog.clear()
-            if (brushesArr != null) {
+            if (hasBuiltinBrushes && brushesArr != null) {
                 for (i in 0 until brushesArr.length()) {
                     val obj = brushesArr.getJSONObject(i)
                     val id = obj.getString("id")
@@ -1701,7 +1766,7 @@ class EsenhoEngine(
             // 3. Filters (from src/plugins/*.c)
             val filtersArr = root.optJSONArray("filters")
             filterCatalog.clear()
-            if (filtersArr != null) {
+            if (hasBuiltinFilters && filtersArr != null) {
                 for (i in 0 until filtersArr.length()) {
                     val obj = filtersArr.getJSONObject(i)
                     val id = obj.getString("id")
@@ -2554,6 +2619,7 @@ class EsenhoEngine(
 
     private fun activateBrush(brush: BrushModel?, saved: JSONObject?, preset: BrushPresetModel?) {
         withoutGuideToolSync {
+            selectedWasmBrush = null
             val selected = brush?.withSettings(saved)
             selectedPreset = preset
             selectedBrush = selected
@@ -2716,7 +2782,7 @@ class EsenhoEngine(
         val preset = try {
             if (selectedBrush == null) saveCurrentPresetAsCustom(presetName)
             else {
-                val model = brushCatalog.first { it.editor.curated }
+                val model = brushCatalog.firstOrNull { it.editor.curated } ?: return false
                 storePreset(model.defaultPreset(presetName).copy(size = brushSize.toInt(),
                     opacity = (brushOpacity * 100).roundToInt()), null)
             }
@@ -2898,6 +2964,10 @@ class EsenhoEngine(
 
     fun setBrushCustomParam(paramIdx: Int, value: Int) {
         endCurveStroke()
+        if (selectedWasmBrush != null) {
+            setWasmBrushParam(paramIdx, value)
+            return
+        }
         val b = selectedBrush ?: return
         if (paramIdx in b.params.indices) {
             val param = b.params[paramIdx]
@@ -3742,8 +3812,12 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER -> {
+                val activeWasm = selectedWasmBrush
                 val activeJs = selectedJsBrush
-                if (activeJs != null) {
+                if (activeWasm != null) {
+                    wasmBrushRuntime.beginStroke(activeWasm)
+                    wasmBrushRuntime.segment(0, x, y, pressure, tiltX, tiltY)
+                } else if (activeJs != null) {
                     jsBrushRuntime.beginStroke(activeJs)
                     curveRuntime.applyAt(x, y)
                     jsBrushRuntime.segment(0, x, y, pressure, tiltX, tiltY)
@@ -3815,8 +3889,11 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
+                val activeWasm = selectedWasmBrush
                 val activeJs = selectedJsBrush
-                if (activeJs != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                if (activeWasm != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                    wasmBrushRuntime.segment(1, x, y, pressure, tiltX, tiltY)
+                } else if (activeJs != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
                     jsBrushRuntime.segment(1, x, y, pressure, tiltX, tiltY)
                 } else {
                 val p = selectedPreset?.takeIf { selectedBrush == null }
@@ -3923,7 +4000,9 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
-                if (selectedJsBrush != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                if (selectedWasmBrush != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                    wasmBrushRuntime.segment(2, x, y, pressure, tiltX, tiltY)
+                } else if (selectedJsBrush != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
                     jsBrushRuntime.segment(2, x, y, pressure, tiltX, tiltY)
                 } else {
                 val finalX = strokeSmoothX
@@ -4851,6 +4930,7 @@ class EsenhoEngine(
     }
 
     fun cancelActiveStroke() {
+        if (selectedWasmBrush != null) wasmBrushRuntime.cancel()
         if (selectedJsBrush != null) EsenhoNativeBridge.nativeJsBrushCancel()
         endCurveStroke()
         strokeUsageHistory.cancel()

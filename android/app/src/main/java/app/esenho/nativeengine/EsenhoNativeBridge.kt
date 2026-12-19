@@ -159,4 +159,20 @@ object EsenhoNativeBridge {
     // Wet-media paint physics
     external fun nativeDryAllWater()
     external fun nativeStepWaterDiffusion(steps: Int)
+
+    // Embedded wasm3 plugins (brushes & filters)
+    external fun nativeWasmHasBackend(): Boolean
+    external fun nativeWasmFilterInspect(wasmBytes: ByteArray): ByteArray
+    external fun nativeWasmFilterApply(wasmBytes: ByteArray, p1: Int, p2: Int): ByteArray?
+    external fun nativeWasmBrushInspect(wasmBytes: ByteArray): ByteArray
+    external fun nativeWasmBrushBegin(wasmBytes: ByteArray, spacing: Float, paramValues: IntArray?): ByteArray?
+    external fun nativeWasmBrushSetParam(paramIdx: Int, value: Int)
+    external fun nativeWasmBrushSegment(
+        phase: Int, x: Float, y: Float, pressure: Float, tiltX: Int, tiltY: Int,
+        color: Int, eraser: Boolean
+    ): ByteArray?
+    external fun nativeWasmBrushCancel()
+    external fun nativeWasmBrushPreview(
+        wasmBytes: ByteArray, color: Int, spacing: Float, paramValues: IntArray?
+    ): IntArray?
 }

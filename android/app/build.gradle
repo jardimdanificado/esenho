@@ -31,6 +31,14 @@ android {
         versionCode computedVersionCode
         versionName pkgVersion
         resValue "string", "app_version", pkgVersion
+        externalNativeBuild {
+            cmake {
+                arguments(
+                    "-DESENHO_BUILTIN_PLUGINS=${project.findProperty('esenhoBuiltinPlugins') ?: 'ON'}",
+                    "-DESENHO_WASM3=${project.findProperty('esenhoWasm3') ?: 'ON'}"
+                )
+            }
+        }
     }
 
     signingConfigs {
