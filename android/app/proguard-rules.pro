@@ -11,10 +11,6 @@
     *;
 }
 
--keep class app.esenho.scripting.NativeScriptHost {
-    *;
-}
-
 -keep class app.esenho.nativeengine.VectorGuideJsPattern$PatternHost {
     *;
 }

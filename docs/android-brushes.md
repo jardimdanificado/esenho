@@ -182,8 +182,7 @@ borracha. A prévia executa uma marca em uma superfície isolada de 200 × 140.
 O JS tem acesso aos mapas e às funções da tabela. O modelo completo de
 materiais e as máscaras internas de cobertura continuam em C. O runtime limita
 memória a 16 MiB e usa um orçamento de 50 ms por segmento, com até dois milhões
-de operações incluindo os pixels das áreas processadas. Para automação do
-aplicativo, consulte a [API de scripting](android-scripting.md).
+de operações incluindo os pixels das áreas processadas.
 
 ## Verificação
 

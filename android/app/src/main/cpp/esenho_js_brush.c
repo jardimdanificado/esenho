@@ -118,7 +118,7 @@ void esenho_js_brush_reset_limits(void) {
 typedef struct {
     JSRuntime *rt;
     JSContext *js;
-    JSValue brush, surface, begin, render, end;
+    JSValue brush, surface, begin, render, render_seg, end;
     JSValue config_obj, material_obj, realism_arr;
     w_brush_context_t *segment;
     esenho_js_brush_limits_t limits;
@@ -776,7 +776,8 @@ static JSValue read_map_rect_op(JSContext *js, JSValueConst self, int argc, JSVa
     const uint8_t *src = !strcmp(plane, "water") ? c->water :
                          !strcmp(plane, "height") ? c->height :
                          !strcmp(plane, "mask") ? c->coverage.mask : NULL;
-    if (strcmp(plane, "water") && strcmp(plane, "height") && strcmp(plane, "mask"))
+    int is_clip = !strcmp(plane, "clip");
+    if (!is_clip && strcmp(plane, "water") && strcmp(plane, "height") && strcmp(plane, "mask"))
         return JS_ThrowTypeError(js, "Unknown map plane");
     JSValue dst_val = JS_UNDEFINED;
     int own_dst = 0;
@@ -795,6 +796,15 @@ static JSValue read_map_rect_op(JSContext *js, JSValueConst self, int argc, JSVa
     for (int row = 0; row < h; row++) {
         int sy = y + row;
         uint8_t *dr = dst + (size_t)row * w;
+        if (is_clip) {
+            for (int col = 0; col < w; col++) {
+                int sx = x + col;
+                if (w_brush_clipped(c, sx, sy)) dr[col] = 0;
+                else if (c->clip_mask) dr[col] = c->clip_mask[(size_t)(sy - c->clip_y) * c->clip_width + (sx - c->clip_x)];
+                else dr[col] = 1;
+            }
+            continue;
+        }
         if (!src || sy < 0 || sy >= c->target.height) {
             memset(dr, 0, (size_t)w);
             continue;
@@ -950,6 +960,48 @@ static JSValue write_scratch_op(JSContext *js, JSValueConst self, int argc, JSVa
     return JS_UNDEFINED;
 }
 
+static JSValue clip_mask_op(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+    js_brush_t *b = JS_GetContextOpaque(js);
+    w_brush_context_t *c = b->segment;
+    if (!c || --b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
+    if (argc < 2) return JS_ThrowTypeError(js, "clipMask(x, y)");
+    double dx, dy;
+    if (JS_ToFloat64(js, &dx, args[0]) || JS_ToFloat64(js, &dy, args[1])) return JS_EXCEPTION;
+    if (!isfinite(dx) || !isfinite(dy) || fabs(dx) > 1000000 || fabs(dy) > 1000000)
+        return JS_ThrowRangeError(js, "Invalid coordinate");
+    int x = (int)floor(dx), y = (int)floor(dy);
+    if (w_brush_clipped(c, x, y)) return JS_NewInt32(js, 0);
+    if (c->clip_mask) {
+        return JS_NewInt32(js, c->clip_mask[(size_t)(y - c->clip_y) * c->clip_width + (x - c->clip_x)]);
+    }
+    return JS_NewInt32(js, 1);
+}
+
+static JSValue set_random_state_op(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+    js_brush_t *b = JS_GetContextOpaque(js);
+    w_brush_context_t *c = b->segment;
+    if (!c || argc < 1) return JS_ThrowTypeError(js, "setRandomState(uint32)");
+    uint32_t state;
+    if (JS_ToUint32(js, &state, args[0])) return JS_EXCEPTION;
+    if (b->guide) b->random_state = state;
+    c->random_state = state;
+    JS_SetPropertyStr(js, b->surface, "randomState", JS_NewUint32(js, state));
+    return JS_UNDEFINED;
+}
+
+static JSValue set_trajectory_deg_op(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+    js_brush_t *b = JS_GetContextOpaque(js);
+    w_brush_context_t *c = b->segment;
+    if (!c || argc < 1) return JS_ThrowTypeError(js, "setTrajectoryDeg(deg)");
+    double deg;
+    if (JS_ToFloat64(js, &deg, args[0])) return JS_EXCEPTION;
+    if (!isfinite(deg)) return JS_ThrowRangeError(js, "Invalid trajectory angle");
+    int32_t val = (int32_t)deg;
+    c->trajectory_deg = val;
+    JS_SetPropertyStr(js, b->surface, "trajectoryDeg", JS_NewInt32(js, val));
+    return JS_UNDEFINED;
+}
+
 static void exception_text(js_brush_t *b) {
     JSValue error = JS_GetException(b->js);
     const char *message = JS_ToCString(b->js, error);
@@ -967,6 +1019,7 @@ static void close_brush(js_brush_t *b) {
         JS_FreeValue(b->js, b->brush);
         JS_FreeValue(b->js, b->begin);
         JS_FreeValue(b->js, b->render);
+        JS_FreeValue(b->js, b->render_seg);
         JS_FreeValue(b->js, b->end);
         JS_FreeContext(b->js);
     }
@@ -1024,6 +1077,9 @@ static void open_brush(js_brush_t *b, const char *code, const char *params, floa
     JS_SetPropertyStr(js, b->surface, "snapshotToScratch", JS_NewCFunction(js, snapshot_to_scratch_op, "snapshotToScratch", 4));
     JS_SetPropertyStr(js, b->surface, "readScratch", JS_NewCFunction(js, read_scratch_op, "readScratch", 2));
     JS_SetPropertyStr(js, b->surface, "writeScratch", JS_NewCFunction(js, write_scratch_op, "writeScratch", 2));
+    JS_SetPropertyStr(js, b->surface, "clipMask", JS_NewCFunction(js, clip_mask_op, "clipMask", 2));
+    JS_SetPropertyStr(js, b->surface, "setRandomState", JS_NewCFunction(js, set_random_state_op, "setRandomState", 1));
+    JS_SetPropertyStr(js, b->surface, "setTrajectoryDeg", JS_NewCFunction(js, set_trajectory_deg_op, "setTrajectoryDeg", 1));
     JS_SetPropertyStr(js, b->surface, "config", JS_DupValue(js, b->config_obj));
     JS_SetPropertyStr(js, b->surface, "materialState", JS_DupValue(js, b->material_obj));
     JS_SetPropertyStr(js, b->surface, "realism", JS_DupValue(js, b->realism_arr));
@@ -1033,7 +1089,9 @@ static void open_brush(js_brush_t *b, const char *code, const char *params, floa
     b->begin = JS_GetPropertyStr(js, b->brush, "strokeBegin");
     b->end = JS_GetPropertyStr(js, b->brush, "strokeEnd");
     b->render = JS_GetPropertyStr(js, b->brush, "renderDab");
-    if (!JS_IsFunction(js, b->render)) snprintf(b->error, sizeof(b->error), "renderDab ausente");
+    b->render_seg = JS_GetPropertyStr(js, b->brush, "renderSegment");
+    if (!JS_IsFunction(js, b->render) && !JS_IsFunction(js, b->render_seg))
+        snprintf(b->error, sizeof(b->error), "renderDab ou renderSegment ausente");
     return;
 oom:
     snprintf(b->error, sizeof(b->error), "Sem memoria para o pincel");
@@ -1109,14 +1167,15 @@ static void sync_material_obj(JSContext *js, JSValue obj, const w_realism_state_
     JS_SetPropertyStr(js, obj, "started", JS_NewBool(js, m->started != 0));
 }
 
-static void invoke(js_brush_t *b, JSValue fn, float x, float y, float angle, float tx, float ty, int copy) {
+static int sync_surface_fields(js_brush_t *b, float tx, float ty, int copy) {
     JSContext *js = b->js;
-    if (!JS_IsFunction(js, fn) || b->error[0]) return;
     w_brush_context_t *c = b->segment;
     JSValue s = b->surface;
-#define FIELD(name, v) if (JS_SetPropertyStr(js, s, name, JS_NewFloat64(js, v)) < 0) return exception_text(b)
+#define FIELD(name, v) if (JS_SetPropertyStr(js, s, name, JS_NewFloat64(js, v)) < 0) { exception_text(b); return 0; }
     FIELD("width", c->target.width);
     FIELD("height", c->target.height);
+    FIELD("previousX", c->previous_x);
+    FIELD("previousY", c->previous_y);
     FIELD("tiltX", tx);
     FIELD("tiltY", ty);
     FIELD("distance", c->distance);
@@ -1130,6 +1189,10 @@ static void invoke(js_brush_t *b, JSValue fn, float x, float y, float angle, flo
     FIELD("dualTipHeight", c->dual_tip.height);
     FIELD("textureWidth", c->texture.width);
     FIELD("textureHeight", c->texture.height);
+    FIELD("clipX", c->clip_x);
+    FIELD("clipY", c->clip_y);
+    FIELD("clipWidth", c->clip_width);
+    FIELD("clipHeight", c->clip_height);
     FIELD("eraser", c->eraser);
     FIELD("alphaLocked", c->alpha_locked);
     FIELD("pressureMilli", c->pressure_milli);
@@ -1144,6 +1207,8 @@ static void invoke(js_brush_t *b, JSValue fn, float x, float y, float angle, flo
     FIELD("minSpacing", b->limits.min_spacing);
     FIELD("maxSpacing", b->limits.max_spacing);
 #undef FIELD
+    JS_SetPropertyStr(js, s, "hasClipMask", JS_NewBool(js, c->clip_mask != NULL));
+    JS_SetPropertyStr(js, s, "randomState", JS_NewUint32(js, b->guide ? b->random_state : c->random_state));
     JS_SetPropertyStr(js, s, "realismEnabled", JS_NewBool(js, c->realism_enabled != 0));
     JS_SetPropertyStr(js, s, "realismCoverageEnabled", JS_NewBool(js, c->realism_coverage_enabled != 0));
     sync_config_obj(js, b->config_obj, c->config);
@@ -1152,10 +1217,33 @@ static void invoke(js_brush_t *b, JSValue fn, float x, float y, float angle, flo
         for (uint32_t i = 0; i < 20; i++)
             JS_SetPropertyUint32(js, b->realism_arr, i, JS_NewInt32(js, c->realism[i]));
     }
-    JSValue args[] = {s, JS_NewFloat64(js, x), JS_NewFloat64(js, y), JS_NewFloat64(js, c->config->size*.5),
+    return 1;
+}
+
+static void invoke(js_brush_t *b, JSValue fn, float x, float y, float angle, float tx, float ty, int copy) {
+    JSContext *js = b->js;
+    if (!JS_IsFunction(js, fn) || b->error[0]) return;
+    w_brush_context_t *c = b->segment;
+    if (!sync_surface_fields(b, tx, ty, copy)) return;
+    JSValue args[] = {b->surface, JS_NewFloat64(js, x), JS_NewFloat64(js, y), JS_NewFloat64(js, c->config->size*.5),
         JS_NewFloat64(js, c->pressure), JS_NewFloat64(js, angle), JS_NewFloat64(js, c->speed),
         JS_NewUint32(js, c->color), JS_NewBool(js, c->eraser)};
     JSValue result = JS_Call(js, fn, b->brush, 9, args);
+    if (JS_IsException(result)) exception_text(b);
+    JS_FreeValue(js, result);
+}
+
+static void invoke_segment(js_brush_t *b, JSValue fn, float px, float py, float x, float y,
+                           float angle, float tx, float ty, int copy) {
+    JSContext *js = b->js;
+    if (!JS_IsFunction(js, fn) || b->error[0]) return;
+    w_brush_context_t *c = b->segment;
+    if (!sync_surface_fields(b, tx, ty, copy)) return;
+    JSValue args[] = {b->surface, JS_NewFloat64(js, px), JS_NewFloat64(js, py),
+        JS_NewFloat64(js, x), JS_NewFloat64(js, y), JS_NewFloat64(js, c->config->size*.5),
+        JS_NewFloat64(js, c->pressure), JS_NewFloat64(js, angle), JS_NewFloat64(js, c->speed),
+        JS_NewUint32(js, c->color), JS_NewBool(js, c->eraser)};
+    JSValue result = JS_Call(js, fn, b->brush, 11, args);
     if (JS_IsException(result)) exception_text(b);
     JS_FreeValue(js, result);
 }
@@ -1180,6 +1268,17 @@ static void render_segment(js_brush_t *b, w_brush_context_t *c) {
     b->segment = c;
     b->budget = b->limits.pixel_budget;
     b->deadline = now_seconds() + b->limits.segment_timeout_ms * 0.001;
+    if (JS_IsFunction(b->js, b->render_seg)) {
+        if (!c->phase) {
+            b->carry = 0;
+            invoke(b, b->begin, c->x, c->y, 0, c->tilt_x, c->tilt_y, 0);
+        }
+        invoke_segment(b, b->render_seg, c->previous_x, c->previous_y, c->x, c->y,
+                       c->direction_deg, c->tilt_x, c->tilt_y, 0);
+        if (c->phase == 2) invoke(b, b->end, c->x, c->y, c->direction_deg, c->tilt_x, c->tilt_y, 0);
+        b->segment = NULL;
+        return;
+    }
     if (!c->phase) {
         b->carry = 0;
         invoke(b, b->begin, c->x, c->y, 0, c->tilt_x, c->tilt_y, 0);

@@ -49,12 +49,6 @@ import androidx.core.view.WindowCompat
 import app.esenho.R
 import app.esenho.nativeengine.*
 import app.esenho.ui.components.*
-import app.esenho.scripting.NativeScriptApi
-import app.esenho.scripting.ScriptSession
-import app.esenho.scripting.NativeScriptPresets
-import app.esenho.scripting.NativeScriptPreset
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -312,14 +306,12 @@ fun EsenhoNativeTheme(
     }
 }
 
-private enum class WorkspacePopup { COLOR, LAYERS, EFFECTS, SCRIPTS }
+private enum class WorkspacePopup { COLOR, LAYERS, EFFECTS }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     val context = LocalContext.current
-    val scriptFocusManager = LocalFocusManager.current
-    val scriptKeyboard = LocalSoftwareKeyboardController.current
     var canvasViewRef by remember { mutableStateOf<EsenhoCanvasView?>(null) }
     val engine = remember { EsenhoEngine(context, 1080, 1920) }
     val storageManager = remember { EsenhoStorageManager(context) }
@@ -422,18 +414,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     val themeController = LocalEditorThemeController.current
     val activeTheme = LocalEditorTheme.current
     val canvasThemeColors = remember(activeTheme) { activeTheme.toCanvasThemeColors() }
-    val scriptPreferences = remember { context.getSharedPreferences("esenho_native_scripts", android.content.Context.MODE_PRIVATE) }
-    var scriptSource by remember { mutableStateOf(scriptPreferences.getString("draft", NativeScriptExamples.radial) ?: NativeScriptExamples.radial) }
-    val scriptPresetStore = remember { NativeScriptPresets(scriptPreferences) }
-    var savedScriptPresets by remember { mutableStateOf(scriptPresetStore.load()) }
-    var selectedScriptPresetId by remember { mutableStateOf(scriptPreferences.getString("selected_preset", "example:radial")?.takeIf { it.isNotEmpty() }) }
-    val bundledScriptPresets = remember { NativeScriptCatalog.all }
-    var scriptSession by remember { mutableStateOf<ScriptSession?>(null) }
-    var markingScriptPivot by remember { mutableStateOf(false) }
-    var scriptRequest by remember { mutableStateOf<app.esenho.scripting.ScriptUiRequest?>(null) }
-    var scriptFileCallback by remember { mutableStateOf<((Any?) -> Unit)?>(null) }
-    var scriptStatus by remember { mutableStateOf<String?>(null) }
-    var scriptOutput by remember { mutableStateOf<List<String>>(emptyList()) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var showProjectManager by remember { mutableStateOf(false) }
     var showClearLayerConfirm by remember { mutableStateOf(false) }
@@ -530,62 +510,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         refreshState()
     }
 
-    fun updateScriptSource(source: String) {
-        scriptSource = source
-        scriptPreferences.edit().putString("draft", source).apply()
-    }
-
-    fun selectScriptPreset(preset: NativeScriptPreset?) {
-        selectedScriptPresetId = preset?.id
-        scriptPreferences.edit().putString("selected_preset", preset?.id.orEmpty()).apply()
-        updateScriptSource(preset?.source.orEmpty())
-    }
-
-    fun saveScriptPreset(name: String, asCopy: Boolean) {
-        val id = selectedScriptPresetId?.takeIf { selected -> !asCopy && savedScriptPresets.any { it.id == selected } }
-        val (updated, saved) = scriptPresetStore.save(savedScriptPresets, id, name, scriptSource)
-        savedScriptPresets = updated
-        selectedScriptPresetId = saved.id
-        scriptPreferences.edit().putString("selected_preset", saved.id).apply()
-    }
-
-    val importScriptLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = ByteArray(1024 * 1024 + 1)
-                var size = 0
-                while (size < bytes.size) {
-                    val count = input.read(bytes, size, bytes.size - size)
-                    if (count < 0) break
-                    size += count
-                }
-                require(size <= 1024 * 1024) { "O script deve ter no máximo 1 MB" }
-                selectedScriptPresetId = null
-                scriptPreferences.edit().putString("selected_preset", "").apply()
-                updateScriptSource(String(bytes, 0, size, Charsets.UTF_8).removePrefix("\uFEFF"))
-            } ?: error("Não foi possível abrir o script")
-        }.onFailure { scriptOutput = listOf(it.message ?: "Falha ao abrir script") }
-    }
-    val exportScriptLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/javascript")) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(scriptSource.toByteArray(Charsets.UTF_8)) }
-                ?: error("Não foi possível salvar o script")
-        }.onFailure { scriptOutput = listOf(it.message ?: "Falha ao salvar script") }
-    }
-
-    val scriptOpenFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { selected ->
-            runCatching { context.contentResolver.takePersistableUriPermission(selected, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-                .recoverCatching { context.contentResolver.takePersistableUriPermission(selected, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        }
-        val callback = scriptFileCallback; scriptFileCallback = null
-        callback?.invoke(uri?.toString())
-    }
-    val scriptSaveFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val callback = scriptFileCallback; scriptFileCallback = null
-        callback?.invoke(uri?.toString())
-    }
-
     fun togglePopup(target: WorkspacePopup) {
         quickSlidersOpen = false
         canvasViewRef?.previewBrushSize = 0f
@@ -598,96 +522,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         activePopup = target
     }
 
-    fun runScript(source: String = scriptSource) {
-        val canvas = canvasViewRef ?: return
-        if (scriptSession != null) return
-        scriptFocusManager.clearFocus()
-        scriptKeyboard?.hide()
-        scriptOutput = emptyList()
-        val api = NativeScriptApi(engine, canvas, { refreshState(persistFavoriteTool = false) }, ::chooseTool) { operation, args ->
-            if (operation == "ui.export") showExportDialog = true
-            else if (operation == "ui.configure") {
-                if (args.has("quickShelfVisible")) {
-                    swatchesBarVisible = args.getBoolean("quickShelfVisible")
-                }
-                if (args.has("swatchesBarVisible")) swatchesBarVisible = args.getBoolean("swatchesBarVisible")
-                if (args.has("colorShelfRecent")) colorShelfRecent = args.getBoolean("colorShelfRecent")
-                if (args.has("quickParameters")) {
-                    quickSlidersOpen = args.getBoolean("quickParameters")
-                    if (quickSlidersOpen) activePopup = null
-                }
-                persistShelfVisibility()
-            } else if (args.isNull("name")) {
-                activePopup = null
-                quickSlidersOpen = false
-            } else {
-                when (args.optString("name").lowercase()) {
-                    "animation" -> {
-                        animationBarVisible = true
-                        workspacePreferences.edit().putBoolean("animation_bar_visible", true).apply()
-                        activePopup = null
-                    }
-                    "brushes" -> {
-                        activePopup = null
-                        quickSlidersTab = 0
-                        quickSlidersOpen = true
-                    }
-                    "color" -> openPopup(WorkspacePopup.COLOR)
-                    "layers" -> openPopup(WorkspacePopup.LAYERS)
-                    "effects" -> openPopup(WorkspacePopup.EFFECTS)
-                    "scripts" -> openPopup(WorkspacePopup.SCRIPTS)
-                    else -> error("Painel desconhecido: ${args.optString("name")}")
-                }
-            }
-        }
-        val session = ScriptSession(context, api,
-            onStatus = { scriptStatus = it },
-            onLog = { scriptOutput = (scriptOutput + it).takeLast(100) },
-            onFinished = { error ->
-                scriptSession = null
-                savedScriptPresets = scriptPresetStore.load()
-                favoriteBrushIds = storageManager.loadFavoriteBrushes()
-                sideSliderSettings = storageManager.loadSideSliders()
-                scriptRequest = null
-                scriptFileCallback = null
-                scriptStatus = error ?: "Script concluído"
-                scriptOutput = (scriptOutput + (error ?: "Script concluído")).takeLast(100)
-                if (error != null) openPopup(WorkspacePopup.SCRIPTS)
-            },
-            onRequest = { operation, args, complete ->
-                if (operation == "files.pick") {
-                    scriptFileCallback = complete
-                    if (args.optString("mode","open") == "save") scriptSaveFileLauncher.launch(args.optString("name","arquivo"))
-                    else scriptOpenFileLauncher.launch(arrayOf(args.optString("mime","*/*")))
-                } else scriptRequest = app.esenho.scripting.ScriptUiRequest(args,complete)
-            },
-            onPickActive = { active -> if (active) activePopup = null },
-        )
-        scriptSession = session
-        session.run(source)
-    }
-
-    val currentScriptSession by rememberUpdatedState(scriptSession)
-    val awaitingScriptFile by rememberUpdatedState(scriptFileCallback != null)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) engine.isAnimationPlaying = false
-            if (event == Lifecycle.Event.ON_STOP && !awaitingScriptFile) currentScriptSession?.cancel()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            currentScriptSession?.close()
-        }
-    }
-    BackHandler(enabled = scriptSession != null || markingScriptPivot) {
-        scriptSession?.cancel()
-        if (markingScriptPivot) {
-            canvasViewRef?.scripting?.cancelPick()
-            markingScriptPivot = false
-            scriptStatus = null
-            openPopup(WorkspacePopup.SCRIPTS)
         }
     }
 
@@ -802,24 +644,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             }
         }
 
-    fun markScriptPivot(anchor: String, name: String? = null) {
-        scriptFocusManager.clearFocus()
-        scriptKeyboard?.hide()
-        activePopup = null
-        canvasViewRef?.let { canvas ->
-            engine.cancelActiveStroke(); engine.isAnimationPlaying = false
-            markingScriptPivot = true
-            scriptStatus = "Toque e arraste para posicionar e orientar o pivot"
-            val options = org.json.JSONObject().put("anchor",anchor)
-            if (name != null) options.put("name",name)
-            canvas.scripting.pick(options, persistent = true) {
-                markingScriptPivot = false; scriptStatus = null
-                openPopup(WorkspacePopup.SCRIPTS)
-                refreshState(persistFavoriteTool=false)
-            }
-        }
-    }
-
     @Composable
     fun ColorPopupAnchor(expanded: Boolean) {
         AnchoredWorkspacePopup(
@@ -878,47 +702,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         }
     }
 
-    @Composable
-    fun ScriptsPopupAnchor(expanded: Boolean) {
-        AnchoredWorkspacePopup(
-            expanded = expanded,
-            onDismiss = {
-                scriptFocusManager.clearFocus()
-                scriptKeyboard?.hide()
-                activePopup = null
-            },
-            modifier = Modifier.width(400.dp).height(460.dp),
-            scrollContent = false,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            NativeScriptEditor(
-                source = scriptSource,
-                onSourceChange = ::updateScriptSource,
-                presets = bundledScriptPresets + savedScriptPresets,
-                selectedPresetId = selectedScriptPresetId,
-                onSelectPreset = ::selectScriptPreset,
-                onSavePreset = ::saveScriptPreset,
-                output = scriptOutput,
-                onRun = { runScript() },
-                onImport = { importScriptLauncher.launch(arrayOf("text/*", "application/javascript", "application/octet-stream")) },
-                onExport = { exportScriptLauncher.launch("script.js") },
-                pivotNames = canvasViewRef?.scripting?.pivots?.keys?.toList().orEmpty(),
-                onPickPivot = { anchor -> markScriptPivot(anchor) },
-                pivots = canvasViewRef?.scripting?.pivots?.values?.toList().orEmpty(),
-                onUpdatePivot = { name, options -> canvasViewRef?.scripting?.update(options.put("name",name)); refreshState(false) },
-                onMovePivot = { name -> canvasViewRef?.scripting?.pivots?.get(name)?.let { markScriptPivot(it.getString("kind"),name) } },
-                onRemovePivot = { name -> canvasViewRef?.scripting?.pivots?.remove(name); refreshState(false) },
-                onClearPivots = { canvasViewRef?.scripting?.pivots?.clear(); refreshState() },
-                onDismiss = {
-                    scriptFocusManager.clearFocus()
-                    scriptKeyboard?.hide()
-                    activePopup = null
-                },
-            )
-        }
-    }
-
-    BackHandler(enabled = activePopup != null && scriptSession == null && !markingScriptPivot) { activePopup = null }
+    BackHandler(enabled = activePopup != null) { activePopup = null }
     LaunchedEffect(showSelectMenu, showWorkspaceActions) {
         if (showSelectMenu || showWorkspaceActions) {
             quickSlidersOpen = false
@@ -947,7 +731,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         topBar = {
             @Suppress("UNUSED_EXPRESSION")
             engineRevision
-            Box(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
+            Box {
                 WorkspaceHeader(
                     dimensions = "${engine.width} × ${engine.height} px",
                     canUndo = canUndo,
@@ -962,19 +746,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     },
                     onDocument = { showWorkspaceActions = true },
                     actions = {
-                        Box {
-                            IconButton(
-                                onClick = { togglePopup(WorkspacePopup.SCRIPTS) },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Code,
-                                    "Scripts JavaScript",
-                                    Modifier.size(19.dp),
-                                )
-                            }
-                            ScriptsPopupAnchor(activePopup == WorkspacePopup.SCRIPTS)
-                        }
                         val activeGuideTool = engine.vectorGuideController.tool
                         val activeToolName = when {
                             isTransformActive -> ToolMode.TRANSFORM.displayName
@@ -1090,7 +861,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             }
         },
         bottomBar = {
-            Column(Modifier.blockScriptTouches(scriptSession != null || markingScriptPivot)) {
+            Column {
                     if (isTransformActive) {
                         TransformCompactBar(
                             mode = activeTransformMode,
@@ -1320,9 +1091,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 quickSlidersOpen = true
                             }
                         },
-                        quickScripts = savedScriptPresets,
-                        onRunQuickScript = { preset -> quickSlidersOpen = false; runScript(preset.source) },
-                        onOpenScripts = { quickSlidersOpen = false; openPopup(WorkspacePopup.SCRIPTS) },
                         quickSlidersTab = quickSlidersTab,
                         onQuickSlidersTabChange = { quickSlidersTab = it },
                         favoriteBrushIds = favoriteBrushIds,
@@ -1467,31 +1235,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                         modifier = Modifier.size(30.dp),
                                     ) {
                                         Icon(Icons.Default.Close, "Sair do modo Trackpad", Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                        }
-                        if (scriptStatus != null) {
-                            Surface(
-                                Modifier.align(Alignment.TopCenter).padding(8.dp),
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                            ) {
-                                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(scriptStatus!!, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, maxLines = 3)
-                                    if (scriptSession != null || markingScriptPivot) {
-                                        TextButton(onClick = {
-                                            scriptSession?.cancel()
-                                            if (markingScriptPivot) {
-                                                canvasViewRef?.scripting?.cancelPick()
-                                                markingScriptPivot = false
-                                                scriptStatus = null
-                                                openPopup(WorkspacePopup.SCRIPTS)
-                                            }
-                                        }) { Text("Parar") }
-                                    } else {
-                                        TextButton(onClick = { scriptStatus = null; openPopup(WorkspacePopup.SCRIPTS) }) { Text("Editor") }
-                                        IconButton(onClick = { scriptStatus = null }) { Icon(Icons.Default.Close, "Fechar") }
                                     }
                                 }
                             }
@@ -2136,10 +1879,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         }
 
 
-        scriptRequest?.let { request ->
-            ScriptPromptDialog(request) { result -> scriptRequest = null; request.complete(result) }
-        }
-
         if (showExportDialog) {
             NativeExportDialog(
                 engine = engine,
@@ -2154,12 +1893,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 onDismiss = { showThemeDialog = false },
             )
         }
-    }
-}
-
-private fun Modifier.blockScriptTouches(blocked: Boolean): Modifier = pointerInput(blocked) {
-    if (blocked) awaitPointerEventScope {
-        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

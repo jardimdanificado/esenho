@@ -40,7 +40,6 @@ set(CORE_SOURCES
     esenho_presets.c
     esenho_io.c
     esenho_js_bridge.c
-    esenho_script.c
     ${REPO}/src/svg/quadro_svg.c
     ${REPO}/src/svg/quadro_font.c
     ${ANDROID_CPP}/gen/esenho_plugins_registry.c
@@ -79,8 +78,4 @@ target_compile_options(esenho_wagnostic PRIVATE
 set_source_files_properties(${REPO}/src/quadro.c PROPERTIES COMPILE_OPTIONS "-O2;-fno-math-errno;-ffp-contract=off")
 
 if(NOT ESENHO_WASM)
-    add_executable(esenho-cli esenho_cli.c)
-    target_include_directories(esenho-cli PRIVATE ${REPO}/src/include)
-    target_link_libraries(esenho-cli esenho_wagnostic m)
-    set_target_properties(esenho-cli PROPERTIES BUILD_RPATH_USE_ORIGIN TRUE)
 endif()

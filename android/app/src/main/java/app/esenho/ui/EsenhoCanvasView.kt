@@ -34,7 +34,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     var onStateChanged: (() -> Unit)? = null
     var onColorPicked: ((Int) -> Unit)? = null
-    val scripting = app.esenho.scripting.ScriptCanvasInteraction(this)
 
     init {
         HandleMetrics.density = resources.displayMetrics.density.coerceAtLeast(1f)
@@ -1311,7 +1310,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (scripting.onTouch(event)) return true
         val pointerCount = event.pointerCount
 
         if (virtualMouseEnabled && (virtualMousePressed || (pointerCount == 1 && !isTransforming))) {
@@ -2009,7 +2007,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.restore()
 
         // 4. Eyedropper Magnifying Loupe
-        scripting.draw(canvas)
         if (isEyedropperActive) {
             val loupeRadius = 55f
             val offsetY = -100f

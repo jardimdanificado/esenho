@@ -23,16 +23,13 @@ Platform-agnostic, zero-Java, zero-JNI C11 core inspired by [wagnostic](https://
 4. **Vector Guides** (`esenho_guides.c`): exact Kotlin `XorWowRandom` + all 17 non-JS `BrushFillPattern` generators + `ec_guide_apply_fill_polylines`.
 5. **Presets JSON** (`esenho_presets.c`): loads `BrushPresetModels.kt` JSON objects (parameters, aliases, shape, texture, pressure map, realism, `plugin_state`).
 6. **I/O** (`esenho_io.c`): lossless PNG read/write (`libpng16` + `stb_image_write.h`) and Android-compatible `.esenho` format 9 ZIP (`DEFLATE`/`STORE`) archives via `zlib`.
-7. **QuickJS Brushes & Scripting** (`esenho_js_bridge.c`, `esenho_script.c`): zero-JNI JS procedural brushes and Android API v2 host (`android/app/src/main/res/raw/esenho_script_api.js`).
+7. **QuickJS Brushes** (`esenho_js_bridge.c`): zero-JNI JS procedural brushes.
 
 ## Build
 ```bash
-# Native shared library + CLI (zero Java)
+# Native shared library (zero Java)
 cmake -S src/core -B bin/core -DCMAKE_BUILD_TYPE=Release
 cmake --build bin/core -j4
-
-# Run any JS script using the real Android API v2 bootstrap
-./bin/core/esenho-cli my_script.js android/app/src/main/res/raw/esenho_script_api.js
 
 # WebAssembly build (requires wasi-sdk or Emscripten for libc/libm/malloc)
 cmake -S src/core -B bin/wasm -DESENHO_WASM=ON -DCMAKE_TOOLCHAIN_FILE=$WASI_SDK/share/cmake/wasi-sdk.cmake
