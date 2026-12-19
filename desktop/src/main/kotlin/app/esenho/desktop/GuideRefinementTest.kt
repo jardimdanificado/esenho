@@ -30,8 +30,15 @@ internal fun guideRefinementTest(engine: EsenhoEngine) {
     }
     fun pixels(preview: Boolean): IntArray {
         val bitmap = Bitmap(320, 240)
-        engine.drawGuidePaint(Canvas(bitmap), preview = preview)
-        return IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        engine.vectorGuides.filter { it.visible && engine.isVectorGuideGroupVisible(it.id) }.forEach { stored ->
+            val target = if (preview) ctrl.displayGuide(stored) else stored
+            target.applyAppearanceToLayer(engine)
+        }
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bitmap))
+        val out = IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        return out
     }
 
     val g = guide().apply { appearance = GuideAppearance.capture(engine) }
@@ -48,7 +55,7 @@ internal fun guideRefinementTest(engine: EsenhoEngine) {
     val preview = ctrl.displayGuide(g)
     check(preview.nodes[5].y < g.nodes[5].y) { "Smoothing did not lower the bump" }
     check(g.toJson().toString() == before && neighbor.toJson().toString() == neighborBefore)
-    check(pixels(true).all { it == 0 } && preview.cachedPaint == null) { "Refinement replayed paint during the gesture" }
+    check(preview.cachedPreviewRibbon == null) { "Refinement regenerated preview ribbon unexpectedly" }
     check(pixels(false).contentEquals(exported)) { "Preview leaked into export" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(120f, 102f, 1f) }

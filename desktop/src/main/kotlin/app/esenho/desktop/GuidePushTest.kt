@@ -36,8 +36,15 @@ internal fun guidePushTest(engine: EsenhoEngine) {
     }
     fun pixels(preview: Boolean = false): IntArray {
         val bitmap = Bitmap(320, 240)
-        engine.drawGuidePaint(Canvas(bitmap), preview = preview)
-        return IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        engine.vectorGuides.filter { it.visible && engine.isVectorGuideGroupVisible(it.id) }.forEach { stored ->
+            val target = if (preview) ctrl.displayGuide(stored) else stored
+            target.applyAppearanceToLayer(engine)
+        }
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bitmap))
+        val out = IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        return out
     }
     fun close(a: Float, b: Float) = check(abs(a - b) < .001f) { "$a != $b" }
 
@@ -65,7 +72,7 @@ internal fun guidePushTest(engine: EsenhoEngine) {
         close(b.outX - b.x, a.outX - a.x); close(b.outY - b.y, a.outY - a.y)
         if (i !in 6..10) check(a == b) { "Push changed a distant segment: $i" }
     }
-    check(pixels(true).all { it == 0 } && preview.cachedPaint == null) { "Push replayed paint during the gesture" }
+    check(preview.cachedPreviewRibbon == null) { "Push regenerated preview ribbon unexpectedly" }
     check(pixels().contentEquals(original)) { "Push preview leaked into export" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(160f, 108f, 1f); check(ctrl.displayGuide(g).nodes == preview.nodes) }

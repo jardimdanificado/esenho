@@ -76,9 +76,9 @@ suspend fun exerciseGuideBrush(window: java.awt.Window) {
     val ctrl = engine.vectorGuideController
     val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
     engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Guia").put("id", "guide-test")), false)
+    engine.selectVectorGuide(null)
     engine.brushSize = 32f
     engine.currentColor = 0xff19568b.toInt()
-    ctrl.drawWithAppearance = true
     ctrl.hideWhileDrawing = true
     ctrl.drawSettings = GuideStrokeSettings(dynamics = GuideDynamics(profile = GuideProfile.TIPS))
     checkNotNull(desktopUiTestCommand)("guideBrush")
@@ -96,10 +96,10 @@ suspend fun exerciseGuideBrush(window: java.awt.Window) {
     for (i in 1..24) mouse(MouseEvent.MOUSE_DRAGGED, -150 + i * 12, (55 * kotlin.math.sin(i / 4.0)).toInt())
     delay(400)
     captureEditor(window, File("desktop/build/ui-guide-preview.png"))
-    check(ctrl.paintPreview()?.cachedPaint != null && engine.vectorGuides.isEmpty())
+    check(ctrl.draftGuide?.appearance != null && engine.vectorGuides.isEmpty())
     mouse(MouseEvent.MOUSE_RELEASED, 138, -15)
     delay(400)
-    check(engine.vectorGuides.single().rendersAppearance && ctrl.paintPreview() == null)
+    check(engine.vectorGuides.single().appearance != null && ctrl.draftGuide == null)
     captureEditor(window, File("desktop/build/ui-guide-stroke.png"))
     awaitGuideControl(window, "Traço")
     clickGuideControl(window, "Propriedades do pincel vetorial")
@@ -210,14 +210,13 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     val ctrl = engine.vectorGuideController
     val savedSettings = ctrl.drawSettings
     val savedJoin = ctrl.continueStroke
-    val savedRender = ctrl.drawWithAppearance
     val savedHide = ctrl.hideWhileDrawing
     val savedAuxiliaries = ctrl.showAuxiliaries
     val settings = savedSettings.copy(closed = false, adaptive = true, manualSpacing = true, spacing = 37f,
         tension = .24f, dynamics = savedSettings.dynamics.copy(pressure = GuidePressure.REAL,
             minimum = .1f, maximum = .9f, influence = .8f, inverted = true, startLength = .2f, endLength = .15f))
     ctrl.drawSettings = settings
-    ctrl.continueStroke = true; ctrl.drawWithAppearance = true; ctrl.hideWhileDrawing = false; ctrl.showAuxiliaries = true
+    ctrl.continueStroke = true; ctrl.hideWhileDrawing = false; ctrl.showAuxiliaries = true
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
     val before = engine.vectorGuides.map { it.toJson().toString() }
@@ -282,9 +281,6 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     clickGuideControl(window, "Fechar caminho")
     awaitGuideControl(window, "Extremidades")
     clickGuideControl(window, "Aparência")
-    clickGuideControl(window, "Renderizar novos traços")
-    check(!ctrl.drawWithAppearance)
-    clickGuideControl(window, "Renderizar novos traços")
     clickGuideControl(window, "Visualização")
     clickGuideControl(window, "Linhas e nós visíveis")
     check(!ctrl.showAuxiliaries)
@@ -298,7 +294,7 @@ internal suspend fun exerciseGuidePopupSections(window: java.awt.Window, name: S
     clickEditor(window, target.width - 16, 72)
     delay(150)
     check(guideControl(window, "Pincel vetorial") == null)
-    ctrl.drawSettings = savedSettings; ctrl.continueStroke = savedJoin; ctrl.drawWithAppearance = savedRender
+    ctrl.drawSettings = savedSettings; ctrl.continueStroke = savedJoin
     ctrl.hideWhileDrawing = savedHide; ctrl.showAuxiliaries = savedAuxiliaries
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
@@ -398,8 +394,8 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     guides.drop(1).forEach { engine.selectVectorGuide(it.id, additive = true) }
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
-    clickGuideControl(window, "Parâmetros da guia")
-    awaitGuideControl(window, "Aparência (3 guias)")
+    clickGuideControl(window, "Parâmetros da seleção")
+    awaitGuideControl(window, "Editando 3 guias")
     // triStateToggleable merges its children, so the mixed value belongs to
     // the labeled checkbox rather than a separately accessible "Misto" text.
     val mixedDirection = awaitGuideControl(window, "Inverter direção").accessibleStateSet
@@ -434,7 +430,7 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     engine.vectorGuides[1].geometryLocked = true
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
-    clickGuideControl(window, "Parâmetros da guia")
+    clickGuideControl(window, "Parâmetros da seleção")
     awaitGuideControl(window, "1 bloqueadas")
     clickGuideControl(window, "Inverter direção")
     check(engine.vectorGuides.all { it.appearance!!.reversed })
@@ -444,23 +440,20 @@ internal suspend fun exerciseGuideSelectionAppearance(window: java.awt.Window, n
     val source = engine.vectorGuides[2]
     val appearance = checkNotNull(source.appearance)
     engine.selectVectorGuide(source.id)
-    engine.brushSize = 7f
-    engine.currentColor = 0xffa83280.toInt()
+    val autoSynced = checkNotNull(GuideAppearance.capture(engine))
+    check(autoSynced.name == appearance.name && autoSynced.color == appearance.color && autoSynced.params == appearance.params)
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
     clickGuideControl(window, "Parâmetros da guia")
-    for (control in listOf("Renderizar traço", "Inverter direção", "Escalar espessura", "Editor → Guia", "Guia → Editor"))
+    for (control in listOf("Inverter direção", "Escalar espessura"))
         awaitGuideControl(window, control)
     for (control in listOf("Tamanho", "Opacidade", "Fluxo", "Usar cor atual"))
         check(guideControl(window, control) == null) { "Guide parameters still expose brush control: $control" }
-    val document = engine.vectorGuides.map { it.toJson().toString() }
-    val token = EsenhoNativeBridge.nativePeekUndoToken()
-    clickGuideControl(window, "Guia → Editor")
-    val current = checkNotNull(GuideAppearance.capture(engine))
-    check(current.name == appearance.name && current.color == appearance.color && current.params == appearance.params)
-    check(engine.vectorGuides.map { it.toJson().toString() } == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
     captureEditor(window, File("desktop/build/ui-guide-brush-restored-$name.png"))
     clickEditor(window, canvas.width - 16, 72)
+    engine.brushSize = 7f
+    engine.currentColor = 0xffa83280.toInt()
+    check(source.appearance!!.params[1] == 7 && source.appearance!!.color == 0xffa83280.toInt())
     engine.vectorGuides.clear()
     engine.vectorGuides.addAll(saved)
     engine.selectVectorGuide(selected)
@@ -610,11 +603,9 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
         }
     }
     checkNodes("first", first)
-    val painted = checkNotNull(second.paintImage(engine))
     val midX = (second.nodes.first().x + second.nodes.last().x) / 2f
-    val edgeY = (0 until painted.bitmap.height).first {
-        painted.bitmap.getPixel(midX.toInt() - painted.x, it) ushr 24 > 32
-    } + painted.y + 2f
+    val halfW = (second.appearance!!.params[1] * 0.5f)
+    val edgeY = second.nodes.first().y - halfW + 4f
     check(second.nodes.first().y - edgeY > 18f)
     val edge = screen(midX, edgeY)
     val before = engine.vectorGuides.map { it.toJson().toString() }

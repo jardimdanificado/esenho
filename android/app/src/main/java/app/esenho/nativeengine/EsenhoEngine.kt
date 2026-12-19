@@ -221,11 +221,14 @@ class EsenhoEngine(
     var drawingSurface = rasterUiPreferences.getInt("drawing_surface", 0).coerceIn(surfaceNames.indices)
         private set
 
-    fun selectSurface(index: Int) {
+    fun selectSurface(index: Int, persistPreference: Boolean = true) {
         if (index !in surfaceNames.indices) return
         drawingSurface = index
         EsenhoNativeBridge.nativeSetSurface(index)
-        rasterUiPreferences.edit().putInt("drawing_surface", index).apply()
+        if (persistPreference) {
+            rasterUiPreferences.edit().putInt("drawing_surface", index).apply()
+            onRasterToolChanged(GuideToolPatch.Surface(index))
+        }
     }
 
     // Catalogs
@@ -249,7 +252,26 @@ class EsenhoEngine(
         if (changed and StrokeUsageHistory.COLOR_CHANGED != 0) storageManager.saveRecentColors(recentColors)
     }
 
-    val brushCurves by lazy { BrushCurveLibrary(storageManager) }
+    val brushCurves by lazy {
+        BrushCurveLibrary(storageManager).also { library ->
+            library.onGuideCurveChanged = { binding, curve, removedId ->
+                val targetId = binding?.target?.id ?: removedId
+                if (targetId != null) {
+                    val owner = when {
+                        targetId >= 10000 -> activeModel?.id
+                        targetId < 0 || BrushParameterScope.isCommon(targetId) -> null
+                        else -> "parametric"
+                    }
+                    when {
+                        binding != null && curve != null ->
+                            onRasterToolChanged(GuideToolPatch.BindCurve(binding, curve, owner))
+                        removedId != null ->
+                            onRasterToolChanged(GuideToolPatch.UnbindCurve(removedId, owner))
+                    }
+                }
+            }
+        }
+    }
     private val curveRuntime = BrushCurveRuntime(this)
     val needsCurveTimeTicks: Boolean get() = curveRuntime.needsTimeTicks
     fun curveParameterBase(target: BrushCurveTarget): Float = curveRuntime.base(target)
@@ -369,6 +391,14 @@ class EsenhoEngine(
     var vectorGuidesRevision: Int = 0
         private set
     var vectorGuideSnapEnabled: Boolean = false
+    var guidePreviewEnabled: Boolean = true
+    var guidePreviewOpacity: Float = 1.0f
+    var guideToolSyncEnabled: Boolean = true
+    private var guideToolSyncDepth: Int = 0
+    private var lastGuidePatchUndoToken: Long = 0L
+    private var lastGuidePatchKey: String? = null
+    private var lastGuidePatchTimeMs: Long = 0L
+    private val guidePatchCoalesceWindowMs: Long = 600L
     val guideSnapConfig = GuideSnapConfig()
     val rulerGuides = mutableListOf<RulerGuide>()
     var guideOverlayRevision: Int = 0
@@ -378,39 +408,113 @@ class EsenhoEngine(
     val hasCopiedGuideAppearance get() = copiedGuidePaint != null
     var lastGuideBrush: GuideAppearance? = null
         private set
-    private class GuideSceneEntry(
-        val guide: VectorGuideObject,
-        val geometryVersion: Long,
-        val closed: Boolean,
-        val evenOdd: Boolean,
-        val applyMode: VectorGuideApplyMode,
-        val fillConfig: VectorGuideFillConfig,
-        val appearance: GuideAppearance?,
-        val stroke: GuideStroke?,
-        val widthProfile: GuideWidthProfile?,
-    ) {
-        fun matches(g: VectorGuideObject): Boolean =
-            guide === g &&
-                geometryVersion == g.geometryVersion &&
-                closed == g.closed &&
-                evenOdd == g.evenOdd &&
-                applyMode == g.applyMode &&
-                fillConfig === g.fillConfig &&
-                appearance === g.appearance &&
-                stroke === g.stroke &&
-                widthProfile === g.widthProfile
+
+    internal inline fun <T> withoutGuideToolSync(block: () -> T): T {
+        guideToolSyncDepth++
+        try {
+            return block()
+        } finally {
+            guideToolSyncDepth--
+        }
     }
-    private var guideSceneEpoch: Long = -1L
-    private var guideSceneLayer: Int = -1
-    private var guideSceneWidth: Int = -1
-    private var guideSceneHeight: Int = -1
-    private val guideSceneEntries = ArrayList<GuideSceneEntry>()
-    private val guideVisibleScratch = ArrayList<VectorGuideObject>()
-    private var guideComposedBuffer: Bitmap? = null
-    private var guidePaintScene: Bitmap? = null
-    private val guideFilterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val guideReplacementPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
-    private val guideDestRect = RectF()
+
+    fun endGuideToolGesture() {
+        lastGuidePatchKey = null
+        lastGuidePatchUndoToken = 0L
+        lastGuidePatchTimeMs = 0L
+    }
+
+    fun exitGuideMode() {
+        endGuideToolGesture()
+        vectorGuideController.onCancel()
+        vectorGuideController.finishAdjustment(false)
+        vectorGuideController.tool = VectorGuideTool.NONE
+        vectorGuideController.penGuideId = null
+        selectVectorGuide(null)
+    }
+
+    private fun syncEditorFromGuide(guide: VectorGuideObject) {
+        if (!guideToolSyncEnabled || guideToolSyncDepth > 0) return
+        val style = guide.appearance ?: return
+        when {
+            guide.applyMode == VectorGuideApplyMode.SOLID_FILL -> withoutGuideToolSync {
+                currentColor = style.color
+                brushOpacity = style.params.getOrElse(2) { 100 }.coerceIn(0, 100) / 100f
+            }
+            guide.usesBrushAppearance && style.hasBrush -> {
+                style.restoreBrush(this, guideId = guide.id)
+            }
+        }
+    }
+
+    internal fun onRasterToolChanged(patch: GuideToolPatch) {
+        if (!guideToolSyncEnabled || guideToolSyncDepth > 0) return
+        val selected = selectedVectorGuides()
+        if (selected.isEmpty()) return
+        val isSingle = selected.size == 1
+        val effectivePatch = if (patch is GuideToolPatch.FullBrush) {
+            patch.copy(applyColor = isSingle && patch.applyColor)
+        } else patch
+        val updates = ArrayList<Pair<VectorGuideObject, GuideAppearance>>(selected.size)
+        for (guide in selected) {
+            if (guide.locked || !guide.supportsAppearance) continue
+            val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
+            val base = guide.appearance ?: run {
+                if (effectivePatch is GuideToolPatch.FullBrush) {
+                    if (solid) null else effectivePatch.snapshot
+                } else if (solid) {
+                    GuideAppearance.solid(this)
+                } else {
+                    GuideAppearance.capture(this)?.let { captured ->
+                        guide.pendingLegacyToolMode?.let { captured.withToolMode(it) } ?: captured
+                    }
+                }
+            } ?: continue
+            val next = base.applyPatch(effectivePatch, solid) ?: continue
+            if (guide.appearance == next) continue
+            updates.add(guide to next)
+        }
+        if (updates.isEmpty()) return
+        val now = System.nanoTime() / 1_000_000L
+        val key = effectivePatch.coalesceKey?.let { pk ->
+            selected.map { it.id }.sorted().joinToString(",") + "|" + pk
+        }
+        val canCoalesce = key != null &&
+            key == lastGuidePatchKey &&
+            lastGuidePatchUndoToken != 0L &&
+            EsenhoNativeBridge.nativePeekUndoToken() == lastGuidePatchUndoToken &&
+            (now - lastGuidePatchTimeMs) <= guidePatchCoalesceWindowMs &&
+            vectorGuideHistory.containsKey(lastGuidePatchUndoToken)
+        if (canCoalesce) {
+            updates.forEach { (guide, style) ->
+                guide.appearance = style
+                guide.pendingLegacyToolMode = null
+                rememberGuideBrush(guide)
+            }
+            vectorGuideHistory[lastGuidePatchUndoToken]?.let { edit ->
+                edit.after = captureVectorGuideState(previous = edit.before).guides
+            }
+            lastGuidePatchTimeMs = now
+        } else {
+            val before = captureVectorGuideState()
+            val selectedBefore = selected.map { it.id }
+            updates.forEach { (guide, style) ->
+                guide.appearance = style
+                guide.pendingLegacyToolMode = null
+                rememberGuideBrush(guide)
+            }
+            val token = pushUndoSnapshot()
+            recordVectorGuideEdit(before, token = token, beforeSelectedIds = selectedBefore)
+            if (key != null && token != 0L) {
+                lastGuidePatchUndoToken = token
+                lastGuidePatchKey = key
+                lastGuidePatchTimeMs = now
+            } else {
+                endGuideToolGesture()
+            }
+        }
+        notifyVectorGuidesChanged()
+    }
 
     fun notifyGuideOverlayChanged() {
         guideOverlayRevision++
@@ -465,9 +569,21 @@ class EsenhoEngine(
     fun selectJsBrush(id: String): Boolean {
         val def = jsBrushCatalog.firstOrNull { it.id == id } ?: return false
         val model = modelFor("js:$id") ?: return false
-        if (selectDefaultPreset(model)) return true
-        activateJsBrush(def, proceduralToolStates[model.id] ?: storageManager.loadFavoriteToolState(model.id), null)
-        return true
+        val wasTopLevel = guideToolSyncDepth == 0
+        val ok = withoutGuideToolSync {
+            if (selectDefaultPreset(model)) true
+            else {
+                activateJsBrush(def, proceduralToolStates[model.id] ?: storageManager.loadFavoriteToolState(model.id), null)
+                true
+            }
+        }
+        if (ok && wasTopLevel) {
+            GuideAppearance.capture(this)?.let { captured ->
+                val hasColor = selectedPreset?.color?.startsWith("#") == true
+                onRasterToolChanged(GuideToolPatch.FullBrush(captured, applyColor = hasColor))
+            }
+        }
+        return ok
     }
 
     /** Activate a guide snapshot without adding it to the user's catalog. */
@@ -499,27 +615,29 @@ class EsenhoEngine(
     }
 
     private fun activateJsBrush(def: JsProceduralBrushDef, saved: JSONObject?, preset: BrushPresetModel?) {
-        endCurveStroke()
-        rememberProceduralToolState()
-        val model = def.model().withSettings(saved)
-        selectedPreset = preset
-        selectedBrush = model
-        val spacing = saved?.optJSONObject("liveParams")?.optInt("5", (def.spacing * 100).roundToInt())
-        selectedJsBrush = def.copy(params = def.valuesFor(model), spacing = spacing?.let { it / 100f } ?: def.spacing)
-        EsenhoNativeBridge.nativeBrushReset()
-        EsenhoNativeBridge.nativeSelectBrush(null)
-        brushSize = saved?.optDouble("size", brushSize.toDouble())?.toFloat() ?: brushSize
-        brushOpacity = saved?.optDouble("opacity", brushOpacity.toDouble())?.toFloat() ?: brushOpacity
-        liveBrushSliderParams[5] = (selectedJsBrush!!.spacing * 100).roundToInt()
-        EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
-        EsenhoNativeBridge.nativeBrushSetParam(38, symmetryMode.id)
-        setPresetParam(4, saved?.optJSONObject("liveParams")?.optInt("4", 100) ?: 100)
-        restorePluginImages(model, saved)
-        brushCurves.activate(activeBrushId!!, if (saved?.has("curve_bindings") == true)
-            readBrushParameterCurves(saved.optJSONArray("curve_bindings")) else preset?.curveBindings.orEmpty())
-        preset?.color?.takeIf { it.startsWith("#") }?.let { runCatching { currentColor = Color.parseColor(it) } }
-        currentTool = if (preset?.eraser == 1) ToolMode.ERASER else ToolMode.BRUSH
-        jsBrushesRevision++
+        withoutGuideToolSync {
+            endCurveStroke()
+            rememberProceduralToolState()
+            val model = def.model().withSettings(saved)
+            selectedPreset = preset
+            selectedBrush = model
+            val spacing = saved?.optJSONObject("liveParams")?.optInt("5", (def.spacing * 100).roundToInt())
+            selectedJsBrush = def.copy(params = def.valuesFor(model), spacing = spacing?.let { it / 100f } ?: def.spacing)
+            EsenhoNativeBridge.nativeBrushReset()
+            EsenhoNativeBridge.nativeSelectBrush(null)
+            brushSize = saved?.optDouble("size", brushSize.toDouble())?.toFloat() ?: brushSize
+            brushOpacity = saved?.optDouble("opacity", brushOpacity.toDouble())?.toFloat() ?: brushOpacity
+            liveBrushSliderParams[5] = (selectedJsBrush!!.spacing * 100).roundToInt()
+            EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
+            EsenhoNativeBridge.nativeBrushSetParam(38, symmetryMode.id)
+            setPresetParam(4, saved?.optJSONObject("liveParams")?.optInt("4", 100) ?: 100)
+            restorePluginImages(model, saved)
+            brushCurves.activate(activeBrushId!!, if (saved?.has("curve_bindings") == true)
+                readBrushParameterCurves(saved.optJSONArray("curve_bindings")) else preset?.curveBindings.orEmpty())
+            preset?.color?.takeIf { it.startsWith("#") }?.let { runCatching { currentColor = Color.parseColor(it) } }
+            currentTool = if (preset?.eraser == 1) ToolMode.ERASER else ToolMode.BRUSH
+            jsBrushesRevision++
+        }
     }
 
     fun deleteJsBrush(id: String): Boolean {
@@ -578,6 +696,7 @@ class EsenhoEngine(
             evenOdd = true,
             nodes = contours.first().nodes,
             subPaths = contours.drop(1).toMutableList(),
+            appearance = GuideAppearance.capture(this),
         )
         return addVectorGuide(guide)
     }
@@ -610,7 +729,7 @@ class EsenhoEngine(
             } else if (previous != null) {
                 previous.firstOrNull { live.matchesSnapshot(it) }
             } else null
-            snapGuides.add(reused ?: live.deepCopy(preserveCachedPaint = true))
+            snapGuides.add(reused ?: live.deepCopy())
         }
         return VectorGuideSnapshot(snapGuides, selectedVectorGuideId, selectedVectorGuideIds.toList())
     }
@@ -653,7 +772,7 @@ class EsenhoEngine(
         vectorGuides.clear()
         val guideIdSet = HashSet<String>(targetList.size * 2)
         for (i in targetList.indices) {
-            val restored = targetList[i].deepCopy(preserveCachedPaint = true)
+            val restored = targetList[i].deepCopy()
             vectorGuides.add(restored)
             guideIdSet.add(restored.id)
         }
@@ -663,6 +782,8 @@ class EsenhoEngine(
             group.vectorGuideIds.clear()
             ids.forEach { id -> if (id in guideIdSet) group.vectorGuideIds.add(id) }
         }
+        val previousSelectedId = selectedVectorGuideId
+        val previousSelectedAppearance = selectedVectorGuide()?.appearance
         selectedVectorGuideId = targetSel
         selectedVectorGuideIds.clear()
         val targetSelectedIds = if (redo) edit.afterSelectedIds else edit.beforeSelectedIds
@@ -672,6 +793,14 @@ class EsenhoEngine(
         vectorGuideController.penGuideId = null
         vectorGuideController.selectedNodeIndex = -1
         vectorGuideController.selectedNodeIndices.clear()
+        endGuideToolGesture()
+        if (selectedVectorGuideIds.size == 1) {
+            selectedVectorGuide()?.let { restored ->
+                if (restored.id != previousSelectedId || restored.appearance != previousSelectedAppearance) {
+                    syncEditorFromGuide(restored)
+                }
+            }
+        }
         vectorGuidesRevision++
         return true
     }
@@ -696,6 +825,7 @@ class EsenhoEngine(
 
     fun selectVectorGuide(id: String?, additive: Boolean = false) {
         if (selectedVectorGuideId != id || additive) vectorGuideController.cancelPendingEdit()
+        endGuideToolGesture()
         if (!additive) {
             if (selectedVectorGuideId != id) {
                 vectorGuideController.selectedNodeIndices.clear()
@@ -713,6 +843,9 @@ class EsenhoEngine(
             }
             vectorGuideController.selectedNodeIndices.clear()
             vectorGuideController.selectedNodeIndex = -1
+        }
+        if (selectedVectorGuideIds.size == 1) {
+            selectedVectorGuide()?.let { syncEditorFromGuide(it) }
         }
         vectorGuidesRevision++
     }
@@ -767,7 +900,7 @@ class EsenhoEngine(
 
     fun duplicateVectorGuide(id: String): VectorGuideObject? {
         val src = vectorGuides.firstOrNull { it.id == id } ?: return null
-        val copy = src.deepCopy(preserveCachedPaint = false).copy(
+        val copy = src.deepCopy().copy(
             id = java.util.UUID.randomUUID().toString(),
             name = "${src.name} Cópia",
         )
@@ -812,10 +945,12 @@ class EsenhoEngine(
     fun copyGuideAppearance(id: String): Boolean {
         val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
         val style = guide.appearance ?: return false
-        if (guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL, VectorGuideApplyMode.SOLID_FILL) ||
-            (!style.hasBrush && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)) return false
-        copiedGuidePaint = GuidePaintStyle(guide.applyMode, guide.fillConfig,
-            style.copy(params = style.params.toList(), curves = style.curves.toList(), pluginParams = style.pluginParams.toList()))
+        if (!guide.supportsAppearance || (!style.hasBrush && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)) return false
+        copiedGuidePaint = GuidePaintStyle(
+            guide.applyMode,
+            guide.fillConfig,
+            style.copy(params = style.params.toList(), curves = style.curves.toList(), pluginParams = style.pluginParams.toList()),
+        )
         notifyVectorGuidesChanged()
         return true
     }
@@ -831,26 +966,41 @@ class EsenhoEngine(
         val paint = copiedGuidePaint ?: return false
         val guide = guideForPaintAction(id) ?: return false
         if (guide.applyMode == paint.mode && guide.fillConfig == paint.fill && guide.appearance == paint.appearance) return false
-        setGuidePaint(guide, mode = paint.mode, fill = paint.fill,
-            style = paint.appearance.copy(params = paint.appearance.params.toList(),
-                curves = paint.appearance.curves.toList(), pluginParams = paint.appearance.pluginParams.toList()))
+        setGuidePaint(
+            guide,
+            mode = paint.mode,
+            fill = paint.fill,
+            style = paint.appearance.copy(
+                params = paint.appearance.params.toList(),
+                curves = paint.appearance.curves.toList(),
+                pluginParams = paint.appearance.pluginParams.toList(),
+            ),
+        )
+        if (selectedVectorGuideIds.size == 1 && selectedVectorGuideId == guide.id) {
+            syncEditorFromGuide(guide)
+        }
         return true
     }
 
     fun reapplyLastGuideBrush(id: String): Boolean {
         val brush = lastGuideBrush ?: return false
         val guide = guideForPaintAction(id) ?: return false
-        if (guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL)) return false
-        val style = brush.copy(reversed = guide.appearance?.reversed ?: false, scaleWidth = guide.appearance?.scaleWidth ?: false,
-            enabled = true)
+        if (!guide.usesBrushAppearance) return false
+        val style = brush.copy(
+            reversed = guide.appearance?.reversed ?: false,
+            scaleWidth = guide.appearance?.scaleWidth ?: false,
+        )
         if (guide.appearance == style) return false
         setGuideAppearance(guide, style)
+        if (selectedVectorGuideIds.size == 1 && selectedVectorGuideId == guide.id) {
+            syncEditorFromGuide(guide)
+        }
         return true
     }
 
     private fun rememberGuideBrush(guide: VectorGuideObject) {
-        if (guide.rendersAppearance && guide.applyMode != VectorGuideApplyMode.SOLID_FILL) {
-            val s = guide.appearance!!
+        val s = guide.appearance ?: return
+        if (guide.usesBrushAppearance && s.hasBrush) {
             lastGuideBrush = s.copy(params = s.params.toList(), curves = s.curves.toList(), pluginParams = s.pluginParams.toList())
         }
     }
@@ -875,22 +1025,53 @@ class EsenhoEngine(
     fun combineVectorGuides(ids: List<String>, op: VectorGuideBooleanOp): VectorGuideObject? {
         val targets = ids.mapNotNull { id -> vectorGuides.firstOrNull { it.id == id } }
         val combined = VectorGuideObject.combineBoolean(targets, op) ?: return null
+        combined.appearance = targets.firstOrNull()?.appearance ?: GuideAppearance.capture(this)
         return addVectorGuide(combined)
     }
 
-    fun setGuidePaint(guide: VectorGuideObject, mode: VectorGuideApplyMode = guide.applyMode,
-        fill: VectorGuideFillConfig = guide.fillConfig, style: GuideAppearance? = guide.appearance,
-        preview: Boolean = guide.previewEnabled) {
+    fun setGuidePaint(
+        guide: VectorGuideObject,
+        mode: VectorGuideApplyMode = guide.applyMode,
+        fill: VectorGuideFillConfig = guide.fillConfig,
+        style: GuideAppearance? = guide.appearance,
+    ) {
         if (guide.locked || vectorGuides.none { it === guide }) return
-        if (guide.applyMode == mode && guide.fillConfig == fill && guide.appearance == style && guide.previewEnabled == preview) return
+        val resolvedStyle = if (style == null || (mode != guide.applyMode && mode != VectorGuideApplyMode.LENS_FILTER)) {
+            when (mode) {
+                VectorGuideApplyMode.SOLID_FILL -> {
+                    if (style != null && !style.hasBrush) style
+                    else GuideAppearance.solid(this).let { solid ->
+                        if (style != null) solid.copy(
+                            color = style.color,
+                            params = listOf(0, 0, style.params.getOrElse(2) { 100 }.coerceIn(0, 100)),
+                        ) else solid
+                    }
+                }
+                VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> {
+                    if (style != null && style.hasBrush) style
+                    else GuideAppearance.capture(this)?.let { captured ->
+                        if (style != null) captured.copy(
+                            color = style.color,
+                            params = captured.params.toMutableList().apply {
+                                set(2, style.params.getOrElse(2) { 100 }.coerceIn(0, 100))
+                            },
+                        ) else captured
+                    }
+                }
+                VectorGuideApplyMode.LENS_FILTER -> style
+            }
+        } else style
+        if (guide.applyMode == mode && guide.fillConfig == fill && guide.appearance == resolvedStyle) return
         val before = captureVectorGuideState()
-        guide.previewEnabled = preview
         guide.applyMode = mode
         guide.fillConfig = fill
-        guide.appearance = style
-        guide.cachedPaint = null
+        guide.appearance = resolvedStyle
+        guide.pendingLegacyToolMode = null
         rememberGuideBrush(guide)
         recordVectorGuideEdit(before)
+        if (selectedVectorGuideIds.size == 1 && selectedVectorGuideId == guide.id) {
+            syncEditorFromGuide(guide)
+        }
         vectorGuidesRevision++
     }
 
@@ -901,11 +1082,9 @@ class EsenhoEngine(
         vectorGuideController.finishAdjustment(false)
         val updates = selectedVectorGuides().filter { !it.locked }.mapNotNull { guide ->
             val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
-            if (!solid && guide.applyMode !in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL)) return@mapNotNull null
+            if (!solid && !guide.usesBrushAppearance) return@mapNotNull null
             val existing = guide.appearance?.takeIf { solid || it.hasBrush }
-            val style = existing ?: if (change.enabled == true) {
-                if (solid) GuideAppearance.solid(this) else GuideAppearance.capture(this)
-            } else null
+            val style = existing ?: if (solid) GuideAppearance.solid(this) else GuideAppearance.capture(this)
             val next = style?.let { change.apply(it, !solid) } ?: return@mapNotNull null
             if (guide.appearance == next) null else guide to next
         }
@@ -914,7 +1093,7 @@ class EsenhoEngine(
         val selectedBefore = selectedVectorGuides().map { it.id }
         updates.forEach { (guide, style) ->
             guide.appearance = style
-            guide.cachedPaint = null
+            guide.pendingLegacyToolMode = null
             rememberGuideBrush(guide)
         }
         recordVectorGuideEdit(before, beforeSelectedIds = selectedBefore)
@@ -931,43 +1110,52 @@ class EsenhoEngine(
         } ?: if (texture) -1 else 0
     }
 
+    private fun resolveApplyAppearance(guide: VectorGuideObject): GuideAppearance? {
+        guide.appearance?.let { style ->
+            if (guide.applyMode == VectorGuideApplyMode.SOLID_FILL || style.hasBrush) return style
+        }
+        return if (guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
+            GuideAppearance.solid(this)
+        } else {
+            GuideAppearance.capture(this)?.let { captured ->
+                guide.pendingLegacyToolMode?.let { captured.withToolMode(it) } ?: captured
+            }
+        }
+    }
+
     fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
         val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
-        if (guide.rendersAppearance) {
-            if (guide.locked || layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
-            val before = captureVectorGuideState()
-            val folders = captureVectorGuideFolderMembership()
-            val token = pushUndoSnapshot()
-            if (token == 0L) return false
-            if (guide.paintImage(this, applyToLayer = true) == null) {
-                EsenhoNativeBridge.nativeCancelStroke()
-                return false
-            }
-            if (keepGuide) {
-                guide.appearance = guide.appearance?.copy(enabled = false)
-                guide.cachedPaint = null
-            } else {
-                vectorGuides.remove(guide)
-                rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
-                selectedVectorGuideIds.remove(id)
-                if (selectedVectorGuideId == id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
-            }
-            captureCurrentFrame()
-            recordVectorGuideEdit(before, folders, token, activeLayerIndex)
-            vectorGuidesRevision++
-            return true
+        if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+            val ok = VectorGuideApplicator.applyToActiveLayer(this, guide)
+            if (ok && !keepGuide) removeVectorGuide(id)
+            return ok
         }
-        val ok = VectorGuideApplicator.applyToActiveLayer(this, guide)
-        if (ok && !keepGuide) {
-            removeVectorGuide(id)
+        if (guide.locked || layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
+        val style = resolveApplyAppearance(guide) ?: return false
+        val before = captureVectorGuideState()
+        val folders = captureVectorGuideFolderMembership()
+        val token = pushUndoSnapshot()
+        if (token == 0L) return false
+        if (!guide.applyAppearanceToLayer(this, style)) {
+            EsenhoNativeBridge.nativeCancelStroke()
+            return false
         }
-        return ok
+        if (!keepGuide) {
+            vectorGuides.remove(guide)
+            rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
+            selectedVectorGuideIds.remove(id)
+            if (selectedVectorGuideId == id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
+        }
+        captureCurrentFrame()
+        recordVectorGuideEdit(before, folders, token, activeLayerIndex)
+        vectorGuidesRevision++
+        return true
     }
 
     fun applySelectedVectorGuides(keepGuide: Boolean = true): Boolean {
         val targets = selectedVectorGuides()
         if (targets.isEmpty()) return false
-        if (targets.size > 1 && targets.all { it.rendersAppearance }) {
+        if (targets.size > 1 && targets.all { it.applyMode != VectorGuideApplyMode.LENS_FILTER }) {
             if (layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
             val unlocked = targets.filter { !it.locked }
             if (unlocked.isEmpty()) return false
@@ -977,12 +1165,10 @@ class EsenhoEngine(
             if (token == 0L) return false
             var anyOk = false
             for (guide in unlocked) {
-                if (guide.paintImage(this, applyToLayer = true) == null) continue
+                val style = resolveApplyAppearance(guide) ?: continue
+                if (!guide.applyAppearanceToLayer(this, style)) continue
                 anyOk = true
-                if (keepGuide) {
-                    guide.appearance = guide.appearance?.copy(enabled = false)
-                    guide.cachedPaint = null
-                } else {
+                if (!keepGuide) {
                     vectorGuides.remove(guide)
                     rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(guide.id) }
                     selectedVectorGuideIds.remove(guide.id)
@@ -1027,6 +1213,7 @@ class EsenhoEngine(
             closed = first.closed,
             subPaths = parts.drop(1).toMutableList(),
             applyMode = targets.first().applyMode,
+            appearance = targets.first().appearance ?: GuideAppearance.capture(this),
         )
         return addVectorGuide(combined)
     }
@@ -1307,6 +1494,13 @@ class EsenhoEngine(
 
     // State
     var currentTool: ToolMode = ToolMode.BRUSH
+        set(value) {
+            if (value == field) return
+            field = value
+            if (value == ToolMode.BRUSH || value == ToolMode.ERASER || value == ToolMode.SMUDGE || value == ToolMode.BLEND) {
+                onRasterToolChanged(GuideToolPatch.Tool(value))
+            }
+        }
     var brushSize: Float = 14f
         set(value) {
             endCurveStroke()
@@ -1317,6 +1511,7 @@ class EsenhoEngine(
             }
             EsenhoNativeBridge.nativeBrushSetSize(field)
             EsenhoNativeBridge.nativeBrushSetParam(1, field.toInt())
+            onRasterToolChanged(GuideToolPatch.Param(1, field.toInt()))
         }
 
     var brushOpacity: Float = 1.0f
@@ -1328,6 +1523,7 @@ class EsenhoEngine(
             EsenhoNativeBridge.nativeBrushSetParam(2, opInt)
             EsenhoNativeBridge.nativeBrushSetProceduralOpacity(field)
             selectedPreset?.let { it.opacity = opInt }
+            onRasterToolChanged(GuideToolPatch.Param(2, opInt))
         }
 
     var brushHardness: Int = 75
@@ -1335,6 +1531,7 @@ class EsenhoEngine(
             field = value.coerceIn(0, 100)
             liveBrushSliderParams[3] = field
             EsenhoNativeBridge.nativeBrushSetParam(3, field)
+            onRasterToolChanged(GuideToolPatch.Param(3, field))
         }
 
     var brushSmooth: Int = 30
@@ -1343,6 +1540,7 @@ class EsenhoEngine(
             liveBrushSliderParams[19] = field
             selectedPreset?.smoothing = field
             EsenhoNativeBridge.nativeBrushSetParam(19, field)
+            onRasterToolChanged(GuideToolPatch.Param(19, field))
         }
 
     // Storage & Custom Palettes
@@ -1359,9 +1557,12 @@ class EsenhoEngine(
         set(value) {
             if (value == field) return
             field = value
-            try {
-                storageManager.saveSessionState(selectedPreset?.id, activePaletteId, value)
-            } catch (_: Exception) {}
+            if (guideToolSyncDepth == 0) {
+                try {
+                    storageManager.saveSessionState(selectedPreset?.id, activePaletteId, value)
+                } catch (_: Exception) {}
+            }
+            onRasterToolChanged(GuideToolPatch.Color(value))
         }
 
     val recentColors = mutableListOf<Int>()
@@ -1942,28 +2143,41 @@ class EsenhoEngine(
     }
 
     fun selectPreset(sourcePreset: BrushPresetModel, restoreFavoriteState: Boolean = true) {
-        endCurveStroke()
-        rememberProceduralToolState()
-        val saved = (if (restoreFavoriteState) storageManager.loadFavoriteToolState("preset:${sourcePreset.id}") else null)
-            ?.takeIf { it.optString("kind") == "preset" }
-            ?.optJSONObject("preset")
-        // Never mutate the catalog while editing a preset or saving a copy.
-        val preset = saved?.let { BrushPresetModel.fromJson(it) } ?: sourcePreset.editableCopy()
-        lastPresetByBrush[preset.engine] = preset.id
-        preset.brushSnapshot?.let { snapshot ->
-            GuideAppearance.fromJson(snapshot).restoreBrush(this, preset)
-            return
-        }
-        if (preset.pluginState != null) {
-            if (preset.engine.startsWith("js:")) {
-                val def = jsBrushCatalog.find { "js:${it.id}" == preset.engine } ?: return
-                activateJsBrush(def, preset.pluginState, preset)
-                return
+        val wasTopLevel = guideToolSyncDepth == 0
+        val applied = withoutGuideToolSync {
+            endCurveStroke()
+            rememberProceduralToolState()
+            val saved = (if (restoreFavoriteState) storageManager.loadFavoriteToolState("preset:${sourcePreset.id}") else null)
+                ?.takeIf { it.optString("kind") == "preset" }
+                ?.optJSONObject("preset")
+            // Never mutate the catalog while editing a preset or saving a copy.
+            val preset = saved?.let { BrushPresetModel.fromJson(it) } ?: sourcePreset.editableCopy()
+            lastPresetByBrush[preset.engine] = preset.id
+            preset.brushSnapshot?.let { snapshot ->
+                GuideAppearance.fromJson(snapshot).restoreBrush(this, preset)
+                return@withoutGuideToolSync preset
             }
-            val plugin = modelFor(preset.engine) ?: return
-            activateBrush(plugin, preset.pluginState, preset)
-            return
+            if (preset.pluginState != null) {
+                if (preset.engine.startsWith("js:")) {
+                    val def = jsBrushCatalog.find { "js:${it.id}" == preset.engine } ?: return@withoutGuideToolSync null
+                    activateJsBrush(def, preset.pluginState, preset)
+                    return@withoutGuideToolSync preset
+                }
+                val plugin = modelFor(preset.engine) ?: return@withoutGuideToolSync null
+                activateBrush(plugin, preset.pluginState, preset)
+                return@withoutGuideToolSync preset
+            }
+            applyStandardPreset(sourcePreset, preset)
+            preset
         }
+        if (applied != null && wasTopLevel) {
+            GuideAppearance.capture(this)?.let { captured ->
+                onRasterToolChanged(GuideToolPatch.FullBrush(captured, applyColor = applied.color.startsWith("#")))
+            }
+        }
+    }
+
+    private fun applyStandardPreset(sourcePreset: BrushPresetModel, preset: BrushPresetModel) {
         if (!sourcePreset.isCustom && !preset.isCustom && sourcePreset.texture == "none" &&
             preset.customTextureAsset.isBlank() && preset.texture in setOf(
                 "paper", "canvas", "linen", "charcoal_tooth", "pastel_board", "watercolor",
@@ -2126,87 +2340,98 @@ class EsenhoEngine(
         endCurveStroke()
         val preset = selectedPreset ?: return
         val lower = min.coerceIn(0, 99)
+        val upper = max.coerceIn(lower + 1, 100)
         preset.dynamicConfig.put("pressure_curve", curve)
         preset.dynamicConfig.put("pressure_min", lower)
-        preset.dynamicConfig.put("pressure_max", max.coerceIn(lower + 1, 100))
+        preset.dynamicConfig.put("pressure_max", upper)
         syncPressureResponse(preset)
+        onRasterToolChanged(GuideToolPatch.Pressure(curve, lower, upper))
     }
 
     fun setPresetParam(paramId: Int, value: Int) {
         endCurveStroke()
         val p = selectedPreset
+        var emittedValue = value
         realismParameters.firstOrNull { it.id == paramId }?.let { param ->
             if (selectedBrush != null) return
             val limited = value.coerceIn(param.min, param.max)
             p?.realismConfig?.put(param.key, limited)
             liveBrushSliderParams[paramId] = limited
             EsenhoNativeBridge.nativeBrushSetParam(paramId, limited)
+            onRasterToolChanged(GuideToolPatch.Param(paramId, limited))
             return
         }
         liveBrushSliderParams[paramId] = value
         if (p == null || selectedBrush != null) {
-            when (paramId) {
-                1 -> brushSize = value.toFloat()
-                2 -> brushOpacity = value / 100f
-                19 -> brushSmooth = value
-                5 -> {
-                    val spacing = value.coerceIn(2, 100)
-                    liveBrushSliderParams[5] = spacing
-                    selectedJsBrush?.spacing = spacing / 100f
-                    EsenhoNativeBridge.nativeBrushSetProceduralSpacing(spacing / 100f)
+            withoutGuideToolSync {
+                when (paramId) {
+                    1 -> brushSize = value.toFloat()
+                    2 -> brushOpacity = value / 100f
+                    19 -> brushSmooth = value
+                    5 -> {
+                        val spacing = value.coerceIn(2, 100)
+                        emittedValue = spacing
+                        liveBrushSliderParams[5] = spacing
+                        selectedJsBrush?.spacing = spacing / 100f
+                        EsenhoNativeBridge.nativeBrushSetProceduralSpacing(spacing / 100f)
+                    }
                 }
             }
             EsenhoNativeBridge.nativeBrushSetParam(paramId, value)
+            onRasterToolChanged(GuideToolPatch.Param(paramId, emittedValue))
             return
         }
-        when (paramId) {
-            1 -> brushSize = value.toFloat()
-            2 -> { p.opacity = value; brushOpacity = value / 100f }
-            3 -> { p.hardness = value; brushHardness = value }
-            4 -> p.flow = value.coerceIn(0, 100)
-            5 -> p.spacing = value.coerceIn(1, 100)
-            9 -> p.tolerance = value.coerceIn(0, 255)
-            6 -> p.angle = value
-            7 -> p.roundness = value
-            8 -> p.scatter = value
-            10 -> p.smudge = value
-            11 -> p.wetness = value
-            12 -> p.grain = value
-            13 -> p.texMode = value
-            14 -> p.shapeId = value
-            15 -> p.mode = value
-            16 -> p.texAngle = value
-            17 -> p.textureScale = value
-            19 -> { p.smoothing = value; brushSmooth = value }
-            20 -> p.midpoint = value
-            21 -> p.textureContrast = value
-            22 -> p.autoRotate = value
-            23 -> p.velocity = value
-            24 -> p.taperIn = value
-            25 -> p.taperOut = value
-            26 -> p.fade = value
-            27 -> p.sizeJitter = value
-            28 -> p.angleJitter = value
-            29 -> p.opacityJitter = value
-            30 -> p.colorJitter = value
-            31 -> p.dabBlend = value
-            32 -> p.subpixel = value
-            33 -> p.depletion = value
-            34 -> p.colorPickup = value
-            39 -> p.pressureSize = value
-            40 -> p.pressureFlow = value
-            41 -> p.tiltAngle = value
-            42 -> p.buildup = value
-            50 -> p.water = value
-            51 -> p.bleed = value
-            52 -> p.granulation = value
-            53 -> p.fringe = value
-            54 -> p.pigmentMode = value
-            55 -> p.impasto = value
-            56 -> p.dryingRate = value
-            57 -> p.texScaleWithSize = value
+        withoutGuideToolSync {
+            when (paramId) {
+                1 -> brushSize = value.toFloat()
+                2 -> { p.opacity = value; brushOpacity = value / 100f }
+                3 -> { p.hardness = value; brushHardness = value }
+                4 -> p.flow = value.coerceIn(0, 100)
+                5 -> p.spacing = value.coerceIn(1, 100)
+                9 -> p.tolerance = value.coerceIn(0, 255)
+                6 -> p.angle = value
+                7 -> p.roundness = value
+                8 -> p.scatter = value
+                10 -> p.smudge = value
+                11 -> p.wetness = value
+                12 -> p.grain = value
+                13 -> p.texMode = value
+                14 -> p.shapeId = value
+                15 -> p.mode = value
+                16 -> p.texAngle = value
+                17 -> p.textureScale = value
+                19 -> { p.smoothing = value; brushSmooth = value }
+                20 -> p.midpoint = value
+                21 -> p.textureContrast = value
+                22 -> p.autoRotate = value
+                23 -> p.velocity = value
+                24 -> p.taperIn = value
+                25 -> p.taperOut = value
+                26 -> p.fade = value
+                27 -> p.sizeJitter = value
+                28 -> p.angleJitter = value
+                29 -> p.opacityJitter = value
+                30 -> p.colorJitter = value
+                31 -> p.dabBlend = value
+                32 -> p.subpixel = value
+                33 -> p.depletion = value
+                34 -> p.colorPickup = value
+                39 -> p.pressureSize = value
+                40 -> p.pressureFlow = value
+                41 -> p.tiltAngle = value
+                42 -> p.buildup = value
+                50 -> p.water = value
+                51 -> p.bleed = value
+                52 -> p.granulation = value
+                53 -> p.fringe = value
+                54 -> p.pigmentMode = value
+                55 -> p.impasto = value
+                56 -> p.dryingRate = value
+                57 -> p.texScaleWithSize = value
+            }
         }
         EsenhoNativeBridge.nativeBrushSetParam(paramId, value)
+        onRasterToolChanged(GuideToolPatch.Param(paramId, value))
     }
 
     fun getPresetParam(paramId: Int): Int {
@@ -2333,45 +2558,56 @@ class EsenhoEngine(
     fun selectBrush(brush: BrushModel?) {
         if (brush == null) { selectBrushById("parametric"); return }
         if (brush.id.startsWith("js:")) { selectJsBrush(brush.id.removePrefix("js:")); return }
-        if (selectDefaultPreset(brush)) return
-        endCurveStroke()
-        rememberProceduralToolState()
-        val saved = brush.let { proceduralToolStates[it.id]
-            ?: storageManager.loadFavoriteToolState("brush:${it.id}")?.takeIf { state -> state.optString("kind") == "brush" } }
-        activateBrush(brush, saved, null)
+        val wasTopLevel = guideToolSyncDepth == 0
+        withoutGuideToolSync {
+            if (selectDefaultPreset(brush)) return@withoutGuideToolSync
+            endCurveStroke()
+            rememberProceduralToolState()
+            val saved = brush.let { proceduralToolStates[it.id]
+                ?: storageManager.loadFavoriteToolState("brush:${it.id}")?.takeIf { state -> state.optString("kind") == "brush" } }
+            activateBrush(brush, saved, null)
+        }
+        if (wasTopLevel) {
+            GuideAppearance.capture(this)?.let { captured ->
+                val hasColor = selectedPreset?.color?.startsWith("#") == true
+                onRasterToolChanged(GuideToolPatch.FullBrush(captured, applyColor = hasColor))
+            }
+        }
     }
 
     private fun activateBrush(brush: BrushModel?, saved: JSONObject?, preset: BrushPresetModel?) {
-        val selected = brush?.withSettings(saved)
-        selectedPreset = preset
-        selectedBrush = selected
-        selectedJsBrush = null
-        EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
-        EsenhoNativeBridge.nativeBrushReset()
-        EsenhoNativeBridge.nativeSelectBrush(selected?.id ?: "parametric")
-        EsenhoNativeBridge.nativeBrushSetParam(38, symmetryMode.id)
-        // Only host controls are shared with procedural kernels; classic tip/material
-        // settings must never overwrite the kernel's own parameters.
-        brushSize = saved?.optDouble("size", brushSize.toDouble())?.toFloat() ?: brushSize
-        brushOpacity = saved?.optDouble("opacity", brushOpacity.toDouble())?.toFloat() ?: brushOpacity
-        val common = saved?.optJSONObject("liveParams")
-        setPresetParam(4, common?.optInt("4", 100) ?: 100)
-        setPresetParam(19, common?.optInt("19", brushSmooth) ?: brushSmooth)
-        setPresetParam(20, common?.optInt("20", 50) ?: 50)
-        if (selected == null) {
-            EsenhoNativeBridge.nativeBrushSetProceduralSpacing(-1f)
-        } else {
-            restorePluginImages(selected, saved)
-            setPresetParam(5, common?.optInt("5", (selected.spacing * 100).roundToInt())
-                ?: (selected.spacing * 100).roundToInt())
-            selected.params.forEachIndexed { idx, param ->
-                EsenhoNativeBridge.nativeSetBrushParam(idx, param.currentVal)
+        withoutGuideToolSync {
+            val selected = brush?.withSettings(saved)
+            selectedPreset = preset
+            selectedBrush = selected
+            selectedJsBrush = null
+            EsenhoNativeBridge.nativeBrushSetPressureMap(0, 100, 0, 1f)
+            EsenhoNativeBridge.nativeBrushReset()
+            EsenhoNativeBridge.nativeSelectBrush(selected?.id ?: "parametric")
+            EsenhoNativeBridge.nativeBrushSetParam(38, symmetryMode.id)
+            // Only host controls are shared with procedural kernels; classic tip/material
+            // settings must never overwrite the kernel's own parameters.
+            brushSize = saved?.optDouble("size", brushSize.toDouble())?.toFloat() ?: brushSize
+            brushOpacity = saved?.optDouble("opacity", brushOpacity.toDouble())?.toFloat() ?: brushOpacity
+            val common = saved?.optJSONObject("liveParams")
+            setPresetParam(4, common?.optInt("4", 100) ?: 100)
+            setPresetParam(19, common?.optInt("19", brushSmooth) ?: brushSmooth)
+            setPresetParam(20, common?.optInt("20", 50) ?: 50)
+            if (selected == null) {
+                EsenhoNativeBridge.nativeBrushSetProceduralSpacing(-1f)
+            } else {
+                restorePluginImages(selected, saved)
+                setPresetParam(5, common?.optInt("5", (selected.spacing * 100).roundToInt())
+                    ?: (selected.spacing * 100).roundToInt())
+                selected.params.forEachIndexed { idx, param ->
+                    EsenhoNativeBridge.nativeSetBrushParam(idx, param.currentVal)
+                }
             }
+            brushCurves.activate(preset?.let { "preset:${it.id}" } ?: selected?.let { "brush:${it.id}" } ?: "classic",
+                if (saved?.has("curve_bindings") == true) readBrushParameterCurves(saved.optJSONArray("curve_bindings")) else preset?.curveBindings ?: selected?.curveBindings.orEmpty())
+            preset?.color?.takeIf { it.startsWith("#") }?.let { runCatching { currentColor = Color.parseColor(it) } }
+            currentTool = if (preset?.eraser == 1) ToolMode.ERASER else ToolMode.BRUSH
         }
-        brushCurves.activate(preset?.let { "preset:${it.id}" } ?: selected?.let { "brush:${it.id}" } ?: "classic",
-            if (saved?.has("curve_bindings") == true) readBrushParameterCurves(saved.optJSONArray("curve_bindings")) else preset?.curveBindings ?: selected?.curveBindings.orEmpty())
-        preset?.color?.takeIf { it.startsWith("#") }?.let { runCatching { currentColor = Color.parseColor(it) } }
-        currentTool = if (preset?.eraser == 1) ToolMode.ERASER else ToolMode.BRUSH
     }
 
     fun snapshotSelectedFavoriteTool(): Pair<String, JSONObject>? {
@@ -2692,6 +2928,7 @@ class EsenhoEngine(
             val script = selectedJsBrush
             if (script != null) script.params.put(param.id, param.currentVal)
             else EsenhoNativeBridge.nativeSetBrushParam(paramIdx, param.currentVal)
+            onRasterToolChanged(GuideToolPatch.PluginParam(b.id, param.id, param.currentVal))
         }
     }
 
@@ -4979,222 +5216,9 @@ class EsenhoEngine(
     private fun discardViewportBitmap() {
         viewportBitmap?.takeUnless { it.isRecycled }?.recycle()
         viewportBitmap = null
-        guideComposedBuffer?.takeUnless { it.isRecycled }?.recycle()
-        guideComposedBuffer = null
-        guidePaintScene?.takeUnless { it.isRecycled }?.recycle()
-        guidePaintScene = null
-        guideSceneEntries.clear()
-        guideSceneEpoch = -1L
     }
 
-    private fun acquireGuideBuffer(current: Bitmap?): Bitmap {
-        if (current != null && !current.isRecycled && current.width == width && current.height == height) return current
-        current?.takeUnless { it.isRecycled }?.recycle()
-        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun matchesGuideScene(epoch: Long, visible: List<VectorGuideObject>): Boolean {
-        val scene = guidePaintScene ?: return false
-        if (scene.isRecycled || scene.width != width || scene.height != height) return false
-        if (epoch != guideSceneEpoch || activeLayerIndex != guideSceneLayer ||
-            width != guideSceneWidth || height != guideSceneHeight || visible.size != guideSceneEntries.size) return false
-        for (i in visible.indices) {
-            if (!guideSceneEntries[i].matches(visible[i])) return false
-        }
-        return true
-    }
-
-    private fun collectVisibleAppearanceGuides(preview: Boolean): Boolean {
-        guideVisibleScratch.clear()
-        if (vectorGuides.isEmpty() && (!preview || vectorGuideController.paintPreview() == null)) return false
-        var draft = if (preview) vectorGuideController.paintPreview() else null
-        var effects = false
-        for (stored in vectorGuides) {
-            if (preview && vectorGuideController.suspendsAppearance(stored)) continue
-            val replacement = draft
-            if (replacement != null && replacement.id == stored.id) {
-                draft = null
-                if (replacement.rendersAppearance && replacement.visible && isVectorGuideGroupVisible(replacement.id)) {
-                    guideVisibleScratch.add(replacement)
-                    if (replacement.appearance?.needsBackdrop == true) effects = true
-                }
-            } else if (preview) {
-                val displayed = vectorGuideController.displayGuides(stored)
-                for (i in displayed.indices) {
-                    val g = displayed[i]
-                    if (g.rendersAppearance && g.visible && isVectorGuideGroupVisible(g.id)) {
-                        guideVisibleScratch.add(g)
-                        if (g.appearance?.needsBackdrop == true) effects = true
-                    }
-                }
-            } else if (stored.rendersAppearance && stored.visible && isVectorGuideGroupVisible(stored.id)) {
-                guideVisibleScratch.add(stored)
-                if (stored.appearance?.needsBackdrop == true) effects = true
-            }
-        }
-        draft?.let {
-            if (it.rendersAppearance && it.visible && isVectorGuideGroupVisible(it.id)) {
-                guideVisibleScratch.add(it)
-                if (it.appearance?.needsBackdrop == true) effects = true
-            }
-        }
-        return effects
-    }
-
-    private fun guideMightHit(guide: VectorGuideObject, x: Float, y: Float, margin: Float): Boolean {
-        val style = guide.appearance ?: return false
-        if (style.engineId != "parametric" || style.needsBackdrop) return true
-        val cached = guide.cachedPaint
-        if (cached != null) {
-            return x >= cached.x - margin && x <= cached.x + cached.bitmap.width + margin &&
-                y >= cached.y - margin && y <= cached.y + cached.bitmap.height + margin
-        }
-        val b = guide.bounds()
-        val pad = if (guide.applyMode == VectorGuideApplyMode.SOLID_FILL) margin + 2f
-            else margin + (style.params.getOrNull(1) ?: 100) * 4f + (style.params.getOrNull(8) ?: 0) * 2f + 16f
-        return x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad
-    }
-
-    fun getRenderBitmap(viewScale: Float = 1f): Bitmap? {
-        val base = rasterBitmap(viewScale) ?: return null
-        if (!hasVisibleAppearanceGuides()) return base
-        val result = if (base.width == width && base.height == height && hasVisibleBackdropGuides()) {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        } else {
-            base.copy(Bitmap.Config.ARGB_8888, true) ?: return null
-        }
-        drawGuidePaint(Canvas(result), base.width.toFloat() / width, base.height.toFloat() / height)
-        return result
-    }
-
-    private fun hasVisibleAppearanceGuides(): Boolean {
-        for (i in vectorGuides.indices) {
-            val g = vectorGuides[i]
-            if (g.rendersAppearance && g.visible && isVectorGuideGroupVisible(g.id)) return true
-        }
-        return false
-    }
-
-    private fun hasVisibleBackdropGuides(): Boolean {
-        for (i in vectorGuides.indices) {
-            val g = vectorGuides[i]
-            if (g.rendersAppearance && g.visible && g.appearance?.needsBackdrop == true && isVectorGuideGroupVisible(g.id)) return true
-        }
-        return false
-    }
-
-    internal fun hitGuidePaint(x: Float, y: Float, margin: Float): VectorGuideObject? {
-        if (vectorGuides.isEmpty()) return null
-        val effects = collectVisibleAppearanceGuides(preview = false)
-        if (guideVisibleScratch.isEmpty()) return null
-        var exact: VectorGuideObject? = null
-        var nearby: VectorGuideObject? = null
-        if (!effects) {
-            for (i in guideVisibleScratch.lastIndex downTo 0) {
-                val guide = guideVisibleScratch[i]
-                if (guide.locked || !guideMightHit(guide, x, y, margin)) continue
-                val image = guide.paintImage(this) ?: continue
-                if (image.containsPaint(x, y, 0f)) return guide
-                if (nearby == null && image.containsPaint(x, y, margin)) nearby = guide
-            }
-            return nearby
-        }
-        val composed = acquireGuideBuffer(guideComposedBuffer).also {
-            guideComposedBuffer = it
-            EsenhoNativeBridge.nativeGuideLayerBitmap(it)
-        }
-        val target = Canvas(composed)
-        for (i in guideVisibleScratch.indices) {
-            val guide = guideVisibleScratch[i]
-            val image = guide.paintImage(this, backdrop = composed, trackChanges = !guide.locked,
-                probeX = x, probeY = y, probeMargin = margin) ?: continue
-            val bmp = image.bitmap
-            if (!guide.locked) {
-                if (image.containsPaint(x, y, 0f)) exact = guide
-                else if (exact == null && image.containsPaint(x, y, margin)) nearby = guide
-            }
-            val paint = if (guide.appearance?.needsBackdrop == true) guideReplacementPaint else guideFilterPaint
-            target.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), paint)
-            if (guide.appearance?.needsBackdrop == true) bmp.recycle()
-        }
-        return exact ?: nearby
-    }
-
-    internal fun drawGuidePaint(canvas: Canvas?, sx: Float = 1f, sy: Float = 1f, preview: Boolean = false,
-        onPaint: ((VectorGuideObject, GuidePaintImage) -> Unit)? = null, rasterBackground: Bitmap? = null,
-        backgroundPaint: Paint? = null) {
-        val effects = collectVisibleAppearanceGuides(preview)
-        if (guideVisibleScratch.isEmpty()) {
-            if (rasterBackground != null && canvas != null) {
-                guideDestRect.set(0f, 0f, width * sx, height * sy)
-                canvas.drawBitmap(rasterBackground, null, guideDestRect, backgroundPaint ?: guideFilterPaint)
-            }
-            return
-        }
-        val canCacheScene = effects && onPaint == null
-        val epoch = if (canCacheScene) EsenhoNativeBridge.nativeGuideRasterEpoch() else -1L
-        if (canCacheScene && matchesGuideScene(epoch, guideVisibleScratch)) {
-            guidePaintScene?.let {
-                if (canvas != null) {
-                    guideDestRect.set(0f, 0f, width * sx, height * sy)
-                    canvas.drawBitmap(it, null, guideDestRect,
-                        if (rasterBackground == null) guideReplacementPaint else guideFilterPaint)
-                }
-                return
-            }
-        }
-        // Replay on a private copy of the destination layer, then use its actual layer composition.
-        val composed = if (effects) acquireGuideBuffer(guideComposedBuffer).also { bitmap ->
-            guideComposedBuffer = bitmap
-            EsenhoNativeBridge.nativeGuideLayerBitmap(bitmap)
-        } else null
-        if (composed == null && rasterBackground != null && canvas != null) {
-            guideDestRect.set(0f, 0f, width * sx, height * sy)
-            canvas.drawBitmap(rasterBackground, null, guideDestRect, backgroundPaint ?: guideFilterPaint)
-        }
-        val target = composed?.let(::Canvas) ?: canvas
-        val scaleX = if (composed != null) 1f else sx
-        val scaleY = if (composed != null) 1f else sy
-        for (i in guideVisibleScratch.indices) {
-            val guide = guideVisibleScratch[i]
-            val image = guide.paintImage(this, backdrop = composed, trackChanges = onPaint != null) ?: continue
-            val bmp = image.bitmap
-            onPaint?.invoke(guide, image)
-            val paint = if (guide.appearance?.needsBackdrop == true) guideReplacementPaint else guideFilterPaint
-            if (target != null) {
-                if (scaleX == 1f && scaleY == 1f) target.drawBitmap(bmp, image.x.toFloat(), image.y.toFloat(), paint)
-                else {
-                    guideDestRect.set(image.x * scaleX, image.y * scaleY,
-                        (image.x + bmp.width) * scaleX, (image.y + bmp.height) * scaleY)
-                    target.drawBitmap(bmp, null, guideDestRect, paint)
-                }
-            }
-            if (guide.appearance?.needsBackdrop == true) bmp.recycle()
-        }
-        if (composed != null && canvas != null) {
-            val scene = acquireGuideBuffer(guidePaintScene)
-            guidePaintScene = scene
-            EsenhoNativeBridge.nativeCompositeGuideLayer(composed, scene)
-            guideDestRect.set(0f, 0f, width * sx, height * sy)
-            canvas.drawBitmap(scene, null, guideDestRect,
-                if (rasterBackground == null) guideReplacementPaint else guideFilterPaint)
-            if (canCacheScene) {
-                guideSceneEpoch = epoch
-                guideSceneLayer = activeLayerIndex
-                guideSceneWidth = width
-                guideSceneHeight = height
-                guideSceneEntries.clear()
-                for (i in guideVisibleScratch.indices) {
-                    val g = guideVisibleScratch[i]
-                    guideSceneEntries.add(GuideSceneEntry(g, g.geometryVersion, g.closed, g.evenOdd,
-                        g.applyMode, g.fillConfig, g.appearance, g.stroke, g.widthProfile))
-                }
-            } else {
-                guideSceneEpoch = -1L
-                guideSceneEntries.clear()
-            }
-        }
-    }
+    fun getRenderBitmap(viewScale: Float = 1f): Bitmap? = rasterBitmap(viewScale)
 
     internal fun rasterBitmap(viewScale: Float = 1f): Bitmap? {
         // Reduce by area before the platform applies the remaining fractional

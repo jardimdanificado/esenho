@@ -197,6 +197,7 @@ fun smokeTest() {
 private fun guideAppearanceTest(engine: EsenhoEngine) {
     engine.createDocument(200, 160, Color.TRANSPARENT)
     engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Guia").put("id", "guide-test")), false)
+    engine.selectVectorGuide(null)
     engine.brushSize = 8f
     engine.brushOpacity = .51f
     engine.currentColor = 0xffdf3445.toInt()
@@ -204,71 +205,58 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     ctrl.continueStroke = true
     ctrl.joinRadius = 18f
     ctrl.tool = VectorGuideTool.DRAW
-    ctrl.drawWithAppearance = true
     ctrl.onDown(42f, 45f, .6f, 1f)
     ctrl.onMove(94f, 53f, .85f)
     ctrl.onUp(145f, 45f)
     val guide = checkNotNull(engine.selectedVectorGuide())
-    check(guide.rendersAppearance)
+    val guideStyle = checkNotNull(guide.appearance)
     val token = EsenhoNativeBridge.nativePeekUndoToken()
     val layer = engine.activeLayerIndex
     fun pixels() = engine.getRenderBitmap()!!.let { bmp ->
         IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
     }
-    val expected = pixels()
-    val isolated = checkNotNull(guide.paintImage(engine))
-    check(isolated.bitmap.getPixel(42 - isolated.x, 45 - isolated.y) ushr 24 in 120..140)
+    val emptyCanvas = pixels()
     check(EsenhoNativeBridge.nativePickColor(42, 45, 0) == 0)
     check(token == EsenhoNativeBridge.nativePeekUndoToken() && engine.activeLayerIndex == layer)
-    engine.setGuideAppearance(guide, guide.appearance!!.copy(enabled = false))
-    val background = pixels()
-    check(!background.contentEquals(expected))
     check(engine.applyVectorGuide(guide.id))
     val applied = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(layer, applied))
-    fun checkDisplay(actual: IntArray, reference: IntArray) {
-        check(actual.indices.all { i -> (0..24 step 8).all { shift ->
-            kotlin.math.abs((actual[i] ushr shift and 255) - (reference[i] ushr shift and 255)) <= 1
-        } }) { "Appearance changed when applying to layer" }
-    }
-    checkDisplay(pixels(), expected)
-    check(engine.undo() && engine.undo())
+    val expected = pixels()
+    check(!expected.contentEquals(emptyCanvas))
+    check(engine.undo() && pixels().contentEquals(emptyCanvas))
     check(engine.applyVectorGuide(guide.id))
     val raster = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, raster))
-    check(applied.rgbaBuffer == raster.rgbaBuffer) { "Raw guide pixels differ from the raster brush" }
+    check(applied.rgbaBuffer == raster.rgbaBuffer) { "Guide apply is not deterministic" }
     check(engine.undo())
+    engine.selectVectorGuide(null)
     check(engine.selectPresetById("pencil"))
     engine.currentColor = 0xff45ff00.toInt()
     ctrl.showAuxiliaries = false
-    check(pixels().contentEquals(expected))
+    check(pixels().contentEquals(emptyCanvas))
     engine.updateVectorGuide(guide.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
-    val moved = pixels()
-    check(moved[45 * 200 + 42] == background[45 * 200 + 42] && moved[100 * 200 + 42] != background[100 * 200 + 42])
     val file = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, file.inputStream())
-    check(pixels().contentEquals(moved)) { "Guide changed on project reload" }
+    check(engine.vectorGuides.single().appearance == guideStyle) { "Guide appearance changed on reload" }
     val png = ByteArrayOutputStream().also { check(engine.getRenderBitmap()!!.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     val decoded = checkNotNull(BitmapFactory.decodeStream(png.toByteArray().inputStream()))
     val exported = IntArray(200 * 160)
     decoded.getPixels(exported, 0, 200, 0, 0, 200, 160)
-    check(exported.contentEquals(moved)) { "Guide missing from PNG" }
-    val duplicate = checkNotNull(engine.duplicateVectorGuide(guide.id))
+    check(exported.contentEquals(emptyCanvas)) { "Unapplied guide leaked into PNG export" }
+    val movedGuide = engine.vectorGuides.single()
+    val duplicate = checkNotNull(engine.duplicateVectorGuide(movedGuide.id))
     engine.setGuideAppearance(duplicate, duplicate.appearance!!.copy(color = 0xff00ff00.toInt()))
-    check(!pixels().contentEquals(moved))
-    engine.toggleVectorGuideVisible(duplicate.id)
-    check(pixels().contentEquals(moved))
+    check(movedGuide.appearance!!.color != duplicate.appearance!!.color)
     engine.removeVectorGuide(duplicate.id)
     EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 1)
-    check(!engine.applyVectorGuide(guide.id) && engine.vectorGuides.single().rendersAppearance)
+    check(!engine.applyVectorGuide(movedGuide.id))
     EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 0)
-    check(engine.applyVectorGuide(guide.id))
+    check(engine.applyVectorGuide(movedGuide.id))
     val baked = pixels()
-    check(!engine.vectorGuides.single().rendersAppearance)
-    checkDisplay(baked, moved)
-    check(engine.undo() && engine.vectorGuides.single().rendersAppearance && pixels().contentEquals(moved))
-    check(engine.redo() && !engine.vectorGuides.single().rendersAppearance && pixels().contentEquals(baked))
-    println("Guide appearance: isolated pixels, edits, project, apply and undo/redo passed")
+    check(baked[45 * 200 + 42] == emptyCanvas[45 * 200 + 42] && baked[100 * 200 + 42] != emptyCanvas[100 * 200 + 42])
+    check(engine.undo() && pixels().contentEquals(emptyCanvas))
+    check(engine.redo() && pixels().contentEquals(baked))
+    println("Guide appearance: isolated apply, edits, project, clean export and undo/redo passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
     val ring = VectorGuideObject.rectangle(100f, 80f, 120f, 100f).apply {
@@ -280,32 +268,35 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     engine.addVectorGuide(ring)
     fun current() = engine.vectorGuides.single()
     fun checkApply() {
-        val preview = pixels()
+        val base = pixels()
         check(engine.applyVectorGuide(current().id))
-        checkDisplay(pixels(), preview)
-        check(!current().rendersAppearance && engine.undo() && current().rendersAppearance)
-        check(pixels().contentEquals(preview))
-        check(engine.redo() && !current().rendersAppearance && engine.undo())
+        val after = pixels()
+        check(!after.contentEquals(base))
+        check(engine.undo() && pixels().contentEquals(base))
+        check(engine.redo() && pixels().contentEquals(after) && engine.undo())
     }
-    val fill = checkNotNull(ring.paintImage(engine))
-    check(fill.x == 40 && fill.y == 30 && fill.bitmap.width == 120 && fill.bitmap.height == 100)
-    check(fill.bitmap.getPixel(10, 10) ushr 24 == 64 && fill.bitmap.getPixel(60, 50) == 0)
-    check(!ring.copy(applyMode = VectorGuideApplyMode.STROKE).rendersAppearance)
-    checkApply()
+    check(engine.applyVectorGuide(current().id))
+    val fillApplied = Bitmap(200, 160)
+    check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, fillApplied))
+    check(fillApplied.getPixel(50, 40) ushr 24 == 64 && fillApplied.getPixel(100, 80) == 0)
+    check(engine.undo())
     val hatch = VectorGuideFillConfig(spacing = 18f, angleDeg = 0f, jitter = .5f, seed = 985, overshoot = 6f)
-    val style = isolated.style.copy(params = isolated.style.params.toMutableList().apply { set(1, 14) })
+    val style = guideStyle.copy(params = guideStyle.params.toMutableList().apply { set(1, 14) })
     engine.setGuidePaint(current(), VectorGuideApplyMode.BRUSH_FILL, hatch, style)
-    val clipped = pixels()
-    val clean = engine.rasterBitmap()!!
+    val clean = engine.rasterBitmap()!!.let { bmp -> IntArray(200 * 160).also { bmp.getPixels(it, 0, 200, 0, 0, 200, 160) } }
     fun outsideChanged(values: IntArray) = values.indices.any { i ->
         val x = i % 200
         val y = i / 200
-        (x !in 40..159 || y !in 30..129 || (x in 80..119 && y in 60..99)) && values[i] != clean.getPixel(x, y)
+        (x !in 40..159 || y !in 30..129 || (x in 80..119 && y in 60..99)) && values[i] != clean[i]
     }
-    check(!outsideChanged(clipped) && clipped.indices.any { clipped[it] != clean.getPixel(it % 200, it / 200) })
+    check(engine.applyVectorGuide(current().id))
+    val clipped = pixels()
+    check(!outsideChanged(clipped) && !clipped.contentEquals(clean))
+    check(engine.undo())
     engine.setGuidePaint(current(), fill = hatch.copy(autoClip = false))
+    check(engine.applyVectorGuide(current().id))
     check(outsideChanged(pixels())) { "Unclipped tips did not extend past the hatch boundary" }
-    check(engine.undo() && pixels().contentEquals(clipped))
+    check(engine.undo() && engine.undo())
     checkApply()
     val original = current()
     val copy = checkNotNull(engine.duplicateVectorGuide(original.id))
@@ -317,24 +308,27 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     engine.toggleVectorGuideVisible(copy.id)
     val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
     EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
-    check(pixels().contentEquals(clipped) && engine.vectorGuides.first { it.id == copy.id }.fillConfig.spacing == 30f)
+    check(engine.vectorGuides.first { it.id == copy.id }.fillConfig.spacing == 30f)
     engine.removeVectorGuide(copy.id)
     val custom = hatch.copy(pattern = BrushFillPattern.CUSTOM_JS,
         customScript = "return [[[50 + Math.random() * 15, 50], [145, 100]]];")
-    engine.setGuidePaint(current(), fill = custom, preview = true)
+    engine.setGuidePaint(current(), fill = custom)
     val randomLines = current().previewFillLines()
     check(randomLines.isNotEmpty() && randomLines == VectorGuideObject.fromJson(current().toJson()).previewFillLines())
-    check(engine.undo() && !current().previewEnabled && current().fillConfig == hatch)
+    check(engine.undo() && current().fillConfig == hatch)
     for (pattern in BrushFillPattern.entries) {
         val sample = current().copy(fillConfig = hatch.copy(pattern = pattern))
-        check(sample.paintImage(engine) != null) { "Missing hatch image for $pattern" }
+        check(!sample.previewFillPath().isEmpty) { "Missing vector fill preview path for $pattern" }
+        check(sample.applyAppearanceToLayer(engine)) { "Missing hatch apply for $pattern" }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
     }
     val empty = current().copy(fillConfig = custom.copy(customScript = "return [];"))
-    check(empty.paintImage(engine) == null)
-    for (mode in listOf(VectorGuideApplyMode.LENS_FILTER, VectorGuideApplyMode.ERASER_STROKE, VectorGuideApplyMode.SMUDGE_STROKE)) {
-        check(!current().copy(applyMode = mode).rendersAppearance)
+    check(!empty.applyAppearanceToLayer(engine))
+    for (dotPattern in listOf(BrushFillPattern.DOT_GRID, BrushFillPattern.STIPPLING)) {
+        val dotGuide = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
+        check(!dotGuide.previewFillPath().isEmpty) { "Missing dot preview path for $dotPattern" }
     }
-    println("Guide fills: holes, clipping, seed, spacing, duplicate, reload and raster application passed")
+    println("Guide fills: holes, clipping, seed, spacing, duplicate, reload, vector preview paths and raster application passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
     engine.guideSnapConfig.snapEnabled = false
@@ -344,8 +338,13 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     val line = engine.addVectorGuide(VectorGuideObject(closed = false, appearance = taper,
         nodes = mutableListOf(VectorGuideNode(60f, 60f), VectorGuideNode(120f, 60f))))
     fun thickness(x: Int): Int {
-        val image = current().paintImage(engine)!!
-        return (0 until image.bitmap.height).count { image.bitmap.getPixel(x - image.x, it) ushr 24 > 10 }
+        check(current().applyAppearanceToLayer(engine))
+        val bmp = Bitmap(200, 160)
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bmp))
+        val count = (0 until 160).count { bmp.getPixel(x, it) ushr 24 > 10 }
+        bmp.recycle()
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        return count
     }
     check(thickness(65) < thickness(115))
     engine.setGuideAppearance(line, taper.copy(reversed = true))

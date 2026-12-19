@@ -755,28 +755,6 @@ static int surface_dirty = 1;
  * a write landing mid-composite still forces a rebuild next frame. */
 static uint32_t composited_epoch = 0;
 
-/* Composite a private replacement without changing raster state or its caches. */
-int w_preview_guide_layer(const wframebuffer_t *layer, wframebuffer_t *result) {
-    if (!layer || !result || !layer->pixels || !result->pixels || active_layer < 0 ||
-        active_layer >= layer_count || !layers[active_layer].in_use ||
-        layer->width != layers[active_layer].width || layer->height != layers[active_layer].height ||
-        result->width != layer->width || result->height != layer->height) return 0;
-    uint32_t *saved_layer = layers[active_layer].pixels, *saved_out = out_pixels;
-    uint32_t saved_cap = out_pixels_cap, saved_epoch = layer_epoch, saved_layer_epoch = layers[active_layer].epoch;
-    uint32_t saved_width = doc_width, saved_height = doc_height;
-    int saved_x0 = dirty_x0, saved_y0 = dirty_y0, saved_x1 = dirty_x1, saved_y1 = dirty_y1;
-    layers[active_layer].pixels = layer->pixels;
-    out_pixels = result->pixels;
-    out_pixels_cap = (uint32_t)result->width * result->height;
-    composite_region(0, 0, result->width-1, result->height-1);
-    layers[active_layer].pixels = saved_layer;
-    out_pixels = saved_out; out_pixels_cap = saved_cap;
-    layer_epoch = saved_epoch; layers[active_layer].epoch = saved_layer_epoch;
-    doc_width = saved_width; doc_height = saved_height;
-    dirty_x0 = saved_x0; dirty_y0 = saved_y0; dirty_x1 = saved_x1; dirty_y1 = saved_y1;
-    return 1;
-}
-
 static void composite_surface(void) {
     composite_region(0, 0, (int)doc_width - 1, (int)doc_height - 1);
     surface_dirty = 0;

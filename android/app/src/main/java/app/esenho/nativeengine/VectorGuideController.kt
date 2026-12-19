@@ -104,7 +104,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     var guideAdditiveSelect: Boolean = false
     var drawSettings = GuideStrokeSettings()
     private var gestureSettings = drawSettings
-    var drawWithAppearance: Boolean = false
     var showAuxiliaries: Boolean = true
     var hideWhileDrawing = false
     private val preferences = engine.context.getSharedPreferences("esenho_guide_brush", android.content.Context.MODE_PRIVATE)
@@ -165,8 +164,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     var candidate: VectorGuideNode? = null
         private set
-    private var paintedDraft: VectorGuideObject? = null
-    private var previewCount = 0
     private var stabilized: VectorGuideNode? = null
     private var continuingGuideId: String? = null
     private var continuingFromStart: Boolean = false
@@ -228,17 +225,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (edit?.outputs != null && edit.guides.any { it === guide })
             return if (edit.sources.first() === guide) edit.outputs!! else emptyList()
         return listOf(displayGuide(guide))
-    }
-
-    /** Keep geometry interactive without replaying its brush until the pointer lifts. */
-    internal fun suspendsAppearance(guide: VectorGuideObject): Boolean {
-        if (!isDragging) return false
-        return when (tool) {
-            VectorGuideTool.NODES -> activeHandle >= 0 && activeGuide() === guide
-            VectorGuideTool.REFINE -> refinement?.guide === guide || redrawSession()?.guide === guide ||
-                topologySession()?.guides?.any { it === guide } == true
-            else -> false
-        }
     }
 
     private fun redrawSession(): GuideRedraw? {
@@ -725,6 +711,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         name = "Caneta ${engine.vectorGuides.size + 1}",
                         closed = false,
                         nodes = mutableListOf(),
+                        appearance = GuideAppearance.capture(engine),
                     )
                     engine.vectorGuides.add(guide)
                     engine.selectVectorGuide(guide.id)
@@ -895,8 +882,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 if (transformHandle >= 0) {
                     gestureBefore = engine.beginVectorGuideUndoSnapshot()
                     transformOrigBounds = cur?.let { RectF(transformTargetBounds(it)) }
-                    transformStyle = cur?.appearance?.takeIf { it.scaleWidth && cur.rendersAppearance &&
-                        cur.applyMode != VectorGuideApplyMode.SOLID_FILL && transformTargetNodes(cur).size == cur.allNodes().size }
+                    transformStyle = cur?.appearance?.takeIf { it.scaleWidth && cur.usesBrushAppearance &&
+                        transformTargetNodes(cur).size == cur.allNodes().size }
                     transformAccumAngleRad = 0f
                     transformAppliedAngleRad = 0f
                 } else {
@@ -945,7 +932,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 val node = first.stabilized(null, 0f)
                 stabilized = node
                 val style = if (ep != null) ep.first.appearance.takeIf { ep.first.applyMode == VectorGuideApplyMode.STROKE }
-                    else if (drawWithAppearance) GuideAppearance.capture(engine) else null
+                    else GuideAppearance.capture(engine)
                 draftGuide = VectorGuideObject(name = "Traço", closed = gestureSettings.closed,
                     nodes = mutableListOf(node), appearance = style)
             }
@@ -1208,16 +1195,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             snap.y.takeIf { snap.lines.any { it.axis == RulerGuideAxis.HORIZONTAL } }).also { samples.add(it) }
     }
 
-    // Build once per displayed frame, even when a tablet batches several input events.
-    internal fun paintPreview(): VectorGuideObject? {
-        if (tool != VectorGuideTool.DRAW || draftGuide?.rendersAppearance != true || samples.size < 2) return null
-        if (samples.size != previewCount) {
-            paintedDraft = buildStroke()
-            previewCount = samples.size
-        }
-        return paintedDraft
-    }
-
     private fun buildStroke(): VectorGuideObject? {
         if (samples.size < 2 || samples.none { hypot(it.x - startX, it.y - startY) > .01f }) return null
         val source = GuideSamples(samples.toList())
@@ -1249,8 +1226,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         samples.clear()
         stabilized = null
         draftGuide = null
-        paintedDraft = null
-        previewCount = 0
     }
 
     fun onUp(x: Float, y: Float, pressure: Float? = null, eventTime: Long = System.nanoTime() / 1_000_000) {
@@ -1392,7 +1367,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val before = gestureBefore
         if (before != null && gestureMutated) {
             engine.vectorGuides.clear()
-            before.guides.forEach { snap -> engine.vectorGuides.add(snap.deepCopy(preserveCachedPaint = true)) }
+            before.guides.forEach { snap -> engine.vectorGuides.add(snap.deepCopy()) }
             engine.selectedVectorGuideId = before.selectedId
             if (tool == VectorGuideTool.PEN) {
                 penGuideId = prevPenGuideId
@@ -1432,35 +1407,52 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             VectorGuideTool.POLYGON -> VectorGuideObject.polygon(startX, startY, max(4f, r), 6, "Polígono $idx")
             VectorGuideTool.STAR -> VectorGuideObject.star(startX, startY, max(6f, r), max(3f, r * 0.45f), 5, "Estrela $idx")
             else -> null
-        }
+        }?.also { it.appearance = GuideAppearance.capture(engine) }
     }
 
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
         val guides = engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && !it.locked }
-        // Picking uses the same accumulated backdrop as the visible preview.
-        engine.hitGuidePaint(x, y, hitR * 3f / HandleMetrics.NODE_HIT_DP)?.let { return it }
-        if (!showAuxiliaries) return null
+        val previewOn = engine.guidePreviewEnabled
+        if (!showAuxiliaries && !previewOn) return null
         for (g in guides) {
+            val style = g.appearance
+            val hasStroke = previewOn && g.applyMode == VectorGuideApplyMode.STROKE && style?.hasBrush == true
+            val extraStroke = if (hasStroke) (style!!.params.getOrNull(1) ?: 0) * 0.5f else 0f
+            val ribbon = if (hasStroke) g.previewRibbon(engine.width, engine.height, style) else null
             val b = g.bounds()
-            val expanded = RectF(b.left - hitR, b.top - hitR, b.right + hitR, b.bottom + hitR)
+            val pad = max(hitR, ribbon?.maxHalfWidth ?: extraStroke)
+            val expanded = RectF(b.left - pad, b.top - pad, b.right + pad, b.bottom + pad)
             if (!expanded.contains(x, y)) continue
-            val samples = g.sampleContours(min(4f, hitR * .5f), includePressure = false)
-            for (poly in samples) {
-                if (poly.size == 1 && hypot(poly[0].first - x, poly[0].second - y) <= hitR) return g
-                for (i in 1..poly.lastIndex) {
-                    val a = poly[i - 1]; val b = poly[i]
-                    val dx = b.first - a.first; val dy = b.second - a.second
-                    val t = (((x - a.first) * dx + (y - a.second) * dy) / (dx * dx + dy * dy).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
-                    if (hypot(a.first + dx * t - x, a.second + dy * t - y) <= hitR) return g
+            var samples: List<List<Triple<Float, Float, Float>>>? = null
+            fun getSamples() = samples ?: g.sampleContours(min(4f, hitR * .5f), includePressure = false).also { samples = it }
+            if (ribbon != null) {
+                if (ribbon.hitsPoint(x, y, hitR)) return g
+            } else if (hasStroke || showAuxiliaries) {
+                val strokeHitR = if (hasStroke) max(hitR, extraStroke) else hitR
+                for (poly in getSamples()) {
+                    if (poly.size == 1 && hypot(poly[0].first - x, poly[0].second - y) <= strokeHitR) return g
+                    for (i in 1..poly.lastIndex) {
+                        val a = poly[i - 1]; val bPt = poly[i]
+                        val dx = bPt.first - a.first; val dy = bPt.second - a.second
+                        val t = (((x - a.first) * dx + (y - a.second) * dy) / (dx * dx + dy * dy).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
+                        if (hypot(a.first + dx * t - x, a.second + dy * t - y) <= strokeHitR) return g
+                    }
                 }
             }
-            if (!g.rendersAppearance && g.closed && b.contains(x, y)) {
+            val hitInterior = g.closed && b.contains(x, y) && (
+                (previewOn && g.applyMode in listOf(
+                    VectorGuideApplyMode.SOLID_FILL,
+                    VectorGuideApplyMode.BRUSH_FILL,
+                    VectorGuideApplyMode.LENS_FILTER,
+                )) || showAuxiliaries
+            )
+            if (hitInterior) {
                 var winding = 0
-                for (poly in samples) for (i in 1..poly.lastIndex) {
-                    val a = poly[i - 1]; val b = poly[i]
-                    val side = (b.first - a.first) * (y - a.second) - (x - a.first) * (b.second - a.second)
-                    if (a.second <= y && b.second > y && side > 0f) winding++
-                    if (a.second > y && b.second <= y && side < 0f) winding--
+                for (poly in getSamples()) for (i in 1..poly.lastIndex) {
+                    val a = poly[i - 1]; val bPt = poly[i]
+                    val side = (bPt.first - a.first) * (y - a.second) - (x - a.first) * (bPt.second - a.second)
+                    if (a.second <= y && bPt.second > y && side > 0f) winding++
+                    if (a.second > y && bPt.second <= y && side < 0f) winding--
                 }
                 if (if (g.evenOdd) winding % 2 != 0 else winding != 0) return g
             }

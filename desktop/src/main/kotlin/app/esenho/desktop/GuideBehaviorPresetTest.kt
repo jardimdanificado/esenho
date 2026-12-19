@@ -45,25 +45,24 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
         check(ctrl.saveBehaviorPreset("TESTE DE COMPORTAMENTO") == null && ctrl.saveBehaviorPreset("Missing", "missing") == null)
         check(EsenhoNativeBridge.nativePeekUndoToken() == token)
 
+        engine.selectVectorGuide(null)
         engine.currentColor = 0xffd65345.toInt()
         engine.brushSize = 47f
         val brush = checkNotNull(GuideAppearance.capture(engine))
         ctrl.drawSettings = GuideStrokeSettings(closed = true)
         ctrl.continueStroke = true
         ctrl.joinRadius = 4f
-        ctrl.drawWithAppearance = false
         ctrl.showAuxiliaries = false
         ctrl.hideWhileDrawing = true
         check(ctrl.applyBehaviorPreset(preset.id))
         check(ctrl.drawSettings == settings && !ctrl.continueStroke && ctrl.joinRadius == 27f)
-        check(!ctrl.drawWithAppearance && !ctrl.showAuxiliaries && ctrl.hideWhileDrawing)
+        check(!ctrl.showAuxiliaries && ctrl.hideWhileDrawing)
         check(GuideAppearance.capture(engine)!!.copy(seed = brush.seed) == brush)
         check(guide.toJson().toString() == document && EsenhoNativeBridge.nativePeekUndoToken() == token)
         check(!ctrl.applyBehaviorPreset("missing") && !ctrl.removeBehaviorPreset("missing"))
         check(preset.toJson().keySet() == setOf("id", "name", "settings", "continueStroke", "joinRadius"))
 
         // Built-ins share the selection path, affect real strokes, and never enter the custom library.
-        ctrl.drawWithAppearance = true
         ctrl.tool = VectorGuideTool.DRAW
         engine.guideSnapConfig.snapEnabled = false
         for (builtin in defaults) {
@@ -102,16 +101,18 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
         check(ctrl.behaviorPresets.any { it == preset } && ctrl.applyBehaviorPreset(preset.id))
         EsenhoProjectIO.load(engine, bytes.inputStream())
         check(engine.vectorGuides.single().toJson().toString() == document)
+        // Project load auto-selects the last guide, which syncs its brush into the editor.
+        val loadedBrush = checkNotNull(GuideAppearance.capture(engine))
+        check(loadedBrush.color == guide.appearance!!.color && loadedBrush.params[1] == guide.appearance!!.params[1])
 
         ctrl.tool = VectorGuideTool.DRAW
         ctrl.showAuxiliaries = true
-        ctrl.drawWithAppearance = true
         engine.guideSnapConfig.snapEnabled = false
         ctrl.onDown(55f, 180f, .2f, 1f, eventTime = 1000L)
         for (i in 1..10) ctrl.onMove(55f + i * 25f, 180f + i % 2 * 8f, .2f + i * .06f, eventTime = 1000L + i * 20)
         ctrl.onUp(330f, 180f, pressure = .8f, eventTime = 1300L)
         val drawn = engine.vectorGuides.last()
-        check(drawn.stroke!!.settings == settings && drawn.appearance!!.color == brush.color && drawn.appearance!!.params[1] == brush.params[1])
+        check(drawn.stroke!!.settings == settings && drawn.appearance!!.color == loadedBrush.color && drawn.appearance!!.params[1] == loadedBrush.params[1])
         val drawnJson = drawn.toJson().toString()
         val drawnToken = EsenhoNativeBridge.nativePeekUndoToken()
         ctrl.drawSettings = settings.copy(smoothing = .8f)
@@ -123,8 +124,8 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
         check(engine.vectorGuides.last().toJson().toString() == drawnJson && EsenhoNativeBridge.nativePeekUndoToken() == drawnToken)
         ctrl.onDown(50f, 230f, .5f, 1f)
         ctrl.onMove(150f, 235f, .8f)
-        check(ctrl.paintPreview() != null)
-        check(ctrl.applyBehaviorPreset(updated.id) && ctrl.paintPreview() == null && engine.vectorGuides.size == 2)
+        check(ctrl.draftGuide != null)
+        check(ctrl.applyBehaviorPreset(updated.id) && ctrl.draftGuide == null && engine.vectorGuides.size == 2)
         check(EsenhoNativeBridge.nativePeekUndoToken() == drawnToken)
 
         val file = File(engine.context.filesDir, "esenho_guide_behavior_presets.json")

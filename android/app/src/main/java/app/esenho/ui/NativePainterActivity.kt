@@ -1232,9 +1232,11 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             selectedGuide,
                             onChanged = { refreshState(false) },
                             onClose = {
+                                engine.exitGuideMode()
                                 guidesBarVisible = false
                                 workspacePreferences.edit()
                                     .putBoolean("guides_bar_visible", false).apply()
+                                refreshState(false)
                             },
                             onConvertedToSelection = {
                                 engine.vectorGuideController.tool = VectorGuideTool.NONE

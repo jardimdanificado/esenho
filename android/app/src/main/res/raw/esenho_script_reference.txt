@@ -692,8 +692,8 @@ camada raster ativa.
 
 ### Configuração, booleanas, seleção, snap e aplicação
 
-- `esenho.guides.set(id, { name, visible, locked, closed, evenOdd, preview, applyMode, fill, lens })`:
-  - `applyMode`: `"STROKE"`, `"BRUSH_FILL"`, `"ERASER_STROKE"`, `"SMUDGE_STROKE"`, `"LENS_FILTER"`.
+- `esenho.guides.set(id, { name, visible, locked, closed, evenOdd, applyMode, fill, lens })`:
+  - `applyMode`: `"STROKE"`, `"BRUSH_FILL"`, `"SOLID_FILL"`, `"LENS_FILTER"` (legados `"ERASER_STROKE"` e `"SMUDGE_STROKE"` migram para `"STROKE"` com `toolMode` correspondente).
   - `fill`: `{ pattern, spacing, angleDeg, overshoot, jitter, seed, customScript, autoClip }`.
   - `lens`: `{ filterId, param1, param2 }`.
 - `esenho.guides.boolean([g1, g2], op)` — `"UNION"`, `"SUBTRACT"`, `"INTERSECT"`, `"EXCLUDE"`.

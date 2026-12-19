@@ -40,9 +40,12 @@ class BrushCurveLibrary(private val storage: EsenhoStorageManager) {
     private var activeKey = ""
     private var defaults = emptyList<BrushParameterCurve>()
     private var capturedCurves = emptyList<SavedBrushCurve>()
+    private var isGuideEphemeral = false
+    private var ephemeralBindings = emptyList<BrushParameterCurve>()
+    internal var onGuideCurveChanged: ((BrushParameterCurve?, SavedBrushCurve?, Int?) -> Unit)? = null
     val curves: List<SavedBrushCurve> get() = capturedCurves +
         (builtins + state.curves).filterNot { curve -> capturedCurves.any { it.id == curve.id } }
-    val bindings: List<BrushParameterCurve> get() = state.bindings[activeKey] ?: defaults
+    val bindings: List<BrushParameterCurve> get() = if (isGuideEphemeral) ephemeralBindings else state.bindings[activeKey] ?: defaults
     var revision: Int = 0
         private set
 
@@ -54,6 +57,8 @@ class BrushCurveLibrary(private val storage: EsenhoStorageManager) {
     }
     fun activate(toolKey: String, defaults: List<BrushParameterCurve>) {
         activeKey = toolKey
+        isGuideEphemeral = false
+        ephemeralBindings = emptyList()
         this.defaults = defaults
         capturedCurves = emptyList()
         revision++
@@ -63,30 +68,79 @@ class BrushCurveLibrary(private val storage: EsenhoStorageManager) {
         activate(toolKey, snapshot.map { it.first })
         capturedCurves = snapshot.map { it.second }.distinctBy { it.id }
     }
+    /** Ephemeral in-memory curve bindings for the selected guide; never persisted in global library JSON. */
+    internal fun activateGuideSnapshot(guideId: String, snapshot: List<Pair<BrushParameterCurve, SavedBrushCurve>>) {
+        activeKey = "guide:$guideId"
+        isGuideEphemeral = true
+        ephemeralBindings = snapshot.map { it.first }
+        defaults = ephemeralBindings
+        capturedCurves = snapshot.map { it.second }.distinctBy { it.id }
+        revision++
+    }
     fun save(curve: SavedBrushCurve): Boolean {
         require(!curve.builtin && curve.name.isNotBlank())
         if (curves.any { it.id != curve.id && it.name.equals(curve.name.trim(), true) }) return false
-        val next = state.copy(curves = state.curves.filterNot { it.id == curve.id } + curve.copy(name = curve.name.trim()))
+        val trimmed = curve.copy(name = curve.name.trim())
+        val next = state.copy(curves = state.curves.filterNot { it.id == curve.id } + trimmed)
         if (!commit(next)) return false
-        capturedCurves = capturedCurves.map { if (it.id == curve.id) curve.copy(name = curve.name.trim()) else it }
+        capturedCurves = capturedCurves.map { if (it.id == curve.id) trimmed else it }
+        bindings.filter { it.curveId == trimmed.id }.forEach { binding ->
+            onGuideCurveChanged?.invoke(binding, trimmed, null)
+        }
         return true
     }
     fun bind(binding: BrushParameterCurve): Boolean {
-        if (activeKey.isBlank() || curves.none { it.id == binding.curveId }) return false
+        if (activeKey.isBlank()) return false
+        val curve = curves.firstOrNull { it.id == binding.curveId } ?: return false
+        if (isGuideEphemeral) {
+            ephemeralBindings = ephemeralBindings.filterNot { it.target.id == binding.target.id } + binding
+            capturedCurves = (capturedCurves.filterNot { it.id == curve.id } + curve)
+            revision++
+            onGuideCurveChanged?.invoke(binding, curve, null)
+            return true
+        }
         val next = bindings.filterNot { it.target.id == binding.target.id } + binding
-        return commit(state.copy(bindings = state.bindings + (activeKey to next)))
+        return commit(state.copy(bindings = state.bindings + (activeKey to next))).also { ok ->
+            if (ok) onGuideCurveChanged?.invoke(binding, curve, null)
+        }
     }
-    fun resetActiveBindings(): Boolean = commit(state.copy(bindings = state.bindings - activeKey))
-    fun unbind(parameterId: Int): Boolean = commit(state.copy(bindings = state.bindings +
-        (activeKey to bindings.filterNot { it.target.id == parameterId })))
+    fun resetActiveBindings(): Boolean {
+        val removedIds = bindings.map { it.target.id }
+        if (isGuideEphemeral) {
+            ephemeralBindings = emptyList()
+            revision++
+            removedIds.forEach { onGuideCurveChanged?.invoke(null, null, it) }
+            return true
+        }
+        return commit(state.copy(bindings = state.bindings - activeKey)).also { ok ->
+            if (ok) removedIds.forEach { onGuideCurveChanged?.invoke(null, null, it) }
+        }
+    }
+    fun unbind(parameterId: Int): Boolean {
+        if (isGuideEphemeral) {
+            ephemeralBindings = ephemeralBindings.filterNot { it.target.id == parameterId }
+            revision++
+            onGuideCurveChanged?.invoke(null, null, parameterId)
+            return true
+        }
+        return commit(state.copy(bindings = state.bindings +
+            (activeKey to bindings.filterNot { it.target.id == parameterId }))).also { ok ->
+            if (ok) onGuideCurveChanged?.invoke(null, null, parameterId)
+        }
+    }
 
     fun delete(curveId: String, presetDefaults: Map<String, List<BrushParameterCurve>>): Boolean {
         if (builtins.any { it.id == curveId }) return false
-        val all = presetDefaults + state.bindings + (activeKey to bindings)
+        val removed = bindings.filter { it.curveId == curveId }.map { it.target.id }
+        val all = presetDefaults + state.bindings + if (isGuideEphemeral) emptyMap() else mapOf(activeKey to bindings)
         val cleaned = all.mapValues { (_, bindings) -> bindings.filterNot { it.curveId == curveId } }
         val next = state.copy(curves = state.curves.filterNot { it.id == curveId }, bindings = cleaned)
         if (!commit(next)) return false
         capturedCurves = capturedCurves.filterNot { it.id == curveId }
+        if (isGuideEphemeral) {
+            ephemeralBindings = ephemeralBindings.filterNot { it.curveId == curveId }
+        }
+        removed.forEach { onGuideCurveChanged?.invoke(null, null, it) }
         return true
     }
     private fun commit(next: BrushCurveLibraryState): Boolean {
