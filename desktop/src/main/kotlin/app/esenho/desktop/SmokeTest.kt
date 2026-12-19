@@ -570,11 +570,18 @@ private fun themeSmokeTest(context: Context) {
         .apply()
 
     val presets = app.esenho.ui.components.EditorThemes.builtInPresets
-    check(presets.any { it.id == "ink" && !it.isDark }) { "Ink light theme missing" }
+    check(presets.none { it.id == "ink" }) { "Legacy ink theme should be renamed to ink-like" }
+    check(presets.any { it.id == "ink-like" && !it.isDark }) { "Ink-like light theme missing" }
+    val inked = checkNotNull(presets.firstOrNull { it.id == "inked" }) { "Inked theme missing" }
+    check(!inked.isDark && inked.isMonochrome) { "Inked theme must be light and monochrome" }
     check(presets.any { it.id == "monokai" && it.isDark }) { "Monokai dark theme missing" }
 
     val controller = app.esenho.ui.components.EditorThemeController(context)
     check(controller.activeTheme.id == app.esenho.ui.components.EditorThemes.GRUVBOX_DARK_ID)
+
+    prefs.edit().putString(app.esenho.ui.components.EditorThemeController.KEY_THEME_ID, "ink").apply()
+    val migrated = app.esenho.ui.components.EditorThemeController(context)
+    check(migrated.activeTheme.id == "ink-like") { "Legacy ink theme did not migrate to ink-like: ${migrated.activeTheme.id}" }
 
     controller.selectTheme("monokai")
     val reloaded = app.esenho.ui.components.EditorThemeController(context)
@@ -583,7 +590,7 @@ private fun themeSmokeTest(context: Context) {
     val canvasColors = reloaded.activeTheme.toCanvasThemeColors()
     check(canvasColors.canvasBackground == app.esenho.ui.components.EditorThemes.monokai.colors.canvasBackground)
 
-    reloaded.copyPresetToCustom(app.esenho.ui.components.EditorThemes.ink, activate = true)
+    reloaded.copyPresetToCustom(app.esenho.ui.components.EditorThemes.inkLike, activate = true)
     reloaded.updateCustomColor(app.esenho.ui.components.ThemeColorRole.PRIMARY, 0xFFAA2244.toInt(), activate = true)
     reloaded.updateCustomColor(app.esenho.ui.components.ThemeColorRole.CANVAS_BACKGROUND, 0xFF123456.toInt(), activate = true)
 
@@ -591,7 +598,7 @@ private fun themeSmokeTest(context: Context) {
     check(customReloaded.selectedThemeId == app.esenho.ui.components.EditorThemes.CUSTOM_ID)
     check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.PRIMARY] == 0xFFAA2244.toInt())
     check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.CANVAS_BACKGROUND] == 0xFF123456.toInt())
-    check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.SURFACE] == app.esenho.ui.components.EditorThemes.ink.colors.surface)
+    check(customReloaded.activeTheme.colors[app.esenho.ui.components.ThemeColorRole.SURFACE] == app.esenho.ui.components.EditorThemes.inkLike.colors.surface)
 
     customReloaded.setPreview(app.esenho.ui.components.EditorThemes.dracula.colors)
     check(customReloaded.activeTheme.colors.primary == app.esenho.ui.components.EditorThemes.dracula.colors.primary)

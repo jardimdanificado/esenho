@@ -1380,14 +1380,24 @@ suspend fun exerciseThemes(window: java.awt.Window) {
     delay(350)
     captureEditor(window, File("desktop/build/ui-theme-palettes.png"))
 
-    clickBarControl(window, "Tema Ink")
+    clickBarControl(window, "Tema Ink-like")
     delay(350)
-    check(app.esenho.ui.components.ActiveEditorThemeState.current.id == "ink") {
-        "Theme Ink did not activate: ${app.esenho.ui.components.ActiveEditorThemeState.current.id}"
+    check(app.esenho.ui.components.ActiveEditorThemeState.current.id == "ink-like") {
+        "Theme Ink-like did not activate: ${app.esenho.ui.components.ActiveEditorThemeState.current.id}"
     }
     check(!app.esenho.ui.components.ActiveEditorThemeState.current.isDark)
-    check(canvas.canvasThemeColors.canvasBackground == app.esenho.ui.components.EditorThemes.ink.colors.canvasBackground)
-    captureEditor(window, File("desktop/build/ui-theme-ink.png"))
+    check(canvas.canvasThemeColors.canvasBackground == app.esenho.ui.components.EditorThemes.inkLike.colors.canvasBackground)
+    captureEditor(window, File("desktop/build/ui-theme-ink-like.png"))
+
+    clickBarControl(window, "Tema Inked")
+    delay(350)
+    check(app.esenho.ui.components.ActiveEditorThemeState.current.id == "inked") {
+        "Theme Inked did not activate: ${app.esenho.ui.components.ActiveEditorThemeState.current.id}"
+    }
+    check(!app.esenho.ui.components.ActiveEditorThemeState.current.isDark)
+    check(app.esenho.ui.components.ActiveEditorThemeState.current.isMonochrome)
+    check(canvas.canvasThemeColors.canvasBackground == app.esenho.ui.components.EditorThemes.inked.colors.canvasBackground)
+    captureEditor(window, File("desktop/build/ui-theme-inked.png"))
 
     clickBarControl(window, "Tema Monokai")
     delay(350)
@@ -1412,5 +1422,5 @@ suspend fun exerciseThemes(window: java.awt.Window) {
     delay(250)
     clickBarControl(window, "Fechar Tema da interface")
     delay(250)
-    println("Desktop UI: themes (Gruvbox Dark, Ink, Monokai, Custom color picker) OK")
+    println("Desktop UI: themes (Gruvbox Dark, Ink-like, Inked, Monokai, Custom color picker) OK")
 }
