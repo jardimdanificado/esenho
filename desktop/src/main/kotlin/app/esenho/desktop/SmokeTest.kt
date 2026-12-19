@@ -581,7 +581,10 @@ private fun scriptEngineSmokeTest(context: Context) {
     val tempDir = java.nio.file.Files.createTempDirectory("esenho-script-smoke-").toFile()
     try {
         val pngPath = java.io.File(tempDir, "composite.png").absolutePath.replace("\\", "\\\\")
+        val jpgPath = java.io.File(tempDir, "composite.jpg").absolutePath.replace("\\", "\\\\")
+        val webpPath = java.io.File(tempDir, "composite.webp").absolutePath.replace("\\", "\\\\")
         val layerPngPath = java.io.File(tempDir, "layer.png").absolutePath.replace("\\", "\\\\")
+        val layerJpgPath = java.io.File(tempDir, "layer.jpg").absolutePath.replace("\\", "\\\\")
         val projectPath = java.io.File(tempDir, "scene.esenho").absolutePath.replace("\\", "\\\\")
         val script = """
             const assert = (cond, msg) => { if (!cond) throw new Error(msg || "assert failed"); };
@@ -700,6 +703,34 @@ private fun scriptEngineSmokeTest(context: Context) {
             esenho.guides.removeRuler(r.id);
             esenho.guides.clearRulers();
 
+            // Granular guide node editing + undo/redo
+            const gn = esenho.guides.rectangle(40, 40, 20, 20, { name: "Editable" });
+            const origX = gn.nodes[0].x;
+            const movedNode = esenho.guides.nodeUpdate(gn.id, 0, { x: origX + 10, type: "SMOOTH", outX: origX + 20, outY: 30 });
+            assert(Math.abs(movedNode.nodes[0].x - (origX + 10)) < 0.01 && movedNode.nodes[0].type === "SMOOTH", "guides.nodeUpdate failed");
+            assert(esenho.history.undo(), "undo nodeUpdate failed");
+            assert(Math.abs(esenho.guides.get(gn.id).nodes[0].x - origX) < 0.01, "undo did not restore node position");
+            assert(esenho.history.redo(), "redo nodeUpdate failed");
+            const withExtra = esenho.guides.nodeInsert(gn.id, 1, { x: 40, y: 20, type: "LINEAR" });
+            assert(withExtra.nodes.length === 5, "guides.nodeInsert failed");
+            const afterRemove = esenho.guides.nodeRemove(gn.id, 1);
+            assert(afterRemove.nodes.length === 4, "guides.nodeRemove failed");
+            const opened = esenho.guides.setClosed(gn.id, false);
+            assert(opened.closed === false, "guides.setClosed failed");
+            const shifted = esenho.guides.move(gn.id, 5, -3);
+            assert(Math.abs(shifted.nodes[0].x - (origX + 15)) < 0.01, "guides.move failed");
+            esenho.guides.remove(gn.id);
+
+            // Raw pixels (read/write + exact transparent overwrite + blend)
+            esenho.pixels.set(4, 4, "#FFFF0000", { layerId: l2 });
+            const pxRed = esenho.pixels.get(4, 4, l2);
+            assert(pxRed.a === 255 && pxRed.r === 255 && pxRed.g === 0, "pixels.set/get failed: " + JSON.stringify(pxRed));
+            esenho.pixels.writeRect(2, 2, 2, 2, [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0x00000000], { layerId: l2, blend: false });
+            const rectRead = esenho.pixels.readRect(2, 2, 2, 2, l2);
+            assert(rectRead.width === 2 && rectRead.height === 2 && rectRead.pixels[3] === 0, "pixels.readRect/writeRect exact replace failed");
+            esenho.pixels.set(4, 4, 0x00000000, { layerId: l2, blend: false });
+            assert(esenho.pixels.get(4, 4, l2).a === 0, "transparent overwrite failed");
+
             // Text (host VectorFont)
             assert(esenho.text.fonts().length > 0, "text.fonts empty");
             assert(esenho.text.measure("Oi", { size: 24 }) > 0, "text.measure failed");
@@ -741,9 +772,15 @@ private fun scriptEngineSmokeTest(context: Context) {
             assert(esenho.jsBrush.select(jb.id), "jsBrush.select failed");
             assert(esenho.jsBrush.delete(jb.id), "jsBrush.delete failed");
 
-            // I/O (PNG, layer PNG, image import, .esenho project round-trip)
+            // I/O (PNG, JPEG, WEBP, layer export, image import, .esenho project round-trip)
             esenho.io.savePng("$pngPath");
+            esenho.io.exportImage("$jpgPath", "JPEG", 90);
+            esenho.io.exportImage("$webpPath", "WEBP", 90);
             esenho.io.saveLayerPng("$layerPngPath", l2);
+            esenho.io.exportLayer("$layerJpgPath", l2, "JPEG", 85);
+            let badFmt = false;
+            try { esenho.io.exportImage("$pngPath", "BMP"); } catch (e) { badFmt = String(e).includes("não suportado"); }
+            assert(badFmt, "unsupported format did not throw");
             const importedLayer = esenho.io.loadImageToLayer("$layerPngPath", true);
             assert(importedLayer >= 3, "loadImageToLayer failed");
             esenho.io.saveProject("$projectPath");
@@ -771,9 +808,12 @@ private fun scriptEngineSmokeTest(context: Context) {
         val out = org.json.JSONObject(checkNotNull(result.outputJson) { "Missing script output" })
         check(out.getInt("loadedWidth") == 128)
         check(java.io.File(pngPath).length() > 0L) { "savePng wrote empty file" }
+        check(java.io.File(jpgPath).length() > 0L) { "exportImage JPEG wrote empty file" }
+        check(java.io.File(webpPath).length() > 0L) { "exportImage WEBP wrote empty file" }
         check(java.io.File(layerPngPath).length() > 0L) { "saveLayerPng wrote empty file" }
+        check(java.io.File(layerJpgPath).length() > 0L) { "exportLayer JPEG wrote empty file" }
         check(java.io.File(projectPath).length() > 0L) { "saveProject wrote empty file" }
-        println("Desktop script engine: ${out.getInt("commands")} commands, guides, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
+        println("Desktop script engine: ${out.getInt("commands")} commands, pixels, node edits, PNG/JPEG/WEBP, guides, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
     } finally {
         tempDir.deleteRecursively()
     }

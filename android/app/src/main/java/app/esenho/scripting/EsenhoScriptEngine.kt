@@ -29,6 +29,8 @@ import app.esenho.nativeengine.VectorGuideBooleanOp
 import app.esenho.nativeengine.VectorGuideFillConfig
 import app.esenho.nativeengine.VectorGuideJsPattern
 import app.esenho.nativeengine.VectorGuideLensConfig
+import app.esenho.nativeengine.VectorGuideNode
+import app.esenho.nativeengine.VectorGuideNodeType
 import app.esenho.nativeengine.VectorGuideObject
 import java.io.File
 import java.io.FileOutputStream
@@ -50,6 +52,7 @@ object EsenhoScriptEngine {
     )
 
     private const val DEFAULT_TIMEOUT_MS = 30_000L
+    private const val MAX_PIXEL_RECT = 1_048_576
 
     private val BOOTSTRAP_BYTES: ByteArray = """
 (function (global) {
@@ -217,6 +220,18 @@ object EsenhoScriptEngine {
       addRuler: (axis, position) => call("guides.addRuler", { axis, position }),
       removeRuler: (id) => call("guides.removeRuler", { id }),
       clearRulers: () => call("guides.clearRulers"),
+      nodeUpdate: (id, index, patch, subPathIndex) => call("guides.nodeUpdate", { id, index, patch, subPathIndex }),
+      nodeInsert: (id, index, node, subPathIndex) => call("guides.nodeInsert", { id, index, node, subPathIndex }),
+      nodeRemove: (id, index, subPathIndex) => call("guides.nodeRemove", { id, index, subPathIndex }),
+      setClosed: (id, closed) => call("guides.setClosed", { id, closed }),
+      move: (id, dx, dy) => call("guides.move", { id, dx, dy }),
+    },
+
+    pixels: {
+      get: (x, y, layerId) => call("pixels.get", { x, y, layerId }),
+      set: (x, y, color, opts) => call("pixels.set", Object.assign({}, opts || {}, { x, y, color })),
+      readRect: (x, y, width, height, layerId) => call("pixels.readRect", { x, y, width, height, layerId }),
+      writeRect: (x, y, width, height, pixels, opts) => call("pixels.writeRect", Object.assign({}, opts || {}, { x, y, width, height, pixels })),
     },
 
     text: {
@@ -278,6 +293,8 @@ object EsenhoScriptEngine {
     io: {
       savePng: (path) => call("io.savePng", { path }),
       saveLayerPng: (path, layerId) => call("io.saveLayerPng", { path, layerId }),
+      exportImage: (path, format, quality) => call("io.exportImage", { path, format, quality }),
+      exportLayer: (path, layerId, format, quality) => call("io.exportLayer", { path, layerId, format, quality }),
       loadImageToLayer: (path, addNewLayer) => call("io.loadImageToLayer", { path, addNewLayer }),
       saveProject: (path) => call("io.saveProject", { path }),
       loadProject: (path) => call("io.loadProject", { path }),
@@ -987,6 +1004,154 @@ object EsenhoScriptEngine {
             }
             map["guides.removeRuler"] = { args -> engine.removeRulerGuide(args.getString("id")); true }
             map["guides.clearRulers"] = { engine.clearRulerGuides(); true }
+            map["guides.nodeUpdate"] = { args ->
+                val id = args.getString("id")
+                val index = args.getInt("index")
+                val patch = args.getJSONObject("patch")
+                val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
+                val guide = requireGuide(id)
+                val ok = engine.editVectorGuide(id) { g ->
+                    val nodes = guideContourNodes(g, subPathIndex)
+                    require(index in nodes.indices) { "Índice de nó inválido: $index" }
+                    val node = nodes[index]
+                    val movedX = hasValue(patch, "x")
+                    val movedY = hasValue(patch, "y")
+                    val newX = if (movedX) patch.getDouble("x").toFloat() else node.x
+                    val newY = if (movedY) patch.getDouble("y").toFloat() else node.y
+                    val dx = newX - node.x
+                    val dy = newY - node.y
+                    val moveHandlesWithNode = patch.optBoolean("moveHandles", true)
+                    if (movedX || movedY) {
+                        if (moveHandlesWithNode) node.move(dx, dy) else { node.x = newX; node.y = newY }
+                    }
+                    if (hasValue(patch, "pressure")) node.pressure = patch.getDouble("pressure").toFloat().coerceIn(0.05f, 1f)
+                    val movedIn = hasValue(patch, "inX") || hasValue(patch, "inY")
+                    val movedOut = hasValue(patch, "outX") || hasValue(patch, "outY")
+                    if (hasValue(patch, "inX")) node.inX = patch.getDouble("inX").toFloat()
+                    if (hasValue(patch, "inY")) node.inY = patch.getDouble("inY").toFloat()
+                    if (hasValue(patch, "outX")) node.outX = patch.getDouble("outX").toFloat()
+                    if (hasValue(patch, "outY")) node.outY = patch.getDouble("outY").toFloat()
+                    if (hasValue(patch, "type")) {
+                        node.type = VectorGuideNodeType.valueOf(patch.getString("type").uppercase())
+                    }
+                    if (movedIn || movedOut || hasValue(patch, "type")) {
+                        val moved = when {
+                            movedIn && !movedOut -> 1
+                            movedOut && !movedIn -> 2
+                            else -> 0
+                        }
+                        node.balanceHandles(moved)
+                    }
+                }
+                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
+                guide.toJson()
+            }
+            map["guides.nodeInsert"] = { args ->
+                val id = args.getString("id")
+                val rawIndex = args.getInt("index")
+                val node = VectorGuideNode.fromJson(args.getJSONObject("node"))
+                val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
+                val guide = requireGuide(id)
+                val ok = engine.editVectorGuide(id) { g ->
+                    val nodes = guideContourNodes(g, subPathIndex)
+                    val insertAt = rawIndex.coerceIn(0, nodes.size)
+                    nodes.add(insertAt, node)
+                }
+                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
+                guide.toJson()
+            }
+            map["guides.nodeRemove"] = { args ->
+                val id = args.getString("id")
+                val index = args.getInt("index")
+                val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
+                val guide = requireGuide(id)
+                val ok = engine.editVectorGuide(id) { g ->
+                    val nodes = guideContourNodes(g, subPathIndex)
+                    require(index in nodes.indices) { "Índice de nó inválido: $index" }
+                    val isClosed = if (subPathIndex >= 0) g.subPaths[subPathIndex].closed else g.closed
+                    val minNodes = if (isClosed) 3 else 2
+                    require(nodes.size > minNodes) { "Contorno precisa de ao menos $minNodes nós" }
+                    nodes.removeAt(index)
+                }
+                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
+                guide.toJson()
+            }
+            map["guides.setClosed"] = { args ->
+                val id = args.getString("id")
+                val closed = args.getBoolean("closed")
+                val guide = requireGuide(id)
+                val ok = engine.editVectorGuide(id) { g ->
+                    if (closed) require(g.nodes.size >= 3) { "Guia fechada precisa de ao menos 3 nós" }
+                    g.closed = closed
+                }
+                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
+                guide.toJson()
+            }
+            map["guides.move"] = { args ->
+                val id = args.getString("id")
+                val dx = args.getDouble("dx").toFloat()
+                val dy = args.getDouble("dy").toFloat()
+                val guide = requireGuide(id)
+                val ok = engine.editVectorGuide(id) { g ->
+                    g.nodes.forEach { it.move(dx, dy) }
+                    g.subPaths.forEach { sp -> sp.nodes.forEach { it.move(dx, dy) } }
+                }
+                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
+                guide.toJson()
+            }
+
+            // Raw pixels (straight ARGB integers, matching Bitmap.getPixels / setPixels)
+            map["pixels.get"] = { args ->
+                val x = args.getInt("x")
+                val y = args.getInt("y")
+                val layerId = if (hasValue(args, "layerId")) args.getInt("layerId") else null
+                colorJson(readPixelRect(x, y, 1, 1, layerId)[0])
+            }
+            map["pixels.set"] = { args ->
+                val x = args.getInt("x")
+                val y = args.getInt("y")
+                val color = parseColor(args.get("color"))
+                val layerId = optLayerId(args, "layerId")
+                val blend = args.optBoolean("blend", false)
+                writePixelRect(x, y, 1, 1, intArrayOf(color), layerId, blend)
+                true
+            }
+            map["pixels.readRect"] = { args ->
+                val x = args.getInt("x")
+                val y = args.getInt("y")
+                val w = args.getInt("width")
+                val h = args.getInt("height")
+                val layerId = if (hasValue(args, "layerId")) args.getInt("layerId") else null
+                val data = readPixelRect(x, y, w, h, layerId)
+                val arr = JSONArray()
+                for (px in data) arr.put(px)
+                JSONObject()
+                    .put("x", x)
+                    .put("y", y)
+                    .put("width", w)
+                    .put("height", h)
+                    .put("pixels", arr)
+            }
+            map["pixels.writeRect"] = { args ->
+                val x = args.getInt("x")
+                val y = args.getInt("y")
+                val w = args.getInt("width")
+                val h = args.getInt("height")
+                val pixelsArr = args.getJSONArray("pixels")
+                val count = Math.multiplyExact(w, h)
+                require(count in 1..MAX_PIXEL_RECT) { "Área inválida para escrita de pixels: ${w}x$h (máx $MAX_PIXEL_RECT)" }
+                require(pixelsArr.length() == count) { "Esperado $count pixels, recebido ${pixelsArr.length()}" }
+                val data = IntArray(count) { i ->
+                    when (val raw = pixelsArr.get(i)) {
+                        is Number -> raw.toLong().toInt()
+                        else -> parseColor(raw)
+                    }
+                }
+                val layerId = optLayerId(args, "layerId")
+                val blend = args.optBoolean("blend", false)
+                writePixelRect(x, y, w, h, data, layerId, blend)
+                true
+            }
 
             // Text (uses host VectorFont directly)
             map["text.fonts"] = { JSONArray(engine.availableTextFonts()) }
@@ -1155,28 +1320,18 @@ object EsenhoScriptEngine {
             map["water.dry"] = { engine.dryPaintWater(); true }
             map["water.diffuse"] = { args -> engine.diffusePaintWater(args.optInt("steps", 1)); true }
 
-            // Image / Project I/O
-            map["io.savePng"] = { args ->
-                val file = resolveOutputFile(args.getString("path"))
-                val bitmap = checkNotNull(engine.getRenderBitmap(1f)) { "Canvas indisponível" }
-                FileOutputStream(file).use { out ->
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "Falha ao salvar PNG" }
-                }
-                file.absolutePath
+            // Image / Project I/O (supports every format exposed by the app: PNG, JPEG, WEBP, .esenho)
+            map["io.savePng"] = { args -> exportCompositeImage(args.getString("path"), "PNG", 100) }
+            map["io.exportImage"] = { args ->
+                val format = args.optString("format", "PNG")
+                val quality = if (hasValue(args, "quality")) args.getInt("quality") else defaultQuality(format)
+                exportCompositeImage(args.getString("path"), format, quality)
             }
-            map["io.saveLayerPng"] = { args ->
-                val file = resolveOutputFile(args.getString("path"))
-                val layerId = optLayerId(args)
-                val bitmap = Bitmap.createBitmap(engine.width, engine.height, Bitmap.Config.ARGB_8888)
-                try {
-                    check(EsenhoNativeBridge.nativeLayerGetBitmap(layerId, bitmap)) { "Falha ao ler camada $layerId" }
-                    FileOutputStream(file).use { out ->
-                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) { "Falha ao salvar PNG" }
-                    }
-                    file.absolutePath
-                } finally {
-                    bitmap.recycle()
-                }
+            map["io.saveLayerPng"] = { args -> exportLayerImage(args.getString("path"), optLayerId(args), "PNG", 100) }
+            map["io.exportLayer"] = { args ->
+                val format = args.optString("format", "PNG")
+                val quality = if (hasValue(args, "quality")) args.getInt("quality") else defaultQuality(format)
+                exportLayerImage(args.getString("path"), optLayerId(args, "layerId"), format, quality)
             }
             map["io.loadImageToLayer"] = { args ->
                 val file = File(args.getString("path"))
@@ -1314,8 +1469,98 @@ object EsenhoScriptEngine {
                 .put("dstPts", JSONArray().also { arr -> st.dstPts.forEach { arr.put(it.toDouble()) } })
         }
 
-        private fun optLayerId(args: JSONObject): Int =
-            if (hasValue(args, "id")) args.getInt("id") else engine.activeLayerIndex
+        private fun optLayerId(args: JSONObject, key: String = "id"): Int =
+            if (hasValue(args, key)) args.getInt(key) else engine.activeLayerIndex
+
+        private fun guideContourNodes(g: VectorGuideObject, subPathIndex: Int): MutableList<VectorGuideNode> =
+            if (subPathIndex < 0) g.nodes
+            else {
+                require(subPathIndex in g.subPaths.indices) { "Subpath inválido: $subPathIndex" }
+                g.subPaths[subPathIndex].nodes
+            }
+
+        private fun readPixelRect(x: Int, y: Int, w: Int, h: Int, layerId: Int?): IntArray {
+            val count = Math.multiplyExact(w, h)
+            require(count in 1..MAX_PIXEL_RECT) { "Área inválida para leitura de pixels: ${w}x$h (máx $MAX_PIXEL_RECT)" }
+            require(x >= 0 && y >= 0 && x + w <= engine.width && y + h <= engine.height) {
+                "Área fora do canvas (${engine.width}x${engine.height})"
+            }
+            val out = IntArray(count)
+            if (layerId == null) {
+                val composite = checkNotNull(engine.getRenderBitmap(1f)) { "Canvas indisponível" }
+                composite.getPixels(out, 0, w, x, y, w, h)
+            } else {
+                val bitmap = Bitmap.createBitmap(engine.width, engine.height, Bitmap.Config.ARGB_8888)
+                try {
+                    check(EsenhoNativeBridge.nativeLayerGetBitmap(layerId, bitmap)) { "Falha ao ler camada $layerId" }
+                    bitmap.getPixels(out, 0, w, x, y, w, h)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            return out
+        }
+
+        private fun writePixelRect(x: Int, y: Int, w: Int, h: Int, pixels: IntArray, layerId: Int, blend: Boolean) {
+            require(w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= engine.width && y + h <= engine.height) {
+                "Área fora do canvas (${engine.width}x${engine.height})"
+            }
+            EsenhoNativeBridge.nativePushUndo()
+            if (blend) {
+                val patch = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                try {
+                    patch.setPixels(pixels, 0, w, 0, 0, w, h)
+                    EsenhoNativeBridge.nativeLayerDrawBitmap(layerId, patch, x, y, w, h)
+                } finally {
+                    patch.recycle()
+                }
+            } else {
+                val full = Bitmap.createBitmap(engine.width, engine.height, Bitmap.Config.ARGB_8888)
+                try {
+                    check(EsenhoNativeBridge.nativeLayerGetBitmap(layerId, full)) { "Falha ao ler camada $layerId" }
+                    full.setPixels(pixels, 0, w, x, y, w, h)
+                    EsenhoNativeBridge.nativeLayerClear(layerId)
+                    EsenhoNativeBridge.nativeLayerDrawBitmap(layerId, full, 0, 0, engine.width, engine.height)
+                } finally {
+                    full.recycle()
+                }
+            }
+        }
+
+        private fun defaultQuality(format: String): Int =
+            if (format.equals("PNG", ignoreCase = true)) 100 else 95
+
+        private fun parseCompressFormat(raw: String): Bitmap.CompressFormat = when (raw.uppercase()) {
+            "PNG" -> Bitmap.CompressFormat.PNG
+            "JPEG", "JPG" -> Bitmap.CompressFormat.JPEG
+            "WEBP" -> Bitmap.CompressFormat.WEBP
+            else -> throw IllegalArgumentException("Formato de exportação não suportado pelo app: $raw (use PNG, JPEG ou WEBP)")
+        }
+
+        private fun exportCompositeImage(path: String, formatName: String, quality: Int): String {
+            val file = resolveOutputFile(path)
+            val format = parseCompressFormat(formatName)
+            val bitmap = checkNotNull(engine.getRenderBitmap(1f)) { "Canvas indisponível" }
+            FileOutputStream(file).use { out ->
+                check(bitmap.compress(format, quality.coerceIn(0, 100), out)) { "Falha ao salvar $formatName" }
+            }
+            return file.absolutePath
+        }
+
+        private fun exportLayerImage(path: String, layerId: Int, formatName: String, quality: Int): String {
+            val file = resolveOutputFile(path)
+            val format = parseCompressFormat(formatName)
+            val bitmap = Bitmap.createBitmap(engine.width, engine.height, Bitmap.Config.ARGB_8888)
+            try {
+                check(EsenhoNativeBridge.nativeLayerGetBitmap(layerId, bitmap)) { "Falha ao ler camada $layerId" }
+                FileOutputStream(file).use { out ->
+                    check(bitmap.compress(format, quality.coerceIn(0, 100), out)) { "Falha ao salvar $formatName" }
+                }
+                return file.absolutePath
+            } finally {
+                bitmap.recycle()
+            }
+        }
 
         private fun requireTransform(): TransformState =
             engine.transformState ?: throw IllegalStateException("Transformação não está ativa")
@@ -1355,7 +1600,7 @@ object EsenhoScriptEngine {
         }
 
         private fun parseColor(raw: Any): Int = when (raw) {
-            is Number -> raw.toInt()
+            is Number -> raw.toLong().toInt()
             is String -> engine.parseColorHex(raw)
             is JSONObject -> Color.argb(
                 raw.optInt("a", 255).coerceIn(0, 255),

@@ -9,8 +9,74 @@ import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 
+private fun runCliScript(args: Array<String>) {
+    var scriptPath: String? = null
+    var evalCode: String? = null
+    var width = 1080
+    var height = 1920
+    var i = 0
+    while (i < args.size) {
+        when (args[i]) {
+            "--script" -> {
+                scriptPath = args.getOrNull(++i)
+                if (scriptPath.isNullOrBlank()) {
+                    System.err.println("Uso: --script <arquivo.js> [--width N] [--height N]")
+                    kotlin.system.exitProcess(2)
+                }
+            }
+            "--eval" -> {
+                evalCode = args.getOrNull(++i)
+                if (evalCode == null) {
+                    System.err.println("Uso: --eval <codigo.js> [--width N] [--height N]")
+                    kotlin.system.exitProcess(2)
+                }
+            }
+            "--width" -> {
+                width = args.getOrNull(++i)?.toIntOrNull()?.coerceAtLeast(1) ?: run {
+                    System.err.println("Valor inválido para --width")
+                    kotlin.system.exitProcess(2)
+                }
+            }
+            "--height" -> {
+                height = args.getOrNull(++i)?.toIntOrNull()?.coerceAtLeast(1) ?: run {
+                    System.err.println("Valor inválido para --height")
+                    kotlin.system.exitProcess(2)
+                }
+            }
+        }
+        i++
+    }
+    if (scriptPath != null && evalCode != null) {
+        System.err.println("Use apenas --script ou --eval, não os dois juntos.")
+        kotlin.system.exitProcess(2)
+    }
+    val source = if (scriptPath != null) {
+        val file = File(scriptPath)
+        if (!file.isFile) {
+            System.err.println("Script não encontrado: $scriptPath")
+            kotlin.system.exitProcess(2)
+        }
+        file.readText(Charsets.UTF_8)
+    } else {
+        evalCode.orEmpty()
+    }
+    val engine = app.esenho.nativeengine.EsenhoEngine(Context(), width, height)
+    val result = app.esenho.scripting.EsenhoScriptEngine.execute(engine, source)
+    if (!result.ok) {
+        System.err.println(result.error ?: "Erro ao executar script")
+        kotlin.system.exitProcess(1)
+    }
+    result.outputJson?.let { println(it) }
+    kotlin.system.exitProcess(0)
+}
+
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    if (args.contains("--script") || args.contains("--eval")) {
+        System.setProperty("java.awt.headless", "true")
+        runCliScript(args)
+        return
+    }
     val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--node-insertion-test") }
     if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
         failure.printStackTrace()
