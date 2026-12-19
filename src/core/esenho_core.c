@@ -1233,7 +1233,11 @@ EC_API int32_t ec_fill_selection(uint32_t rgba_color) {
         for (int32_t x = 0; x < cw; x++) {
             int32_t px = cx + x;
             if (px < 0 || px >= lw) continue;
-            uint32_t m = (has_mask && mask) ? mask[y * cw + x] : 255u;
+            uint32_t m = 255u;
+            if (has_mask && mask) {
+                uint8_t mv = mask[y * cw + x];
+                m = (mv == 0u) ? 0u : (mv == 1u ? 255u : (uint32_t)mv);
+            }
             if (!m) continue;
             uint32_t eff_a = (sa * m + 127u) / 255u;
             if (!eff_a) continue;
@@ -1275,12 +1279,87 @@ EC_API int32_t ec_export_gif_layers(const char *path, const int32_t *layer_ids, 
 }
 
 #include "quadro_svg.h"
+typedef struct {
+    int32_t orig_id;
+    int32_t w, h;
+    uint8_t opacity, visible;
+    int32_t blend_mode, alpha_lock, clipping;
+    uint32_t *pixels;
+} ec_svg_layer_snap_t;
+
 EC_API int32_t ec_render_svg_to_rgba(const char *svg_utf8, size_t svg_len, uint32_t *out_rgba, int32_t w, int32_t h, float scale) {
     if (!svg_utf8 || !out_rgba || w <= 0 || h <= 0) return 0;
-    ec_reset_layers_clean();
     quadro_svg_doc_t *doc = quadro_svg_parse_string(svg_utf8, svg_len ? svg_len : strlen(svg_utf8));
     if (!doc) return 0;
+
+    int32_t prev_w = get_width();
+    int32_t prev_h = get_height();
+    int32_t prev_count = (prev_w > 0 && prev_h > 0) ? w_layer_get_order_count() : 0;
+    int32_t prev_active = w_layer_get_active();
+    int32_t prev_surface = esenho_surface;
+    ec_svg_layer_snap_t *snaps = NULL;
+    int32_t saved_n = 0;
+
+    if (prev_count > 0) {
+        snaps = (ec_svg_layer_snap_t *)calloc((size_t)prev_count, sizeof(ec_svg_layer_snap_t));
+        if (snaps) {
+            for (int32_t i = 0; i < prev_count; i++) {
+                int32_t id = w_layer_get_order(i);
+                int32_t lw = w_layer_get_width(id);
+                int32_t lh = w_layer_get_height(id);
+                uint32_t *src = w_layer_get_pixels(id);
+                if (!src || lw <= 0 || lh <= 0) continue;
+                size_t bytes = (size_t)lw * (size_t)lh * sizeof(uint32_t);
+                uint32_t *copy = (uint32_t *)malloc(bytes);
+                if (!copy) continue;
+                memcpy(copy, src, bytes);
+                snaps[saved_n].orig_id = id;
+                snaps[saved_n].w = lw;
+                snaps[saved_n].h = lh;
+                snaps[saved_n].opacity = w_layer_get_opacity(id);
+                snaps[saved_n].visible = w_layer_get_visible(id);
+                snaps[saved_n].blend_mode = w_layer_get_blend_mode(id);
+                snaps[saved_n].alpha_lock = w_layer_get_alpha_lock(id);
+                snaps[saved_n].clipping = w_layer_get_clipping(id);
+                snaps[saved_n].pixels = copy;
+                saved_n++;
+            }
+        }
+    }
+
+    ec_reset_layers_clean();
     int ok = quadro_svg_render(doc, out_rgba, w, h, scale > 0.f ? scale : 1.f);
     quadro_svg_doc_free(doc);
+
+    if (saved_n > 0) {
+        w_init((uint32_t)prev_w, (uint32_t)prev_h);
+        ec_reset_layers_clean();
+        int32_t restore_active = 3;
+        for (int32_t i = 0; i < saved_n; i++) {
+            int32_t dst_id = (i == 0) ? 3 : w_layer_add();
+            if (dst_id < 0) continue;
+            if (snaps[i].w != prev_w || snaps[i].h != prev_h) {
+                w_layer_resize(dst_id, snaps[i].w, snaps[i].h, 0);
+            }
+            uint32_t *dst = w_layer_get_pixels(dst_id);
+            if (dst && snaps[i].pixels) {
+                memcpy(dst, snaps[i].pixels, (size_t)snaps[i].w * (size_t)snaps[i].h * sizeof(uint32_t));
+            }
+            w_layer_set_opacity(dst_id, snaps[i].opacity);
+            w_layer_set_visible(dst_id, snaps[i].visible);
+            w_layer_set_blend_mode(dst_id, snaps[i].blend_mode);
+            w_layer_set_alpha_lock(dst_id, snaps[i].alpha_lock);
+            w_layer_set_clipping(dst_id, snaps[i].clipping);
+            if (snaps[i].orig_id == prev_active) restore_active = dst_id;
+        }
+        w_layer_select(restore_active);
+        esenho_surface = prev_surface;
+        w_invalidate_layers();
+        force_composite();
+    }
+    if (snaps) {
+        for (int32_t i = 0; i < saved_n; i++) free(snaps[i].pixels);
+        free(snaps);
+    }
     return ok ? 1 : 0;
 }
