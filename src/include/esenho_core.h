@@ -707,6 +707,12 @@ EC_API int32_t ec_guide_boolean(
     const float *clip_xy, int32_t clip_count,
     float *out_xy, int32_t max_out_points
 );
+EC_API int32_t ec_guide_boolean_multi(
+    ec_bool_op_t op,
+    const float *subj_xy, int32_t subj_count,
+    const float *clip_xy, int32_t clip_count,
+    ec_guide_polyline_list_t *out
+);
 EC_API int32_t ec_guide_poly_to_selection(
     const float *xy, int32_t point_count, int32_t op_mode
 );
