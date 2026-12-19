@@ -456,6 +456,22 @@ EC_API void ec_select_clear(void);
 EC_API void ec_select_invert(void);
 
 /* ── QuickJS Procedural Brushes (zero JNI) ── */
+typedef struct {
+    int32_t memory_limit_bytes; /* default 16 MiB */
+    int32_t max_stack_bytes;    /* default 384 KiB */
+    int32_t open_timeout_ms;    /* default 150 */
+    int32_t segment_timeout_ms; /* default 50 */
+    int32_t param_timeout_ms;   /* default 15 */
+    int32_t pixel_budget;       /* default 2000000 */
+    float min_spacing;          /* default 0.02 */
+    float max_spacing;          /* default 1.0 */
+    float min_step_px;          /* default 1.5 */
+    int32_t max_source_bytes;   /* default 262144 */
+} ec_js_brush_limits_t;
+
+EC_API void ec_js_brush_set_limits(const ec_js_brush_limits_t *limits);
+EC_API void ec_js_brush_get_limits(ec_js_brush_limits_t *out);
+EC_API void ec_js_brush_reset_limits(void);
 EC_API const char *ec_js_brush_begin(const char *source, const char *params_json, float spacing);
 EC_API void ec_js_brush_set_param(const char *name, int32_t value);
 EC_API const char *ec_js_brush_segment(
