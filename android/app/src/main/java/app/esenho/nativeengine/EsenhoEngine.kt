@@ -1036,6 +1036,15 @@ class EsenhoEngine(
         vectorGuidesRevision++
     }
 
+    fun editVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit): Boolean {
+        val g = vectorGuides.firstOrNull { it.id == id } ?: return false
+        if (!g.geometryEditable) return false
+        val before = captureVectorGuideState()
+        updateVectorGuide(id, mutate)
+        recordVectorGuideEdit(before)
+        return true
+    }
+
     fun combineVectorGuides(ids: List<String>, op: VectorGuideBooleanOp): VectorGuideObject? {
         val targets = ids.mapNotNull { id -> vectorGuides.firstOrNull { it.id == id } }
         val combined = VectorGuideObject.combineBoolean(targets, op) ?: return null
