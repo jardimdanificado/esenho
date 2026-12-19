@@ -40,5 +40,11 @@ JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWas
     JNIEnv *env, jobject thiz);
 JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmBrushPreview(
     JNIEnv *env, jobject thiz, jbyteArray wasm_bytes, jint color, jfloat spacing, jintArray param_values);
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmPatternInspect(
+    JNIEnv *env, jobject thiz, jbyteArray wasm_bytes);
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmPatternEvaluate(
+    JNIEnv *env, jobject thiz, jbyteArray wasm_bytes,
+    jfloat left, jfloat top, jfloat right, jfloat bottom,
+    jfloat spacing, jfloat angle_deg, jfloat jitter, jint seed, jint max_points);
 
 #endif

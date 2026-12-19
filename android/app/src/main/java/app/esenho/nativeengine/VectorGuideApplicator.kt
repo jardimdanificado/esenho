@@ -597,6 +597,9 @@ object VectorGuideApplicator {
             BrushFillPattern.CUSTOM_JS -> {
                 VectorGuideJsPattern.evaluate(guide).polylines
             }
+            BrushFillPattern.CUSTOM_WASM -> {
+                VectorGuideWasmPattern.evaluate(guide).polylines
+            }
             BrushFillPattern.WAVY_FLOW -> hatchLinesAtAngle(
                 polygons, cx, cy, radius, cfg.angleDeg, cfg.spacing, cfg.overshoot, cfg.jitter, rng, wavy = true
             )

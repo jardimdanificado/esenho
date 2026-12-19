@@ -160,7 +160,7 @@ object EsenhoNativeBridge {
     external fun nativeDryAllWater()
     external fun nativeStepWaterDiffusion(steps: Int)
 
-    // Embedded wasm3 plugins (brushes & filters)
+    // Embedded wasm3 plugins (brushes, filters & vector guide patterns)
     external fun nativeWasmHasBackend(): Boolean
     external fun nativeWasmFilterInspect(wasmBytes: ByteArray): ByteArray
     external fun nativeWasmFilterApply(wasmBytes: ByteArray, p1: Int, p2: Int): ByteArray?
@@ -175,4 +175,10 @@ object EsenhoNativeBridge {
     external fun nativeWasmBrushPreview(
         wasmBytes: ByteArray, color: Int, spacing: Float, paramValues: IntArray?
     ): IntArray?
+    external fun nativeWasmPatternInspect(wasmBytes: ByteArray): ByteArray
+    external fun nativeWasmPatternEvaluate(
+        wasmBytes: ByteArray,
+        left: Float, top: Float, right: Float, bottom: Float,
+        spacing: Float, angleDeg: Float, jitter: Float, seed: Int, maxPoints: Int
+    ): ByteArray
 }

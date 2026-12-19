@@ -5,6 +5,7 @@
 #include "quadro_brush_context.h"
 #include "quadro_brush_coverage.h"
 #include "quadro_brush_realism.h"
+#include "quadro_pattern_plugin.h"
 
 #include <limits.h>
 #include <math.h>
@@ -39,6 +40,18 @@ static jbyteArray to_jbytes(JNIEnv *env, const char *str) {
     jsize len = (jsize)strlen(str);
     jbyteArray arr = (*env)->NewByteArray(env, len);
     if (arr && len > 0) (*env)->SetByteArrayRegion(env, arr, 0, len, (const jbyte *)str);
+    return arr;
+}
+
+static jbyteArray to_pattern_error(JNIEnv *env, const char *msg) {
+    const char *text = msg ? msg : "Erro ao executar padrão WASM";
+    size_t len = strlen(text);
+    if (len > 4096) len = 4096;
+    jbyteArray arr = (*env)->NewByteArray(env, (jsize)(len + 1));
+    if (!arr) return NULL;
+    jbyte tag = 0;
+    (*env)->SetByteArrayRegion(env, arr, 0, 1, &tag);
+    if (len > 0) (*env)->SetByteArrayRegion(env, arr, 1, (jsize)len, (const jbyte *)text);
     return arr;
 }
 
@@ -89,6 +102,19 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
     (void)env; (void)thiz; (void)wasm_bytes; (void)color; (void)spacing; (void)param_values;
     return NULL;
 }
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmPatternInspect(
+    JNIEnv *env, jobject thiz, jbyteArray wasm_bytes) {
+    (void)thiz; (void)wasm_bytes;
+    return to_jbytes(env, "{\"error\":\"Suporte WASM (wasm3) desativado neste build\"}");
+}
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmPatternEvaluate(
+    JNIEnv *env, jobject thiz, jbyteArray wasm_bytes,
+    jfloat left, jfloat top, jfloat right, jfloat bottom,
+    jfloat spacing, jfloat angle_deg, jfloat jitter, jint seed, jint max_points) {
+    (void)thiz; (void)wasm_bytes; (void)left; (void)top; (void)right; (void)bottom;
+    (void)spacing; (void)angle_deg; (void)jitter; (void)seed; (void)max_points;
+    return to_pattern_error(env, "Suporte WASM (wasm3) desativado neste build");
+}
 
 #else /* ESENHO_WASM3 */
 
@@ -98,10 +124,13 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
 #define ES_WASM_STACK_BYTES (256u * 1024u)
 #define ES_WASM_MAX_MEM_FILTER (96u * 1024u * 1024u)
 #define ES_WASM_MAX_MEM_BRUSH  (96u * 1024u * 1024u)
+#define ES_WASM_MAX_MEM_PATTERN (32u * 1024u * 1024u)
 #define ES_WASM_MAX_FILE_BYTES (8u * 1024u * 1024u)
+#define ES_WASM_PATTERN_MAX_POINTS 12000
 /* wasm3 uses ewasm gas units (10,000 per gas: local/mem=120, mul/add=45, div=36,000). */
 #define ES_WASM_FILTER_GAS     (1000000000000ULL)
 #define ES_WASM_SEGMENT_GAS    (50000000000ULL)
+#define ES_WASM_PATTERN_GAS    (50000000000ULL)
 #define ES_WASM_INFO_GAS       (500000000ULL)
 
 /* Exact wasm32 layouts verified against clang --target=wasm32. */
@@ -143,6 +172,7 @@ _Static_assert(sizeof(es_w32_cov_t) == 20, "wasm32 w_brush_coverage_t size misma
 _Static_assert(sizeof(w_brush_config_t) == 196, "wasm32 w_brush_config_t size mismatch");
 _Static_assert(sizeof(w_realism_state_t) == 44, "wasm32 w_realism_state_t size mismatch");
 _Static_assert(sizeof(es_w32_ctx_t) == 236, "wasm32 w_brush_context_t size mismatch");
+_Static_assert(sizeof(w_pattern_input_t) == 48, "wasm32 w_pattern_input_t size mismatch");
 
 static uint32_t align16(uint32_t v) { return (v + 15u) & ~15u; }
 
@@ -1084,6 +1114,281 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
     free(pixels);
     wb_free(&wb);
     return result;
+}
+
+static int is_valid_pattern_fn(IM3Function fn) {
+    if (!fn || m3_GetArgCount(fn) != 5 || m3_GetRetCount(fn) != 1) return 0;
+    for (uint32_t i = 0; i < 5; i++) {
+        if (m3_GetArgType(fn, i) != c_m3Type_i32) return 0;
+    }
+    return m3_GetRetType(fn, 0) == c_m3Type_i32;
+}
+
+static int is_valid_pattern_info_fn(IM3Function fn) {
+    return fn && m3_GetArgCount(fn) == 0 && m3_GetRetCount(fn) == 1 &&
+           m3_GetRetType(fn, 0) == c_m3Type_i32;
+}
+
+static void write_le_u32(uint8_t *dst, uint32_t v) {
+    dst[0] = (uint8_t)(v & 0xFFu);
+    dst[1] = (uint8_t)((v >> 8) & 0xFFu);
+    dst[2] = (uint8_t)((v >> 16) & 0xFFu);
+    dst[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void write_le_f32(uint8_t *dst, float f) {
+    uint32_t bits = 0;
+    memcpy(&bits, &f, sizeof(bits));
+    write_le_u32(dst, bits);
+}
+
+static int32_t read_le_i32(const uint8_t *src) {
+    uint32_t v = (uint32_t)src[0] |
+                 ((uint32_t)src[1] << 8) |
+                 ((uint32_t)src[2] << 16) |
+                 ((uint32_t)src[3] << 24);
+    int32_t s = 0;
+    memcpy(&s, &v, sizeof(s));
+    return s;
+}
+
+static float read_le_f32(const uint8_t *src) {
+    uint32_t v = (uint32_t)src[0] |
+                 ((uint32_t)src[1] << 8) |
+                 ((uint32_t)src[2] << 16) |
+                 ((uint32_t)src[3] << 24);
+    float f = 0.0f;
+    memcpy(&f, &v, sizeof(f));
+    return f;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmPatternInspect(
+    JNIEnv *env, jobject thiz, jbyteArray wasm_bytes) {
+    (void)thiz;
+    size_t len = 0;
+    uint8_t *buf = copy_jbytes(env, wasm_bytes, &len);
+    if (!buf) return json_error(env, "Módulo WASM vazio ou grande demais");
+
+    IM3Environment m3env = m3_NewEnvironment();
+    IM3Runtime rt = m3env ? m3_NewRuntime(m3env, ES_WASM_STACK_BYTES, NULL) : NULL;
+    IM3Module mod = NULL;
+    char *info = NULL;
+    const char *err = NULL;
+
+    if (!rt) { err = "Falha ao criar runtime wasm3"; goto done; }
+    m3_SetValidation(rt, true);
+    m3_SetResourceLimit(rt, c_m3Limit_MemoryBytes, ES_WASM_MAX_MEM_PATTERN);
+    m3_SetResourceLimit(rt, c_m3Limit_GasUnits, ES_WASM_INFO_GAS);
+    err = m3_ParseModule(m3env, &mod, buf, (uint32_t)len);
+    if (err) goto done;
+    err = m3_LoadModule(rt, mod);
+    if (err) { mod = NULL; goto done; }
+
+    IM3Function fn_gen = NULL, fn_info = NULL;
+    if (m3_FindFunctionIn(&fn_gen, mod, "w_pattern_generate") != m3Err_none || !fn_gen) {
+        err = "Padrão WASM precisa exportar w_pattern_generate";
+        goto done;
+    }
+    if (!is_valid_pattern_fn(fn_gen)) {
+        err = "Assinatura inválida em w_pattern_generate (esperado: 5 i32 -> i32)";
+        goto done;
+    }
+    if (m3_FindFunctionIn(&fn_info, mod, "w_pattern_get_info") == m3Err_none && fn_info) {
+        if (!is_valid_pattern_info_fn(fn_info)) {
+            err = "Assinatura inválida em w_pattern_get_info (esperado: () -> i32)";
+            goto done;
+        }
+        m3_SetResourceLimit(rt, c_m3Limit_GasUnits, ES_WASM_INFO_GAS);
+        err = m3_CallV(fn_info);
+        if (err) goto done;
+        uint32_t ptr = 0;
+        err = m3_GetResultsV(fn_info, &ptr);
+        if (err) goto done;
+        err = read_cstr_copy(mod, ptr, &info);
+        if (err) goto done;
+    } else {
+        info = strdup("{}");
+    }
+
+done:
+    if (rt) m3_FreeRuntime(rt);
+    if (m3env) m3_FreeEnvironment(m3env);
+    free(buf);
+    jbyteArray out = err ? json_error(env, err) : to_jbytes(env, info ? info : "{}");
+    free(info);
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmPatternEvaluate(
+    JNIEnv *env, jobject thiz, jbyteArray wasm_bytes,
+    jfloat left, jfloat top, jfloat right, jfloat bottom,
+    jfloat spacing, jfloat angle_deg, jfloat jitter, jint seed, jint max_points) {
+    (void)thiz;
+    size_t len = 0;
+    uint8_t *buf = copy_jbytes(env, wasm_bytes, &len);
+    if (!buf) return to_pattern_error(env, "Módulo WASM vazio ou grande demais");
+
+    int32_t max_pts = max_points;
+    if (max_pts < 1) max_pts = 1;
+    if (max_pts > ES_WASM_PATTERN_MAX_POINTS) max_pts = ES_WASM_PATTERN_MAX_POINTS;
+    int32_t max_polys = max_pts;
+
+    IM3Environment m3env = m3_NewEnvironment();
+    IM3Runtime rt = m3env ? m3_NewRuntime(m3env, ES_WASM_STACK_BYTES, NULL) : NULL;
+    IM3Module mod = NULL;
+    int32_t *out_counts = NULL;
+    float *out_pts = NULL;
+    uint8_t *packed = NULL;
+    const char *err = NULL;
+    char err_buf[128];
+    jbyteArray result = NULL;
+
+    if (!rt) { err = "Falha ao criar runtime wasm3"; goto done; }
+    m3_SetValidation(rt, true);
+    m3_SetResourceLimit(rt, c_m3Limit_MemoryBytes, ES_WASM_MAX_MEM_PATTERN);
+    m3_SetResourceLimit(rt, c_m3Limit_GasUnits, ES_WASM_INFO_GAS);
+    err = m3_ParseModule(m3env, &mod, buf, (uint32_t)len);
+    if (err) goto done;
+    err = m3_LoadModule(rt, mod);
+    if (err) { mod = NULL; goto done; }
+
+    IM3Function fn_gen = NULL;
+    if (m3_FindFunctionIn(&fn_gen, mod, "w_pattern_generate") != m3Err_none || !fn_gen) {
+        err = "Padrão WASM precisa exportar w_pattern_generate";
+        goto done;
+    }
+    if (!is_valid_pattern_fn(fn_gen)) {
+        err = "Assinatura inválida em w_pattern_generate (esperado: 5 i32 -> i32)";
+        goto done;
+    }
+
+    uint32_t heap = query_heap_base(rt, mod);
+    if (heap > ES_WASM_MAX_MEM_PATTERN) {
+        err = "heap_base do padrão WASM excede limite de memória";
+        goto done;
+    }
+    uint64_t in_off64 = (uint64_t)heap;
+    uint64_t pts_off64 = (in_off64 + (uint64_t)sizeof(w_pattern_input_t) + 15ULL) & ~15ULL;
+    uint64_t counts_off64 = (pts_off64 + (uint64_t)max_pts * 12ULL + 15ULL) & ~15ULL;
+    uint64_t need = counts_off64 + (uint64_t)max_polys * 4ULL;
+    if (need > ES_WASM_MAX_MEM_PATTERN) {
+        err = "Buffers do padrão WASM excedem limite de memória";
+        goto done;
+    }
+    uint32_t in_off = (uint32_t)in_off64;
+    uint32_t pts_off = (uint32_t)pts_off64;
+    uint32_t counts_off = (uint32_t)counts_off64;
+
+    size_t mem_size = 0;
+    uint8_t *mem = ensure_memory(rt, mod, need, &mem_size, &err);
+    if (!mem) goto done;
+
+    w_pattern_input_t input;
+    input.left = left;
+    input.top = top;
+    input.right = right;
+    input.bottom = bottom;
+    input.width = right - left;
+    input.height = bottom - top;
+    input.cx = (left + right) * 0.5f;
+    input.cy = (top + bottom) * 0.5f;
+    input.spacing = spacing;
+    input.angle_deg = angle_deg;
+    input.jitter = jitter;
+    input.seed = (uint32_t)seed;
+    memcpy(mem + in_off, &input, sizeof(input));
+    memset(mem + counts_off, 0, (size_t)max_polys * sizeof(int32_t));
+
+    m3_SetResourceLimit(rt, c_m3Limit_GasUnits, ES_WASM_PATTERN_GAS);
+    err = m3_CallV(fn_gen, in_off, pts_off, max_pts, counts_off, max_polys);
+    if (err) goto done;
+    int32_t poly_count = 0;
+    err = m3_GetResultsV(fn_gen, &poly_count);
+    if (err) goto done;
+
+    mem = m3_GetMemory(mod, &mem_size, 0);
+    if (!mem || need > mem_size) {
+        err = "Memória linear inválida após execução do padrão WASM";
+        goto done;
+    }
+    if (poly_count < 0) {
+        snprintf(err_buf, sizeof(err_buf), "Padrão WASM retornou erro (%d)", (int)poly_count);
+        err = err_buf;
+        goto done;
+    }
+    if (poly_count > max_polys) {
+        err = "Padrão WASM excedeu limite de polilinhas";
+        goto done;
+    }
+
+    out_counts = (int32_t *)malloc((size_t)(poly_count > 0 ? poly_count : 1) * sizeof(int32_t));
+    out_pts = (float *)malloc((size_t)max_pts * 3u * sizeof(float));
+    if (!out_counts || !out_pts) {
+        err = "Sem memória para saída do padrão WASM";
+        goto done;
+    }
+
+    int32_t raw_total = 0;
+    int32_t out_poly_count = 0;
+    int32_t out_total_pts = 0;
+    for (int32_t i = 0; i < poly_count; i++) {
+        int32_t cnt = read_le_i32(mem + counts_off + (size_t)i * 4u);
+        if (cnt < 0 || cnt > max_pts - raw_total) {
+            err = "Padrão WASM excedeu limite de pontos";
+            goto done;
+        }
+        int32_t kept = 0;
+        for (int32_t j = 0; j < cnt; j++) {
+            const uint8_t *p = mem + pts_off + (size_t)(raw_total + j) * 12u;
+            float x = read_le_f32(p);
+            float y = read_le_f32(p + 4);
+            float pr = read_le_f32(p + 8);
+            if (!isfinite(x) || !isfinite(y)) continue;
+            if (!isfinite(pr)) pr = 1.0f;
+            if (pr < 0.05f) pr = 0.05f;
+            if (pr > 1.0f) pr = 1.0f;
+            size_t dst_idx = (size_t)(out_total_pts + kept) * 3u;
+            out_pts[dst_idx] = x;
+            out_pts[dst_idx + 1u] = y;
+            out_pts[dst_idx + 2u] = pr;
+            kept++;
+        }
+        raw_total += cnt;
+        if (kept > 0) {
+            out_counts[out_poly_count++] = kept;
+            out_total_pts += kept;
+        }
+    }
+
+    size_t packed_len = 1u + 4u + (size_t)out_poly_count * 4u + (size_t)out_total_pts * 12u;
+    packed = (uint8_t *)malloc(packed_len);
+    if (!packed) {
+        err = "Sem memória para empacotar saída do padrão WASM";
+        goto done;
+    }
+    packed[0] = 1;
+    write_le_u32(packed + 1u, (uint32_t)out_poly_count);
+    size_t cursor = 5u;
+    for (int32_t i = 0; i < out_poly_count; i++) {
+        write_le_u32(packed + cursor, (uint32_t)out_counts[i]);
+        cursor += 4u;
+    }
+    for (int32_t i = 0; i < out_total_pts * 3; i++) {
+        write_le_f32(packed + cursor, out_pts[i]);
+        cursor += 4u;
+    }
+    result = (*env)->NewByteArray(env, (jsize)packed_len);
+    if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)packed_len, (const jbyte *)packed);
+
+done:
+    free(packed);
+    free(out_pts);
+    free(out_counts);
+    if (rt) m3_FreeRuntime(rt);
+    if (m3env) m3_FreeEnvironment(m3env);
+    free(buf);
+    if (err) return to_pattern_error(env, err);
+    return result ? result : to_pattern_error(env, "Falha ao alocar saída do padrão WASM");
 }
 
 #endif /* ESENHO_WASM3 */
