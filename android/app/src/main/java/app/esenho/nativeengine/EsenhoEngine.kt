@@ -207,8 +207,6 @@ data class RasterLayerGroup(
     var parentId: String? = null
 )
 
-data class OnionSkinPreview(val bitmap: Bitmap, val alpha: Int, val isPrevious: Boolean, val tint: Int)
-
 class EsenhoEngine(
     val context: Context,
     var width: Int = 1080,
@@ -1241,15 +1239,6 @@ class EsenhoEngine(
             track.activeCelIndex = if (track.frames.isEmpty()) 0 else value.coerceIn(track.frames.indices)
         }
     var currentAnimationTick: Int = 0
-    var isAnimationPlaying: Boolean = false
-    var animationLoop: Boolean = true
-    var animationFps: Int = 12
-    var onionSkinEnabled: Boolean = false
-    var onionPrevFrames: Int = 2
-    var onionNextFrames: Int = 1
-    var onionOpacity: Float = 0.35f
-    var onionPrevTint: Int = Color.rgb(255, 60, 60)
-    var onionNextTint: Int = Color.rgb(60, 140, 255)
 
     private data class LayerResizeHistory(
         val layerId: Int,
@@ -1405,41 +1394,7 @@ class EsenhoEngine(
         }
     }
 
-    fun totalAnimationTicks(): Int = animationTracks.values.maxOfOrNull { track ->
-        track.frames.sumOf { it.duration.coerceAtLeast(1) }
-    }?.coerceAtLeast(1) ?: 1
-
-    fun advanceAnimationTick() {
-        val next = currentAnimationTick + 1
-        if (next >= totalAnimationTicks()) {
-            if (!animationLoop) {
-                isAnimationPlaying = false
-                return
-            }
-            currentAnimationTick = 0
-        } else {
-            currentAnimationTick = next
-        }
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-    }
-
-    fun startAnimationPlayback() {
-        captureCurrentFrame()
-        isAnimationPlaying = true
-    }
-
-    fun renderAnimationFrames(): List<Bitmap> {
-        captureCurrentFrame()
-        val originalTick = currentAnimationTick
-        val frames = mutableListOf<Bitmap>()
-        repeat(totalAnimationTicks()) { tick ->
-            applyAnimationTick(tick, captureActive = false)
-            val composite = getRenderBitmap()
-            composite?.let { frames += it.copy(Bitmap.Config.ARGB_8888, false) }
-        }
-        applyAnimationTick(originalTick, captureActive = false)
-        return frames
-    }
+    fun totalAnimationTicks(): Int = 1
 
     /** Keep multi-layer edits atomic for compositing, including early returns. */
     private inline fun <T> withNativeLayerUpdate(action: () -> T): T {
@@ -1457,9 +1412,7 @@ class EsenhoEngine(
         currentAnimationTick = tick.coerceIn(0, totalAnimationTicks() - 1)
         withNativeLayerUpdate {
             animationTracks.values.forEach { track ->
-                val frameIndex = AnimationExposure.indexAt(
-                    track.frames.map { it.duration }.toIntArray(), currentAnimationTick
-                )
+                val frameIndex = if (track.frames.isEmpty()) -1 else 0
                 track.activeCelIndex = frameIndex
                 if (frameIndex < 0) {
                     EsenhoNativeBridge.nativeLayerClear(track.layerId)
@@ -1846,7 +1799,6 @@ class EsenhoEngine(
         transformUndoToken = 0L
         clearSelectionBrushState()
         currentTool = ToolMode.BRUSH
-        isAnimationPlaying = false
         width = w
         height = h
         selectionClipboard?.takeUnless { it.isRecycled }?.recycle()
@@ -3234,9 +3186,7 @@ class EsenhoEngine(
             animationTracks[added]?.let { track ->
                 // Exposures remain half-open: a new one-tick cel may not be
                 // exposed at the existing global tick. Update only this layer.
-                track.activeCelIndex = AnimationExposure.indexAt(
-                    track.frames.map { it.duration }.toIntArray(), previousTick
-                )
+                track.activeCelIndex = if (track.frames.isEmpty()) -1 else 0
                 if (track.activeCelIndex < 0) {
                     EsenhoNativeBridge.nativeLayerSetVisible(added, 0)
                 }
@@ -3583,11 +3533,8 @@ class EsenhoEngine(
         sourceClipping: Boolean = false,
         sourceVisible: Boolean = true
     ): MutableList<AnimationCel>? {
-        fun celAt(track: AnimationTrack, tick: Int): AnimationCel? {
-            return track.frames.getOrNull(AnimationExposure.indexAt(
-                track.frames.map { it.duration }.toIntArray(), tick
-            ))
-        }
+        fun celAt(track: AnimationTrack, tick: Int): AnimationCel? =
+            track.frames.firstOrNull()
 
         val totalTicks = maxOf(
             destination.frames.sumOf { it.duration.coerceAtLeast(1) },
@@ -3692,232 +3639,6 @@ class EsenhoEngine(
         animationTracks.keys.toList().forEach(::captureCurrentFrame)
     }
 
-    fun restoreFrame(index: Int) {
-        if (transformState != null) cancelTransform()
-        val track = animationTracks[activeLayerIndex] ?: return
-        if (index !in track.frames.indices) return
-        captureCurrentFrame()
-        track.activeCelIndex = index
-        currentAnimationTick = track.frames.take(index).sumOf { it.duration.coerceAtLeast(1) }
-            .coerceAtMost(totalAnimationTicks() - 1)
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-    }
-
-    fun setCurrentFrameDuration(duration: Int) {
-        if (transformState != null) cancelTransform()
-        val track = animationTracks[activeLayerIndex] ?: return
-        captureCurrentFrame()
-        val cel = track.frames.getOrNull(track.activeCelIndex) ?: return
-        val nextDuration = duration.coerceAtLeast(1)
-        if (cel.duration == nextDuration) return
-        val pending = pendingCelDurationEdit?.takeIf { it.first == cel.id }
-        val token = pending?.second ?: beginCelTimelineEdit(track, cel)
-        cel.duration = nextDuration
-        currentAnimationTick = track.frames.take(track.activeCelIndex).sumOf { it.duration.coerceAtLeast(1) }
-            .coerceAtMost(totalAnimationTicks() - 1)
-        finishCelTimelineEdit(token, closeDurationEdit = pending == null)
-    }
-
-    fun beginCelDurationEdit(): Boolean {
-        if (transformState != null) cancelTransform()
-        val track = animationTracks[activeLayerIndex] ?: return false
-        val cel = track.frames.getOrNull(track.activeCelIndex) ?: return false
-        if (pendingCelDurationEdit?.first == cel.id) return true
-        val token = beginCelTimelineEdit(track, cel)
-        if (token == 0L) return false
-        pendingCelDurationEdit = cel.id to token
-        return true
-    }
-
-    fun finishCelDurationEdit() {
-        if (transformState != null) cancelTransform()
-        pendingCelDurationEdit?.second?.let { finishCelTimelineEdit(it, closeDurationEdit = true) }
-    }
-
-    fun setCurrentCelVisible(visible: Boolean) {
-        if (transformState != null) cancelTransform()
-        val track = animationTracks[activeLayerIndex] ?: return
-        captureCurrentFrame()
-        val cel = track.frames.getOrNull(track.activeCelIndex) ?: return
-        if (cel.visible == visible) return
-        val token = beginCelTimelineEdit(track, cel)
-        cel.visible = visible
-        finishCelTimelineEdit(token)
-    }
-
-    fun setCurrentCelOpacity(opacity: Int) {
-        if (transformState != null) cancelTransform()
-        val track = animationTracks[activeLayerIndex] ?: return
-        captureCurrentFrame()
-        val cel = track.frames.getOrNull(track.activeCelIndex) ?: return
-        val nextOpacity = opacity.coerceIn(0, 255)
-        if (cel.opacity == nextOpacity) return
-        val token = beginCelTimelineEdit(track, cel)
-        cel.opacity = nextOpacity
-        finishCelTimelineEdit(token)
-    }
-
-    private fun celTimelineState(cel: AnimationCel) =
-        CelTimelineState(cel.duration, cel.visible, cel.opacity)
-
-    private fun beginCelTimelineEdit(track: AnimationTrack, cel: AnimationCel): Long {
-        val before = celTimelineState(cel)
-        val tick = currentAnimationTick
-        val token = pushUndoSnapshot()
-        if (token != 0L) {
-            celTimelineHistory[token] = CelTimelineHistory(
-                track, cel, before, before, tick, tick, undoSnapshotSerial
-            )
-        }
-        return token
-    }
-
-    private fun finishCelTimelineEdit(token: Long, closeDurationEdit: Boolean = true) {
-        if (token != 0L) {
-            celTimelineHistory[token]?.let { history ->
-                history.after = celTimelineState(history.cel)
-                history.afterTick = currentAnimationTick
-            }
-        }
-        if (closeDurationEdit && pendingCelDurationEdit?.second == token) pendingCelDurationEdit = null
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-    }
-
-    fun addAnimationFrame(): Int {
-        if (transformState != null) cancelTransform()
-        captureCurrentFrame()
-        val track = animationTracks[activeLayerIndex] ?: return currentFrameIndex
-        val historyToken = beginAnimationStructureEdit(track)
-        val newIndex = if (currentFrameIndex in track.frames.indices) currentFrameIndex + 1 else track.frames.size
-        val currentCel = animationFrames.getOrNull(currentFrameIndex)
-        val newBmp = Bitmap.createBitmap(
-            currentCel?.bitmap?.width ?: width,
-            currentCel?.bitmap?.height ?: height,
-            Bitmap.Config.ARGB_8888
-        )
-        val cel = AnimationCel(
-            "Frame ${animationFrames.size + 1}", newBmp,
-            visible = currentCel?.visible ?: true,
-            opacity = currentCel?.opacity ?: 255
-        )
-        animationFrames.add(newIndex, cel)
-        currentFrameIndex = newIndex
-        currentAnimationTick = animationFrames.take(newIndex).sumOf { it.duration.coerceAtLeast(1) }
-        finishAnimationStructureEdit(historyToken, track)
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-        return newIndex
-    }
-
-    fun duplicateAnimationFrame(): Int {
-        if (transformState != null) cancelTransform()
-        captureCurrentFrame()
-        val track = animationTracks[activeLayerIndex] ?: return currentFrameIndex
-        val current = animationFrames.getOrNull(currentFrameIndex) ?: return currentFrameIndex
-        val historyToken = beginAnimationStructureEdit(track)
-        val currBmp = current.bitmap
-        val copyBmp = currBmp.copy(Bitmap.Config.ARGB_8888, true)
-        val newIndex = currentFrameIndex + 1
-        val cel = AnimationCel("Frame ${animationFrames.size + 1}", copyBmp, current.duration, current.visible, current.opacity)
-        animationFrames.add(newIndex, cel)
-        currentFrameIndex = newIndex
-        currentAnimationTick = animationFrames.take(newIndex).sumOf { it.duration.coerceAtLeast(1) }
-        finishAnimationStructureEdit(historyToken, track)
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-        return newIndex
-    }
-
-    fun deleteAnimationFrame() {
-        if (transformState != null) cancelTransform()
-        if (animationFrames.size <= 1 || currentFrameIndex !in animationFrames.indices) return
-        captureCurrentFrame()
-        val track = animationTracks[activeLayerIndex] ?: return
-        val historyToken = beginAnimationStructureEdit(track)
-        animationFrames.removeAt(currentFrameIndex)
-        currentFrameIndex = currentFrameIndex.coerceIn(0, animationFrames.size - 1)
-        currentAnimationTick = animationFrames.take(currentFrameIndex).sumOf { it.duration.coerceAtLeast(1) }
-            .coerceAtMost(totalAnimationTicks() - 1)
-        finishAnimationStructureEdit(historyToken, track)
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-    }
-
-    fun moveAnimationFrame(from: Int, to: Int) {
-        if (transformState != null) cancelTransform()
-        val frames = animationFrames
-        if (from !in frames.indices || to !in frames.indices || from == to) return
-        captureCurrentFrame()
-        val track = animationTracks[activeLayerIndex] ?: return
-        val historyToken = beginAnimationStructureEdit(track)
-        val moved = frames.removeAt(from)
-        frames.add(to, moved)
-        currentFrameIndex = to
-        currentAnimationTick = frames.take(to).sumOf { it.duration.coerceAtLeast(1) }
-            .coerceAtMost(totalAnimationTicks() - 1)
-        finishAnimationStructureEdit(historyToken, track)
-        applyAnimationTick(currentAnimationTick, captureActive = false)
-    }
-
-    private fun beginAnimationStructureEdit(track: AnimationTrack): Long {
-        val token = pushUndoSnapshot()
-        if (token != 0L) {
-            animationStructureHistory[token] = AnimationStructureHistory(
-                track, track.frames.toList(), track.frames.toList(), currentAnimationTick,
-                currentAnimationTick, undoSnapshotSerial
-            )
-        }
-        return token
-    }
-
-    private fun finishAnimationStructureEdit(token: Long, track: AnimationTrack) {
-        if (token != 0L) {
-            animationStructureHistory[token]?.let { history ->
-                history.after = track.frames.toList()
-                history.afterTick = currentAnimationTick
-            }
-        }
-    }
-
-    fun clearCurrentAnimationFrame() {
-        if (currentFrameIndex !in animationFrames.indices) return
-        if (transformState != null) cancelTransform()
-        captureCurrentFrame()
-        pushUndoSnapshot()
-        animationFrames.getOrNull(currentFrameIndex)?.bitmap?.eraseColor(Color.TRANSPARENT)
-        EsenhoNativeBridge.nativeLayerClear(activeLayerIndex)
-        rasterBitmap()
-    }
-
-    fun getOnionSkinPrevBitmap(): Bitmap? {
-        if (!onionSkinEnabled || currentFrameIndex <= 0) return null
-        return animationFrames[currentFrameIndex - 1].bitmap
-    }
-
-    fun getOnionSkinPreviews(): List<OnionSkinPreview> {
-        if (!onionSkinEnabled || isAnimationPlaying) return emptyList()
-        val track = animationTracks[activeLayerIndex] ?: return emptyList()
-        if (track.frames.size <= 1 || track.activeCelIndex !in track.frames.indices) return emptyList()
-        val result = mutableListOf<OnionSkinPreview>()
-        for (step in onionPrevFrames.coerceIn(0, 5) downTo 1) {
-            val idx = track.activeCelIndex - step
-            if (idx in track.frames.indices) {
-                val falloff = (onionPrevFrames - step + 1).toFloat() / (onionPrevFrames + 1).coerceAtLeast(1)
-                result += OnionSkinPreview(track.frames[idx].bitmap, (255f * onionOpacity.coerceIn(0.1f, 0.85f) * falloff).toInt(), true, onionPrevTint)
-            }
-        }
-        for (step in onionNextFrames.coerceIn(0, 5) downTo 1) {
-            val idx = track.activeCelIndex + step
-            if (idx in track.frames.indices) {
-                val falloff = (onionNextFrames - step + 1).toFloat() / (onionNextFrames + 1).coerceAtLeast(1)
-                result += OnionSkinPreview(track.frames[idx].bitmap, (255f * onionOpacity.coerceIn(0.1f, 0.85f) * falloff).toInt(), false, onionNextTint)
-            }
-        }
-        return result
-    }
-
-    fun getOnionSkinNextBitmap(): Bitmap? {
-        if (!onionSkinEnabled || currentFrameIndex !in animationFrames.indices || currentFrameIndex >= animationFrames.size - 1) return null
-        return animationFrames[currentFrameIndex + 1].bitmap
-    }
-
     // ── Drawing & Touch Execution ──
 
     internal fun toNativeColor(color: Int): Int {
@@ -3938,7 +3659,6 @@ class EsenhoEngine(
     }
 
     fun onTouchDown(x: Float, y: Float, pressure: Float = 0.85f, tiltX: Int = 0, tiltY: Int = 0) {
-        isAnimationPlaying = false
         endCurveStroke()
         strokeUsageHistory.cancel()
         if (currentTool == ToolMode.EYEDROPPER) {
@@ -4404,7 +4124,6 @@ class EsenhoEngine(
 
     /** Filled shape expressed in an affine document reference, with normal editor history. */
     fun drawAffineShape(x0: Float, y0: Float, x1: Float, y1: Float, matrix: Matrix, ellipse: Boolean, erase: Boolean) {
-        isAnimationPlaying = false
         if (x0 == x1 || y0 == y1) return
         check(transformState == null && !isStrokeActive)
         val values = FloatArray(9)
@@ -4803,7 +4522,6 @@ class EsenhoEngine(
     internal fun pushUndoSnapshot(): Long {
         if (transformState != null) cancelTransform()
         pendingLayerOpacityEdit?.second?.let { finishRasterLayerEdit(it) }
-        pendingCelDurationEdit?.second?.let { finishCelTimelineEdit(it, closeDurationEdit = true) }
         redoLayerResizeTokens.toList().forEach(::releaseResizeHistory)
         redoLayerOrderTokens.toList().forEach(::releaseLayerOrderHistory)
         redoRasterLayerTokens.toList().forEach(::releaseRasterLayerHistory)

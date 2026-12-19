@@ -625,23 +625,6 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     exerciseScrollableSwatches(window, name)
     exerciseWorkspacePopups(window, name)
 
-    repeat(13) { engine.addAnimationFrame() }
-    command("timeline")
-    delay(400)
-    for (control in listOf("Quadro anterior", "Reproduzir", "Próximo quadro", "Todos os quadros", "Ajustes de animação")) assertBarVisible(window, control)
-    assertUniformBar(window, "Barra de animação", listOf("Quadro anterior", "Reproduzir", "Próximo quadro", "Todos os quadros", "Ajustes de animação"))
-    clickBarControl(window, "Todos os quadros")
-    clickBarControl(window, "Quadro 1")
-    check(engine.currentFrameIndex == 0)
-    assertBarVisible(window, "Quadro 1, duração 1x")
-    assertUniformBar(window, "Barra de animação", listOf("Todos os quadros", "Quadro 1, duração 1x", "Ajustes de animação"))
-    clickBarControl(window, "Ajustes de animação")
-    clickBarControl(window, "Velocidade: ${engine.animationFps} fps")
-    clickBarControl(window, "12 fps")
-    check(engine.animationFps == 12)
-    captureEditor(window, File("desktop/build/ui-compact-animation-$name.png"))
-    command("compact")
-
     scrollBarToControl(window, "Barra de ferramentas", "Guia: Formas:", prefix = true)
     val guideShapes = listOf("Linha" to VectorGuideTool.LINE, "Retângulo" to VectorGuideTool.RECT,
         "Elipse" to VectorGuideTool.ELLIPSE, "Polígono" to VectorGuideTool.POLYGON, "Estrela" to VectorGuideTool.STAR)

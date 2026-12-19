@@ -3,6 +3,7 @@ project(esenho_wagnostic C)
 set(CMAKE_C_STANDARD 11)
 
 option(ESENHO_WASM "Build standalone WebAssembly cartridge (requires wasi-sdk or Emscripten)" OFF)
+option(ESENHO_WASM3 "Enable optional wasm3 runtime for freestanding WASM brushes" OFF)
 
 set(REPO ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 set(ANDROID_CPP ${REPO}/android/app/src/main/cpp)
@@ -43,6 +44,7 @@ set(CORE_SOURCES
     esenho_presets.c
     esenho_io.c
     esenho_js_bridge.c
+    esenho_wasm_brush.c
     ${REPO}/src/svg/quadro_svg.c
     ${REPO}/src/svg/quadro_font.c
     ${ANDROID_CPP}/gen/esenho_plugins_registry.c
@@ -60,6 +62,16 @@ else()
     find_package(ZLIB REQUIRED)
     add_library(esenho_wagnostic SHARED ${CORE_SOURCES})
     target_link_libraries(esenho_wagnostic esenho_qjs PNG::PNG ZLIB::ZLIB m)
+    if(ESENHO_WASM3 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/wasm3/source/wasm3.h")
+        file(GLOB WASM3_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/wasm3/source/*.c")
+        add_library(esenho_wasm3 STATIC ${WASM3_SOURCES})
+        set_target_properties(esenho_wasm3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        target_include_directories(esenho_wasm3 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/vendor/wasm3/source")
+        target_compile_definitions(esenho_wasm3 PRIVATE d_m3HasFloat=1)
+        target_compile_options(esenho_wasm3 PRIVATE -O3 -w)
+        target_compile_definitions(esenho_wagnostic PRIVATE ESENHO_WASM3=1)
+        target_link_libraries(esenho_wagnostic esenho_wasm3)
+    endif()
 endif()
 
 target_compile_definitions(esenho_wagnostic PRIVATE ESENHO_NATIVE_MATERIALS ESENHO_EXTERNAL_PARAMETRIC _GNU_SOURCE)

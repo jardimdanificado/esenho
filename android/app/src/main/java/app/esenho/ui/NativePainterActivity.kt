@@ -95,9 +95,6 @@ class NativePainterActivity : ComponentActivity() {
                         else Bitmap.CompressFormat.WEBP
                     exportBitmapToGallery(it, format)
                 }
-            NativeExportRequest.Format.GIF ->
-                exportGifToGallery(request.frames, request.fps, request.loop)
-            NativeExportRequest.Format.WEBM -> exportWebmToGallery(request.frames, request.fps)
         }
     }
 
@@ -151,92 +148,6 @@ class NativePainterActivity : ComponentActivity() {
             Toast.makeText(this, "Desenho salvo com sucesso na Galeria ($ext)!", Toast.LENGTH_SHORT)
                 .show()
         } ?: run { Toast.makeText(this, "Falha ao exportar imagem", Toast.LENGTH_SHORT).show() }
-    }
-
-    private fun exportGifToGallery(frames: List<Bitmap>, fps: Int, loop: Boolean) {
-        val filename = "esenho_${System.currentTimeMillis()}.gif"
-        val output =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values =
-                    ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "image/gif")
-                        put(
-                            MediaStore.MediaColumns.RELATIVE_PATH,
-                            Environment.DIRECTORY_PICTURES + "/Esenho",
-                        )
-                    }
-                contentResolver
-                    .insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?.let(contentResolver::openOutputStream)
-            } else {
-                val dir =
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                java.io.FileOutputStream(java.io.File(dir, filename))
-            }
-        runCatching {
-                val stream = output ?: error("Não foi possível criar o arquivo")
-                stream.use { GifWriter.write(frames, fps, loop, it) }
-            }
-            .onSuccess {
-                Toast.makeText(this, "GIF exportado para a Galeria", Toast.LENGTH_SHORT).show()
-            }
-            .onFailure { Toast.makeText(this, "Falha ao exportar GIF", Toast.LENGTH_SHORT).show() }
-            .also { frames.forEach { frame -> if (!frame.isRecycled) frame.recycle() } }
-    }
-
-    private fun exportWebmToGallery(frames: List<Bitmap>, fps: Int) {
-        val filename = "esenho_${System.currentTimeMillis()}.webm"
-        val temp = java.io.File(cacheDir, filename)
-        Thread {
-                val result = runCatching {
-                    WebmWriter.write(frames, fps, temp)
-                    val output =
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val values =
-                                ContentValues().apply {
-                                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                                    put(MediaStore.MediaColumns.MIME_TYPE, "video/webm")
-                                    put(
-                                        MediaStore.MediaColumns.RELATIVE_PATH,
-                                        Environment.DIRECTORY_MOVIES + "/Esenho",
-                                    )
-                                }
-                            contentResolver
-                                .insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                                ?.let(contentResolver::openOutputStream)
-                        } else {
-                            val dir =
-                                Environment.getExternalStoragePublicDirectory(
-                                    Environment.DIRECTORY_MOVIES
-                                )
-                            java.io.FileOutputStream(java.io.File(dir, filename))
-                        } ?: error("Não foi possível criar o arquivo de vídeo")
-                    output.use { stream -> temp.inputStream().use { it.copyTo(stream) } }
-                }
-                runOnUiThread {
-                    result
-                        .onSuccess {
-                            Toast.makeText(
-                                    this,
-                                    "WebM exportado para os vídeos",
-                                    Toast.LENGTH_SHORT,
-                                )
-                                .show()
-                        }
-                        .onFailure {
-                            Toast.makeText(
-                                    this,
-                                    "Falha ao exportar WebM: ${it.message}",
-                                    Toast.LENGTH_LONG,
-                                )
-                                .show()
-                        }
-                }
-                temp.delete()
-                frames.forEach { frame -> if (!frame.isRecycled) frame.recycle() }
-            }
-            .start()
     }
 }
 
@@ -345,9 +256,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         workspacePreferences.edit().putBoolean("raster_tools_visible",rasterToolsVisible).apply()
     }
     // Default to the compact layout: the canvas keeps the space, the bars open on demand.
-    var animationBarVisible by remember {
-        mutableStateOf(workspacePreferences.getBoolean("animation_bar_visible", false))
-    }
     var selectionBarVisible by remember { mutableStateOf(false) }
     var guidesBarVisible by remember {
         mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
@@ -524,13 +432,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) engine.isAnimationPlaying = false
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose {}
     }
 
     val saveProjectLauncher =
@@ -577,17 +479,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             .show()
                     }
         }
-
-    // Playback belongs to the editor, independently of the visible dock.
-    LaunchedEffect(engine) {
-        while (true) {
-            delay(if (engine.isAnimationPlaying) (1000L / engine.animationFps.coerceIn(1, 60)).coerceAtLeast(16) else 100L)
-            if (engine.isAnimationPlaying) {
-                engine.advanceAnimationTick()
-                refreshState(persistFavoriteTool = false)
-            }
-        }
-    }
 
     // Keep an editable layered recovery copy in private app storage.
     LaunchedEffect(engine) {
@@ -791,11 +682,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 toolName = activeToolName,
                                 toolsVisible = rasterToolsVisible,
                                 onToggleTools = { toggleTools() },
-                                animationBarVisible = animationBarVisible,
-                                onToggleAnimationBar = {
-                                    animationBarVisible = !animationBarVisible
-                                    workspacePreferences.edit().putBoolean("animation_bar_visible", animationBarVisible).apply()
-                                },
                                 layersBarVisible = layersBarVisible,
                                 onToggleLayersBar = {
                                     layersBarVisible = !layersBarVisible
@@ -1025,13 +911,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 workspacePreferences.edit().putBoolean("large_handles", enabled).apply()
                                 canvasViewRef?.invalidate()
                             },
-                        )
-                    }
-                    if (animationBarVisible) {
-                        AnimationCompactBar(
-                            engine,
-                            engineRevision,
-                            onChanged = { refreshState(false) },
                         )
                     }
                     if (layersBarVisible) {

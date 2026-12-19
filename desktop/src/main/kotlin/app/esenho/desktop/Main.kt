@@ -235,7 +235,6 @@ private fun export(request: NativeExportRequest) {
             selectedFile = File("esenho_${System.currentTimeMillis()}.$extension")
         }
     if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) {
-        request.frames.forEach { it.recycle() }
         return
     }
     val file = chooser.selectedFile
@@ -248,7 +247,6 @@ private fun export(request: NativeExportRequest) {
                 JOptionPane.YES_NO_OPTION,
             ) != JOptionPane.YES_OPTION
     ) {
-        request.frames.forEach { it.recycle() }
         return
     }
     // The live composite belongs to the editor. The encoder owns this snapshot.
@@ -260,27 +258,18 @@ private fun export(request: NativeExportRequest) {
     Thread(
             {
                 try {
-                    when (snapshot.format) {
-                        NativeExportRequest.Format.GIF ->
-                            file.outputStream().use {
-                                GifWriter.write(snapshot.frames, snapshot.fps, snapshot.loop, it)
-                            }
-                        NativeExportRequest.Format.WEBM ->
-                            WebmWriter.write(snapshot.frames, snapshot.fps, file)
-                        else ->
-                            file.outputStream().use {
-                                check(
-                                    snapshot.bitmap!!.compress(
-                                        app.esenho.desktop.graphics.Bitmap.CompressFormat.valueOf(
-                                            snapshot.format.name
-                                        ),
-                                        95,
-                                        it,
-                                    )
-                                ) {
-                                    "Falha ao exportar imagem"
-                                }
-                            }
+                    file.outputStream().use {
+                        check(
+                            snapshot.bitmap!!.compress(
+                                app.esenho.desktop.graphics.Bitmap.CompressFormat.valueOf(
+                                    snapshot.format.name
+                                ),
+                                95,
+                                it,
+                            )
+                        ) {
+                            "Falha ao exportar imagem"
+                        }
                     }
                     javax.swing.SwingUtilities.invokeLater {
                         Toast.makeText(
@@ -301,7 +290,6 @@ private fun export(request: NativeExportRequest) {
                     }
                 } finally {
                     snapshot.bitmap?.recycle()
-                    snapshot.frames.forEach { if (!it.isRecycled) it.recycle() }
                 }
             },
             "Esenho-Export",

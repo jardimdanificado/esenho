@@ -10,12 +10,6 @@ import java.util.zip.ZipOutputStream
 
 /** Editable project archive: canvas metadata plus one lossless PNG per layer. */
 object EsenhoProjectIO {
-    data class CelSnapshot(
-        val bitmap: Bitmap,
-        val duration: Int,
-        val visible: Boolean,
-        val opacity: Int
-    )
     data class LayerSnapshot(
         val name: String,
         val bitmap: Bitmap,
@@ -24,11 +18,6 @@ object EsenhoProjectIO {
         val blend: Int,
         val alphaLock: Boolean,
         val clipping: Boolean
-    )
-    data class TrackSnapshot(
-        val layerOrder: Int,
-        val activeCel: Int,
-        val frames: List<CelSnapshot>
     )
     data class GroupSnapshot(
         val id: String,
@@ -46,22 +35,11 @@ object EsenhoProjectIO {
         val height: Int,
         val active: Int,
         val layers: List<LayerSnapshot>,
-        val animationTracks: List<TrackSnapshot>,
         val rasterGroups: List<GroupSnapshot>,
         val rasterGroupOrder: List<String>,
         val guides: List<GuideSnapshot>,
         val snapAllVisibleGuides: Boolean,
         val snapGuideIndices: List<Int>,
-        val fps: Int,
-        val currentFrame: Int,
-        val currentTick: Int,
-        val loop: Boolean,
-        val onionEnabled: Boolean,
-        val onionPrevious: Int,
-        val onionNext: Int,
-        val onionOpacity: Float,
-        val onionPrevTint: Int,
-        val onionNextTint: Int,
         val selectionOp: SelectionOp,
         val wandTolerance: Int,
         val wandContiguous: Boolean,
@@ -77,10 +55,7 @@ object EsenhoProjectIO {
     fun capture(engine: EsenhoEngine): Snapshot {
         val activeTransform = engine.transformState
         val transformedLayerId = if (activeTransform != null) engine.activeLayerIndex else null
-        if (activeTransform == null) engine.captureCurrentFrame()
         val layers = mutableListOf<LayerSnapshot>()
-        val tracks = mutableListOf<TrackSnapshot>()
-        val transformedLayerBitmaps = mutableMapOf<Int, Bitmap>()
         try {
             engine.layers.forEach { layer ->
                 val bitmap = Bitmap.createBitmap(engine.width, engine.height, Bitmap.Config.ARGB_8888)
@@ -88,29 +63,10 @@ object EsenhoProjectIO {
                 if (layer.id == transformedLayerId) {
                     val canvas = android.graphics.Canvas(bitmap)
                     activeTransform?.drawTransformedBitmapExact(canvas)
-                    transformedLayerBitmaps[layer.id] = bitmap
                 }
                 layers += LayerSnapshot(layer.name, bitmap, layer.opacity, layer.visible, layer.blendMode.id, layer.alphaLock, layer.clipping)
             }
             val drawingLayers = engine.layers.filter { it.id >= 3 }
-            engine.animationTracks.values.forEach { track ->
-                val layerOrder = drawingLayers.indexOfFirst { it.id == track.layerId }
-                if (layerOrder >= 0) {
-                    tracks += TrackSnapshot(
-                        layerOrder,
-                        track.activeCelIndex,
-                        track.frames.mapIndexed { celIndex, cel ->
-                            val celBitmap = if (track.layerId == transformedLayerId && celIndex == track.activeCelIndex) {
-                                // Persist the visible transform preview as the active cel while leaving
-                                // the in-memory source cel and floating transform untouched.
-                                transformedLayerBitmaps[track.layerId]?.copy(Bitmap.Config.ARGB_8888, false)
-                                    ?: cel.bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                            } else cel.bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                            CelSnapshot(celBitmap, cel.duration, cel.visible, cel.opacity)
-                        }
-                    )
-                }
-            }
             val groups = engine.rasterLayerGroups.values.map { group ->
                 GroupSnapshot(
                     group.id,
@@ -128,22 +84,11 @@ object EsenhoProjectIO {
                 engine.height,
                 engine.layers.indexOfFirst { it.id == engine.activeLayerIndex },
                 layers,
-                tracks,
                 groups,
                 engine.rasterGroupOrder.toList(),
                 engine.canvasGuides.map { GuideSnapshot(it.type, it.paths) },
                 engine.snapToAllVisibleGuides,
                 engine.snapGuideIndices.toList(),
-                engine.animationFps,
-                engine.currentFrameIndex,
-                engine.currentAnimationTick,
-                engine.animationLoop,
-                engine.onionSkinEnabled,
-                engine.onionPrevFrames,
-                engine.onionNextFrames,
-                engine.onionOpacity,
-                engine.onionPrevTint,
-                engine.onionNextTint,
                 engine.selectionOp,
                 engine.wandTolerance,
                 engine.wandContiguous,
@@ -157,7 +102,6 @@ object EsenhoProjectIO {
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
-            tracks.flatMap { it.frames }.forEach { it.bitmap.recycle() }
             throw failure
         }
     }
@@ -173,7 +117,6 @@ object EsenhoProjectIO {
 
     fun recycle(snapshot: Snapshot) {
         snapshot.layers.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
-        snapshot.animationTracks.flatMap { it.frames }.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
     }
 
     fun write(snapshot: Snapshot, output: OutputStream) {
@@ -182,16 +125,6 @@ object EsenhoProjectIO {
         snapshot.layers.forEach { layer ->
             layersJson.put(org.json.JSONObject().put("name", layer.name).put("opacity", layer.opacity).put("visible", layer.visible)
                 .put("blend", layer.blend).put("alphaLock", layer.alphaLock).put("clipping", layer.clipping))
-        }
-        val tracksJson = org.json.JSONArray()
-        snapshot.animationTracks.forEach { track ->
-            tracksJson.put(org.json.JSONObject()
-                .put("layerOrder", track.layerOrder)
-                .put("activeCel", track.activeCel)
-                .put("frameCount", track.frames.size)
-                .put("durations", org.json.JSONArray(track.frames.map { it.duration }))
-                .put("visible", org.json.JSONArray(track.frames.map { it.visible }))
-                .put("opacity", org.json.JSONArray(track.frames.map { it.opacity })))
         }
         val groupsJson = org.json.JSONArray()
         snapshot.rasterGroups.forEach { group ->
@@ -216,12 +149,7 @@ object EsenhoProjectIO {
             guidesJson.put(org.json.JSONObject().put("type", guide.type.name).put("paths", paths))
         }
         val metadata = org.json.JSONObject().put("format", 9).put("width", snapshot.width).put("height", snapshot.height)
-            .put("active", snapshot.active).put("layers", layersJson).put("fps", snapshot.fps)
-            .put("currentFrame", snapshot.currentFrame).put("currentTick", snapshot.currentTick)
-            .put("loop", snapshot.loop).put("onionEnabled", snapshot.onionEnabled)
-            .put("onionPrevious", snapshot.onionPrevious).put("onionNext", snapshot.onionNext)
-            .put("onionOpacity", snapshot.onionOpacity).put("onionPrevTint", snapshot.onionPrevTint)
-            .put("onionNextTint", snapshot.onionNextTint).put("animationTracks", tracksJson)
+            .put("active", snapshot.active).put("layers", layersJson)
             .put("rasterGroups", groupsJson).put("rasterGroupOrder", org.json.JSONArray(snapshot.rasterGroupOrder))
             .put("guides", guidesJson)
             .put("snapAllVisibleGuides", snapshot.snapAllVisibleGuides)
@@ -243,13 +171,6 @@ object EsenhoProjectIO {
             zip.putNextEntry(ZipEntry("layers/$i.png"))
             layer.bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
             zip.closeEntry()
-        }
-        snapshot.animationTracks.forEachIndexed { trackIndex, track ->
-            track.frames.forEachIndexed { frameIndex, frame ->
-                zip.putNextEntry(ZipEntry("animation/$trackIndex/$frameIndex.png"))
-                frame.bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
-                zip.closeEntry()
-            }
         }
         zip.finish()
     }
@@ -430,61 +351,6 @@ object EsenhoProjectIO {
         } else {
             engine.rasterLayerGroups.values.filter { it.parentId == null }.forEach { engine.rasterGroupOrder.add(it.id) }
         }
-        if (format >= 2) {
-            val tracksJson = json.optJSONArray("animationTracks") ?: org.json.JSONArray()
-            repeat(tracksJson.length()) { trackIndex ->
-                val trackJson = tracksJson.getJSONObject(trackIndex)
-                val layer = drawingLayers.getOrNull(trackJson.optInt("layerOrder", trackIndex)) ?: return@repeat
-                val durations = trackJson.optJSONArray("durations")
-                val visibility = trackJson.optJSONArray("visible")
-                val opacities = trackJson.optJSONArray("opacity")
-                val frames = mutableListOf<AnimationCel>()
-                repeat(trackJson.optInt("frameCount", 0).coerceIn(0, 10000)) { frameIndex ->
-                    val bytes = entries["animation/$trackIndex/$frameIndex.png"] ?: error("Cel ${frameIndex + 1} da camada ${layer.name} ausente")
-                    val decoded = BitmapFactoryCompat.decode(bytes) ?: error("Cel ${frameIndex + 1} inválido")
-                    val bitmap = normalizeCel(decoded, width, height)
-                    decoded.recycle()
-                    frames += AnimationCel(
-                        "Frame ${frameIndex + 1}", bitmap,
-                        durations?.optInt(frameIndex, 1)?.coerceAtLeast(1) ?: 1,
-                        // Base layer visibility/opacity are applied separately;
-                        // missing per-cel values must be neutral to avoid
-                        // multiplying the layer opacity twice on legacy files.
-                        visibility?.optBoolean(frameIndex, true) ?: true,
-                        opacities?.optInt(frameIndex, 255)?.coerceIn(0, 255) ?: 255
-                    )
-                }
-                if (frames.isNotEmpty()) {
-                    engine.animationTracks[layer.id] = AnimationTrack(layer.id, frames, trackJson.optInt("activeCel", 0).coerceIn(frames.indices))
-                }
-            }
-        } else {
-            val activeLayer = layerList.getOrNull(json.optInt("active", 0).coerceIn(layerList.indices))
-            val layer = activeLayer?.takeIf { it.id >= 3 } ?: drawingLayers.firstOrNull()
-            if (layer != null) {
-                val frames = mutableListOf<AnimationCel>()
-                val frameCount = json.optInt("frameCount", 0).coerceIn(0, 10000)
-                val durations = json.optJSONArray("frameDurations")
-                repeat(frameCount) { index ->
-                    val bytes = entries["animation/$index.png"] ?: error("Quadro de animação ${index + 1} ausente")
-                    val decoded = BitmapFactoryCompat.decode(bytes) ?: error("Quadro de animação ${index + 1} inválido")
-                    val bitmap = normalizeCel(decoded, width, height)
-                    decoded.recycle()
-                    frames += AnimationCel("Frame ${index + 1}", bitmap, durations?.optInt(index, 1)?.coerceAtLeast(1) ?: 1)
-                }
-                engine.animationTracks[layer.id]?.frames?.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
-                if (frames.isNotEmpty()) engine.animationTracks[layer.id] = AnimationTrack(layer.id, frames)
-            }
-        }
-        engine.syncAnimationTracks()
-        engine.animationFps = json.optInt("fps", 12).coerceIn(1, 60)
-        engine.animationLoop = json.optBoolean("loop", true)
-        engine.onionSkinEnabled = json.optBoolean("onionEnabled", false)
-        engine.onionPrevFrames = json.optInt("onionPrevious", 2).coerceIn(0, 5)
-        engine.onionNextFrames = json.optInt("onionNext", 1).coerceIn(0, 5)
-        engine.onionOpacity = json.optDouble("onionOpacity", 0.35).toFloat().coerceIn(0.1f, 0.85f)
-        engine.onionPrevTint = json.optInt("onionPrevTint", android.graphics.Color.rgb(255, 60, 60))
-        engine.onionNextTint = json.optInt("onionNextTint", android.graphics.Color.rgb(60, 140, 255))
         engine.selectionOp = runCatching {
             SelectionOp.valueOf(json.optString("selectionOp", SelectionOp.REPLACE.name))
         }.getOrDefault(SelectionOp.REPLACE)
@@ -494,16 +360,9 @@ object EsenhoProjectIO {
             EsenhoNativeBridge.nativeLayerSelect(it.id)
             engine.activeLayerIndex = it.id
         }
-        engine.currentFrameIndex = json.optInt("currentFrame", 0).coerceIn(engine.animationFrames.indices)
-        engine.currentAnimationTick = json.optInt("currentTick", 0).coerceIn(0, engine.totalAnimationTicks() - 1)
-        engine.applyAnimationTick(engine.currentAnimationTick, captureActive = false)
         engine.getRenderBitmap()
     }
 }
-
-private fun normalizeCel(source: Bitmap, width: Int, height: Int): Bitmap =
-    if (source.width == width && source.height == height) source.copy(Bitmap.Config.ARGB_8888, true)
-    else Bitmap.createScaledBitmap(source, width, height, true)
 
 private object BitmapFactoryCompat {
     fun decode(bytes: ByteArray): Bitmap? = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
