@@ -17,9 +17,56 @@ extern uint32_t *w_layer_get_pixels(int32_t idx);
 extern int32_t w_layer_get_width(int32_t idx);
 extern int32_t w_layer_get_height(int32_t idx);
 
+static esenho_js_brush_limits_t ec_to_internal_limits(const ec_js_brush_limits_t *in) {
+    return (esenho_js_brush_limits_t){
+        .memory_limit_bytes = in->memory_limit_bytes,
+        .max_stack_bytes = in->max_stack_bytes,
+        .open_timeout_ms = in->open_timeout_ms,
+        .segment_timeout_ms = in->segment_timeout_ms,
+        .param_timeout_ms = in->param_timeout_ms,
+        .pixel_budget = in->pixel_budget,
+        .min_spacing = in->min_spacing,
+        .max_spacing = in->max_spacing,
+        .min_step_px = in->min_step_px,
+        .max_source_bytes = in->max_source_bytes,
+    };
+}
+
+EC_API void ec_js_brush_set_limits(const ec_js_brush_limits_t *limits) {
+    if (!limits) {
+        esenho_js_brush_reset_limits();
+        return;
+    }
+    esenho_js_brush_limits_t conv = ec_to_internal_limits(limits);
+    esenho_js_brush_set_limits(&conv);
+}
+
+EC_API void ec_js_brush_get_limits(ec_js_brush_limits_t *out) {
+    if (!out) return;
+    esenho_js_brush_limits_t cur = {0};
+    esenho_js_brush_get_limits(&cur);
+    *out = (ec_js_brush_limits_t){
+        .memory_limit_bytes = cur.memory_limit_bytes,
+        .max_stack_bytes = cur.max_stack_bytes,
+        .open_timeout_ms = cur.open_timeout_ms,
+        .segment_timeout_ms = cur.segment_timeout_ms,
+        .param_timeout_ms = cur.param_timeout_ms,
+        .pixel_budget = cur.pixel_budget,
+        .min_spacing = cur.min_spacing,
+        .max_spacing = cur.max_spacing,
+        .min_step_px = cur.min_step_px,
+        .max_source_bytes = cur.max_source_bytes,
+    };
+}
+
+EC_API void ec_js_brush_reset_limits(void) {
+    esenho_js_brush_reset_limits();
+}
+
 static void ec_js_open_safe(js_brush_t *b, const char *source, const char *params_json, float spacing) {
-    if (!source || !params_json || strlen(source) > 262144 || strlen(params_json) > 262144) {
-        snprintf(b->error, sizeof(b->error), "Limite de 256 KiB excedido");
+    size_t max_src = (size_t)g_js_limits.max_source_bytes;
+    if (!source || !params_json || strlen(source) > max_src || strlen(params_json) > max_src) {
+        snprintf(b->error, sizeof(b->error), "Limite de %zu bytes excedido", max_src);
         return;
     }
     open_brush(b, source, params_json, spacing);
@@ -82,13 +129,19 @@ EC_API const char *ec_js_brush_preview(
     js_brush_t b = {0};
     ec_js_open_safe(&b, source, params_json ? params_json : "{}", 0.12f);
     uint32_t *pixels = (uint32_t *)calloc(N, 6);
-    if (!pixels) snprintf(b.error, sizeof(b.error), "Sem memoria para a previa");
-    if (!b.error[0] && pixels) {
+    uint32_t *cov_buf = (uint32_t *)calloc(N, sizeof(uint32_t) * 3 + 1);
+    uint32_t *scratch = (uint32_t *)calloc(N, sizeof(uint32_t));
+    if (!pixels || !cov_buf || !scratch) snprintf(b.error, sizeof(b.error), "Sem memoria para a previa");
+    if (!b.error[0] && pixels && cov_buf && scratch) {
         w_brush_config_t config = { .size = 70, .opacity = 100, .flow = 100 };
+        w_realism_state_t material = { .tangent_x = 1, .seed = 42 };
         w_brush_context_t c = {
             .x = 100, .y = 70, .pressure = 0.85f, .config = &config, .color = 0xffffd166u,
+            .material_state = &material,
             .target = { pixels, W, H }, .clip_width = W, .clip_height = H,
-            .water = (uint8_t *)(pixels + N), .height = (uint8_t *)(pixels + N) + N
+            .water = (uint8_t *)(pixels + N), .height = (uint8_t *)(pixels + N) + N,
+            .coverage = { 1u, cov_buf, cov_buf + N, cov_buf + 2 * N, (uint8_t *)(cov_buf + 3 * N) },
+            .scratch = scratch, .scratch_pixels = N
         };
         render_segment(&b, &c);
         c.phase = 2;
@@ -97,6 +150,8 @@ EC_API const char *ec_js_brush_preview(
         if (!b.error[0]) render_segment(&b, &c);
         for (int i = 0; i < N; i++) out_argb_200x140[i] = swap_rb(pixels[i]);
     }
+    free(scratch);
+    free(cov_buf);
     free(pixels);
     const char *err = NULL;
     if (b.error[0]) {
@@ -142,25 +197,34 @@ EC_API int32_t ec_guide_stroke_js(
         return 0;
     }
     size_t total_words = (replace && clip) ? 1 : 0;
-    size_t map_bytes = 2 + (clip ? 1 : 0);
-    uint32_t *aux = (uint32_t *)calloc(n, total_words * sizeof(uint32_t) + map_bytes);
+    size_t alloc_cov = (n <= 2048u * 2048u) ? 1 : 0;
+    size_t cov_words = alloc_cov ? 3 : 0;
+    size_t scratch_words = alloc_cov ? 1 : 0;
+    size_t map_bytes = 2 + (clip ? 1 : 0) + (alloc_cov ? 1 : 0);
+    uint32_t *aux = (uint32_t *)calloc(n, (total_words + cov_words + scratch_words) * sizeof(uint32_t) + map_bytes);
     if (!aux) {
         esenho_js_guide_close(js);
         return 0;
     }
     int previous_surface = esenho_surface;
     int32_t ok = 0;
-    uint8_t *maps = (uint8_t *)(aux + n * total_words);
+    uint32_t *before = (replace && clip) ? aux : NULL;
+    uint32_t *cov_ptr = aux + n * total_words;
+    uint32_t *cov_tags = alloc_cov ? cov_ptr : NULL;
+    uint32_t *cov_orig = alloc_cov ? cov_ptr + n : NULL;
+    uint32_t *cov_sub = alloc_cov ? cov_ptr + 2 * n : NULL;
+    uint32_t *scratch_buf = alloc_cov ? cov_ptr + 3 * n : NULL;
+    uint8_t *maps = (uint8_t *)(aux + n * (total_words + cov_words + scratch_words));
     uint8_t *water = maps;
     uint8_t *height = water + n;
     uint8_t *mask = height + n;
+    uint8_t *cov_mask = alloc_cov ? (mask + (clip ? n : 0)) : NULL;
 
     if (clip && clip_pixels) {
         for (size_t i = 0; i < n; i++) mask[i] = (uint8_t)(clip_pixels[i] >> 24);
     } else if (clip) {
         for (size_t i = 0; i < n; i++) mask[i] = (uint8_t)(out_pixels[i] >> 24);
     }
-    uint32_t *before = (replace && clip) ? aux : NULL;
     if (replace) {
         uint32_t *layer = w_layer_get_pixels(w_layer_get_active());
         int lw = w_layer_get_width(w_layer_get_active());
@@ -193,7 +257,9 @@ EC_API int32_t ec_guide_stroke_js(
         .realism = realism_params,
         .material_state = &material,
         .target = { out_pixels, w, h },
-        .scratch_pixels = 0,
+        .scratch = scratch_buf,
+        .scratch_pixels = alloc_cov ? (uint32_t)n : 0,
+        .coverage = { 0u, cov_tags, cov_orig, cov_sub, cov_mask },
         .water = water,
         .height = height,
         .clip_width = w,
