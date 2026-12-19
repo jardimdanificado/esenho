@@ -106,8 +106,6 @@ fun smokeTest() {
         engine.width == 128 && engine.height == 128 && engine.layers.size == initialLayerCount + 1
     )
     check(engine.getRenderBitmap()!!.getPixel(15, 15) == Color.rgb(20, 90, 200))
-    engine.addAnimationFrame()
-    check(engine.renderAnimationFrames().isNotEmpty())
     val bitmap = engine.getRenderBitmap()!!
     for (format in
         listOf(Bitmap.CompressFormat.PNG, Bitmap.CompressFormat.JPEG, Bitmap.CompressFormat.WEBP)) {
@@ -123,18 +121,6 @@ fun smokeTest() {
                 "Falha ao reabrir $format"
             }
         check(decoded.width == bitmap.width && decoded.height == bitmap.height)
-    }
-    val gif =
-        ByteArrayOutputStream()
-            .also { app.esenho.ui.GifWriter.write(listOf(bitmap, bitmap), 12, true, it) }
-            .toByteArray()
-    check(String(gif.copyOfRange(0, 3)) == "GIF")
-    val video = java.io.File.createTempFile("esenho-export-", ".webm")
-    try {
-        app.esenho.ui.WebmWriter.write(listOf(bitmap, bitmap), 12, video)
-        check(video.length() > 0)
-    } finally {
-        video.delete()
     }
     val invert = engine.filterCatalog.first { it.id.contains("invert") }
     check(engine.applyFilter(invert))
@@ -167,7 +153,7 @@ fun smokeTest() {
     guideBehaviorPresetTest(engine)
     themeSmokeTest(context)
     println(
-        "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, animação, PNG/JPEG/WebP/GIF/WebM, filtro, homografia, temas e QuickJS OK"
+        "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, PNG/JPEG/WebP, filtro, homografia e temas OK"
     )
 }
 

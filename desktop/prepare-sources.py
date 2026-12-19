@@ -16,7 +16,7 @@ for src in base.rglob('*'):
         text = imports + '\n' + text[start:]
         a = text.index('    val lifecycleOwner =')
         b = text.index('    val saveProjectLauncher =', a)
-        text = text[:a] + '    DisposableEffect(Unit) { onDispose { engine.isAnimationPlaying = false } }\n\n' + text[b:]
+        text = text[:a] + '    DisposableEffect(Unit) { onDispose {} }\n\n' + text[b:]
     text = text.replace('import androidx.compose.ui.res.vectorResource', '')
     text = text.replace('import androidx.compose.ui.res.painterResource', 'import androidx.compose.ui.graphics.vector.rememberVectorPainter')
     text = text.replace('import androidx.compose.ui.graphics.asComposePath', 'import app.esenho.desktop.graphics.asComposePath')
@@ -55,13 +55,11 @@ for src in base.rglob('*'):
             }
             "layersBar" -> {
                 activePopup = null
-                animationBarVisible = false
                 layersBarVisible = true
                 refreshState(false)
             }
             "managersBar" -> {
                 activePopup = null
-                animationBarVisible = false
                 layersBarVisible = true
                 guidesBarVisible = true
                 quickSlidersOpen = false
@@ -75,7 +73,6 @@ for src in base.rglob('*'):
             }
             "pinnedParams" -> {
                 activePopup = null
-                animationBarVisible = false
                 layersBarVisible = false
                 selectionBarVisible = false
                 quickSlidersOpen = false
@@ -127,8 +124,7 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "timeline" -> { activePopup = null; animationBarVisible = true; refreshState(false) }
-            "compact" -> { activePopup = null; animationBarVisible = false; layersBarVisible = false; guidesBarVisible = false; quickSlidersOpen = false; refreshState(false) }
+            "compact" -> { activePopup = null; layersBarVisible = false; guidesBarVisible = false; quickSlidersOpen = false; refreshState(false) }
             "quickParams" -> { activePopup = null; quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {
@@ -165,7 +161,6 @@ for src in base.rglob('*'):
             "resetView" -> canvasViewRef?.resetView()
             "shelfShow" -> {
                 activePopup = null
-                animationBarVisible = false
                 layersBarVisible = false
                 rasterToolsVisible = true
                 swatchesBarVisible = true

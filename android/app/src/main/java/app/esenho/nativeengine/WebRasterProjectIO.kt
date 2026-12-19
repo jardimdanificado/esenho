@@ -82,52 +82,13 @@ internal object WebRasterProjectIO {
             }
 
             loadGroups(engine, project, remap)
-            engine.animationTracks.values.flatMap { it.frames }.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
-            engine.animationTracks.clear()
-            val animation = project.optJSONObject("rasterAnimation")
-            if (animation != null) loadAnimation(engine, animation, remap, width, height)
-            engine.syncAnimationTracks()
-            engine.animationFps = animation?.optInt("fps", 12)?.coerceIn(1, 60) ?: 12
-            engine.animationLoop = animation?.optBoolean("loop", true) ?: true
-            val onion = animation?.optJSONObject("onionSkin")
-            engine.onionSkinEnabled = onion?.optBoolean("enabled", false) ?: false
-            engine.onionPrevFrames = onion?.optInt("prevFrames", 2)?.coerceIn(0, 5) ?: 2
-            engine.onionNextFrames = onion?.optInt("nextFrames", 1)?.coerceIn(0, 5) ?: 1
-            engine.onionOpacity = onion?.optDouble("opacity", 0.35)?.toFloat()?.coerceIn(0.1f, 0.85f) ?: 0.35f
-            engine.onionPrevTint = readTint(onion?.optJSONArray("prevTint"), Color.rgb(255, 60, 60))
-            engine.onionNextTint = readTint(onion?.optJSONArray("nextTint"), Color.rgb(60, 140, 255))
             val activeOriginal = settings.optInt("activeLayerId", imported.first().originalId)
             val activeNative = remap[activeOriginal] ?: nativeLayers.first().id
             EsenhoNativeBridge.nativeLayerSelect(activeNative)
             engine.activeLayerIndex = activeNative
-            engine.currentFrameIndex = animation?.optInt("currentFrameIndex", 0)?.coerceIn(engine.animationFrames.indices) ?: 0
-            engine.currentAnimationTick = animation?.optInt("currentTick", 0)?.coerceIn(0, engine.totalAnimationTicks() - 1) ?: 0
-            engine.applyAnimationTick(engine.currentAnimationTick, captureActive = false)
             engine.getRenderBitmap()
         } finally {
             imported.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
-        }
-    }
-
-    private fun loadAnimation(engine: EsenhoEngine, data: JSONObject, remap: Map<Int, Int>, w: Int, h: Int) {
-        val tracks = data.optJSONObject("layerTracks") ?: return
-        val keys = tracks.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val originalId = key.toIntOrNull() ?: continue
-            val layerId = remap[originalId] ?: continue
-            val trackJson = tracks.optJSONObject(key) ?: continue
-            val frameJson = trackJson.optJSONArray("frames") ?: continue
-            val frames = mutableListOf<AnimationCel>()
-            repeat(frameJson.length()) { i ->
-                val frame = frameJson.optJSONObject(i) ?: return@repeat
-                frames += AnimationCel(
-                    frame.optString("name", "Frame ${i + 1}"), decodeBitmap(frame, w, h),
-                    frame.optInt("duration", 1).coerceAtLeast(1), jsonBool(frame.opt("visible"), true),
-                    frame.optInt("opacity", 255).coerceIn(0, 255)
-                )
-            }
-            if (frames.isNotEmpty()) engine.animationTracks[layerId] = AnimationTrack(layerId, frames, trackJson.optInt("activeCelIndex", 0).coerceIn(frames.indices))
         }
     }
 

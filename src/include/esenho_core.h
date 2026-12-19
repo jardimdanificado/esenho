@@ -740,6 +740,15 @@ EC_API int32_t ec_guide_text_to_polylines(
     size_t err_cap
 );
 
+/* ── Optional WASM Brushes (wasm3 freestanding runtime) ── */
+EC_API int32_t ec_wasm_brush_has_backend(void);
+EC_API const char *ec_wasm_brush_begin(const uint8_t *wasm_bytes, size_t wasm_size, const char *entry_name);
+EC_API const char *ec_wasm_brush_segment(
+    int32_t phase, float x, float y, float pressure,
+    int32_t tilt_x, int32_t tilt_y, uint32_t color, int32_t erase, float explicit_dt
+);
+EC_API void ec_wasm_brush_cancel(void);
+
 #ifdef __cplusplus
 }
 #endif

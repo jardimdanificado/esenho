@@ -318,8 +318,6 @@ fun WorkspaceOverflowMenu(
     toolName: String,
     toolsVisible: Boolean,
     onToggleTools: () -> Unit,
-    animationBarVisible: Boolean,
-    onToggleAnimationBar: () -> Unit,
     layersBarVisible: Boolean,
     onToggleLayersBar: () -> Unit,
     swatchesBarVisible: Boolean,
@@ -457,7 +455,6 @@ fun WorkspaceOverflowMenu(
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
             Triple(if (guidesBarVisible) "Ocultar barra de guias" else "Mostrar barra de guias", guidesBarVisible, onToggleGuidesBar),
-            Triple(if (animationBarVisible) "Ocultar barra de animação" else "Mostrar barra de animação", animationBarVisible, onToggleAnimationBar),
             Triple(if (layersBarVisible) "Ocultar barra de camadas" else "Mostrar barra de camadas", layersBarVisible, onToggleLayersBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
