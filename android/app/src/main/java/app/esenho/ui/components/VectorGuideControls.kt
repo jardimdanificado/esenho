@@ -314,75 +314,29 @@ internal fun GuideQuickActionItems(engine: EsenhoEngine, guide: VectorGuideObjec
 private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObject, onChanged: () -> Unit) {
     val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
     val appearance = guide.appearance?.takeIf { solid || it.hasBrush }
-    val supported = solid || GuideAppearance.supported(engine)
-    val renderLabel = when (guide.applyMode) {
-        VectorGuideApplyMode.SOLID_FILL -> "Renderizar preenchimento"
-        VectorGuideApplyMode.BRUSH_FILL -> "Renderizar hachura"
-        else -> "Renderizar traço"
-    }
     fun update(style: GuideAppearance?) {
         if (style != null) engine.setGuideAppearance(guide, style)
         onChanged()
     }
-    GuideOption(renderLabel, guide.rendersAppearance, !guide.locked && (appearance != null || supported)) { enabled ->
-        update(appearance?.copy(enabled = enabled) ?: if (solid) GuideAppearance.solid(engine) else GuideAppearance.capture(engine))
-    }
-    if (appearance == null) return
-    if (solid) return
-    GuideOption("Inverter direção", appearance.reversed, !guide.locked) { update(appearance.copy(reversed = it)) }
-    GuideOption("Escalar espessura", appearance.scaleWidth, !guide.locked) { update(appearance.copy(scaleWidth = it)) }
-    HorizontalDivider()
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(14.dp).background(Color(appearance.color), CircleShape))
-        Text("Pincel: ${appearance.name}", style = MaterialTheme.typography.labelMedium)
-    }
-    @Composable
-    fun BrushTransferButton(from: String, to: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-        val label = "$from → $to"
-        OutlinedButton(
-            enabled = enabled,
-            onClick = onClick,
-            modifier = modifier.semantics { contentDescription = label },
-            shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            Row(
-                Modifier.clearAndSetSemantics {},
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(from, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(14.dp))
-                Text(to, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
+        Box(
+            Modifier.size(14.dp).background(Color(appearance?.color ?: engine.currentColor), CircleShape),
+        )
+        val statusText = when {
+            guide.locked -> "Bloqueada"
+            solid -> "Vinculada: cor e opacidade"
+            appearance != null -> "Vinculada: ${appearance.name} · ${appearance.toolMode.displayName}"
+            else -> "Vinculada ao editor atual"
         }
+        Text(statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        BrushTransferButton(
-            "Editor",
-            "Guia",
-            enabled = supported && !guide.locked,
-            modifier = Modifier.weight(1f),
-        ) {
-            update(GuideAppearance.capture(engine)?.copy(enabled = appearance.enabled,
-                reversed = appearance.reversed, scaleWidth = appearance.scaleWidth))
-        }
-        BrushTransferButton(
-            "Guia",
-            "Editor",
-            enabled = appearance.canUseAsCurrentBrush(engine),
-            modifier = Modifier.weight(1f),
-        ) {
-            if (appearance.useAsCurrentBrush(engine)) onChanged()
-        }
-    }
+    if (solid || appearance == null) return
+    GuideOption("Inverter direção", appearance.reversed, !guide.locked) { update(appearance.copy(reversed = it)) }
+    GuideOption("Escalar espessura", appearance.scaleWidth, !guide.locked) { update(appearance.copy(scaleWidth = it)) }
 }
 
 @Composable
@@ -524,7 +478,6 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     val ctrl = engine.vectorGuideController
     var edit by remember { mutableStateOf<GuideStrokeAdjustment?>(null) }
     var settings by remember { mutableStateOf(ctrl.drawSettings) }
-    var render by remember { mutableStateOf(ctrl.drawWithAppearance) }
     var join by remember { mutableStateOf(ctrl.continueStroke) }
     var radius by remember { mutableFloatStateOf(ctrl.joinRadius) }
     var hide by remember { mutableStateOf(ctrl.hideWhileDrawing) }
@@ -608,14 +561,16 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                         GuideOption("Fechar caminho", settings.closed, true) { update(settings.copy(closed = it)) }
                     }
                     "Aparência" -> {
-                        GuideOption("Renderizar novos traços", render, GuideAppearance.supported(engine) || render) {
-                            render = it; ctrl.drawWithAppearance = it; onChanged()
-                        }
                         if (GuideAppearance.supported(engine)) Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(Modifier.size(16.dp).background(Color(engine.currentColor), CircleShape))
-                            Text(engine.activeBrushDisplayName, style = MaterialTheme.typography.labelMedium)
+                            Text("${engine.activeBrushDisplayName} · ${engine.currentTool.displayName}", style = MaterialTheme.typography.labelMedium)
                         }
+                        Text(
+                            "Novos traços herdam a ferramenta raster atual. Aplique na camada quando terminar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     "Visualização" -> {
                         GuideOption("Linhas e nós visíveis", auxiliaries, true) {
@@ -768,6 +723,25 @@ fun VectorGuideCompactBar(
                         GuideOption("Nós e alças grandes", largeHandles, true) {
                             onLargeHandlesChange(it)
                             onChanged()
+                        }
+                        HorizontalDivider()
+                        GuideOption("Preview vetorial das guias", engine.guidePreviewEnabled, true) {
+                            engine.guidePreviewEnabled = it
+                            engine.notifyVectorGuidesChanged()
+                            onChanged()
+                        }
+                        if (engine.guidePreviewEnabled) {
+                            LabeledWorkspaceSlider(
+                                label = "Opacidade do preview",
+                                valueText = "${(engine.guidePreviewOpacity * 100).roundToInt()}%",
+                                value = engine.guidePreviewOpacity,
+                                valueRange = 0f..1f,
+                                onValueChange = {
+                                    engine.guidePreviewOpacity = it
+                                    engine.notifyVectorGuidesChanged()
+                                    onChanged()
+                                },
+                            )
                         }
                         HorizontalDivider()
                         GuideOption("Mostrar Grid", cfg.showGrid, true) {
@@ -1025,7 +999,7 @@ fun VectorGuideCompactBar(
         if (guide != null) {
             Box {
                 if (multiple) {
-                    WorkspaceBarSelector("Aparência (${engine.selectedVectorGuides().size})", "Parâmetros da guia") {
+                    WorkspaceBarSelector("Editando ${engine.selectedVectorGuides().size}", "Parâmetros da seleção") {
                         optionsPopup = true
                     }
                 } else {
@@ -1194,15 +1168,14 @@ fun VectorGuideCompactBar(
                 }
             }
 
-            if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                BarIconButton(
-                    if (guide.previewEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    if (guide.previewEnabled) "Ocultar preview" else "Mostrar preview",
-                    tint = if (guide.previewEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    engine.updateVectorGuide(guide.id) { it.previewEnabled = !it.previewEnabled }
-                    onChanged()
-                }
+            BarIconButton(
+                if (engine.guidePreviewEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                if (engine.guidePreviewEnabled) "Ocultar preview das guias" else "Mostrar preview das guias",
+                tint = if (engine.guidePreviewEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                engine.guidePreviewEnabled = !engine.guidePreviewEnabled
+                engine.notifyVectorGuidesChanged()
+                onChanged()
             }
 
             BarIconButton(
@@ -1386,14 +1359,6 @@ fun VectorGuideInspector(
         }
         when (guide.applyMode) {
             VectorGuideApplyMode.STROKE, VectorGuideApplyMode.SOLID_FILL -> GuideAppearanceControls(engine, guide, onChanged)
-            VectorGuideApplyMode.ERASER_STROKE,
-            VectorGuideApplyMode.SMUDGE_STROKE -> {
-                Text(
-                    "Traça o contorno da guia usando o pincel e modo atuais na camada ativa.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             VectorGuideApplyMode.BRUSH_FILL -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.weight(1f)) {
@@ -1414,9 +1379,10 @@ fun VectorGuideInspector(
                         }
                     }
                     WorkspaceChoiceChip(
-                        selected = guide.previewEnabled,
+                        selected = engine.guidePreviewEnabled,
                         onClick = {
-                            engine.updateVectorGuide(guide.id) { it.previewEnabled = !guide.previewEnabled }
+                            engine.guidePreviewEnabled = !engine.guidePreviewEnabled
+                            engine.notifyVectorGuidesChanged()
                             onChanged()
                         },
                         label = { Text("Preview", style = MaterialTheme.typography.labelSmall) },

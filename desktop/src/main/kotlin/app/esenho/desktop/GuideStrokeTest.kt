@@ -12,7 +12,6 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     ctrl.continueStroke = true
     ctrl.joinRadius = 18f
     ctrl.tool = VectorGuideTool.DRAW
-    ctrl.drawWithAppearance = false
     val defaults = GuideStrokeSettings(stabilization = 0f)
     ctrl.drawSettings = defaults
     fun current() = engine.vectorGuides.single()

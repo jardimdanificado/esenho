@@ -35,8 +35,15 @@ internal fun guideWidthTest(engine: EsenhoEngine) {
     }
     fun pixels(preview: Boolean = false): IntArray {
         val bitmap = Bitmap(320, 240)
-        engine.drawGuidePaint(Canvas(bitmap), preview = preview)
-        return IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        engine.vectorGuides.filter { it.visible && engine.isVectorGuideGroupVisible(it.id) }.forEach { stored ->
+            val target = if (preview) ctrl.displayGuide(stored) else stored
+            target.applyAppearanceToLayer(engine)
+        }
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bitmap))
+        val out = IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        return out
     }
     fun thickness(pixels: IntArray, x: Int) = (0 until 240).count { pixels[it * 320 + x] ushr 24 > 8 }
     fun close(a: Float, b: Float, message: String = "Width mismatch: $a != $b") = check(abs(a - b) < .0001f) { message }
@@ -57,7 +64,7 @@ internal fun guideWidthTest(engine: EsenhoEngine) {
     check(preview !== guide && preview.nodes == nodes && preview.stroke === stroke)
     close(preview.widthProfile!!.at(.5f), 2f)
     close(preview.widthProfile!!.at(.1f), 1f)
-    check(pixels(true).all { it == 0 } && preview.cachedPaint == null) { "Width replayed paint during the gesture" }
+    check(preview.cachedPreviewRibbon == null) { "Width regenerated preview ribbon unexpectedly" }
     check(pixels().contentEquals(original) && guide.toJson().toString() == before)
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(160f, 120f, 1f) }
@@ -181,7 +188,7 @@ internal fun guideWidthTest(engine: EsenhoEngine) {
     gesture(100f, 120f)
     val forward = pixels()
     directional.appearance = directional.appearance!!.copy(reversed = true)
-    directional.cachedPaint = null
+    directional.invalidateGeometry(edited = false)
     val reversed = pixels()
     check(abs(thickness(forward, 100) - thickness(reversed, 100)) <= 2)
     check(thickness(reversed, 100) > thickness(reversed, 220) + 4)
@@ -203,30 +210,25 @@ internal fun guideWidthTest(engine: EsenhoEngine) {
         ctrl.tool = VectorGuideTool.REFINE
     }
 
-    fun checkRaster(guide: VectorGuideObject, captured: Boolean) {
+    fun checkRaster(guide: VectorGuideObject) {
         select(guide)
-        val image = guide.paintImage(engine)!!
-        if (captured) check(engine.applyVectorGuide(guide.id)) else check(VectorGuideApplicator.applyToActiveLayer(engine, guide))
+        check(guide.applyAppearanceToLayer(engine))
+        val expectedBmp = Bitmap(320, 240)
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, expectedBmp))
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        check(engine.applyVectorGuide(guide.id))
         val bitmap = Bitmap(320, 240)
         check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bitmap))
-        check((0 until 320 * 240).all { i ->
-            val x = i % 320 - image.x; val y = i / 320 - image.y
-            val expected = if (x in 0 until image.bitmap.width && y in 0 until image.bitmap.height)
-                image.bitmap.rgbaBuffer.getInt((y * image.bitmap.width + x) * 4) else 0
-            val actual = bitmap.rgbaBuffer.getInt(i * 4)
-            val alpha = actual ushr 24
-            abs(alpha - (expected ushr 24)) <= 1 && (0..16 step 8).all { shift ->
-                abs(((actual ushr shift and 255) * alpha + 127) / 255 - (expected ushr shift and 255)) <= 1
-            }
-        }) { "Width differs between preview and raster application (captured=$captured)" }
+        check(bitmap.rgbaBuffer == expectedBmp.rgbaBuffer) { "Width differs between direct apply and engine apply" }
         check(engine.undo())
+        expectedBmp.recycle()
         bitmap.recycle()
     }
     val applied = line()
     select(applied)
     gesture()
-    checkRaster(applied, true)
-    checkRaster(VectorGuideObject.fromJson(applied.toJson()).apply { appearance = GuideAppearance.capture(engine) }, false)
+    checkRaster(applied)
+    checkRaster(VectorGuideObject.fromJson(applied.toJson()).apply { appearance = GuideAppearance.capture(engine) })
     check(engine.getPresetParam(39) == 0 && engine.brushSize == 28f)
     val old = line().toJson().apply { remove("widthProfile") }
     check(VectorGuideObject.fromJson(old).widthProfile == null)

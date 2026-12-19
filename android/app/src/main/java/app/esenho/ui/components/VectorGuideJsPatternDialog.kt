@@ -188,7 +188,7 @@ fun VectorGuideJsPatternDialog(
                                 pattern = BrushFillPattern.CUSTOM_JS,
                                 customScript = code,
                                 autoClip = autoClip,
-                            ), preview = true)
+                            ))
                         onApplied()
                         onDismiss()
                     }) {

@@ -38,8 +38,15 @@ internal fun guideTopologyTest(engine: EsenhoEngine) {
     }
     fun pixels(preview: Boolean = false): IntArray {
         val bitmap = Bitmap(400, 280)
-        engine.drawGuidePaint(Canvas(bitmap), preview = preview)
-        return IntArray(400 * 280).also { bitmap.getPixels(it, 0, 400, 0, 0, 400, 280); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        engine.vectorGuides.filter { it.visible && engine.isVectorGuideGroupVisible(it.id) }.forEach { stored ->
+            val targets = if (preview) ctrl.displayGuides(stored) else listOf(stored)
+            targets.forEach { it.applyAppearanceToLayer(engine) }
+        }
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bitmap))
+        val out = IntArray(400 * 280).also { bitmap.getPixels(it, 0, 400, 0, 0, 400, 280); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        return out
     }
     fun close(a: Float, b: Float, tolerance: Float = .01f) = check(abs(a - b) < tolerance) { "$a != $b" }
     fun at(g: VectorGuideObject, x: Float, y: Float): Pair<Float, Float> {

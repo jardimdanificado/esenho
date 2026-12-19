@@ -42,8 +42,15 @@ internal fun guideRedrawTest(engine: EsenhoEngine) {
     }
     fun pixels(preview: Boolean = false): IntArray {
         val bitmap = Bitmap(320, 240)
-        engine.drawGuidePaint(Canvas(bitmap), preview = preview)
-        return IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        engine.vectorGuides.filter { it.visible && engine.isVectorGuideGroupVisible(it.id) }.forEach { stored ->
+            val target = if (preview) ctrl.displayGuide(stored) else stored
+            target.applyAppearanceToLayer(engine)
+        }
+        check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, bitmap))
+        val out = IntArray(320 * 240).also { bitmap.getPixels(it, 0, 320, 0, 0, 320, 240); bitmap.recycle() }
+        EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
+        return out
     }
     fun close(a: Float, b: Float, tolerance: Float = .01f) = check(abs(a - b) < tolerance) { "$a != $b" }
     fun valuesAt(g: VectorGuideObject, x: Float): Pair<Float, Float> {

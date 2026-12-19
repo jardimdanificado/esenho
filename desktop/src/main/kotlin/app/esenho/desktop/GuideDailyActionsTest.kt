@@ -40,13 +40,14 @@ internal fun guideDailyActionsTest(engine: EsenhoEngine) {
     check(engine.undo())
 
     // The last brush is independent of the current raster brush and target direction options.
+    engine.selectVectorGuide(null)
     current().appearance = current().appearance!!.copy(reversed = true, scaleWidth = true)
     engine.currentColor = 0xffcc00cc.toInt()
     engine.brushSize = 63f
     val global = checkNotNull(GuideAppearance.capture(engine))
     val last = checkNotNull(engine.lastGuideBrush)
     check(engine.reapplyLastGuideBrush(target.id))
-    check(current().appearance == last.copy(reversed = true, scaleWidth = true, enabled = true))
+    check(current().appearance == last.copy(reversed = true, scaleWidth = true))
     check(GuideAppearance.capture(engine)!!.copy(seed = global.seed) == global && current().nodes == nodes)
     check(engine.undo())
 
@@ -92,6 +93,7 @@ internal fun guideDailyActionsTest(engine: EsenhoEngine) {
     check(current().widthProfile != null && current().nodes == nodes && engine.undo())
     check(engine.pasteGuideAppearance(target.id) && current().geometryLocked && current().nodes == nodes)
     check(engine.undo())
+    engine.selectVectorGuide(null)
     current().locked = true
     check(!engine.pasteGuideAppearance(target.id) && !engine.reapplyLastGuideBrush(target.id))
     check(engine.copyGuideAppearance(target.id)) // Copying is read-only, even for locked objects.

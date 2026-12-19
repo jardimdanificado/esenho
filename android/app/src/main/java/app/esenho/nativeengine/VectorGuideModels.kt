@@ -138,8 +138,6 @@ enum class VectorGuideApplyMode(val label: String) {
     STROKE("Traço"),
     BRUSH_FILL("Hachura"),
     SOLID_FILL("Sólido"),
-    ERASER_STROKE("Borracha"),
-    SMUDGE_STROKE("Smudge"),
     LENS_FILTER("Lente"),
 }
 
@@ -261,19 +259,21 @@ data class VectorGuideObject(
     var applyMode: VectorGuideApplyMode = VectorGuideApplyMode.STROKE,
     var fillConfig: VectorGuideFillConfig = VectorGuideFillConfig(),
     var lensConfig: VectorGuideLensConfig = VectorGuideLensConfig(),
-    var previewEnabled: Boolean = false,
     var appearance: GuideAppearance? = null,
     var stroke: GuideStroke? = null,
     var widthProfile: GuideWidthProfile? = null,
     var geometryLocked: Boolean = false,
 ) {
     val geometryEditable get() = !locked && !geometryLocked
-    val rendersAppearance get() = appearance?.enabled == true && when (applyMode) {
-        VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> appearance?.hasBrush == true
-        VectorGuideApplyMode.SOLID_FILL -> true
-        else -> false
-    }
-    @Transient internal var cachedPaint: GuidePaintImage? = null
+    val usesBrushAppearance get() = applyMode == VectorGuideApplyMode.STROKE || applyMode == VectorGuideApplyMode.BRUSH_FILL
+    val supportsAppearance get() = usesBrushAppearance || applyMode == VectorGuideApplyMode.SOLID_FILL
+    @Transient internal var pendingLegacyToolMode: ToolMode? = null
+    @Transient internal var cachedPreviewRibbon: GuidePreviewRibbon? = null
+    @Transient internal var cachedPreviewRibbonKey: GuidePreviewRibbonKey? = null
+    @Transient internal var cachedFillPreviewPath: Path? = null
+    @Transient internal var cachedFillPreviewConfig: VectorGuideFillConfig? = null
+    @Transient internal var cachedFillPreviewEvenOdd: Boolean = false
+    @Transient internal var cachedFillPreviewVersion: Long = -1L
     @Transient internal var geometryVersion: Long = 0L
     @Transient private var cachedPath: Path? = null
     @Transient private var cachedBounds: RectF? = null
@@ -287,7 +287,7 @@ data class VectorGuideObject(
     @Transient private var cachedSampleRawPressure: Boolean = false
     @Transient private var cachedSampleStroke: GuideStroke? = null
 
-    fun deepCopy(preserveCachedPaint: Boolean = false): VectorGuideObject {
+    fun deepCopy(): VectorGuideObject {
         val nodesCopy = ArrayList<VectorGuideNode>(nodes.size)
         for (i in nodes.indices) nodesCopy.add(nodes[i].copy())
         val subCopy = ArrayList<VectorGuideContour>(subPaths.size)
@@ -309,14 +309,13 @@ data class VectorGuideObject(
             applyMode = applyMode,
             fillConfig = fillConfig,
             lensConfig = lensConfig,
-            previewEnabled = previewEnabled,
             appearance = appearance,
             stroke = stroke,
             widthProfile = widthProfile,
             geometryLocked = geometryLocked,
         ).also {
             it.geometryVersion = geometryVersion
-            if (preserveCachedPaint) it.cachedPaint = cachedPaint
+            it.pendingLegacyToolMode = pendingLegacyToolMode
         }
     }
 
@@ -332,7 +331,6 @@ data class VectorGuideObject(
             applyMode == snap.applyMode &&
             fillConfig === snap.fillConfig &&
             lensConfig === snap.lensConfig &&
-            previewEnabled == snap.previewEnabled &&
             appearance === snap.appearance &&
             stroke === snap.stroke &&
             widthProfile === snap.widthProfile
@@ -340,7 +338,11 @@ data class VectorGuideObject(
     fun invalidateGeometry(edited: Boolean = true) {
         if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
         geometryVersion++
-        cachedPaint = null
+        cachedPreviewRibbon = null
+        cachedPreviewRibbonKey = null
+        cachedFillPreviewPath = null
+        cachedFillPreviewConfig = null
+        cachedFillPreviewVersion = -1L
         cachedPath = null
         cachedBounds = null
         cachedFillLines = null
@@ -492,7 +494,6 @@ data class VectorGuideObject(
         .put("applyMode", applyMode.name)
         .put("fillConfig", fillConfig.toJson())
         .put("lensConfig", lensConfig.toJson())
-        .put("previewEnabled", previewEnabled)
         .put("appearance", appearance?.toJson())
         .put("stroke", stroke?.toJson())
         .put("widthProfile", widthProfile?.toJson())
@@ -503,8 +504,20 @@ data class VectorGuideObject(
             val nodes = MutableList(nodesArr.length()) { i -> VectorGuideNode.fromJson(nodesArr.getJSONObject(i)) }
             val subArr = json.optJSONArray("subPaths") ?: JSONArray()
             val subPaths = MutableList(subArr.length()) { i -> VectorGuideContour.fromJson(subArr.getJSONObject(i)) }
-            val mode = runCatching { VectorGuideApplyMode.valueOf(json.optString("applyMode", "STROKE")) }
-                .getOrDefault(VectorGuideApplyMode.STROKE)
+            val rawMode = json.optString("applyMode", "STROKE")
+            val legacyTool = when (rawMode) {
+                "ERASER_STROKE" -> ToolMode.ERASER
+                "SMUDGE_STROKE" -> ToolMode.SMUDGE
+                else -> null
+            }
+            val mode = when (rawMode) {
+                "ERASER_STROKE", "SMUDGE_STROKE" -> VectorGuideApplyMode.STROKE
+                else -> runCatching { VectorGuideApplyMode.valueOf(rawMode) }
+                    .getOrDefault(VectorGuideApplyMode.STROKE)
+            }
+            val parsedAppearance = json.optJSONObject("appearance")
+                ?.let { runCatching { GuideAppearance.fromJson(it) }.getOrNull() }
+                ?.let { if (legacyTool != null) it.withToolMode(legacyTool) else it }
             return VectorGuideObject(
                 id = json.optString("id", UUID.randomUUID().toString()),
                 name = json.optString("name", "Guia"),
@@ -518,11 +531,14 @@ data class VectorGuideObject(
                 applyMode = mode,
                 fillConfig = VectorGuideFillConfig.fromJson(json.optJSONObject("fillConfig")),
                 lensConfig = VectorGuideLensConfig.fromJson(json.optJSONObject("lensConfig")),
-                previewEnabled = json.optBoolean("previewEnabled", false),
-                appearance = json.optJSONObject("appearance")?.let { runCatching { GuideAppearance.fromJson(it) }.getOrNull() },
+                appearance = parsedAppearance,
                 stroke = json.optJSONObject("stroke")?.let { runCatching { GuideStroke.fromJson(it) }.getOrNull() },
                 widthProfile = json.optJSONArray("widthProfile")?.let { runCatching { GuideWidthProfile.fromJson(it) }.getOrNull() },
-            )
+            ).also {
+                if (parsedAppearance == null && legacyTool != null) {
+                    it.pendingLegacyToolMode = legacyTool
+                }
+            }
         }
 
         fun rectangle(cx: Float, cy: Float, w: Float, h: Float, name: String = "Retângulo"): VectorGuideObject {

@@ -104,19 +104,6 @@ static int brush_accepts(const native_brush_t *brush, const char *input) {
 }
 static int procedural_accepts(const char *input) { return brush_accepts(g_current_brush, input); }
 
-static uint32_t guide_premultiplied(uint32_t p) {
-    uint32_t a = p >> 24;
-    return (a << 24) | (((((p >> 16)&255)*a + 127)/255) << 16) |
-        (((((p >> 8)&255)*a + 127)/255) << 8) | (((p&255)*a + 127)/255);
-}
-static uint32_t guide_straight(uint32_t p) {
-    uint32_t a = p >> 24;
-    if (!a) return 0;
-    if (a == 255) return p;
-    uint32_t r = ((p&255)*255 + a/2)/a, g = (((p>>8)&255)*255+a/2)/a, b = (((p>>16)&255)*255+a/2)/a;
-    return (a << 24) | (r > 255 ? 255 : r) | ((g > 255 ? 255 : g) << 8) | ((b > 255 ? 255 : b) << 16);
-}
-
 /* Conservative box around every pixel a procedural dab can touch. Kernels may
  * reach well past the nominal radius (curtains, trails, tentacles), so allow a
  * fixed margin in addition to the radius. Symmetry transforms are applied to
@@ -313,63 +300,6 @@ JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGui
     return slot;
 }
 
-JNIEXPORT jlong JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideRasterEpoch(
-        JNIEnv *env, jobject thiz) { return (jlong)w_get_layer_epoch(); }
-
-JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideLayerBitmap(
-        JNIEnv *env, jobject thiz, jobject bitmap) {
-    AndroidBitmapInfo info; void *pixels = NULL;
-    int active = w_layer_get_active();
-    int w = w_layer_get_width(active), h = w_layer_get_height(active);
-    uint32_t *layer = w_layer_get_pixels(active);
-    if (!layer || AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
-        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width != w || info.height != h ||
-        info.stride != w*4 || AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) return JNI_FALSE;
-    for (size_t i = 0; i < (size_t)w*h; i++) ((uint32_t *)pixels)[i] = guide_premultiplied(layer[i]);
-    AndroidBitmap_unlockPixels(env, bitmap);
-    return JNI_TRUE;
-}
-
-static uint32_t *s_guide_straight = NULL;
-static size_t s_guide_straight_cap = 0;
-
-JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCompositeGuideLayer(
-        JNIEnv *env, jobject thiz, jobject layer_bitmap, jobject output) {
-    AndroidBitmapInfo src_info, out_info; void *src = NULL, *out = NULL;
-    if ((*env)->IsSameObject(env, layer_bitmap, output) ||
-        AndroidBitmap_getInfo(env, layer_bitmap, &src_info) < 0 ||
-        AndroidBitmap_getInfo(env, output, &out_info) < 0 ||
-        src_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || out_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
-        src_info.width != out_info.width || src_info.height != out_info.height ||
-        src_info.stride != src_info.width*4 || out_info.stride != out_info.width*4) return JNI_FALSE;
-    size_t n = (size_t)src_info.width*src_info.height;
-    if (!n || n > SIZE_MAX/4) return JNI_FALSE;
-    if (!s_guide_straight || s_guide_straight_cap < n) {
-        uint32_t *next = realloc(s_guide_straight, n * 4);
-        if (!next) return JNI_FALSE;
-        s_guide_straight = next;
-        s_guide_straight_cap = n;
-    }
-    uint32_t *straight = s_guide_straight;
-    int active = w_layer_get_active();
-    const uint32_t *original = w_layer_get_width(active) == src_info.width &&
-        w_layer_get_height(active) == src_info.height ? w_layer_get_pixels(active) : NULL;
-    jboolean ok = JNI_FALSE;
-    if (AndroidBitmap_lockPixels(env, layer_bitmap, &src) < 0) goto finish;
-    for (size_t i = 0; i < n; i++) {
-        uint32_t p = ((uint32_t *)src)[i];
-        straight[i] = original && p == guide_premultiplied(original[i]) ? original[i] : guide_straight(p);
-    }
-    AndroidBitmap_unlockPixels(env, layer_bitmap);
-    if (AndroidBitmap_lockPixels(env, output, &out) < 0) goto finish;
-    wframebuffer_t layer = {straight, src_info.width, src_info.height};
-    wframebuffer_t result = {out, out_info.width, out_info.height};
-    ok = w_preview_guide_layer(&layer, &result) ? JNI_TRUE : JNI_FALSE;
-    AndroidBitmap_unlockPixels(env, output);
-finish:
-    return ok;
-}
-
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyGuideFill(
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint x, jint y) {
     AndroidBitmapInfo info;
@@ -445,9 +375,10 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint seed, jint surface,
         jstring brush_id, jstring js_source, jstring js_params, jfloat js_spacing, jobjectArray js_names,
         jfloatArray points, jintArray changes, jint apply_x, jint apply_y, jboolean clip,
-        jboolean replace, jobject clip_bitmap, jboolean eraser) {
+        jboolean replace, jobject clip_bitmap, jboolean eraser, jint brush_type) {
     AndroidBitmapInfo info;
-    if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+    if (apply_x < 0 || apply_y < 0 ||
+        AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
         !info.width || !info.height || info.stride != info.width * 4) return JNI_FALSE;
     int w = info.width, h = info.height;
     size_t n = (size_t)w * h;
@@ -485,25 +416,18 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         AndroidBitmap_unlockPixels(env, clip_bitmap);
     } else if (clip) for (size_t i = 0; i < n; i++) mask[i] = ink[i] >> 24;
     uint32_t *before = replace && clip ? aux + n*work_words : NULL;
-    if (replace && apply_x >= 0) {
+    if (replace) {
         uint32_t *layer = w_layer_get_pixels(w_layer_get_active());
         int lw = w_layer_get_width(w_layer_get_active()), lh = w_layer_get_height(w_layer_get_active());
-        if (!layer || apply_x < 0 || apply_y < 0 || apply_x+w > lw || apply_y+h > lh) goto unlock;
+        if (!layer || apply_x + w > lw || apply_y + h > lh) goto unlock;
         for (int row = 0; row < h; row++) memcpy(ink + row*w, layer + (row+apply_y)*lw+apply_x, w*4);
-    } else if (replace) {
-        int active = w_layer_get_active();
-        const uint32_t *original = apply_y == 0 && w == get_width() && h == get_height() &&
-            w_layer_get_width(active) == w && w_layer_get_height(active) == h ? w_layer_get_pixels(active) : NULL;
-        for (size_t i = 0; i < n; i++) {
-            uint32_t p = ink[i];
-            ink[i] = original && p == guide_premultiplied(original[i]) ? original[i] : guide_straight(p);
-        }
     } else memset(pixels, 0, n * 4);
     if (before) memcpy(before, pixels, n*4);
     esenho_surface = surface >= ORIGINAL && surface <= WOOD ? surface : ORIGINAL;
     if (b && !js) { if (b->init) b->init(w, h); if (b->set_seed) b->set_seed(seed); }
     union { uint64_t alignment; uint8_t data[4096]; } state;
-    w_brush_config_t config = {.type=W_MODE_DRAW, .size=1, .spacing=5, .roundness=100,
+    int resolved_type = (brush_type >= W_MODE_DRAW && brush_type <= W_MODE_BLEND) ? brush_type : W_MODE_DRAW;
+    w_brush_config_t config = {.type=resolved_type, .size=1, .spacing=5, .roundness=100,
         .opacity=100, .flow=100, .tex_scale=100, .dual_shape=-1};
     // The realism helpers have translation-unit-local storage, independent of quadro.c.
     realism_reset();
@@ -576,13 +500,7 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
             ink[i] = (ink[i] & 0xffffffu) | (a << 24);
         }
     }
-    if (apply_x >= 0) {
-        if (!(replace ? w_apply_guide_result(&c.target, apply_x, apply_y) : w_apply_guide_ink(&c.target, apply_x, apply_y))) goto unlock;
-    } else {
-        for (size_t i = 0; i < n; ++i) {
-            ink[i] = guide_premultiplied(ink[i]);
-        }
-    }
+    if (!(replace ? w_apply_guide_result(&c.target, apply_x, apply_y) : w_apply_guide_ink(&c.target, apply_x, apply_y))) goto unlock;
     ok = JNI_TRUE;
 unlock:
     if (b && b->set_context) b->set_context(0, 0, 0, NULL, 1);

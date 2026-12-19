@@ -412,9 +412,19 @@ class NativeScriptExtendedApi(private val e: EsenhoEngine, private val canvas: E
                 if (a.has("locked")) g.locked = a.getBoolean("locked")
                 if (a.has("closed")) g.closed = a.getBoolean("closed")
                 if (a.has("evenOdd")) g.evenOdd = a.getBoolean("evenOdd")
-                if (a.has("preview")) g.previewEnabled = a.getBoolean("preview")
                 if (a.has("applyMode")) {
-                    g.applyMode = VectorGuideApplyMode.valueOf(a.getString("applyMode").uppercase())
+                    val raw = a.getString("applyMode").uppercase()
+                    val legacyTool = when (raw) {
+                        "ERASER_STROKE" -> ToolMode.ERASER
+                        "SMUDGE_STROKE" -> ToolMode.SMUDGE
+                        else -> null
+                    }
+                    g.applyMode = if (legacyTool != null) VectorGuideApplyMode.STROKE
+                        else VectorGuideApplyMode.valueOf(raw)
+                    if (legacyTool != null) {
+                        g.appearance = g.appearance?.withToolMode(legacyTool)
+                        if (g.appearance == null) g.pendingLegacyToolMode = legacyTool
+                    }
                 }
                 a.optJSONObject("fill")?.let { f ->
                     val merged = JSONObject(g.fillConfig.toJson().toString())

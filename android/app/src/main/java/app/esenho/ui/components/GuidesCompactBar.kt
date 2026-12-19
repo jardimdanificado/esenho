@@ -200,7 +200,11 @@ internal fun GuideShapePickerButton(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
-                                        GuideShapeThumbnail(guide, cellTint, Modifier.size(20.dp))
+                                        GuideShapeThumbnail(
+                                            guide,
+                                            guide.appearance?.color?.let { Color(it) } ?: cellTint,
+                                            Modifier.size(20.dp),
+                                        )
                                         Spacer(Modifier.width(3.dp))
                                         Text(
                                             "${idx + 1}",

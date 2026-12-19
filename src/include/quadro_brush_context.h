@@ -59,7 +59,6 @@ w_brush_config_t w_brush_config_param(w_brush_config_t config, wframebuffer_t *t
         int32_t param_id, int32_t val);
 int w_apply_guide_ink(const wframebuffer_t *ink, int x, int y);
 int w_apply_guide_result(const wframebuffer_t *result, int x, int y);
-int w_preview_guide_layer(const wframebuffer_t *layer, wframebuffer_t *result);
 
 /* Segment ABI. The host maps pressure and records input once. A segment plugin
  * owns spacing, symmetry, pressure response, opacity, flow and material contact.
