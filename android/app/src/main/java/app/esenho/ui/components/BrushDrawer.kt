@@ -317,7 +317,12 @@ private fun BrushItemCard(
                         if (isFavorite) "Remover dos favoritos" else "Adicionar aos favoritos",
                     tint =
                         if (isFavorite) {
-                            if (LocalEditorTheme.current.isDark) Color(0xFFFFC107) else Color(0xFFD97706)
+                            val editorTheme = LocalEditorTheme.current
+                            when {
+                                editorTheme.isMonochrome -> MaterialTheme.colorScheme.primary
+                                editorTheme.isDark -> Color(0xFFFFC107)
+                                else -> Color(0xFFD97706)
+                            }
                         } else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )

@@ -177,6 +177,18 @@ data class EditorTheme(
     val isDark: Boolean
         get() = Color(colors.surface).luminance() < 0.45f
 
+    val isMonochrome: Boolean
+        get() =
+            ThemeColorRole.values().all { isGrayscaleArgb(colors[it]) } &&
+                listOf(
+                    syntax.comment,
+                    syntax.string,
+                    syntax.literal,
+                    syntax.api,
+                    syntax.keyword,
+                    syntax.identifier,
+                ).all { isGrayscaleArgb(it.toArgb()) }
+
     fun toMaterialColorScheme(): ColorScheme {
         val bg = Color(colors.background)
         val surf = Color(colors.surface)
@@ -353,10 +365,10 @@ object EditorThemes {
                 ),
         )
 
-    val ink =
+    val inkLike =
         EditorTheme(
-            id = "ink",
-            name = "Ink",
+            id = "ink-like",
+            name = "Ink-like",
             colors =
                 EditorThemeColors(
                     background = 0xFFEAE6DC.toInt(),
@@ -383,6 +395,39 @@ object EditorThemes {
                     api = Color(0xFF1D4E89),
                     keyword = Color(0xFFB8332A),
                     identifier = Color(0xFF8A5A00),
+                ),
+        )
+
+    val inked =
+        EditorTheme(
+            id = "inked",
+            name = "Inked",
+            colors =
+                EditorThemeColors(
+                    background = 0xFFF2F2F2.toInt(),
+                    canvasBackground = 0xFFE0E0E0.toInt(),
+                    surface = 0xFFFFFFFF.toInt(),
+                    surfaceVariant = 0xFFEBEBEB.toInt(),
+                    onSurface = 0xFF000000.toInt(),
+                    onSurfaceVariant = 0xFF555555.toInt(),
+                    primary = 0xFF000000.toInt(),
+                    onPrimary = 0xFFFFFFFF.toInt(),
+                    primaryContainer = 0xFFD4D4D4.toInt(),
+                    onPrimaryContainer = 0xFF000000.toInt(),
+                    secondary = 0xFF404040.toInt(),
+                    tertiary = 0xFF6E6E6E.toInt(),
+                    error = 0xFF262626.toInt(),
+                    outline = 0xFF808080.toInt(),
+                    outlineVariant = 0xFFCCCCCC.toInt(),
+                ),
+            syntax =
+                JavaScriptSyntaxColors(
+                    comment = Color(0xFF6B6B6B),
+                    string = Color(0xFF404040),
+                    literal = Color(0xFF525252),
+                    api = Color(0xFF171717),
+                    keyword = Color(0xFF000000),
+                    identifier = Color(0xFF2B2B2B),
                 ),
         )
 
@@ -653,7 +698,8 @@ object EditorThemes {
     val builtInPresets: List<EditorTheme> =
         listOf(
             gruvboxDark,
-            ink,
+            inkLike,
+            inked,
             monokai,
             dracula,
             nord,
@@ -750,7 +796,8 @@ class EditorThemeController(
     }
 
     private fun loadThemeId(): String {
-        val stored = runCatching { preferences.getString(KEY_THEME_ID, EditorThemes.GRUVBOX_DARK_ID) }.getOrNull()
+        val raw = runCatching { preferences.getString(KEY_THEME_ID, EditorThemes.GRUVBOX_DARK_ID) }.getOrNull()
+        val stored = if (raw == "ink") "ink-like" else raw
         return if (stored == EditorThemes.CUSTOM_ID || EditorThemes.builtInPresets.any { it.id == stored }) {
             stored!!
         } else {
@@ -775,6 +822,13 @@ class EditorThemeController(
 
 val LocalEditorTheme = staticCompositionLocalOf { EditorThemes.gruvboxDark }
 val LocalEditorThemeController = staticCompositionLocalOf<EditorThemeController?> { null }
+
+internal fun isGrayscaleArgb(argb: Int): Boolean {
+    val r = (argb ushr 16) and 0xFF
+    val g = (argb ushr 8) and 0xFF
+    val b = argb and 0xFF
+    return r == g && g == b
+}
 
 internal fun formatHexColor(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
 
