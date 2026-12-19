@@ -209,15 +209,38 @@ static void render_booleans(void) {
     };
     for (int i = 0; i < 4; i++) {
         float cx = (float)(120 + i * 226), cy = 148.0f;
-        float a[20], b[16], out_xy[512];
+        float a[20], b[16];
         make_star_poly(cx - 22, cy - 8, 72, 34, 5, -1.57f, a);
         make_ngon_poly(cx + 26, cy + 12, 62, 8, 0.2f, b);
-        int32_t n = ec_guide_boolean(ops[i], a, 10, b, 8, out_xy, 256);
-        printf("boolean %-10s -> %d verts\n", names[i], n);
-        if (n >= 3) {
-            ec_guide_poly_to_selection(out_xy, n, 0);
+        ec_guide_polyline_list_t blist = {0};
+        int32_t nc = ec_guide_boolean_multi(ops[i], a, 10, b, 8, &blist);
+        int32_t total_v = 0;
+        for (int32_t c = 0; c < nc; c++) total_v += blist.lines[c].count;
+        printf("boolean %-10s -> %d contour(s), %d verts\n", names[i], nc, total_v);
+        if (nc > 0) {
+            ec_select_clear();
+            for (int32_t c = 0; c < nc; c++) {
+                int32_t vn = blist.lines[c].count;
+                if (vn < 3) continue;
+                float *xy = malloc((size_t)vn * 2u * sizeof(float));
+                for (int32_t k = 0; k < vn; k++) {
+                    xy[k * 2]     = blist.lines[c].points[k].x;
+                    xy[k * 2 + 1] = blist.lines[c].points[k].y;
+                }
+                double area = 0.0;
+                for (int32_t k = 0; k < vn; k++) {
+                    int32_t nk = (k + 1) % vn;
+                    area += (double)blist.lines[c].points[k].x * blist.lines[c].points[nk].y
+                          - (double)blist.lines[c].points[nk].x * blist.lines[c].points[k].y;
+                }
+                /* CCW (area >= 0) = outer boundary (replace/add), CW (area < 0) = hole (subtract) */
+                int32_t op_m = (c == 0) ? 0 : (area >= 0.0 ? 1 : 2);
+                ec_guide_poly_to_selection(xy, vn, op_m);
+                free(xy);
+            }
             ec_fill_selection(cols[i]);
             ec_select_clear();
+            ec_guide_free_polylines(&blist);
         }
         sc_draw_text(p, W, H, (int)cx - 32, 250, names[i], 1, cols[i]);
     }

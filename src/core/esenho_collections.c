@@ -481,6 +481,50 @@ EC_API int32_t ec_guide_boolean(
     return count;
 }
 
+EC_API int32_t ec_guide_boolean_multi(
+    ec_bool_op_t op,
+    const float *subj_xy, int32_t subj_count,
+    const float *clip_xy, int32_t clip_count,
+    ec_guide_polyline_list_t *out
+) {
+    if (out) *out = (ec_guide_polyline_list_t){0};
+    if (!subj_xy || !clip_xy || !out || subj_count < 3 || clip_count < 3) return 0;
+    enum { SCALE = 256, MAX_PTS = 256, MAX_OUT_PTS = 512, MAX_CONTOURS = 32 };
+    int32_t s_i[MAX_PTS * 2], c_i[MAX_PTS * 2], o_i[MAX_OUT_PTS * 2], counts[MAX_CONTOURS];
+    int32_t sn = subj_count > MAX_PTS ? MAX_PTS : subj_count;
+    int32_t cn = clip_count > MAX_PTS ? MAX_PTS : clip_count;
+    for (int32_t i = 0; i < sn * 2; i++) s_i[i] = (int32_t)(subj_xy[i] * SCALE);
+    for (int32_t i = 0; i < cn * 2; i++) c_i[i] = (int32_t)(clip_xy[i] * SCALE);
+    int32_t n_contours = w_polygon_clip_multi(
+        (int32_t)op, s_i, sn, c_i, cn, o_i, MAX_OUT_PTS, counts, MAX_CONTOURS
+    );
+    if (n_contours <= 0) return 0;
+    ec_guide_polyline_t *lines = (ec_guide_polyline_t *)calloc((size_t)n_contours, sizeof(ec_guide_polyline_t));
+    if (!lines) return 0;
+    int32_t off = 0;
+    for (int32_t c = 0; c < n_contours; c++) {
+        int32_t k = counts[c];
+        ec_stroke_pt_t *pts = (ec_stroke_pt_t *)malloc((size_t)k * sizeof(ec_stroke_pt_t));
+        if (!pts) {
+            out->lines = lines;
+            out->count = c;
+            ec_guide_free_polylines(out);
+            return 0;
+        }
+        for (int32_t i = 0; i < k; i++) {
+            pts[i].x = (float)o_i[(off + i) * 2] / (float)SCALE;
+            pts[i].y = (float)o_i[(off + i) * 2 + 1] / (float)SCALE;
+            pts[i].pressure = 1.0f;
+        }
+        lines[c].points = pts;
+        lines[c].count = k;
+        off += k;
+    }
+    out->lines = lines;
+    out->count = n_contours;
+    return n_contours;
+}
+
 EC_API int32_t ec_guide_poly_to_selection(const float *xy, int32_t point_count, int32_t op_mode) {
     if (!xy || point_count < 3) return 0;
     int32_t *pts = (int32_t *)malloc((size_t)point_count * 2u * sizeof(int32_t));
