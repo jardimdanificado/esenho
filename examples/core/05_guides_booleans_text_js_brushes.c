@@ -216,7 +216,7 @@ static void render_booleans(void) {
         printf("boolean %-10s -> %d verts\n", names[i], n);
         if (n >= 3) {
             ec_guide_poly_to_selection(out_xy, n, 0);
-            sc_fill_selection(cols[i]);
+            ec_fill_selection(cols[i]);
             ec_select_clear();
         }
         sc_draw_text(p, W, H, (int)cx - 32, 250, names[i], 1, cols[i]);

@@ -194,45 +194,6 @@ static inline uint32_t sc_hsv(float h, float s, float v, uint8_t a) {
     return sc_rgba((uint8_t)((r + m) * 255.0f), (uint8_t)((g + m) * 255.0f), (uint8_t)((b + m) * 255.0f), a);
 }
 
-/* Fill active selection properly handling binary (0/1) or 0..255 masks */
-static inline int32_t sc_fill_selection(uint32_t rgba_color) {
-    int32_t info[6] = {0};
-    if (!ec_select_get_info(info) || !info[0]) return 0;
-    int32_t active = ec_layer_get_active();
-    uint32_t *pix = ec_layer_get_pixels(active);
-    int32_t lw = ec_layer_get_width(active), lh = ec_layer_get_height(active);
-    int32_t cx = info[1], cy = info[2], cw = info[3], ch = info[4];
-    int32_t has_mask = info[5];
-    if (!pix || lw <= 0 || lh <= 0 || cw <= 0 || ch <= 0) return 0;
-    uint8_t *mask = NULL;
-    if (has_mask) {
-        size_t sz = (size_t)cw * (size_t)ch;
-        mask = (uint8_t *)malloc(sz);
-        if (!mask) return 0;
-        ec_select_get_mask(mask, (uint32_t)sz);
-    }
-    uint32_t sa = (rgba_color >> 24) & 255u;
-    for (int32_t y = 0; y < ch; y++) {
-        int32_t py = cy + y;
-        if (py < 0 || py >= lh) continue;
-        for (int32_t x = 0; x < cw; x++) {
-            int32_t px = cx + x;
-            if (px < 0 || px >= lw) continue;
-            uint32_t m = 255u;
-            if (mask) {
-                uint8_t mv = mask[y * cw + x];
-                m = (mv == 0) ? 0u : (mv == 1 ? 255u : (uint32_t)mv);
-            }
-            if (!m) continue;
-            uint32_t ea = (sa * m + 127u) / 255u;
-            sc_blend_px(&pix[py * lw + px], (rgba_color & 0x00FFFFFFu) | (ea << 24));
-        }
-    }
-    free(mask);
-    ec_force_composite();
-    return 1;
-}
-
 /* Helper to detect dark-canvas luminous/FX brushes vs light-paper natural media */
 static inline int sc_brush_prefers_dark(const char *id) {
     const char *light_ids[] = {

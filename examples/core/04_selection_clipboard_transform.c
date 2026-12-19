@@ -27,16 +27,6 @@
 
 static uint32_t *make_card_texture(int s, const char *brush_id, const char *title,
                                    uint32_t bg0, uint32_t bg1, uint32_t accent) {
-    /* Render SVG emblem BEFORE ec_init(s, s) because ec_render_svg_to_rgba
-     * mutates the global canvas dimensions to (96, 96). */
-    const char *svg =
-        "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'>"
-        "  <circle cx='48' cy='48' r='40' fill='none' stroke='#f8fafc' stroke-width='5'/>"
-        "  <circle cx='48' cy='48' r='16' fill='#fbbf24'/>"
-        "</svg>";
-    uint32_t *emblem = calloc(96 * 96, sizeof(uint32_t));
-    int32_t has_emblem = ec_render_svg_to_rgba(svg, strlen(svg), emblem, 96, 96, 1.0f);
-
     ec_init(s, s);
     ec_set_stroke_replay(1);
     ec_set_surface(ORIGINAL);
@@ -55,6 +45,14 @@ static uint32_t *make_card_texture(int s, const char *brush_id, const char *titl
                          sc_lerp_rgba(accent, sc_rgba(255, 255, 255, 255), 0.35f), 500, 960, 0.016f);
         sc_stroke_scurve(20.0f, s * 0.78f, s - 20.0f, s * 0.78f, 22.0f, 32, accent, 480, 940, 0.016f);
     }
+
+    const char *svg =
+        "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'>"
+        "  <circle cx='48' cy='48' r='40' fill='none' stroke='#f8fafc' stroke-width='5'/>"
+        "  <circle cx='48' cy='48' r='16' fill='#fbbf24'/>"
+        "</svg>";
+    uint32_t *emblem = calloc(96 * 96, sizeof(uint32_t));
+    int32_t has_emblem = ec_render_svg_to_rgba(svg, strlen(svg), emblem, 96, 96, 1.0f);
 
     ec_force_composite();
     uint32_t *out = malloc((size_t)s * (size_t)s * sizeof(uint32_t));
@@ -90,7 +88,7 @@ static void run_selection_mask_lab(void) {
     }
     ec_select_lasso(star, 10, 0);
     ec_select_feather(4);
-    sc_fill_selection(sc_rgba(244, 114, 182, 255));
+    ec_fill_selection(sc_rgba(244, 114, 182, 255));
     ec_select_clear();
     sc_draw_text(ec_layer_get_pixels(l0), W, H, 54, 305, "1. LASSO + FEATHER", 1, sc_rgba(244, 114, 182, 255));
 
@@ -110,7 +108,7 @@ static void run_selection_mask_lab(void) {
     }
     ec_select_clear();
     ec_select_apply_mask(mask, info[1], info[2], bw, bh, 0);
-    sc_fill_selection(sc_rgba(56, 189, 248, 255));
+    ec_fill_selection(sc_rgba(56, 189, 248, 255));
     ec_select_clear();
     free(mask);
     printf("selection info active=%d rect=(%d,%d,%d,%d) mask_bytes=%d\n",
@@ -140,7 +138,7 @@ static void run_selection_mask_lab(void) {
     ec_layer_select(l0);
     ec_select_rect(40, 355, 880, 160, 0);
     ec_select_ellipse(480, 435, 175, 58, 2); /* subtract center ellipse */
-    sc_fill_selection(sc_rgba(99, 102, 241, 210));
+    ec_fill_selection(sc_rgba(99, 102, 241, 210));
     ec_select_clear();
     sc_draw_text(ec_layer_get_pixels(l0), W, H, 382, 430, "SUBTRACTED ELLIPSE", 1, sc_rgba(248, 250, 252, 255));
 
