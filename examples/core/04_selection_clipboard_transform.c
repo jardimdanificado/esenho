@@ -8,21 +8,12 @@
 /*
  * 04_selection_clipboard_transform.c
  *
- * Part A (out/04_selection_mask_lab.png):
- *   Demonstrates every selection tool & mask operation:
- *     - rect, ellipse, star lasso, feather, invert, magic wand (contiguous + global)
- *     - ec_select_get_mask -> procedural radial halftone modulation -> ec_select_apply_mask
- *     - ec_clipboard_copy / ec_clipboard_cut / ec_clipboard_paste (honoring BOTH
- *       active selection and alpha lock!)
- *     - Custom Brush Preset Catalog save/find/apply/remove
- *
- * Part B (out/04_perspective_cube.png):
- *   Paints 3 distinct high-resolution card textures using Esenho brushes
- *   (dragon_scale_armor, neon_cyber_circuit, peacock_feather_barbules) + SVG,
- *   then warps them into a 3D isometric perspective cube AND a tilted comparison
- *   card contrasting EC_TRANSFORM_PROJECTIVE (BILINEAR) vs EC_TRANSFORM_DISTORT
- *   (NEAREST), also verifying ec_mat3_poly_to_poly, ec_mat3_invert, and
- *   ec_interpolate_premultiplied_argb.
+ * 100% pure-core selection lab + 3D perspective cube:
+ *   - All rectangles, circles, borders, gradients via ec_select_* + ec_fill_selection
+ *     and ec_render_svg_to_rgba (zero direct pixel-buffer writes!).
+ *   - Labels via ec_guide_text_to_polylines + ec_guide_stroke.
+ *   - Card emblems & cube assembly via ec_transform_warp_rgba.
+ *   - Direct ec_fill_selection (now verified working on binary 0/1 masks!).
  */
 
 static uint32_t *make_card_texture(int s, const char *brush_id, const char *title,
@@ -30,8 +21,7 @@ static uint32_t *make_card_texture(int s, const char *brush_id, const char *titl
     ec_init(s, s);
     ec_set_stroke_replay(1);
     ec_set_surface(ORIGINAL);
-    uint32_t *p = ec_layer_get_pixels(ec_layer_get_active());
-    sc_fill_grad_v(p, s, s, 0, 0, s, s, bg0, bg1);
+    sc_fill_grad_active(0, 0, s, s, bg0, bg1);
 
     ec_brush_reset();
     ec_brush_set_symmetry(0);
@@ -46,25 +36,25 @@ static uint32_t *make_card_texture(int s, const char *brush_id, const char *titl
         sc_stroke_scurve(20.0f, s * 0.78f, s - 20.0f, s * 0.78f, 22.0f, 32, accent, 480, 940, 0.016f);
     }
 
+    sc_rect_border(6, 6, s - 12, s - 12, sc_rgba(248, 250, 252, 230));
+    sc_fill_rect(8, s - 42, s - 16, 34, sc_rgba(8, 12, 24, 220));
+    sc_draw_text(18, s - 34, title, 22.0f, sc_rgba(248, 250, 252, 255));
+
+    ec_force_composite();
+    uint32_t *out = malloc((size_t)s * (size_t)s * sizeof(uint32_t));
+    memcpy(out, ec_render(), (size_t)s * (size_t)s * sizeof(uint32_t));
+
+    /* Composite SVG emblem purely via ec_render_svg_to_rgba + ec_transform_warp_rgba */
     const char *svg =
         "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'>"
         "  <circle cx='48' cy='48' r='40' fill='none' stroke='#f8fafc' stroke-width='5'/>"
         "  <circle cx='48' cy='48' r='16' fill='#fbbf24'/>"
         "</svg>";
     uint32_t *emblem = calloc(96 * 96, sizeof(uint32_t));
-    int32_t has_emblem = ec_render_svg_to_rgba(svg, strlen(svg), emblem, 96, 96, 1.0f);
-
-    ec_force_composite();
-    uint32_t *out = malloc((size_t)s * (size_t)s * sizeof(uint32_t));
-    memcpy(out, ec_render(), (size_t)s * (size_t)s * sizeof(uint32_t));
-
-    if (has_emblem) {
-        sc_blit_scaled(out, s, s, 16, 16, 64, 64, emblem, 96, 96);
+    if (ec_render_svg_to_rgba(svg, strlen(svg), emblem, 96, 96, 1.0f)) {
+        sc_blit_warp(out, s, s, 16, 16, 64, 64, emblem, 96, 96);
     }
     free(emblem);
-    sc_rect_border(out, s, s, 6, 6, s - 12, s - 12, sc_rgba(248, 250, 252, 230));
-    sc_fill_rect(out, s, s, 8, s - 40, s - 16, 32, sc_rgba(8, 12, 24, 215));
-    sc_draw_text(out, s, s, 18, s - 31, title, 2, sc_rgba(248, 250, 252, 255));
     return out;
 }
 
@@ -72,11 +62,10 @@ static void run_selection_mask_lab(void) {
     const int W = 960, H = 560;
     ec_init(W, H);
     int32_t l0 = ec_layer_get_active();
-    sc_fill_grad_v(ec_layer_get_pixels(l0), W, H, 0, 0, W, H,
-                   sc_rgba(15, 23, 42, 255), sc_rgba(30, 41, 59, 255));
-    sc_draw_text(ec_layer_get_pixels(l0), W, H, 20, 14, "SELECTION, MASK, CLIPBOARD & ALPHA-LOCK LAB", 2, sc_rgba(248, 250, 252, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(15, 23, 42, 255), sc_rgba(30, 41, 59, 255));
+    sc_draw_text(20, 14, "SELECTION, MASK, CLIPBOARD & ALPHA-LOCK LAB", 24.0f, sc_rgba(248, 250, 252, 255));
 
-    /* Panel 1: Star lasso + feather + neon fill (on dedicated layer for clean wand!) */
+    /* Panel 1: Star lasso + feather + fill directly via ec_fill_selection */
     int32_t l_star = ec_layer_add();
     ec_layer_select(l_star);
     int32_t star[20];
@@ -90,12 +79,12 @@ static void run_selection_mask_lab(void) {
     ec_select_feather(4);
     ec_fill_selection(sc_rgba(244, 114, 182, 255));
     ec_select_clear();
-    sc_draw_text(ec_layer_get_pixels(l0), W, H, 54, 305, "1. LASSO + FEATHER", 1, sc_rgba(244, 114, 182, 255));
-
-    /* Panel 2: Rect + Ellipse selection -> get_mask (bounding box!) -> stripe stencil -> apply_mask */
     ec_layer_select(l0);
+    sc_draw_text(44, 300, "1. LASSO + FEATHER", 14.0f, sc_rgba(244, 114, 182, 255));
+
+    /* Panel 2: Rect + Ellipse selection -> mask stencil -> apply_mask -> ec_fill_selection */
     ec_select_rect(290, 82, 190, 190, 0);
-    ec_select_ellipse(385, 177, 72, 72, 1); /* combine */
+    ec_select_ellipse(385, 177, 72, 72, 1);
     int32_t info[6] = {0};
     ec_select_get_info(info);
     int32_t bw = info[3], bh = info[4];
@@ -113,7 +102,7 @@ static void run_selection_mask_lab(void) {
     free(mask);
     printf("selection info active=%d rect=(%d,%d,%d,%d) mask_bytes=%d\n",
            info[0], info[1], info[2], info[3], info[4], msz);
-    sc_draw_text(ec_layer_get_pixels(l0), W, H, 290, 305, "2. MASK STENCIL", 1, sc_rgba(56, 189, 248, 255));
+    sc_draw_text(290, 300, "2. MASK STENCIL", 14.0f, sc_rgba(56, 189, 248, 255));
 
     /* Panel 3: Magic wand picks the isolated star + clipboard copy & paste */
     int32_t wand_px = ec_select_wand(l_star, 140, 180, 16, 1, 0);
@@ -123,26 +112,25 @@ static void run_selection_mask_lab(void) {
     ec_select_clear();
     ec_clipboard_paste(l0, 520, 88);
     printf("wand=%dpx copy=%d clip=%dx%d@(%d,%d)\n", wand_px, copied, cw, ch, ox, oy);
-    sc_draw_text(ec_layer_get_pixels(l0), W, H, 525, 305, "3. WAND + COPY/PASTE", 1, sc_rgba(251, 191, 36, 255));
+    sc_draw_text(520, 300, "3. WAND + COPY/PASTE", 14.0f, sc_rgba(251, 191, 36, 255));
 
     /* Panel 4: Paste honoring alpha lock on a circular silhouette */
     int32_t l_alpha = ec_layer_add();
     ec_layer_select(l_alpha);
-    sc_fill_circle(ec_layer_get_pixels(l_alpha), W, H, 825.0f, 182.0f, 82.0f, sc_rgba(52, 211, 153, 255));
+    sc_fill_circle(825.0f, 182.0f, 82.0f, sc_rgba(52, 211, 153, 255));
     ec_layer_set_alpha_lock(l_alpha, 1);
-    ec_clipboard_paste(l_alpha, 740, 96); /* clips cleanly inside the alpha-locked circle! */
+    ec_clipboard_paste(l_alpha, 740, 96);
     ec_clipboard_clear();
-    sc_draw_text(ec_layer_get_pixels(l0), W, H, 738, 305, "4. ALPHA-LOCK PASTE", 1, sc_rgba(52, 211, 153, 255));
-
-    /* Bottom row: Inverted/subtracted selection cutout */
     ec_layer_select(l0);
+    sc_draw_text(738, 300, "4. ALPHA-LOCK PASTE", 14.0f, sc_rgba(52, 211, 153, 255));
+
+    /* Bottom row: Subtracted ellipse cutout directly via ec_fill_selection */
     ec_select_rect(40, 355, 880, 160, 0);
-    ec_select_ellipse(480, 435, 175, 58, 2); /* subtract center ellipse */
+    ec_select_ellipse(480, 435, 175, 58, 2);
     ec_fill_selection(sc_rgba(99, 102, 241, 210));
     ec_select_clear();
-    sc_draw_text(ec_layer_get_pixels(l0), W, H, 382, 430, "SUBTRACTED ELLIPSE", 1, sc_rgba(248, 250, 252, 255));
+    sc_draw_text(388, 426, "SUBTRACTED ELLIPSE", 16.0f, sc_rgba(248, 250, 252, 255));
 
-    /* Custom brush preset catalog roundtrip */
     ec_brush_preset_clear_all();
     int32_t pid = ec_brush_preset_save("Cyber Inker", "Concept",
                                        "{\"brushId\":\"neon_cyber_circuit\",\"size\":28,\"opacity\":95,\"color\":\"#38BDF8\"}");
@@ -165,12 +153,18 @@ static void run_perspective_cube_showcase(void) {
                                              sc_rgba(12, 34, 30, 255), sc_rgba(16, 72, 68, 255), sc_rgba(52, 211, 153, 255));
 
     const int W = 1080, H = 640;
-    uint32_t *canvas = calloc((size_t)W * (size_t)H, sizeof(uint32_t));
-    sc_fill_grad_v(canvas, W, H, 0, 0, W, H, sc_rgba(10, 14, 26, 255), sc_rgba(22, 28, 48, 255));
-    sc_draw_text(canvas, W, H, 24, 18, "SOFTWARE INVERSE-HOMOGRAPHY TRANSFORM LAB", 2, sc_rgba(248, 250, 252, 255));
-    sc_draw_text(canvas, W, H, 24, 42, "3D PERSPECTIVE CUBE (PROJECTIVE BILINEAR)  |  COMPARISON: PROJECTIVE vs 2-TRIANGLE DISTORT", 1, sc_rgba(148, 163, 184, 255));
+    ec_init(W, H);
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(10, 14, 26, 255), sc_rgba(22, 28, 48, 255));
+    sc_draw_text(24, 14, "SOFTWARE INVERSE-HOMOGRAPHY TRANSFORM LAB", 24.0f, sc_rgba(248, 250, 252, 255));
+    sc_draw_text(24, 44, "3D PERSPECTIVE CUBE (PROJECTIVE BILINEAR)  |  PROJECTIVE vs 2-TRIANGLE DISTORT", 14.0f, sc_rgba(148, 163, 184, 255));
+    sc_draw_text(138, 558, "PROJECTIVE + BILINEAR (3 FACES)", 14.0f, sc_rgba(56, 189, 248, 255));
+    sc_draw_text(578, 502, "PROJECTIVE BILINEAR", 14.0f, sc_rgba(52, 211, 153, 255));
+    sc_draw_text(840, 502, "DISTORT NEAREST (2 TRI)", 14.0f, sc_rgba(251, 191, 36, 255));
+    ec_force_composite();
 
-    /* Matrix helpers verification */
+    uint32_t *canvas = malloc((size_t)W * (size_t)H * sizeof(uint32_t));
+    memcpy(canvas, ec_render(), (size_t)W * (size_t)H * sizeof(uint32_t));
+
     const float src_q[8] = { 0, 0, (float)S, 0, (float)S, (float)S, 0, (float)S };
     const float top_q[8] = { 290, 108, 490, 178, 290, 272, 90, 196 };
     const float lft_q[8] = { 90, 196, 290, 272, 290, 520, 106, 424 };
@@ -184,19 +178,14 @@ static void run_perspective_cube_showcase(void) {
         0.25f, 0.25f, 0.25f, 0.25f);
     printf("mat3 poly_to_poly=%d invert=%d premul_argb=0x%08X\n", mok, iok, mix);
 
-    /* Warp all 3 cube faces with true PROJECTIVE + BILINEAR */
     ec_transform_warp_rgba(face_top,   S, S, top_q, EC_TRANSFORM_PROJECTIVE, EC_TRANSFORM_BILINEAR, canvas, W, H);
     ec_transform_warp_rgba(face_left,  S, S, lft_q, EC_TRANSFORM_PROJECTIVE, EC_TRANSFORM_BILINEAR, canvas, W, H);
     ec_transform_warp_rgba(face_right, S, S, rgt_q, EC_TRANSFORM_PROJECTIVE, EC_TRANSFORM_BILINEAR, canvas, W, H);
-    sc_draw_text(canvas, W, H, 150, 558, "PROJECTIVE + BILINEAR (3 FACES)", 1, sc_rgba(56, 189, 248, 255));
 
-    /* Side-by-side dramatic trapezoid: PROJECTIVE/BILINEAR vs DISTORT/NEAREST */
     const float cmp_proj[8] = { 590, 120, 770, 156, 800, 470, 556, 420 };
     const float cmp_dist[8] = { 845, 120, 1025, 156, 1055, 470, 811, 420 };
     ec_transform_warp_rgba(face_left, S, S, cmp_proj, EC_TRANSFORM_PROJECTIVE, EC_TRANSFORM_BILINEAR, canvas, W, H);
     ec_transform_warp_rgba(face_left, S, S, cmp_dist, EC_TRANSFORM_DISTORT,    EC_TRANSFORM_NEAREST,  canvas, W, H);
-    sc_draw_text(canvas, W, H, 578, 500, "PROJECTIVE BILINEAR", 1, sc_rgba(52, 211, 153, 255));
-    sc_draw_text(canvas, W, H, 845, 500, "DISTORT NEAREST (2 TRI)", 1, sc_rgba(251, 191, 36, 255));
 
     ec_save_png_rgba("out/04_perspective_cube.png", canvas, W, H);
     printf("saved out/04_perspective_cube.png (%dx%d)\n", W, H);
@@ -207,9 +196,14 @@ static void run_perspective_cube_showcase(void) {
     free(canvas);
 }
 
-int main(void) {
-    printf("=== 04: Selection Mask Lab, Clipboard & 3D Transform Engine ===\n");
+int main(int argc, char **argv) {
+    printf("=== 04: Pure-Core Selection Lab, Clipboard & 3D Transform Engine ===\n");
+    if (!sc_init_font(argc > 1 ? argv[1] : NULL)) {
+        fprintf(stderr, "Failed to load TTF font\n");
+        return 1;
+    }
     run_perspective_cube_showcase();
     run_selection_mask_lab();
+    ec_guide_text_unload_font();
     return 0;
 }

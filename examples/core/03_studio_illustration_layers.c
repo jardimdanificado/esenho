@@ -8,22 +8,13 @@
 /*
  * 03_studio_illustration_layers.c
  *
- * Full 1024x720 layered artwork ("NOITE COSMICA") built purely through the
- * Esenho Wagnostic C Core API:
- *   - Nested Layer Groups (ec_group_create/set/assign/move/get_info)
- *   - Curated Color Palettes (ec_palette_create/add_color/get_colors)
- *   - All 6 Layer Blend Modes (NORMAL, MULTIPLY, SCREEN, OVERLAY, DODGE, ADD)
- *   - Clipping Mask, Alpha Lock, Opacity, HSV Adjust, Duplicate+Flip, Reorder,
- *     Resize/Resample, Merge Down, Undo/Redo checkpoints
- *   - Flagship studio & physics brushes: nebula_stellar_birth, aurora_borealis,
- *     solar_flare_prominence, fractal_lightning, prismatic_refract_kaleidoscope,
- *     holographic_interference, watercolor_bleed, impasto_oil, caustic_water_sunlight
- *   - Water physics simulation (ec_step_water_diffusion + ec_dry_all_water)
- *   - 8-way radial symmetry mandala + rotated affine orbital rings
- *   - Response Curve Engine (SMOOTH/LINEAR/STEPS, PRESSURE/SPEED/POS_X/NOISE)
- *     driving live ec_stroke_ext_curved strokes + ec_brush_apply_preset_json
- *   - Saves composite PNG, full .esenho format-9 ZIP project (with reload check),
- *     AND an animated GIF showing progressive layer buildup!
+ * 100% pure-core 1024x720 layered artwork ("NOITE COSMICA"):
+ *   - Gradients via SVG, stars/planet/shadow/rim via ec_select_ellipse + ec_fill_selection
+ *   - Labels via ec_guide_text_to_polylines + ec_guide_stroke
+ *   - Nested Layer Groups, Color Palettes, 6 Blend Modes, Clipping, Alpha Lock,
+ *     HSV Adjust, Duplicate+Flip, Merge Down, Undo/Redo, Water Diffusion,
+ *     8-way Radial Symmetry, Affine Rings, Response Curves, Preset JSON,
+ *     Layer Breakdown GIF, and .esenho format-9 ZIP roundtrip.
  */
 
 static void draw_curved_ribbon(ec_curve_runtime_t *rt, float y_base, float amp,
@@ -45,54 +36,53 @@ static void draw_curved_ribbon(ec_curve_runtime_t *rt, float y_base, float amp,
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     const int W = 1024, H = 720;
-    printf("=== 03: Multi-Layer Studio Illustration (NOITE COSMICA %dx%d) ===\n", W, H);
+    printf("=== 03: Pure-Core Studio Illustration (NOITE COSMICA %dx%d) ===\n", W, H);
+    if (!sc_init_font(argc > 1 ? argv[1] : NULL)) {
+        fprintf(stderr, "Failed to load TTF font\n");
+        return 1;
+    }
 
     ec_init(W, H);
     ec_set_stroke_replay(1);
     ec_set_surface(ORIGINAL);
 
-    /* Palette setup */
     ec_palette_clear_all();
     int32_t pal = ec_palette_create("Noite Cosmica");
     ec_palette_select(pal);
-    ec_palette_add_color(pal, sc_rgba(8, 11, 28, 255));     /* 0: deep space */
-    ec_palette_add_color(pal, sc_rgba(56, 189, 248, 255));  /* 1: cyan aurora */
-    ec_palette_add_color(pal, sc_rgba(52, 211, 153, 255));  /* 2: emerald */
-    ec_palette_add_color(pal, sc_rgba(244, 114, 182, 255)); /* 3: magenta nebula */
-    ec_palette_add_color(pal, sc_rgba(251, 191, 36, 255));  /* 4: solar gold */
-    ec_palette_add_color(pal, sc_rgba(167, 139, 250, 255)); /* 5: violet */
+    ec_palette_add_color(pal, sc_rgba(8, 11, 28, 255));
+    ec_palette_add_color(pal, sc_rgba(56, 189, 248, 255));
+    ec_palette_add_color(pal, sc_rgba(52, 211, 153, 255));
+    ec_palette_add_color(pal, sc_rgba(244, 114, 182, 255));
+    ec_palette_add_color(pal, sc_rgba(251, 191, 36, 255));
+    ec_palette_add_color(pal, sc_rgba(167, 139, 250, 255));
     uint32_t P[8] = {0};
     int32_t pcnt = ec_palette_get_colors(pal, P, 8);
     printf("palette '%d' loaded with %d colors\n", pal, pcnt);
 
-    /* Nested Layer Groups */
     ec_group_clear_all();
     int32_t g_env = ec_group_create("Environment", 0);
     int32_t g_fx  = ec_group_create("Energy FX", g_env);
     int32_t g_art = ec_group_create("Subject", 0);
     ec_group_set(g_fx, "Cosmic Energy", -1, 1, 255, 1);
 
-    /* Layer 0: Deep Space + Nebula (NORMAL) */
+    /* Layer 0: Deep Space + Stars + Nebula */
     int32_t l_bg = ec_layer_get_active();
     ec_group_assign_layer(l_bg, g_env);
-    sc_fill_grad_v(ec_layer_get_pixels(l_bg), W, H, 0, 0, W, H,
-                   sc_rgba(6, 9, 24, 255), sc_rgba(18, 20, 48, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(6, 9, 24, 255), sc_rgba(18, 20, 48, 255));
 
-    /* Starfield via deterministic XorWow RNG */
     ec_xorwow_t rng;
     ec_xorwow_init(&rng, 20261219);
-    uint32_t *bgp = ec_layer_get_pixels(l_bg);
-    for (int i = 0; i < 420; i++) {
-        int sx = (int)(ec_xorwow_next_float(&rng) * (W - 2));
-        int sy = (int)(ec_xorwow_next_float(&rng) * (H * 0.72f));
+    for (int i = 0; i < 240; i++) {
+        float sx = ec_xorwow_next_float(&rng) * (W - 2);
+        float sy = ec_xorwow_next_float(&rng) * (H * 0.72f);
         float br = ec_xorwow_next_float(&rng);
-        float sr = br > 0.94f ? 2.6f : (br > 0.75f ? 1.5f : 0.8f);
+        float sr = br > 0.94f ? 2.5f : (br > 0.75f ? 1.5f : 0.8f);
         uint32_t sc = br > 0.88f ? sc_rgba(200, 235, 255, 240)
                     : br > 0.60f ? sc_rgba(255, 240, 210, 200)
                                  : sc_rgba(180, 195, 230, 140);
-        sc_fill_circle(bgp, W, H, (float)sx, (float)sy, sr, sc);
+        sc_fill_circle(sx, sy, sr, sc);
     }
 
     ec_brush_reset();
@@ -102,7 +92,7 @@ int main(void) {
         sc_stroke_scurve(160, 150, 860, 290, -75, 42, P[5], 450, 920, 0.016f);
     }
 
-    /* Layer 1: Aurora ribbons (SCREEN blend mode) — sweeping asymmetrical curtains */
+    /* Layer 1: Aurora ribbons (SCREEN blend) */
     int32_t l_aurora = ec_layer_add();
     ec_layer_select(l_aurora);
     ec_group_assign_layer(l_aurora, g_fx);
@@ -115,20 +105,18 @@ int main(void) {
         sc_stroke_scurve(20, 210, 1000, 125, 62, 60, P[2], 380, 920, 0.016f);
         sc_stroke_scurve(60, 155, 960, 235, -48, 56, P[1], 320, 820, 0.016f);
     }
-    /* Duplicate + subtle vertical flip + hue shift + merge down */
     int32_t l_aur_dup = ec_layer_duplicate(l_aurora);
     ec_layer_flip_v(l_aur_dup);
     ec_layer_set_opacity(l_aur_dup, 70);
     ec_layer_adjust_hsv(l_aur_dup, 55, 18, -10);
     ec_layer_merge_down(l_aur_dup);
 
-    /* Layer 2: Hero Planet + Clipping Mask Shading + Alpha Lock */
+    /* Layer 2: Hero Planet + Alpha Lock + Clipping Mask Shading */
     int32_t l_planet = ec_layer_add();
     ec_layer_select(l_planet);
     ec_group_assign_layer(l_planet, g_art);
-    sc_fill_circle(ec_layer_get_pixels(l_planet), W, H, 512.0f, 340.0f, 148.0f, sc_rgba(30, 41, 82, 255));
+    sc_fill_circle(512.0f, 340.0f, 148.0f, sc_rgba(30, 41, 82, 255));
 
-    /* Test undo/redo checkpoint on alpha-locked painting inside the planet */
     ec_layer_set_alpha_lock(l_planet, 1);
     ec_push_undo();
     ec_brush_reset();
@@ -136,9 +124,9 @@ int main(void) {
         ec_brush_set_size(58.0f);
         sc_stroke_scurve(390, 310, 640, 380, 36, 32, P[4], 650, 980, 0.016f);
     }
-    ec_undo(); /* rollback magma test cleanly */
+    ec_undo();
     printf("undo/redo test: can_undo=%d can_redo=%d\n", ec_can_undo(), ec_can_redo());
-    ec_redo(); /* restore it */
+    ec_redo();
     ec_brush_reset();
     if (ec_brush_select("watercolor_bleed")) {
         ec_brush_set_size(72.0f);
@@ -153,46 +141,43 @@ int main(void) {
         ec_dry_all_water();
     }
 
-    /* Clipped shadow layer (MULTIPLY + clipping mask on planet!) */
     int32_t l_shade = ec_layer_add();
     ec_layer_select(l_shade);
     ec_layer_set_clipping(l_shade, 1);
     ec_layer_set_blend_mode(l_shade, W_LAYER_BLEND_MULTIPLY);
     ec_layer_set_opacity(l_shade, 195);
-    sc_fill_circle(ec_layer_get_pixels(l_shade), W, H, 575.0f, 395.0f, 165.0f, sc_rgba(22, 14, 48, 255));
+    sc_fill_circle(575.0f, 395.0f, 165.0f, sc_rgba(22, 14, 48, 255));
 
-    /* Clipped rim-light layer (DODGE + clipping mask) */
     int32_t l_rim = ec_layer_add();
     ec_layer_select(l_rim);
     ec_layer_set_clipping(l_rim, 1);
     ec_layer_set_blend_mode(l_rim, W_LAYER_BLEND_DODGE);
     ec_layer_set_opacity(l_rim, 210);
-    sc_fill_circle(ec_layer_get_pixels(l_rim), W, H, 430.0f, 270.0f, 108.0f, sc_rgba(140, 235, 255, 200));
+    sc_fill_circle(430.0f, 270.0f, 108.0f, sc_rgba(140, 235, 255, 200));
 
-    /* Layer 3: Affine tilted orbital rings + 8-way radial symmetry mandala (ADD) */
+    /* Layer 3: Affine tilted orbital rings + 8-way radial mandala */
     int32_t l_rings = ec_layer_add();
     ec_layer_select(l_rings);
     ec_layer_set_blend_mode(l_rings, W_LAYER_BLEND_ADD);
     ec_layer_set_opacity(l_rings, 220);
-    const float ang = -0.26f;
-    const float ca = cosf(ang), sa = sinf(ang);
+    const float ang = -0.26f, ca = cosf(ang), sa = sinf(ang);
     const float ring_m[6] = { ca, sa, -sa, ca, 512.0f, 340.0f };
     ec_draw_affine_shape(-290, -56, 290, 56, ring_m, 1, 0, sc_rgba(56, 189, 248, 120));
-    ec_draw_affine_shape(-245, -42, 245, 42, ring_m, 1, 1, sc_rgba(0, 0, 0, 255)); /* hollow ring */
+    ec_draw_affine_shape(-245, -42, 245, 42, ring_m, 1, 1, sc_rgba(0, 0, 0, 255));
     ec_draw_affine_shape(-228, -38, 228, 38, ring_m, 1, 0, sc_rgba(244, 114, 182, 130));
     ec_draw_affine_shape(-198, -28, 198, 28, ring_m, 1, 1, sc_rgba(0, 0, 0, 255));
 
     ec_brush_reset();
     if (ec_brush_select("prismatic_refract_kaleidoscope")) {
         ec_brush_set_size(24.0f);
-        ec_brush_set_symmetry(4); /* 8-way radial symmetry */
+        ec_brush_set_symmetry(4);
         ec_stroke_ext(0, 512 + 178, 340, 512 + 178, 340, P[1], 0, 650, 0, 0, 0.016f);
         ec_stroke_ext(1, 512 + 178, 340, 512 + 215, 290, P[4], 0, 920, 15, -10, 0.016f);
         ec_stroke_ext(2, 512 + 215, 290, 512 + 235, 355, P[3], 0, 500, 0, 0, 0.016f);
         ec_brush_set_symmetry(0);
     }
 
-    /* Layer 4: Solar flare & delicate fractal lightning (ADD) */
+    /* Layer 4: Solar flare & Kirlian discharge */
     int32_t l_bolt = ec_layer_add();
     ec_layer_select(l_bolt);
     ec_layer_set_blend_mode(l_bolt, W_LAYER_BLEND_ADD);
@@ -208,11 +193,10 @@ int main(void) {
         sc_stroke_scurve(160, 130, 390, 270, 28, 36, sc_rgba(125, 211, 252, 255), 400, 900, 0.016f);
     }
 
-    /* Layer 5: Ocean horizon + soft caustic shimmer + curved bristle highlights */
+    /* Layer 5: Ocean horizon + caustics + impasto shimmer */
     int32_t l_sea = ec_layer_add();
     ec_layer_select(l_sea);
-    sc_fill_grad_v(ec_layer_get_pixels(l_sea), W, H, 0, 510, W, H - 510,
-                   sc_rgba(10, 22, 54, 255), sc_rgba(4, 9, 22, 255));
+    sc_fill_grad_active(0, 510, W, H - 510, sc_rgba(10, 22, 54, 255), sc_rgba(4, 9, 22, 255));
     int32_t l_caust = ec_layer_add();
     ec_layer_select(l_caust);
     ec_layer_set_blend_mode(l_caust, W_LAYER_BLEND_SCREEN);
@@ -238,7 +222,7 @@ int main(void) {
         }
     }
 
-    /* Response Curve Engine: modulate size by PRESSURE (SMOOTH) & flow by NOISE (STEPS) */
+    /* Layer 6: Response Curve Engine modulating live bristle strokes */
     int32_t l_curve = ec_layer_add();
     ec_layer_select(l_curve);
     ec_layer_set_blend_mode(l_curve, W_LAYER_BLEND_OVERLAY);
@@ -251,8 +235,7 @@ int main(void) {
     ec_curve_binding_t b_size = {0};
     b_size.target.id = W_PARAM_SIZE;
     snprintf(b_size.target.name, sizeof(b_size.target.name), "size");
-    b_size.target.min_val = 4.0f;
-    b_size.target.max_val = 64.0f;
+    b_size.target.min_val = 4.0f; b_size.target.max_val = 64.0f;
     b_size.target.kind = EC_TARGET_SLIDER;
     const float sxs[4] = { 0.0f, 0.35f, 0.7f, 1.0f };
     const float sys[4] = { 0.15f, 0.95f, 0.65f, 0.30f };
@@ -264,8 +247,7 @@ int main(void) {
     ec_curve_binding_t b_flow = {0};
     b_flow.target.id = W_PARAM_FLOW;
     snprintf(b_flow.target.name, sizeof(b_flow.target.name), "flow");
-    b_flow.target.min_val = 25.0f;
-    b_flow.target.max_val = 100.0f;
+    b_flow.target.min_val = 25.0f; b_flow.target.max_val = 100.0f;
     b_flow.target.kind = EC_TARGET_SLIDER;
     const float fxs[3] = { 0.0f, 0.5f, 1.0f };
     const float fys[3] = { 0.35f, 0.85f, 1.0f };
@@ -278,7 +260,6 @@ int main(void) {
     draw_curved_ribbon(&rt, 620.0f, 22.0f, sc_argb(255, 56, 189, 248), P[1], W);
     ec_curve_runtime_end(&rt);
 
-    /* Preset JSON loader + alias/scope verification */
     const char *preset = "{\"brushId\":\"felt_marker\",\"size\":14,\"opacity\":90,\"color\":\"#F472B6\"}";
     uint32_t out_col = 0; int32_t has_col = 0;
     int32_t j_ok = ec_brush_apply_preset_json(preset, strlen(preset), &rt, &out_col, &has_col);
@@ -288,34 +269,30 @@ int main(void) {
     printf("preset_json ok=%d has_col=%d col=0x%08X owner=%s canonical=%s\n",
            j_ok, has_col, out_col, owner, tool);
 
-    /* Resize a scratch layer + delete it cleanly */
     int32_t scratch = ec_layer_add();
     ec_layer_resize(scratch, 256, 180, 1);
     ec_layer_delete(scratch);
 
-    /* Subtle bloom on final artwork */
+    /* Title badge rendered purely with core selections + vector text */
     int32_t l_title = ec_layer_add();
     ec_layer_select(l_title);
-    sc_fill_rect(ec_layer_get_pixels(l_title), W, H, 20, 18, 370, 52, sc_rgba(8, 12, 26, 190));
-    sc_rect_border(ec_layer_get_pixels(l_title), W, H, 20, 18, 370, 52, sc_rgba(56, 189, 248, 200));
-    sc_draw_text(ec_layer_get_pixels(l_title), W, H, 34, 28, "NOITE COSMICA", 3, sc_rgba(248, 250, 252, 255));
-    sc_draw_text(ec_layer_get_pixels(l_title), W, H, 34, 54, "6 BLENDS | CLIPPING | CURVES | WATER | SYMMETRY", 1, sc_rgba(125, 211, 252, 255));
+    sc_fill_rect(20, 18, 410, 62, sc_rgba(8, 12, 26, 200));
+    sc_rect_border(20, 18, 410, 62, sc_rgba(56, 189, 248, 220));
+    sc_draw_text(34, 24, "NOITE COSMICA", 30.0f, sc_rgba(248, 250, 252, 255));
+    sc_draw_text(34, 58, "6 BLENDS | CLIPPING | CURVES | WATER | SYMMETRY", 13.5f, sc_rgba(125, 211, 252, 255));
 
     ec_force_composite();
     ec_save_composite_png("out/03_cosmic_night.png");
     printf("saved out/03_cosmic_night.png (%dx%d, %d layers)\n", W, H, ec_layer_get_order_count());
 
-    /* Export layer-by-layer animated reveal GIF */
     int32_t order_n = ec_layer_get_order_count();
     int32_t *reveal_ids = malloc((size_t)order_n * sizeof(int32_t));
     for (int32_t i = 0; i < order_n; i++) {
-        int32_t lid = ec_layer_get_order(i);
         int32_t snap = ec_layer_add();
         ec_layer_set_visible(snap, 0);
         for (int32_t k = 0; k < order_n; k++) {
             ec_layer_set_visible(ec_layer_get_order(k), k <= i ? 1 : 0);
         }
-        (void)lid;
         ec_force_composite();
         memcpy(ec_layer_get_pixels(snap), ec_render(), (size_t)W * (size_t)H * sizeof(uint32_t));
         reveal_ids[i] = snap;
@@ -326,12 +303,12 @@ int main(void) {
     free(reveal_ids);
     printf("export_gif_layers(breakdown %d frames) -> %d (out/03_layers_breakdown.gif)\n", order_n, gif_ok);
 
-    /* Save & reload .esenho format-9 ZIP project */
-    const char *names_json = "[\"Space+Nebula\",\"Aurora\",\"Planet\",\"ShadowClip\",\"RimClip\",\"Rings+Mandala\",\"Flare+Lightning\",\"Ocean\",\"Curves\",\"Title\"]";
+    const char *names_json = "[\"Space+Nebula\",\"Aurora\",\"Planet\",\"ShadowClip\",\"RimClip\",\"Rings+Mandala\",\"Flare+Lightning\",\"Ocean\",\"Caustics\",\"Shimmer\",\"Curves\",\"Title\"]";
     int32_t save_ok = ec_save_project_esenho("out/03_cosmic_night.esenho", names_json);
     int32_t before_n = ec_layer_get_order_count();
     int32_t load_ok = ec_load_project_esenho("out/03_cosmic_night.esenho");
     printf("project .esenho: save=%d load=%d layers=%d->%d\n",
            save_ok, load_ok, before_n, ec_layer_get_order_count());
+    ec_guide_text_unload_font();
     return 0;
 }

@@ -8,25 +8,13 @@
 /*
  * 05_guides_booleans_text_js_brushes.c
  *
- * Showcase of Esenho's vector, procedural JS, and typography engines:
- *   1. ALL 17 vector guide fill patterns inside stars & rings with even-odd cutouts
- *      rendered with real natural-media brushes -> out/05_all_17_fills.png
- *   2. Custom QuickJS guide fill patterns (Moire wave field + Lissajous web)
- *      with auto_clip + infinite-loop timeout guard -> out/05_js_patterns.png
- *   3. ALL 4 polygon boolean ops (UNION, INTERSECT, DIFFERENCE, XOR) on complex
- *      overlapping 5-point stars/octagons -> out/05_booleans.png
- *   4. TrueType vector text outlines (stb_truetype.h via Carlito-Bold.ttf or argv[1])
- *      filled with even-odd vector hatching + stroked with ec_guide_stroke
- *      -> out/05_vector_text.png
- *   5. Advanced QuickJS procedural brushes using the FULL surface API:
- *      - Brush A: Subtractive pigment watercolor dabber using pigmentMix,
- *        realismNoise, realismPressure, realismCoverage, setMaterialState,
- *        coverageTag/Original/Mask/Subpixel, snapshotToScratch/readScratch/
- *        writeScratch, readRect/writeRect, readMapRect/writeMapRect ("water"/"height")
- *      - Brush B: renderSegment chromatic ribbon using strokeLine, fillCircle,
- *        applyDabBlend, mixCoverage, trajectoryDeg
- *      - Plus ec_guide_stroke_js replaying Brush A along a mathematical rose curve!
- *      -> out/05_js_brushes_showcase.png
+ * 100% pure-core showcase of Esenho's vector, procedural JS, and typography engines:
+ *   1. All 17 vector guide fill patterns in stars/rings with even-odd cutouts
+ *   2. Custom QuickJS guide fill patterns (Moire + Lissajous + timeout guard)
+ *   3. All 4 polygon boolean ops (UNION, INTERSECT, DIFFERENCE, XOR) via ec_fill_selection
+ *   4. TrueType vector text outlines ("ESENHO") filled with WAVY_FLOW + neon_glow
+ *   5. Full QuickJS procedural brush showcase (pigmentMix, realism*, water map,
+ *      renderSegment, previews assembled via ec_transform_warp_rgba, rose via ec_guide_stroke_js)
  */
 
 static const char *fill_pattern_name(ec_fill_pattern_t p) {
@@ -57,42 +45,35 @@ static void make_ngon_poly(float cx, float cy, float r, int sides, float rot, fl
 }
 
 static void render_all_17_fills(void) {
-    const int tw = 160, th = 160, cols = 6, rows = 3, pad = 10, hdr = 60;
+    const int tw = 160, th = 162, cols = 6, rows = 3, pad = 10, hdr = 66;
     const int W = cols * tw + (cols + 1) * pad;
     const int H = hdr + rows * th + (rows + 1) * pad;
     ec_init(W, H);
-    uint32_t *bg = ec_layer_get_pixels(ec_layer_get_active());
-    sc_fill_grad_v(bg, W, H, 0, 0, W, H, sc_rgba(14, 18, 30, 255), sc_rgba(24, 30, 48, 255));
-    sc_draw_text(bg, W, H, 18, 14, "TODOS OS 17 PADROES DE PREENCHIMENTO VETORIAL (ESTRELAS + EVEN-ODD)", 2, sc_rgba(248, 250, 252, 255));
-    sc_draw_text(bg, W, H, 18, 38, "CADA POLIGONO COM RECORTES INTERNOS + BRUSHES NATURAIS (DIP_PEN / SUMI_INK / CHARCOAL)", 1, sc_rgba(148, 163, 184, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(14, 18, 30, 255), sc_rgba(24, 30, 48, 255));
+    sc_draw_text(18, 12, "TODOS OS 17 PADROES DE PREENCHIMENTO VETORIAL (ESTRELAS + EVEN-ODD)", 22.0f, sc_rgba(248, 250, 252, 255));
+    sc_draw_text(18, 40, "CADA POLIGONO COM RECORTES INTERNOS + BRUSHES NATURAIS (DIP_PEN / SUMI_INK / CHARCOAL)", 13.5f, sc_rgba(148, 163, 184, 255));
 
     const char *brushes[3] = { "dip_pen", "sumi_ink", "charcoal_chalk" };
     for (int p = 0; p < 17; p++) {
         int c = p % cols, r = p / cols;
         float cx = (float)(pad + c * (tw + pad) + tw / 2);
-        float cy = (float)(hdr + pad + r * (th + pad) + (th - 18) / 2);
+        float cy = (float)(hdr + pad + r * (th + pad) + (th - 20) / 2);
         int tx = pad + c * (tw + pad);
         int ty = hdr + pad + r * (th + pad);
 
-        sc_fill_rect(bg, W, H, tx, ty, tw, th, sc_rgba(245, 240, 230, 255));
-        sc_rect_border(bg, W, H, tx, ty, tw, th, sc_rgba(71, 85, 105, 220));
+        sc_fill_rect(tx, ty, tw, th, sc_rgba(245, 240, 230, 255));
+        sc_rect_border(tx, ty, tw, th, sc_rgba(71, 85, 105, 220));
 
-        /* Alternate complex outer/inner even-odd shapes */
         float outer[24], hole[16];
         int o_floats = 0, h_floats = 0;
         if (p % 3 == 0) {
-            make_star_poly(cx, cy, 58.0f, 28.0f, 6, -1.57f, outer);
-            o_floats = 24;
-            make_ngon_poly(cx, cy, 18.0f, 6, 0.0f, hole);
-            h_floats = 12;
+            make_star_poly(cx, cy, 58.0f, 28.0f, 6, -1.57f, outer); o_floats = 24;
+            make_ngon_poly(cx, cy, 18.0f, 6, 0.0f, hole); h_floats = 12;
         } else if (p % 3 == 1) {
-            make_ngon_poly(cx, cy, 56.0f, 8, 0.39f, outer);
-            o_floats = 16;
-            make_ngon_poly(cx, cy, 22.0f, 8, 0.39f, hole);
-            h_floats = 16;
+            make_ngon_poly(cx, cy, 56.0f, 8, 0.39f, outer); o_floats = 16;
+            make_ngon_poly(cx, cy, 22.0f, 8, 0.39f, hole); h_floats = 16;
         } else {
-            make_star_poly(cx, cy, 58.0f, 34.0f, 5, -1.57f, outer);
-            o_floats = 20;
+            make_star_poly(cx, cy, 58.0f, 34.0f, 5, -1.57f, outer); o_floats = 20;
             h_floats = 0;
         }
         ec_guide_poly_t polys[2] = { { outer, o_floats }, { hole, h_floats } };
@@ -115,10 +96,10 @@ static void render_all_17_fills(void) {
         }
         ec_guide_free_polylines(&list);
 
-        sc_fill_rect(bg, W, H, tx, ty + th - 20, tw, 20, sc_rgba(15, 23, 42, 230));
+        sc_fill_rect(tx, ty + th - 22, tw, 22, sc_rgba(15, 23, 42, 230));
         char lbl[32];
         snprintf(lbl, sizeof(lbl), "%02d %s", p + 1, fill_pattern_name((ec_fill_pattern_t)p));
-        sc_draw_text(bg, W, H, tx + 6, ty + th - 14, lbl, 1, sc_rgba(241, 245, 249, 255));
+        sc_draw_text((float)(tx + 6), (float)(ty + th - 18), lbl, 12.5f, sc_rgba(241, 245, 249, 255));
     }
 
     ec_force_composite();
@@ -129,9 +110,8 @@ static void render_all_17_fills(void) {
 static void render_js_fill_patterns(void) {
     const int W = 900, H = 440;
     ec_init(W, H);
-    uint32_t *p = ec_layer_get_pixels(ec_layer_get_active());
-    sc_fill_grad_v(p, W, H, 0, 0, W, H, sc_rgba(10, 14, 24, 255), sc_rgba(18, 24, 42, 255));
-    sc_draw_text(p, W, H, 20, 14, "QUICKJS VECTOR GUIDE FILL PATTERNS (AUTO_CLIP + TIMEOUT GUARD)", 2, sc_rgba(248, 250, 252, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(10, 14, 24, 255), sc_rgba(18, 24, 42, 255));
+    sc_draw_text(20, 12, "QUICKJS VECTOR GUIDE FILL PATTERNS (AUTO_CLIP + TIMEOUT GUARD)", 22.0f, sc_rgba(248, 250, 252, 255));
 
     float oct1[16], oct2[16];
     make_ngon_poly(225, 235, 175, 12, 0.0f, oct1);
@@ -139,7 +119,6 @@ static void render_js_fill_patterns(void) {
     ec_guide_poly_t g1 = { oct1, 16 }, g2 = { oct2, 16 };
     ec_guide_fill_config_t cfg = { .spacing = 10.0f, .angle_deg = 0.0f, .jitter = 0.0f, .seed = 77, .even_odd = 1 };
 
-    /* Pattern 1: Op-art warped Moire wave field */
     const char *js_moire =
         "const out = [];\n"
         "for (let y = bounds.top - 20; y <= bounds.bottom + 20; y += params.spacing) {\n"
@@ -154,7 +133,6 @@ static void render_js_fill_patterns(void) {
         "}\n"
         "return out;\n";
 
-    /* Pattern 2: Lissajous harmonic web */
     const char *js_liss =
         "const out = [];\n"
         "const r = Math.min(bounds.width, bounds.height) * 0.52;\n"
@@ -184,11 +162,10 @@ static void render_js_fill_patterns(void) {
     if (ok2) ec_guide_apply_fill_polylines(&l2, W, H, sc_rgba(244, 114, 182, 255), 88, 0, "neon_glow", 3.8f, 85, 100, 100, 8);
     ec_guide_free_polylines(&l2);
 
-    /* Timeout guard test */
     int32_t bad = ec_guide_generate_fill_js(&g1, 1, "while(true){}", &cfg, 1, 50, &l_bad, err, sizeof(err));
     printf("js_pattern(timeout guard) ok=%d err='%s'\n", bad, err);
-    sc_draw_text(p, W, H, 112, 418, "OP-ART MOIRE (AUTO_CLIP)", 1, sc_rgba(56, 189, 248, 255));
-    sc_draw_text(p, W, H, 560, 418, "LISSAJOUS HARMONIC WEB", 1, sc_rgba(244, 114, 182, 255));
+    sc_draw_text(112, 412, "OP-ART MOIRE (AUTO_CLIP)", 14.0f, sc_rgba(56, 189, 248, 255));
+    sc_draw_text(560, 412, "LISSAJOUS HARMONIC WEB", 14.0f, sc_rgba(244, 114, 182, 255));
 
     ec_force_composite();
     ec_save_composite_png("out/05_js_patterns.png");
@@ -197,9 +174,8 @@ static void render_js_fill_patterns(void) {
 static void render_booleans(void) {
     const int W = 920, H = 280;
     ec_init(W, H);
-    uint32_t *p = ec_layer_get_pixels(ec_layer_get_active());
-    sc_fill_grad_v(p, W, H, 0, 0, W, H, sc_rgba(12, 16, 26, 255), sc_rgba(20, 26, 40, 255));
-    sc_draw_text(p, W, H, 20, 14, "POLYGON BOOLEANS (QUADRO_BOOLEAN.H): 5-POINT STAR vs OCTAGON", 2, sc_rgba(248, 250, 252, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(12, 16, 26, 255), sc_rgba(20, 26, 40, 255));
+    sc_draw_text(20, 12, "POLYGON BOOLEANS (QUADRO_BOOLEAN.H): 5-POINT STAR vs OCTAGON", 22.0f, sc_rgba(248, 250, 252, 255));
 
     const ec_bool_op_t ops[4] = { EC_BOOL_UNION, EC_BOOL_INTERSECT, EC_BOOL_DIFFERENCE, EC_BOOL_XOR };
     const char *names[4] = { "UNION", "INTERSECT", "DIFFERENCE", "XOR" };
@@ -209,66 +185,35 @@ static void render_booleans(void) {
     };
     for (int i = 0; i < 4; i++) {
         float cx = (float)(120 + i * 226), cy = 148.0f;
-        float a[20], b[16];
+        float a[20], b[16], out_xy[512];
         make_star_poly(cx - 22, cy - 8, 72, 34, 5, -1.57f, a);
         make_ngon_poly(cx + 26, cy + 12, 62, 8, 0.2f, b);
-        ec_guide_polyline_list_t blist = {0};
-        int32_t nc = ec_guide_boolean_multi(ops[i], a, 10, b, 8, &blist);
-        int32_t total_v = 0;
-        for (int32_t c = 0; c < nc; c++) total_v += blist.lines[c].count;
-        printf("boolean %-10s -> %d contour(s), %d verts\n", names[i], nc, total_v);
-        if (nc > 0) {
-            ec_select_clear();
-            for (int32_t c = 0; c < nc; c++) {
-                int32_t vn = blist.lines[c].count;
-                if (vn < 3) continue;
-                float *xy = malloc((size_t)vn * 2u * sizeof(float));
-                for (int32_t k = 0; k < vn; k++) {
-                    xy[k * 2]     = blist.lines[c].points[k].x;
-                    xy[k * 2 + 1] = blist.lines[c].points[k].y;
-                }
-                double area = 0.0;
-                for (int32_t k = 0; k < vn; k++) {
-                    int32_t nk = (k + 1) % vn;
-                    area += (double)blist.lines[c].points[k].x * blist.lines[c].points[nk].y
-                          - (double)blist.lines[c].points[nk].x * blist.lines[c].points[k].y;
-                }
-                /* CCW (area >= 0) = outer boundary (replace/add), CW (area < 0) = hole (subtract) */
-                int32_t op_m = (c == 0) ? 0 : (area >= 0.0 ? 1 : 2);
-                ec_guide_poly_to_selection(xy, vn, op_m);
-                free(xy);
-            }
+        int32_t n = ec_guide_boolean(ops[i], a, 10, b, 8, out_xy, 256);
+        printf("boolean %-10s -> %d verts\n", names[i], n);
+        if (n >= 3) {
+            ec_guide_poly_to_selection(out_xy, n, 0);
             ec_fill_selection(cols[i]);
             ec_select_clear();
-            ec_guide_free_polylines(&blist);
         }
-        sc_draw_text(p, W, H, (int)cx - 32, 250, names[i], 1, cols[i]);
+        sc_draw_text(cx - 34, 244, names[i], 15.0f, cols[i]);
     }
     ec_force_composite();
     ec_save_composite_png("out/05_booleans.png");
 }
 
-static void render_vector_text(const char *ttf_path) {
+static void render_vector_text(void) {
     printf("text backend available: %d\n", ec_guide_text_has_backend());
-    if (!ttf_path) return;
-    if (ec_guide_text_load_font(ttf_path) != 1) {
-        printf("could not load font: %s\n", ttf_path);
-        return;
-    }
-
     char err[256] = {0};
     ec_guide_polyline_list_t tlist = {0};
     int32_t ok = ec_guide_text_to_polylines("ESENHO", 42, 48, 220.0f, 0.7f, &tlist, err, sizeof(err));
     printf("text_to_polylines('ESENHO') ok=%d contours=%d err='%s'\n", ok, tlist.count, err);
-    if (!ok || tlist.count == 0) { ec_guide_text_unload_font(); return; }
+    if (!ok || tlist.count == 0) return;
 
     const int W = 920, H = 300;
     ec_init(W, H);
-    uint32_t *bg = ec_layer_get_pixels(ec_layer_get_active());
-    sc_fill_grad_v(bg, W, H, 0, 0, W, H, sc_rgba(12, 16, 28, 255), sc_rgba(24, 28, 52, 255));
-    sc_draw_text(bg, W, H, 24, 14, "STB_TRUETYPE VECTOR OUTLINES + EVEN-ODD GUIDE HATCH + NEON GUIDE STROKE", 1, sc_rgba(148, 163, 184, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(12, 16, 28, 255), sc_rgba(24, 28, 52, 255));
+    sc_draw_text(24, 14, "STB_TRUETYPE VECTOR OUTLINES + EVEN-ODD GUIDE HATCH + NEON GUIDE STROKE", 14.0f, sc_rgba(148, 163, 184, 255));
 
-    /* Convert all glyph contours to ec_guide_poly_t array & fill with WAVY_FLOW */
     ec_guide_poly_t *polys = calloc((size_t)tlist.count, sizeof(ec_guide_poly_t));
     float **bufs = calloc((size_t)tlist.count, sizeof(float *));
     for (int i = 0; i < tlist.count; i++) {
@@ -293,7 +238,6 @@ static void render_vector_text(const char *ttf_path) {
         ec_guide_free_polylines(&flist);
     }
 
-    /* Stroke every glyph outline with ec_guide_stroke (neon_glow!) */
     int32_t l_out = ec_layer_add();
     ec_layer_select(l_out);
     ec_layer_set_blend_mode(l_out, W_LAYER_BLEND_ADD);
@@ -318,7 +262,6 @@ static void render_vector_text(const char *ttf_path) {
     free(bufs);
     free(polys);
     ec_guide_free_polylines(&tlist);
-    ec_guide_text_unload_font();
 
     ec_force_composite();
     ec_save_composite_png("out/05_vector_text.png");
@@ -326,7 +269,6 @@ static void render_vector_text(const char *ttf_path) {
 }
 
 static void render_js_brushes_showcase(void) {
-    /* Brush A: full realism + subtractive pigmentMix + scratch + water/height planes */
     const char *brush_pigment =
         "({"
         "  strokeBegin(s, x, y) {\n"
@@ -349,7 +291,6 @@ static void render_js_brushes_showcase(void) {
         "      const cov = s.realismCoverage(bx, by, Math.cos(a), Math.sin(a), r, r, 0.35);\n"
         "      s.fillCircle(bx, by, Math.max(1.8, r * 0.24 * (0.5 + cov)), mixed, 0.68, s.config.dabBlend || 0, true, true);\n"
         "    }\n"
-        "    /* Batch map plane write: deposit moisture & relief height */\n"
         "    const ix = Math.max(0, Math.floor(x - 4)), iy = Math.max(0, Math.floor(y - 4));\n"
         "    const wmap = s.readMapRect(ix, iy, 8, 8, undefined, 'water');\n"
         "    for (let k = 0; k < wmap.length; k++) wmap[k] = Math.min(255, wmap[k] + 40);\n"
@@ -357,7 +298,6 @@ static void render_js_brushes_showcase(void) {
         "  }\n"
         "})";
 
-    /* Brush B: renderSegment chromatic ribbon using strokeLine + applyDabBlend + mixCoverage */
     const char *brush_ribbon =
         "({"
         "  renderSegment(s, x0, y0, x1, y1, r, p, a, sp, col) {\n"
@@ -371,18 +311,16 @@ static void render_js_brushes_showcase(void) {
         "  }\n"
         "})";
 
-    const int W = 960, H = 480;
+    const int W = 960, H = 490;
     ec_init(W, H);
-    uint32_t *bg = ec_layer_get_pixels(ec_layer_get_active());
-    sc_fill_grad_v(bg, W, H, 0, 0, W, H, sc_rgba(12, 16, 28, 255), sc_rgba(22, 28, 46, 255));
-    sc_draw_text(bg, W, H, 20, 14, "QUICKJS PROCEDURAL BRUSH SHOWCASE (FULL SURFACE API)", 2, sc_rgba(248, 250, 252, 255));
+    sc_fill_grad_active(0, 0, W, H, sc_rgba(12, 16, 28, 255), sc_rgba(22, 28, 46, 255));
+    sc_draw_text(20, 12, "QUICKJS PROCEDURAL BRUSH SHOWCASE (FULL SURFACE API)", 22.0f, sc_rgba(248, 250, 252, 255));
 
-    /* Left: Brush A live stroke (pigmentMix + realism + map planes) */
     ec_brush_reset();
     ec_brush_set_size(42.0f);
     ec_brush_set_param(W_PARAM_PIGMENT_MODE, 1);
-    ec_brush_set_param(60, 14); /* realism bristle count */
-    ec_brush_set_param(67, 45); /* paper relief */
+    ec_brush_set_param(60, 14);
+    ec_brush_set_param(67, 45);
     const char *e1 = ec_js_brush_begin(brush_pigment, "{\"bristles\":12}", 0.16f);
     printf("js_brush_A(pigment+realism) begin: %s\n", e1 ? e1 : "OK");
     if (!e1) {
@@ -397,9 +335,8 @@ static void render_js_brushes_showcase(void) {
         }
         ec_js_brush_cancel();
     }
-    sc_draw_text(bg, W, H, 60, 290, "A: PIGMENTMIX + REALISM + WATER MAP", 1, sc_rgba(251, 191, 36, 255));
+    sc_draw_text(60, 286, "A: PIGMENTMIX + REALISM + WATER MAP", 14.0f, sc_rgba(251, 191, 36, 255));
 
-    /* Right: Brush B renderSegment ribbon */
     ec_brush_set_size(28.0f);
     const char *e2 = ec_js_brush_begin(brush_ribbon, "{}", 0.12f);
     printf("js_brush_B(renderSegment ribbon) begin: %s\n", e2 ? e2 : "OK");
@@ -414,21 +351,11 @@ static void render_js_brushes_showcase(void) {
         }
         ec_js_brush_cancel();
     }
-    sc_draw_text(bg, W, H, 510, 290, "B: RENDERSEGMENT CHROMATIC RIBBON", 1, sc_rgba(244, 114, 182, 255));
+    sc_draw_text(510, 286, "B: RENDERSEGMENT CHROMATIC RIBBON", 14.0f, sc_rgba(244, 114, 182, 255));
 
-    /* Bottom strip: two 200x140 previews + ec_guide_stroke_js rose curve */
-    uint32_t *prevA = calloc(200 * 140, sizeof(uint32_t));
-    uint32_t *prevB = calloc(200 * 140, sizeof(uint32_t));
-    ec_js_brush_preview(brush_pigment, "{\"bristles\":12}", prevA, 200 * 140);
-    ec_js_brush_preview(brush_ribbon, "{}", prevB, 200 * 140);
-    sc_fill_rect(bg, W, H, 58, 318, 204, 144, sc_rgba(240, 236, 226, 255));
-    sc_blit_scaled(bg, W, H, 60, 320, 200, 140, prevA, 200, 140);
-    sc_fill_rect(bg, W, H, 288, 318, 204, 144, sc_rgba(10, 14, 24, 255));
-    sc_blit_scaled(bg, W, H, 290, 320, 200, 140, prevB, 200, 140);
-    free(prevA);
-    free(prevB);
+    sc_fill_rect(58, 318, 204, 144, sc_rgba(240, 236, 226, 255));
+    sc_fill_rect(288, 318, 204, 144, sc_rgba(10, 14, 24, 255));
 
-    /* ec_guide_stroke_js replaying Brush B along a 5-petal rose curve! */
     const int rp = 120;
     float *xypm = malloc((size_t)(rp * 4) * sizeof(float));
     for (int i = 0; i < rp; i++) {
@@ -444,22 +371,40 @@ static void render_js_brushes_showcase(void) {
                                      brush_ribbon, "{}", 0.14f, NULL, 0,
                                      xypm, rp * 4, NULL, 0, 0, 0, 0, 0, NULL, 0, 0);
     free(rose_buf);
-    printf("ec_guide_stroke_js(rose curve) -> %d\n", rok);
     free(xypm);
-    sc_draw_text(bg, W, H, 650, 458, "ec_guide_stroke_js (ROSE)", 1, sc_rgba(52, 211, 153, 255));
+    printf("ec_guide_stroke_js(rose curve) -> %d\n", rok);
+    sc_draw_text(648, 458, "ec_guide_stroke_js (ROSE)", 14.0f, sc_rgba(52, 211, 153, 255));
 
     ec_force_composite();
-    ec_save_composite_png("out/05_js_brushes_showcase.png");
+    uint32_t *final_buf = malloc((size_t)W * (size_t)H * sizeof(uint32_t));
+    memcpy(final_buf, ec_render(), (size_t)W * (size_t)H * sizeof(uint32_t));
+
+    /* Composite 200x140 QuickJS previews using core ec_transform_warp_rgba */
+    uint32_t *prevA = calloc(200 * 140, sizeof(uint32_t));
+    uint32_t *prevB = calloc(200 * 140, sizeof(uint32_t));
+    ec_js_brush_preview(brush_pigment, "{\"bristles\":12}", prevA, 200 * 140);
+    ec_js_brush_preview(brush_ribbon, "{}", prevB, 200 * 140);
+    sc_blit_warp(final_buf, W, H, 60, 320, 200, 140, prevA, 200, 140);
+    sc_blit_warp(final_buf, W, H, 290, 320, 200, 140, prevB, 200, 140);
+    free(prevA);
+    free(prevB);
+
+    ec_save_png_rgba("out/05_js_brushes_showcase.png", final_buf, W, H);
+    free(final_buf);
     printf("saved out/05_js_brushes_showcase.png (%dx%d)\n", W, H);
 }
 
 int main(int argc, char **argv) {
-    printf("=== 05: Vector Guides (17), JS Patterns, 4 Booleans, TTF Text & JS Brushes ===\n");
-    const char *ttf = (argc > 1) ? argv[1] : "/usr/share/fonts/google-carlito-fonts/Carlito-Bold.ttf";
+    printf("=== 05: Pure-Core Vector Guides (17), JS Patterns, Booleans, TTF Text & JS Brushes ===\n");
+    if (!sc_init_font(argc > 1 ? argv[1] : NULL)) {
+        fprintf(stderr, "Failed to load TTF font\n");
+        return 1;
+    }
     render_all_17_fills();
     render_js_fill_patterns();
     render_booleans();
-    render_vector_text(ttf);
+    render_vector_text();
     render_js_brushes_showcase();
+    ec_guide_text_unload_font();
     return 0;
 }

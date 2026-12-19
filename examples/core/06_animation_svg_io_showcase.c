@@ -8,24 +8,17 @@
 /*
  * 06_animation_svg_io_showcase.c
  *
- *   1. Complex multi-layer SVG vector emblem rendered via ec_render_svg_to_rgba
- *      at 512x512 -> out/06_svg_emblem.png
- *   2. Lossless PNG save/reload with BYTE-EXACT pixel verification
- *   3. Smooth 24-frame animated GIF (320x320, 60ms delay, infinite loop):
- *      - Deep space backdrop + deterministic XorWow stars
- *      - Rotating affine orbital rings (ec_draw_affine_shape)
- *      - Orbiting glowing planet with depth-sorted back/front arc
- *      - Pulsing Lissajous energy ribbon (ec_guide_stroke with neon_glow)
- *      - Per-frame bloom filter!
- *      -> out/06_aurora_planet.gif
- *   4. Multi-layer .esenho format-9 ZIP save & reload integrity verification
- *      -> out/06_animation.esenho
+ * 100% pure-core SVG, 24-frame animated GIF & lossless PNG/.esenho showcase:
+ *   - All backgrounds via SVG gradients
+ *   - All stars/sun/moon via ec_select_ellipse + ec_fill_selection
+ *   - Rotating affine ring on isolated layer via ec_draw_affine_shape
+ *   - Lissajous energy trace via ec_guide_stroke ("neon_glow")
+ *   - Per-frame bloom via ec_apply_filter
  */
 
 int main(void) {
-    printf("=== 06: Complex SVG, 24-Frame Animated GIF & Lossless I/O ===\n");
+    printf("=== 06: Pure-Core Complex SVG, 24-Frame Animated GIF & Lossless I/O ===\n");
 
-    /* 1. Rich SVG Emblem */
     const char *svg =
         "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512'>"
         "  <rect x='16' y='16' width='480' height='480' rx='72' fill='#0f172a' stroke='#38bdf8' stroke-width='8'/>"
@@ -40,7 +33,6 @@ int main(void) {
     int32_t src = ec_render_svg_to_rgba(svg, strlen(svg), svg_px, SW, SH, 1.0f);
     ec_save_png_rgba("out/06_svg_emblem.png", svg_px, SW, SH);
 
-    /* Byte-exact PNG roundtrip check */
     uint32_t *reloaded = NULL;
     int32_t rw = 0, rh = 0;
     int32_t lrc = ec_load_png_rgba("out/06_svg_emblem.png", &reloaded, &rw, &rh);
@@ -54,13 +46,13 @@ int main(void) {
     free(reloaded);
     free(svg_px);
 
-    /* 2. 24-frame animated GIF: Orbiting planet + affine rings + Lissajous glow */
+    /* 24-frame animated GIF */
     const int W = 320, H = 320, FRAMES = 24;
     ec_init(W, H);
     ec_xorwow_t rng;
     ec_xorwow_init(&rng, 7777);
-    float star_x[80], star_y[80];
-    for (int i = 0; i < 80; i++) {
+    float star_x[64], star_y[64];
+    for (int i = 0; i < 64; i++) {
         star_x[i] = ec_xorwow_next_float(&rng) * (W - 2);
         star_y[i] = ec_xorwow_next_float(&rng) * (H - 2);
     }
@@ -71,12 +63,11 @@ int main(void) {
         float phase = (float)f / (float)FRAMES * 6.2831853f;
         int32_t lid = (f == 0) ? ec_layer_get_active() : ec_layer_add();
         ec_layer_select(lid);
-        uint32_t *px = ec_layer_get_pixels(lid);
 
-        sc_fill_grad_v(px, W, H, 0, 0, W, H, sc_rgba(6, 10, 24, 255), sc_rgba(16, 22, 46, 255));
-        for (int s = 0; s < 80; s++) {
+        sc_fill_grad_active(0, 0, W, H, sc_rgba(6, 10, 24, 255), sc_rgba(16, 22, 46, 255));
+        for (int s = 0; s < 64; s++) {
             float tw = 0.55f + 0.45f * sinf(phase * 2.0f + s * 0.7f);
-            sc_fill_circle(px, W, H, star_x[s], star_y[s], (s % 9 == 0) ? 1.8f : 0.9f,
+            sc_fill_circle(star_x[s], star_y[s], (s % 9 == 0) ? 1.8f : 0.9f,
                            sc_rgba(220, 238, 255, (uint8_t)(tw * 235)));
         }
 
@@ -93,31 +84,29 @@ int main(void) {
                         (uint32_t)(100 + f), 0, "neon_glow", liss, 48 * 4,
                         NULL, 0, 0, 0, 0, 0, NULL, 0, 0);
 
-        /* Rotating affine ring on a separate temp layer so erase=1 doesn't punch the starfield */
-        float ra = 0.35f * sinf(phase);
-        float ca = cosf(ra), sa = sinf(ra);
+        /* Rotating affine ring on isolated temp layer composited via ec_transform_warp_rgba */
+        float ra = 0.35f * sinf(phase), ca = cosf(ra), sa = sinf(ra);
         const float rm[6] = { ca, sa, -sa, ca, 160.0f, 160.0f };
         int32_t rlayer = ec_layer_add();
         ec_layer_select(rlayer);
         ec_draw_affine_shape(-124, -30, 124, 30, rm, 1, 0, sc_rgba(56, 189, 248, 160));
         ec_draw_affine_shape(-102, -20, 102, 20, rm, 1, 1, sc_rgba(0, 0, 0, 255));
-        uint32_t *rpx = ec_layer_get_pixels(rlayer);
-        for (int i = 0; i < W * H; i++) sc_blend_px(&px[i], rpx[i]);
-        ec_layer_delete(rlayer);
         ec_layer_select(lid);
+        sc_blit_warp(ec_layer_get_pixels(lid), W, H, 0, 0, W, H,
+                     ec_layer_get_pixels(rlayer), W, H);
+        ec_layer_delete(rlayer);
 
         /* Central glowing sun */
-        sc_fill_circle(px, W, H, 160.0f, 160.0f, 44.0f, sc_rgba(249, 115, 22, 255));
-        sc_fill_circle(px, W, H, 152.0f, 152.0f, 28.0f, sc_rgba(254, 240, 138, 255));
+        sc_fill_circle(160.0f, 160.0f, 44.0f, sc_rgba(249, 115, 22, 255));
+        sc_fill_circle(152.0f, 152.0f, 28.0f, sc_rgba(254, 240, 138, 255));
 
         /* Orbiting moon */
         float mx = 160.0f + cosf(phase) * 114.0f;
         float my = 160.0f + sinf(phase) * 28.0f;
         float mr = 14.0f + 5.0f * sinf(phase);
-        sc_fill_circle(px, W, H, mx, my, mr, sc_rgba(56, 189, 248, 255));
-        sc_fill_circle(px, W, H, mx - 3.0f, my - 3.0f, mr * 0.45f, sc_rgba(224, 242, 254, 255));
+        sc_fill_circle(mx, my, mr, sc_rgba(56, 189, 248, 255));
+        sc_fill_circle(mx - 3.0f, my - 3.0f, mr * 0.45f, sc_rgba(224, 242, 254, 255));
 
-        /* Per-frame bloom for cinematic glow */
         ec_apply_filter("bloom", 38, 18);
         frame_ids[f] = lid;
     }
@@ -127,7 +116,6 @@ int main(void) {
     ec_save_active_layer_png("out/06_active_frame.png");
     printf("exported 24-frame GIF=%d -> out/06_aurora_planet.gif (%dx%d)\n", gif_ok, W, H);
 
-    /* Save & reload .esenho format-9 ZIP project */
     int32_t save_ok = ec_save_project_esenho("out/06_animation.esenho", NULL);
     int32_t load_ok = ec_load_project_esenho("out/06_animation.esenho");
     printf("project .esenho save=%d load=%d layers=%d\n", save_ok, load_ok, ec_layer_get_order_count());
