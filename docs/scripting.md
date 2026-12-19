@@ -177,7 +177,7 @@ Every color argument accepts any of these forms:
 | `inputs()` | Lists all 21 response curve input IDs (`pressure`, `speed`, `tilt`, `guide_progress`, etc.). |
 | `list()` | Saved and built-in curves. |
 | `bindings()` | Active bindings on current brush or guide. |
-| `save(curve)` | Save curve `{ id?, name, interpolation?, points: [[x, y], ...] }`. |
+| `save(curve)` | Save curve `{ id?, name, interpolation?, points: [[x, y], ...] }`. Returns `true`/`false` (**not** the curve object); pass an explicit `id` when binding right away via `curves.bind`. |
 | `delete(id)` | Delete saved curve (built-ins are protected). |
 | `bind(binding)` | `{ target: { id, name, min, max, kind, options?, owner? }, curveId, input?, scale?, repeat?, low?, high?, enabled? }`. |
 | `unbind(targetId)` | Remove binding for `targetId`. |
@@ -259,9 +259,9 @@ Every color argument accepts any of these forms:
 | Method | Description |
 | --- | --- |
 | `get(x, y, layerId?)` | Read straight ARGB pixel `{ argb, hex, r, g, b, a }` (composite if `layerId` omitted). |
-| `set(x, y, color, opts?)` | Write pixel (`opts`: `{ layerId?, blend? }`; `blend: false` overwrites even with alpha `0`). |
+| `set(x, y, color, opts?)` | Write pixel (`opts`: `{ layerId?, blend? }`; `blend` defaults to `false`, overwriting even alpha `0`). |
 | `readRect(x, y, width, height, layerId?)` | Read rectangle (max `1_048_576` px) → `{ x, y, width, height, pixels: [...] }`. |
-| `writeRect(x, y, width, height, pixels, opts?)` | Write straight ARGB ints or hex strings (max `1_048_576` px, recorded in undo history). |
+| `writeRect(x, y, width, height, pixels, opts?)` | Write straight ARGB ints or hex strings (max `1_048_576` px, recorded in undo history; `blend` defaults to `false` and replaces pixels via a full-layer bitmap copy + undo snapshot per call). |
 
 ### `esenho.text` (4)
 
