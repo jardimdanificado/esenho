@@ -247,3 +247,7 @@ The generated registry gives each plugin unique native symbols. See the [filter 
 
 The native editor exposes document, brush, layer, selection, animation, vector,
 rigging, filter and UI operations through `esenho.*` in QuickJS.
+
+The standalone core also provides `ec_qjs_install(JSContext *)`. It installs typed
+QuickJS wrappers for every `ec_*` declaration in `esenho_core.h`. LuaJIT loads
+the same complete ABI through `bindings/lua/esenho.lua` and FFI.
