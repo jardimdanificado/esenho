@@ -232,9 +232,6 @@ fun QuickParameterSliders(
     onMoveParameter: (String, Int) -> Unit,
     onReorderFinished: () -> Unit,
     onTogglePin: (String) -> Unit,
-    quickScripts: List<app.esenho.scripting.NativeScriptPreset> = emptyList(),
-    onRunScript: (app.esenho.scripting.NativeScriptPreset) -> Unit = {},
-    onOpenScripts: () -> Unit = {},
     quickTab: Int = 1,
     onQuickTabChange: (Int) -> Unit = {},
     favoriteBrushIds: Set<String> = emptySet(),
@@ -253,7 +250,7 @@ fun QuickParameterSliders(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp),
         )
-        WorkspaceSectionTabs(listOf("Pincéis", "Rápidos", "Completo", "Curvas", "Scripts"), quickTab, onQuickTabChange)
+        WorkspaceSectionTabs(listOf("Pincéis", "Rápidos", "Completo", "Curvas"), quickTab, onQuickTabChange)
         if (quickTab == 0) {
             CompactBrushPicker(
                 engine = engine,
@@ -281,14 +278,6 @@ fun QuickParameterSliders(
                     .padding(vertical = 4.dp),
             ) {
                 BrushCurvesPanel(engine, { onParameterChanged(-1, false) }, focusCurveParamId)
-            }
-        } else if (quickTab == 4) {
-            TextButton(onClick = onOpenScripts) { Text("Abrir editor de scripts") }
-            if (quickScripts.isEmpty()) Text("Salve presets no dock de scripts para executá-los aqui.", style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                items(quickScripts, key = { it.id }) { script ->
-                    TextButton(onClick = { onRunScript(script) }, modifier = Modifier.fillMaxWidth()) { Text("▶ ${script.name}") }
-                }
             }
         } else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = listState) {
             items(visibleSettings, key = { it.id }) { setting ->

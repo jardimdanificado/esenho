@@ -1,7 +1,7 @@
 # Esenho
 
 Editor de desenho e animação para Android e Linux, com interface Kotlin/Compose,
-motor C e scripting JavaScript via QuickJS.
+motor C.
 
 ## Compilar
 
@@ -29,5 +29,4 @@ make test-brush-curves test-brush-jni
 - [API e arquitetura nativa](docs/API.md)
 - [Interface](docs/INTERFACE.md)
 - [Pincéis](docs/android-brushes.md)
-- [Scripting JavaScript](docs/android-scripting.md)
 - [Filtros](docs/filtros.md)

@@ -15,8 +15,8 @@ for src in base.rglob('*'):
         imports = '\n'.join(line for line in imports.splitlines() if not any(x in line for x in ('ContentValues','android.os.Build','android.os.Bundle','android.os.Environment','MediaStore','ComponentActivity','setContent','WindowCompat','androidx.lifecycle','LocalLifecycleOwner')))
         text = imports + '\n' + text[start:]
         a = text.index('    val lifecycleOwner =')
-        b = text.index('    BackHandler(', a)
-        text = text[:a] + '    DisposableEffect(Unit) { onDispose { engine.isAnimationPlaying = false; currentScriptSession?.close() } }\n' + text[b:]
+        b = text.index('    val saveProjectLauncher =', a)
+        text = text[:a] + '    DisposableEffect(Unit) { onDispose { engine.isAnimationPlaying = false } }\n\n' + text[b:]
     text = text.replace('import androidx.compose.ui.res.vectorResource', '')
     text = text.replace('import androidx.compose.ui.res.painterResource', 'import androidx.compose.ui.graphics.vector.rememberVectorPainter')
     text = text.replace('import androidx.compose.ui.graphics.asComposePath', 'import app.esenho.desktop.graphics.asComposePath')
@@ -27,7 +27,7 @@ for src in base.rglob('*'):
     text = text.replace('System.loadLibrary("esenho_script")', 'app.esenho.desktop.NativeLibraries.load("esenho_script")')
     text = text.replace('path.startsWith("content://")', '(path.startsWith("content://") || path.startsWith("file:"))')
     if src.name == 'NativePainterActivity.kt':
-        text = text.replace('    fun markScriptPivot(', """    app.esenho.desktop.DesktopShortcuts(canvasViewRef) { command ->
+        text = text.replace('    @Composable\n    fun ColorPopupAnchor(expanded: Boolean)', """    app.esenho.desktop.DesktopShortcuts(canvasViewRef) { command ->
         when(command) {
             "save" -> saveProjectLauncher.launch("projeto.esenho")
             "open" -> openProjectLauncher.launch(arrayOf("application/x-esenho", "application/octet-stream"))
@@ -157,7 +157,6 @@ for src in base.rglob('*'):
             "exportDialog" -> { showExportDialog = true }
             "themeDialog" -> { showThemeDialog = true }
             "dismissDialogs" -> { showNewProjectDialog = false; showExportDialog = false; showThemeDialog = false; refreshState(false) }
-            "scripts" -> openPopup(WorkspacePopup.SCRIPTS)
             "filters" -> openPopup(WorkspacePopup.EFFECTS)
             "brush" -> chooseTool(ToolMode.BRUSH)
             "eraser" -> chooseTool(ToolMode.ERASER)
@@ -202,7 +201,8 @@ for src in base.rglob('*'):
         }
     }
 
-    fun markScriptPivot(""")
+    @Composable
+    fun ColorPopupAnchor(expanded: Boolean)""")
     text = text.replace('VectorFont.', 'app.esenho.desktop.graphics.VectorFont.')
     text = text.replace('android.graphics', 'app.esenho.desktop.graphics')
     text = text.replace('android.content', 'app.esenho.desktop.platform')

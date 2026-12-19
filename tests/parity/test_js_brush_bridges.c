@@ -290,12 +290,137 @@ static void test_configurable_limits_and_subpixel_step(void) {
     printf("PASS configurable_limits_and_subpixel_step (default=%u fine=%u)\n", default_dabs, fine_dabs);
 }
 
+static void test_render_segment_control(void) {
+    ec_init(64, 64);
+    ec_select_clear();
+    ec_layer_set_alpha_lock(ec_layer_get_active(), 0);
+    fill_active(0);
+    ec_brush_set_param(W_PARAM_SIZE, 4);
+    ec_brush_set_param(W_PARAM_OPACITY, 100);
+    ec_brush_set_param(W_PARAM_FLOW, 100);
+    ec_brush_set_symmetry(4); /* segment owns symmetry: must be called once per segment */
+
+    const char *src =
+        "({"
+        "  strokeBegin(s){ this.calls = 0; },"
+        "  renderSegment(s, px, py, x, y, r, p, angle, speed, col, eraser) {"
+        "    if (px !== s.previousX || py !== s.previousY) throw new Error('prev mismatch');"
+        "    this.calls++;"
+        "    if (this.calls === 2 && (px !== 2 || py !== 3 || x !== 30 || y !== 3)) throw new Error('seg2 coords');"
+        "    s.setPixel(this.calls, 0, 0xff00ff00);"
+        "    s.setPixel(0, 1, 0xff000000 | this.calls);"
+        "    s.strokeLine(px, py, x, y, 2, 0xffff0000, 1.0);"
+        "  }"
+        "})";
+    assert_null_err(ec_js_brush_begin(src, "{}", 0.1f), "seg.begin");
+    assert_null_err(ec_js_brush_segment(0, 2, 3, 1.0f, 0, 0, argb(255, 255, 0, 0), 0, 0.01f), "seg.p0");
+    assert_null_err(ec_js_brush_segment(1, 30, 3, 0.8f, 0, 0, argb(255, 255, 0, 0), 0, 0.01f), "seg.p1");
+    assert_null_err(ec_js_brush_segment(2, 30, 15, 0.5f, 0, 0, argb(255, 255, 0, 0), 0, 0.01f), "seg.p2");
+    uint32_t calls = (px_at(0, 1) >> 16) & 0xffu;
+    assert(calls == 3u);
+    assert(px_at(1, 0) == abgr(255, 0, 255, 0));
+    assert(px_at(2, 0) == abgr(255, 0, 255, 0));
+    assert(px_at(3, 0) == abgr(255, 0, 255, 0));
+    assert(px_at(4, 0) == 0);
+    assert(px_at(16, 3) != 0);
+    assert(px_at(30, 9) != 0);
+    printf("PASS render_segment_control (calls=%u)\n", calls);
+}
+
+static void test_clip_mask_read(void) {
+    ec_init(64, 64);
+    ec_layer_set_alpha_lock(ec_layer_get_active(), 0);
+    fill_active(0);
+    ec_select_ellipse(20, 20, 10, 10, 0); /* cx=20, cy=20, rx=10, ry=10 -> 10..30 (21x21) */
+
+    const char *src =
+        "({"
+        "  renderDab(s) {"
+        "    if (!s.hasClipMask) throw new Error('expected clip mask');"
+        "    if (s.clipX !== 10 || s.clipY !== 10 || s.clipWidth !== 21 || s.clipHeight !== 21) {"
+        "      throw new Error('clip bounds mismatch: ' + [s.clipX,s.clipY,s.clipWidth,s.clipHeight]);"
+        "    }"
+        "    if (s.clipMask(20, 20) !== 1) throw new Error('center should be unclipped');"
+        "    if (s.clipMask(10, 10) !== 0) throw new Error('ellipse corner should be clipped');"
+        "    if (s.clipMask(2, 2) !== 0) throw new Error('outside rect should be clipped');"
+        "    const buf = s.readMapRect(10, 10, 21, 21, null, 'clip');"
+        "    if (buf[0] !== 0) throw new Error('readMapRect corner');"
+        "    if (buf[10 * 21 + 10] !== 1) throw new Error('readMapRect center');"
+        "    let threw = false;"
+        "    try { s.writeMapRect(10, 10, 21, 21, buf, 'clip'); } catch (e) { threw = true; }"
+        "    if (!threw) throw new Error('clip plane must be read-only');"
+        "  }"
+        "})";
+    assert_null_err(ec_js_brush_begin(src, "{}", 0.25f), "clip.begin");
+    assert_null_err(ec_js_brush_segment(0, 20, 20, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "clip.p0");
+    assert_null_err(ec_js_brush_segment(2, 20, 20, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "clip.p2");
+
+    ec_select_rect(5, 6, 12, 8, 0);
+    const char *rect_src =
+        "({"
+        "  renderDab(s) {"
+        "    if (s.hasClipMask) throw new Error('rect clip should not have mask');"
+        "    if (s.clipMask(6, 7) !== 1 || s.clipMask(4, 7) !== 0) throw new Error('rect clipMask');"
+        "    const r = s.readMapRect(4, 6, 3, 1, null, 'clip');"
+        "    if (r[0] !== 0 || r[1] !== 1 || r[2] !== 1) throw new Error('rect readMapRect');"
+        "  }"
+        "})";
+    assert_null_err(ec_js_brush_begin(rect_src, "{}", 0.25f), "clipr.begin");
+    assert_null_err(ec_js_brush_segment(0, 6, 7, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "clipr.p0");
+    assert_null_err(ec_js_brush_segment(2, 6, 7, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "clipr.p2");
+    printf("PASS clip_mask_read\n");
+}
+
+static void test_random_state_and_trajectory_out(void) {
+    ec_init(64, 64);
+    ec_select_clear();
+    ec_layer_set_alpha_lock(ec_layer_get_active(), 0);
+    fill_active(0);
+    ec_brush_set_param(W_PARAM_OPACITY, 100);
+    ec_brush_set_param(W_PARAM_FLOW, 100);
+
+    const char *rng_src =
+        "({"
+        "  renderDab(s) {"
+        "    s.setRandomState(123456789);"
+        "    if (s.randomState !== 123456789) throw new Error('randomState getter');"
+        "    const r1 = s.random();"
+        "    s.setRandomState(123456789);"
+        "    const r2 = s.random();"
+        "    if (r1 !== r2) throw new Error('rng not deterministic: ' + r1 + ' vs ' + r2);"
+        "    s.setTrajectoryDeg(137);"
+        "    if (s.trajectoryDeg !== 137) throw new Error('trajectoryDeg setter');"
+        "    s.setPixel(1, 1, 0xff000000 | ((r1 * 255) | 0));"
+        "  }"
+        "})";
+    assert_null_err(ec_js_brush_begin(rng_src, "{}", 0.25f), "out.begin1");
+    assert_null_err(ec_js_brush_segment(0, 10, 10, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "out.p0");
+    assert_null_err(ec_js_brush_segment(2, 10, 10, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "out.p2");
+
+    /* Next stroke observes trajectory_deg=137 persisted by w_brush_dispatch_segment. */
+    const char *read_traj_src =
+        "({"
+        "  renderDab(s) {"
+        "    if (s.trajectoryDeg !== 137) throw new Error('trajectoryDeg did not persist: ' + s.trajectoryDeg);"
+        "    s.setPixel(2, 2, 0xff11cc55);"
+        "  }"
+        "})";
+    assert_null_err(ec_js_brush_begin(read_traj_src, "{}", 0.25f), "out.begin2");
+    assert_null_err(ec_js_brush_segment(0, 10, 10, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "out.2p0");
+    assert_null_err(ec_js_brush_segment(2, 10, 10, 1.0f, 0, 0, 0xffffffffu, 0, 0.01f), "out.2p2");
+    assert(px_at(2, 2) == abgr(255, 0x11, 0xcc, 0x55));
+    printf("PASS random_state_and_trajectory_out\n");
+}
+
 int main(void) {
     test_coverage_no_double_accum();
     test_dab_blend_and_pigment();
     test_realism_config_and_scratch();
     test_typedarray_batch_and_clip_alphalock();
     test_configurable_limits_and_subpixel_step();
-    printf("ALL 5 JS BRUSH BRIDGE SUITES PASSED!\n");
+    test_render_segment_control();
+    test_clip_mask_read();
+    test_random_state_and_trajectory_out();
+    printf("ALL 8 JS BRUSH BRIDGE SUITES PASSED!\n");
     return 0;
 }

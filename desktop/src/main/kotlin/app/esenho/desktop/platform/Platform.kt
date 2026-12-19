@@ -49,8 +49,6 @@ class Resources {
         val name =
             names[id]
                 ?: when (id) {
-                    1 -> "esenho_script_api"
-                    2 -> "esenho_script_reference"
                     3 -> "esenho_native_metadata"
                     else -> error("Recurso desconhecido: $id")
                 }

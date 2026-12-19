@@ -9,7 +9,6 @@ Esenho runs as native Android and Linux applications:
 - **Android editor (`android/app/src/main/java/app/esenho`)**: Kotlin/Compose UI and document state, connected to the C engine through JNI.
 - **Linux editor (`desktop`)**: Shares the Android editor sources through JVM adapters. See the [desktop build instructions](../desktop/README.md).
 - **Native plugins (`src/plugins`)**: C brush and filter sources compiled into the native library. `scripts/generate-native-plugins.js` generates their registry and metadata from the sources, manifests and preset catalogs.
-- **JavaScript scripting**: QuickJS runs inside the native application. See the [scripting API](android-scripting.md).
 
 ---
 
@@ -248,4 +247,3 @@ The generated registry gives each plugin unique native symbols. See the [filter 
 
 The native editor exposes document, brush, layer, selection, animation, vector,
 rigging, filter and UI operations through `esenho.*` in QuickJS.
-See the [native scripting reference and examples](android-scripting.md).

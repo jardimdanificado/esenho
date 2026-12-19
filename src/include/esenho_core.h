@@ -508,29 +508,6 @@ EC_API int32_t ec_guide_stroke_js(
     int32_t brush_type
 );
 
-/* ── QuickJS Scripting Runtime (zero JNI) ── */
-typedef char *(*ec_script_invoke_fn)(void *user_data, const char *op, const char *args_json, size_t args_len, size_t *out_len);
-typedef int32_t (*ec_script_stop_fn)(void *user_data);
-
-/* Runs JS with a custom C host. Returns NULL on success, or malloc-owned UTF-8 error string. */
-EC_API char *ec_script_exec(
-    const char *bootstrap_js,
-    size_t bootstrap_len,
-    const char *source_js,
-    size_t source_len,
-    ec_script_invoke_fn invoke,
-    ec_script_stop_fn should_stop,
-    void *user_data
-);
-/* Runs JS directly against the built-in zero-Java C core host. Caller frees returned error string. */
-EC_API char *ec_script_exec_core(
-    const char *bootstrap_js,
-    size_t bootstrap_len,
-    const char *source_js,
-    size_t source_len
-);
-EC_API void ec_script_free(char *ptr);
-
 /* ── Vector Guide Fill Engine & Kotlin XorWow RNG (exact port of VectorGuideApplicator.kt) ── */
 typedef struct {
     uint32_t x, y, z, w, v, addend;
@@ -649,14 +626,6 @@ EC_API int32_t ec_brush_apply_preset_json(
     ec_curve_runtime_t *rt_opt,
     uint32_t *out_rgba_color_opt,
     int32_t *out_has_color_opt
-);
-
-/* ── Script Runner Alias (runs Android esenho_script_api.js directly in C) ── */
-EC_API char *ec_script_exec_android_api(
-    const char *bootstrap_js,
-    size_t bootstrap_len,
-    const char *source_js,
-    size_t source_len
 );
 
 #ifdef __cplusplus

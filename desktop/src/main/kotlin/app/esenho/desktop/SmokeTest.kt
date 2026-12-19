@@ -3,7 +3,6 @@ package app.esenho.desktop
 import app.esenho.desktop.graphics.*
 import app.esenho.desktop.platform.Context
 import app.esenho.nativeengine.*
-import app.esenho.scripting.*
 import app.esenho.ui.EsenhoCanvasView
 import app.esenho.ui.components.brushLibrary
 import app.esenho.ui.components.presetEntries
@@ -150,28 +149,6 @@ fun smokeTest() {
     check(matrix.invert(inverse))
     inverse.mapPoints(mapped)
     check(mapped.indices.all { kotlin.math.abs(mapped[it] - source[it]) < .001f })
-    val done = CountDownLatch(1)
-    var scriptError: String? = null
-    SwingUtilities.invokeAndWait {
-        val canvas = EsenhoCanvasView(context).apply { this.engine = engine }
-        val api = NativeScriptApi(engine, canvas, {}, { engine.currentTool = it }, { _, _ -> })
-        ScriptSession(
-                context,
-                api,
-                {},
-                {},
-                {
-                    scriptError = it
-                    done.countDown()
-                },
-            )
-            .run(
-                "esenho.layers.create('Script desktop'); esenho.color.set('#ff0000'); esenho.brush.stroke({points:[{x:1,y:1,pressure:1},{x:8,y:8,pressure:1}]});"
-            )
-    }
-    check(done.await(20, TimeUnit.SECONDS)) { "Runtime JavaScript não concluiu" }
-    check(scriptError == null) { "Runtime JavaScript: $scriptError" }
-    check(engine.layers.size == initialLayerCount + 2) { "Script não criou camada" }
     mergeSmokeTest(context)
     interactionRegressionTest(context)
     brushWaterTest(engine)
