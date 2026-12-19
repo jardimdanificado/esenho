@@ -79,10 +79,6 @@ test-brush-curves:
 test-brush-dyn: bin/test_brush_dynamics
 	./bin/test_brush_dynamics
 
-test-bindings:
-	@if [ -n "$$ESENHO_CORE_LIB" ]; then luajit tests/test_luajit_binding.lua; elif [ -f bin/core/libesenho_wagnostic.so ]; then ESENHO_CORE_LIB=bin/core/libesenho_wagnostic.so luajit tests/test_luajit_binding.lua; else echo "core library not built; LuaJIT binding test skipped"; fi
-	@if command -v qjs >/dev/null 2>&1; then qjs tests/test_quickjs_binding.js; else echo "qjs not installed; QuickJS facade test skipped"; fi
-
 # The Android app compiles its C core and brush/filter plugins through CMake.
 # Generate its native registry and metadata before building the APK.
 apk:
@@ -108,7 +104,7 @@ linux:
 clean:
 	rm -rf bin android/.gradle android/build android/app/build android/app/src/main/assets
 
-.PHONY: all clean native test-native test-brush-dyn test-bindings test-brush-curves test-brush-jni test-parametric apk linux
+.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk linux
 
 bin/test_viewport_filter: tests/test_viewport_filter.c src/include/quadro_viewport_filter.h
 	mkdir -p bin

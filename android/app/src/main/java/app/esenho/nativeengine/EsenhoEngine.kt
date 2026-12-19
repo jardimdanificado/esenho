@@ -669,6 +669,22 @@ class EsenhoEngine(
 
     fun availableTextFonts(): List<String> = VectorFont.availableFamilies()
 
+    fun measureTextWidth(
+        text: String,
+        size: Float = 48f,
+        family: String = "sans",
+        weight: String = "normal",
+        style: String = "normal",
+    ): Float = VectorFont.measure(text, size, family, weight, style)
+
+    fun textOutline(
+        text: String,
+        size: Float = 48f,
+        family: String = "sans",
+        weight: String = "normal",
+        style: String = "normal",
+    ): List<List<Pair<Float, Float>>> = VectorFont.outline(text, size, family, weight, style)
+
     fun addTextVectorGuide(
         text: String,
         size: Float = 48f,

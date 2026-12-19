@@ -152,6 +152,7 @@ fun smokeTest() {
     guideSelectionAppearanceTest(engine)
     guideBehaviorPresetTest(engine)
     themeSmokeTest(context)
+    scriptEngineSmokeTest(context)
     println(
         "Desktop smoke test: pincéis, filtros, traço, undo/redo, camadas, seleção, projeto, PNG/JPEG/WebP, filtro, homografia e temas OK"
     )
@@ -573,4 +574,207 @@ private fun themeSmokeTest(context: Context) {
 
     // Restore default so subsequent smoke checks start clean.
     customReloaded.selectTheme(app.esenho.ui.components.EditorThemes.GRUVBOX_DARK_ID)
+}
+
+private fun scriptEngineSmokeTest(context: Context) {
+    val engine = EsenhoEngine(context, 128, 128)
+    val tempDir = java.nio.file.Files.createTempDirectory("esenho-script-smoke-").toFile()
+    try {
+        val pngPath = java.io.File(tempDir, "composite.png").absolutePath.replace("\\", "\\\\")
+        val layerPngPath = java.io.File(tempDir, "layer.png").absolutePath.replace("\\", "\\\\")
+        val projectPath = java.io.File(tempDir, "scene.esenho").absolutePath.replace("\\", "\\\\")
+        val script = """
+            const assert = (cond, msg) => { if (!cond) throw new Error(msg || "assert failed"); };
+            const cmds = esenho.commands();
+            assert(Array.isArray(cmds) && cmds.length >= 80, "expected >=80 commands, got " + cmds.length);
+
+            const created = esenho.canvas.create(128, 128, "#FFFFFFFF");
+            assert(created.width === 128 && created.height === 128, "canvas.create failed");
+            assert(esenho.canvas.surface().surfaces.length > 0, "surfaces empty");
+            esenho.canvas.setSurface(0);
+
+            // Layers & shapes & history
+            const l2 = esenho.layers.add();
+            esenho.layers.rename(l2, "Script Layer");
+            esenho.layers.setOpacity(l2, 200);
+            esenho.layers.setBlendMode(l2, "MULTIPLY");
+            esenho.layers.setAlphaLock(l2, false);
+            esenho.layers.setClipping(l2, false);
+            esenho.layers.setVisible(l2, true);
+            esenho.layers.drawShape({ type: "rect", x: 10, y: 10, width: 40, height: 40, color: "#FF3366CC" });
+            esenho.layers.drawShape({ type: "line", x0: 0, y0: 0, x1: 60, y1: 60, color: "#FFCC3344" });
+            esenho.layers.drawShape({ type: "circle", cx: 80, cy: 40, radius: 12, color: "#FF22AA55" });
+            const picked = esenho.canvas.pickColor(15, 40);
+            assert(picked.a === 255 && picked.b > picked.r, "pickColor mismatch: " + JSON.stringify(picked));
+            const l3 = esenho.layers.duplicate(l2);
+            esenho.layers.moveDown(l3);
+            esenho.layers.moveUp(l3);
+            esenho.layers.adjustHsv(10, 100, 100);
+            esenho.layers.flipH(l3);
+            esenho.layers.flipV(l3);
+            esenho.layers.mergeDown(l3);
+
+            // Brushes, stroke batch, undo/redo
+            const brushes = esenho.brush.list();
+            const presets = esenho.brush.presets();
+            assert(brushes.length >= 100 && presets.length > 0, "missing catalogs");
+            assert(esenho.brush.select(brushes[0].id), "brush.select failed");
+            esenho.brush.setColor("#FF112233");
+            esenho.brush.setSize(12);
+            esenho.brush.setOpacity(0.9);
+            esenho.brush.setSymmetry("OFF");
+            esenho.brush.setPressure("linear", 10, 100);
+            esenho.brush.stroke([[20, 80, 0.8], [45, 90, 0.9], [70, 80, 0.6]]);
+            esenho.brush.strokeLine(10, 100, 100, 100, { pressure: 0.7, steps: 8 });
+            assert(esenho.history.canUndo(), "should be able to undo");
+            assert(esenho.history.undo(), "undo failed");
+            assert(esenho.history.redo(), "redo failed");
+            esenho.brush.selectBase();
+
+            // Curves
+            assert(esenho.curves.inputs().length === 21, "expected 21 curve inputs");
+            assert(esenho.curves.save({ id: "sc_curve", name: "ScriptCurve", interpolation: "smooth", points: [[0, 0.2], [1, 1.0]] }), "curves.save failed");
+            assert(esenho.curves.bind({
+              target: { id: 1, name: "Tamanho", min: 1, max: 100, kind: "slider" },
+              curveId: "sc_curve",
+              input: "pressure",
+              low: 0.2,
+              high: 1.0
+            }), "curves.bind failed");
+            assert(esenho.curves.bindings().length > 0, "missing binding");
+            assert(esenho.curves.unbind(1), "curves.unbind failed");
+            assert(esenho.curves.reset(), "curves.reset failed");
+            assert(esenho.curves.delete("sc_curve"), "curves.delete failed");
+
+            // Filters & water
+            const filters = esenho.filters.list();
+            assert(filters.length >= 90, "missing filters");
+            assert(esenho.filters.apply(filters[0].id), "filter apply failed");
+            esenho.water.diffuse(1);
+            esenho.water.dry();
+
+            // Selection & clipboard
+            const sel = esenho.selection.rect(12, 12, 24, 24, "REPLACE");
+            assert(sel.active && sel.bounds.w === 24, "selection.rect failed");
+            assert(esenho.selection.fill("#FFAA5500"), "selection.fill failed");
+            assert(esenho.clipboard.copy() && esenho.clipboard.hasData(), "clipboard.copy failed");
+            assert(esenho.clipboard.paste(), "clipboard.paste failed");
+            assert(esenho.clipboard.cut(), "clipboard.cut failed");
+            esenho.selection.ellipse(64, 64, 16, 12, "REPLACE");
+            esenho.selection.lasso([[10, 10], [30, 10], [20, 30]], "REPLACE");
+            esenho.selection.brushMask([[40, 40], [50, 50]], 6, "REPLACE");
+            esenho.selection.wand(20, 20, 30, true, "REPLACE");
+            esenho.selection.all("REPLACE");
+            esenho.selection.invert();
+            esenho.selection.feather(2);
+            esenho.selection.clear();
+
+            // Transform
+            assert(esenho.transform.begin(false), "transform.begin failed");
+            esenho.transform.setMode("PERSPECTIVE");
+            esenho.transform.setInterpolation("BILINEAR");
+            esenho.transform.translate(4, 2);
+            esenho.transform.scale(0.9, 0.9);
+            esenho.transform.rotate(10);
+            esenho.transform.moveHandle("TOP_RIGHT", 3, -2, { freeCorner: true });
+            esenho.transform.flipH();
+            esenho.transform.flipV();
+            esenho.transform.rotate90();
+            esenho.transform.reset();
+            esenho.transform.center();
+            esenho.transform.fit(0.05);
+            assert(esenho.transform.commit(), "transform.commit failed");
+
+            // Vector guides, Skia booleans, fill & JS pattern, rulers
+            const g1 = esenho.guides.rectangle(50, 50, 50, 50, { name: "G1", mode: "BRUSH_FILL", fill: { pattern: "PARALLEL", spacing: 10 } });
+            const g2 = esenho.guides.ellipse(70, 50, 25, 25, { name: "G2" });
+            const fillLines = esenho.guides.generateFill(g1.id);
+            assert(fillLines.length > 0, "guides.generateFill empty");
+            const jsPat = esenho.guides.evalJsPattern(g1.id, { script: "return [[[40,40],[60,60]]];", autoClip: true });
+            assert(!jsPat.error && jsPat.polylines.length > 0, "guides.evalJsPattern failed: " + jsPat.error);
+            const merged = esenho.guides.combine([g1.id, g2.id], "UNION");
+            assert(merged && merged.nodes.length >= 3, "guides.combine failed");
+            assert(esenho.guides.apply(merged.id, true), "guides.apply failed");
+            const r = esenho.guides.addRuler("HORIZONTAL", 32);
+            assert(esenho.guides.rulers().length === 1, "addRuler failed");
+            esenho.guides.removeRuler(r.id);
+            esenho.guides.clearRulers();
+
+            // Text (host VectorFont)
+            assert(esenho.text.fonts().length > 0, "text.fonts empty");
+            assert(esenho.text.measure("Oi", { size: 24 }) > 0, "text.measure failed");
+            assert(esenho.text.outline("A", { size: 24 }).length > 0, "text.outline empty");
+            const tg = esenho.text.addGuide({ text: "Hi", size: 24, x: 16, y: 64 });
+            assert(tg && tg.nodes.length >= 3, "text.addGuide failed");
+
+            // Groups
+            const grp = esenho.groups.create("GrupoScript");
+            esenho.groups.rename(grp.id, "GrupoJS");
+            esenho.groups.moveLayer(l2, grp.id);
+            esenho.groups.moveGuide(merged.id, grp.id);
+            esenho.groups.toggleVisible(grp.id);
+            assert(esenho.groups.list().length === 1, "groups.list failed");
+            esenho.groups.delete(grp.id);
+
+            // Palettes
+            const pal = esenho.palettes.create("PaletaJS");
+            assert(esenho.palettes.addColor("#FF3344", pal.id), "palettes.addColor failed");
+            assert(esenho.palettes.removeColor(0, pal.id), "palettes.removeColor failed");
+            assert(esenho.palettes.delete(pal.id), "palettes.delete failed");
+
+            // Presets JSON
+            assert(esenho.brush.selectPreset(presets[0].id), "selectPreset failed");
+            const exported = esenho.presets.exportJson();
+            assert(typeof exported === "string" && exported.includes("name"), "exportPresetJson failed");
+            const savedCustom = esenho.presets.saveCustom("ScriptPresetTemp", "Teste", false);
+            assert(esenho.presets.deleteCustom(savedCustom.id), "deleteCustom failed");
+
+            // Direct C JS procedural brush
+            const jb = esenho.jsBrush.save({
+              id: "script_smoke_jb",
+              title: "Smoke JB",
+              spacing: 0.2,
+              code: "({ renderDab(s, x, y, r, p, a, sp, c) { s.fillCircle(x, y, Math.max(1, r * p), c, 0.8); } })"
+            });
+            const prev = esenho.jsBrush.preview(jb.id);
+            assert(prev.ok, "jsBrush.preview failed: " + prev.error);
+            assert(esenho.jsBrush.select(jb.id), "jsBrush.select failed");
+            assert(esenho.jsBrush.delete(jb.id), "jsBrush.delete failed");
+
+            // I/O (PNG, layer PNG, image import, .esenho project round-trip)
+            esenho.io.savePng("$pngPath");
+            esenho.io.saveLayerPng("$layerPngPath", l2);
+            const importedLayer = esenho.io.loadImageToLayer("$layerPngPath", true);
+            assert(importedLayer >= 3, "loadImageToLayer failed");
+            esenho.io.saveProject("$projectPath");
+            esenho.canvas.create(64, 64, "#FF000000");
+            const loaded = esenho.io.loadProject("$projectPath");
+            assert(loaded.width === 128 && loaded.height === 128, "loadProject failed");
+
+            // Batch call
+            const batchOut = esenho.batch([
+              ["canvas.info", {}],
+              { cmd: "history.canUndo", args: {} }
+            ]);
+            assert(batchOut.length === 2 && batchOut[0].width === 128, "batch failed");
+
+            // Error propagation check
+            let sawError = false;
+            try { esenho.call("nope.missing", {}); } catch (e) { sawError = String(e).includes("desconhecido"); }
+            assert(sawError, "missing command did not throw expected JS error");
+
+            esenho.output({ commands: cmds.length, loadedWidth: loaded.width });
+        """.trimIndent()
+
+        val result = app.esenho.scripting.EsenhoScriptEngine.execute(engine, script)
+        check(result.ok) { "EsenhoScriptEngine smoke test failed: ${result.error}" }
+        val out = org.json.JSONObject(checkNotNull(result.outputJson) { "Missing script output" })
+        check(out.getInt("loadedWidth") == 128)
+        check(java.io.File(pngPath).length() > 0L) { "savePng wrote empty file" }
+        check(java.io.File(layerPngPath).length() > 0L) { "saveLayerPng wrote empty file" }
+        check(java.io.File(projectPath).length() > 0L) { "saveProject wrote empty file" }
+        println("Desktop script engine: ${out.getInt("commands")} commands, guides, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
+    } finally {
+        tempDir.deleteRecursively()
+    }
 }

@@ -24,6 +24,11 @@ make test-brush-curves test-brush-jni
 ./desktop/test.sh
 ```
 
+## Scripting JS
+
+O editor expõe a engine ativa em QuickJS através de `esenho.*` via
+`EsenhoScriptEngine` (Android e Desktop).
+
 ## Documentação
 
 - [API e arquitetura nativa](docs/API.md)

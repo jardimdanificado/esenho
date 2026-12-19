@@ -245,9 +245,9 @@ The generated registry gives each plugin unique native symbols. See the [filter 
 
 ## 4. Scripting API
 
-The native editor exposes document, brush, layer, selection, animation, vector,
-rigging, filter and UI operations through `esenho.*` in QuickJS.
-
-The standalone core also provides `ec_qjs_install(JSContext *)`. It installs typed
-QuickJS wrappers for every `ec_*` declaration in `esenho_core.h`. LuaJIT loads
-the same complete ABI through `bindings/lua/esenho.lua` and FFI.
+The native editor (Android and Desktop) exposes canvas, layers, history,
+brushes, curves, filters, selection, transform, vector guides (including Skia
+booleans and JS fill patterns), host vector text (`VectorFont`), clipboard,
+groups, palettes, presets, direct C procedural JS brushes, wet-paint physics,
+image/project I/O, and batch execution through `esenho.*` in QuickJS via
+`EsenhoScriptEngine` (`android/app/src/main/java/app/esenho/scripting/EsenhoScriptEngine.kt`).
