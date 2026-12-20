@@ -86,6 +86,14 @@ class MotionEvent(
     }
 }
 
+object HapticFeedbackConstants {
+    const val LONG_PRESS = 0
+}
+
+object ViewConfiguration {
+    fun getLongPressTimeout(): Int = 400
+}
+
 open class View(val context: Context, attrs: AttributeSet? = null, style: Int = 0) : JPanel() {
     val resources
         get() = context.resources
@@ -102,6 +110,7 @@ open class View(val context: Context, attrs: AttributeSet? = null, style: Int = 
 
     private var oldWidth = 0
     private var oldHeight = 0
+    private val pendingCallbacks = mutableMapOf<Runnable, javax.swing.Timer>()
 
     init {
         app.esenho.desktop.TabletInput.initialize()
@@ -207,6 +216,35 @@ open class View(val context: Context, attrs: AttributeSet? = null, style: Int = 
 
     /** No input batching on desktop; kept so shared editor code compiles. */
     fun requestUnbufferedDispatch(event: MotionEvent) {}
+
+    fun performHapticFeedback(feedbackConstant: Int): Boolean = false
+
+    fun postDelayed(action: Runnable, delayMillis: Long): Boolean {
+        removeCallbacks(action)
+        val timer =
+            javax.swing.Timer(delayMillis.coerceAtLeast(1L).toInt()) {
+                pendingCallbacks.remove(action)
+                action.run()
+            }
+        timer.isRepeats = false
+        pendingCallbacks[action] = timer
+        timer.start()
+        return true
+    }
+
+    fun removeCallbacks(action: Runnable?): Boolean {
+        if (action == null) return false
+        val timer = pendingCallbacks.remove(action) ?: return false
+        timer.stop()
+        return true
+    }
+
+    open fun onDetachedFromWindow() {}
+
+    override fun removeNotify() {
+        onDetachedFromWindow()
+        super.removeNotify()
+    }
 
     fun postInvalidateOnAnimation() {
         javax.swing

@@ -544,24 +544,44 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState()
             }
             "selectAll" -> {
-                engine.selectAll()
-                selectionBarVisible = true
+                val vg = engine.vectorGuideController
+                if (vg.tool == VectorGuideTool.NODES && vg.activeGuide() != null) {
+                    vg.selectAllNodes()
+                } else {
+                    engine.selectAll()
+                    selectionBarVisible = true
+                }
                 refreshState(false)
             }
             "clearSelection" -> {
-                engine.clearSelection()
+                val vg = engine.vectorGuideController
+                if (vg.tool == VectorGuideTool.NODES && (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)) {
+                    vg.clearNodeSelection()
+                } else {
+                    engine.clearSelection()
+                }
                 refreshState(false)
             }
             "invertSelection" -> {
                 engine.invertSelection()
                 refreshState(false)
             }
-            "clearSelectionOrLayer" -> {
-                if (engine.selectionActive) {
-                    engine.clearSelectedPixels()
-                    refreshState(false)
-                } else {
-                    showClearLayerConfirm = true
+            "deleteSelected" -> {
+                val vg = engine.vectorGuideController
+                val hasSelectedNode =
+                    (vg.tool == VectorGuideTool.NODES || vg.tool == VectorGuideTool.PEN) &&
+                        vg.activeGuide() != null &&
+                        (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)
+                when {
+                    hasSelectedNode -> {
+                        if (vg.deleteSelectedNode()) refreshState(false)
+                        else return false
+                    }
+                    engine.selectionActive -> {
+                        engine.clearSelectedPixels()
+                        refreshState(false)
+                    }
+                    else -> return false
                 }
             }
             "layerNew" -> {
@@ -572,24 +592,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 engine.duplicateLayer(engine.activeLayerIndex)
                 refreshState(false)
             }
-            "layerMergeDown" -> {
-                engine.mergeDown(engine.activeLayerIndex)
-                refreshState(false)
-            }
             "layerMoveUp" -> {
                 engine.moveLayerUp(engine.activeLayerIndex)
                 refreshState(false)
             }
             "layerMoveDown" -> {
                 engine.moveLayerDown(engine.activeLayerIndex)
-                refreshState(false)
-            }
-            "flipCanvasH" -> {
-                engine.flipCanvasH()
-                refreshState(false)
-            }
-            "flipCanvasV" -> {
-                engine.flipCanvasV()
                 refreshState(false)
             }
             "zoomIn" -> canvasViewRef?.zoomBy(1.25f)
