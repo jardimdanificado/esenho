@@ -32,6 +32,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
@@ -351,6 +353,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var canRedo by remember { mutableStateOf(false) }
     var currentTool by remember { mutableStateOf(engine.currentTool) }
     var currentColor by remember { mutableIntStateOf(engine.currentColor) }
+    var previousColor by remember { mutableIntStateOf(android.graphics.Color.WHITE) }
     var brushSize by remember { mutableFloatStateOf(engine.brushSize) }
     var brushOpacity by remember { mutableFloatStateOf(engine.brushOpacity) }
     var activeLayerCount by remember { mutableIntStateOf(engine.layers.size) }
@@ -367,6 +370,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         canUndo = engine.canUndo
         canRedo = engine.canRedo
         currentTool = engine.currentTool
+        if (engine.currentColor != currentColor) previousColor = currentColor
         currentColor = engine.currentColor
         brushSize = engine.brushSize
         brushOpacity = engine.brushOpacity
@@ -479,6 +483,122 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             .show()
                     }
         }
+
+    fun handleEditorShortcut(command: String): Boolean {
+        when (command) {
+            "save" -> saveProjectLauncher.launch("projeto.esenho")
+            "open" -> openProjectLauncher.launch(arrayOf("application/x-esenho", "application/octet-stream"))
+            "new" -> showNewProjectDialog = true
+            "export" -> showExportDialog = true
+            "undo" -> {
+                engine.undo()
+                refreshState()
+            }
+            "redo" -> {
+                engine.redo()
+                refreshState()
+            }
+            "toggleTools" -> toggleTools()
+            "color" -> togglePopup(WorkspacePopup.COLOR)
+            "layers" -> togglePopup(WorkspacePopup.LAYERS)
+            "filters" -> togglePopup(WorkspacePopup.EFFECTS)
+            "brushes" -> {
+                activePopup = null
+                quickSlidersTab = 0
+                quickSlidersOpen = !quickSlidersOpen
+                refreshState(false)
+            }
+            "brush" -> chooseTool(ToolMode.BRUSH)
+            "eraser" -> chooseTool(ToolMode.ERASER)
+            "smudge" -> chooseTool(ToolMode.SMUDGE)
+            "fill" -> chooseTool(ToolMode.FILL)
+            "lassoFill" -> chooseTool(ToolMode.LASSO_FILL)
+            "eyedropper" -> chooseTool(ToolMode.EYEDROPPER)
+            "line" -> chooseTool(ToolMode.LINE)
+            "rectangle" -> chooseTool(ToolMode.RECTANGLE)
+            "ellipse" -> chooseTool(ToolMode.ELLIPSE)
+            "selectRect" -> chooseTool(ToolMode.SELECT_RECT)
+            "selectWand" -> chooseTool(ToolMode.SELECT_WAND)
+            "transform" -> chooseTool(ToolMode.TRANSFORM)
+            "pan" -> chooseTool(ToolMode.PAN)
+            "brushSizeDown" -> {
+                engine.brushSize = (engine.brushSize - 2f).coerceIn(1f, 100f)
+                refreshState()
+            }
+            "brushSizeUp" -> {
+                engine.brushSize = (engine.brushSize + 2f).coerceIn(1f, 100f)
+                refreshState()
+            }
+            "brushOpacityDown" -> {
+                engine.brushOpacity = (engine.brushOpacity - 0.1f).coerceIn(0f, 1f)
+                refreshState()
+            }
+            "brushOpacityUp" -> {
+                engine.brushOpacity = (engine.brushOpacity + 0.1f).coerceIn(0f, 1f)
+                refreshState()
+            }
+            "swapColor" -> {
+                val next = previousColor
+                previousColor = engine.currentColor
+                engine.currentColor = next
+                refreshState()
+            }
+            "selectAll" -> {
+                engine.selectAll()
+                selectionBarVisible = true
+                refreshState(false)
+            }
+            "clearSelection" -> {
+                engine.clearSelection()
+                refreshState(false)
+            }
+            "invertSelection" -> {
+                engine.invertSelection()
+                refreshState(false)
+            }
+            "clearSelectionOrLayer" -> {
+                if (engine.selectionActive) {
+                    engine.clearSelectedPixels()
+                    refreshState(false)
+                } else {
+                    showClearLayerConfirm = true
+                }
+            }
+            "layerNew" -> {
+                engine.addLayer()
+                refreshState(false)
+            }
+            "layerDuplicate" -> {
+                engine.duplicateLayer(engine.activeLayerIndex)
+                refreshState(false)
+            }
+            "layerMergeDown" -> {
+                engine.mergeDown(engine.activeLayerIndex)
+                refreshState(false)
+            }
+            "layerMoveUp" -> {
+                engine.moveLayerUp(engine.activeLayerIndex)
+                refreshState(false)
+            }
+            "layerMoveDown" -> {
+                engine.moveLayerDown(engine.activeLayerIndex)
+                refreshState(false)
+            }
+            "flipCanvasH" -> {
+                engine.flipCanvasH()
+                refreshState(false)
+            }
+            "flipCanvasV" -> {
+                engine.flipCanvasV()
+                refreshState(false)
+            }
+            "zoomIn" -> canvasViewRef?.zoomBy(1.25f)
+            "zoomOut" -> canvasViewRef?.zoomBy(0.8f)
+            "resetView" -> canvasViewRef?.resetView()
+            else -> return false
+        }
+        return true
+    }
 
     // Keep an editable layered recovery copy in private app storage.
     LaunchedEffect(engine) {
@@ -616,7 +736,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     Scaffold(
         modifier = Modifier
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .onPreviewKeyEvent {
+                EditorShortcuts.dispatchComposeGlobal(it) { cmd -> handleEditorShortcut(cmd) }
+            }
+            .onKeyEvent {
+                EditorShortcuts.dispatchComposeEditor(it) { cmd -> handleEditorShortcut(cmd) }
+            },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {

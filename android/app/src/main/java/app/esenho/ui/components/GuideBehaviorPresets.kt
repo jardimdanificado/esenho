@@ -1,16 +1,19 @@
 package app.esenho.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.esenho.nativeengine.VectorGuideController
 
 @Composable
@@ -32,14 +35,31 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
         dialog = true
     }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth().semantics {
-            contentDescription = "Presets de comportamento"
-            if (modified) stateDescription = "Modificado"
-        }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            Text(selected?.let { it.name + if (modified) " *" else "" } ?: "Presets de comportamento",
-                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelMedium)
-            Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp))
+        Surface(
+            onClick = { menu = true },
+            shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth().height(28.dp).semantics {
+                contentDescription = "Presets de comportamento"
+                if (modified) stateDescription = "Modificado"
+            },
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    selected?.let { it.name + if (modified) " *" else "" } ?: "Presets de comportamento",
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (modified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+                Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 280.dp).widthIn(max = 264.dp)) {
             DropdownMenuItem(text = { Text(if (selected?.isBuiltIn == true) "Salvar cópia…" else "Salvar comportamento…") },
@@ -67,8 +87,14 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
             }
         }
     }
-    if (selected?.description?.isNotBlank() == true) Text(selected.description,
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (selected?.description?.isNotBlank() == true) Text(
+        selected.description,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     if (!dialog && error != null) Text(error!!, color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.labelSmall)
     if (dialog) {

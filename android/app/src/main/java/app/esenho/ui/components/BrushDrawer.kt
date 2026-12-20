@@ -796,19 +796,19 @@ internal fun CompactTextButton(
     }
 }
 
-/** Small 34x18 switch so dense rows keep a compact rhythm. */
+/** Visual-only 34x18 switch track reused by clickable switch rows. */
 @Composable
-internal fun CompactSwitch(
+internal fun CompactSwitchTrack(
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val alpha = if (enabled) 1f else 0.38f
     Surface(
-        onClick = { onCheckedChange(!checked) },
         shape = RoundedCornerShape(9.dp),
         color =
-            if (checked) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.surfaceVariant,
+            (if (checked) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.surfaceVariant).copy(alpha = alpha),
         modifier = modifier.size(width = 34.dp, height = 18.dp),
     ) {
         Row(
@@ -818,11 +818,23 @@ internal fun CompactSwitch(
         ) {
             Box(
                 Modifier.size(14.dp).clip(CircleShape).background(
-                    if (checked) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    (if (checked) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)
                 )
             )
         }
+    }
+}
+
+/** Small 34x18 switch so dense rows keep a compact rhythm. */
+@Composable
+internal fun CompactSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.clickable { onCheckedChange(!checked) }) {
+        CompactSwitchTrack(checked = checked)
     }
 }
 

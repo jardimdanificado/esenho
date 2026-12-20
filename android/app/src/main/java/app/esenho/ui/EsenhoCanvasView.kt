@@ -272,6 +272,17 @@ class EsenhoCanvasView @JvmOverloads constructor(
         centerCanvas()
     }
 
+    /** Scales the viewport around its center while keeping zoom inside 5%..4000%. */
+    fun zoomBy(factor: Float) {
+        if (width <= 0 || height <= 0 || factor <= 0f) return
+        val current = currentViewScale()
+        val target = (current * factor).coerceIn(0.05f, 40f)
+        val delta = target / current
+        transformMatrix.postScale(delta, delta, width / 2f, height / 2f)
+        updateInverseMatrix()
+        invalidate()
+    }
+
     /**
      * Maps one screen point into document space and applies guide snapping,
      * leaving the result in [strokePoint].

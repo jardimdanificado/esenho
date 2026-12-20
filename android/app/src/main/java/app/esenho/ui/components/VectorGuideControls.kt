@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -11,6 +12,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
@@ -36,21 +38,34 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.esenho.nativeengine.*
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal val NodeEditIcon: ImageVector by lazy {
     ImageVector.Builder("NodeEdit", 24.dp, 24.dp, 24f, 24f).apply {
@@ -230,12 +245,53 @@ private fun CompactPillSelector(
 
 @Composable
 private fun GuideOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 32.dp)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            label,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        )
+        CompactSwitchTrack(checked = checked, enabled = enabled)
+    }
+}
+
+@Composable
+private fun <T> GuideSegmentedRow(
+    items: List<Pair<T, String>>,
+    selected: T,
+    modifier: Modifier = Modifier,
+    onSelect: (T) -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            items.forEach { (value, label) ->
+                val isSelected = selected == value
+                Surface(
+                    onClick = { onSelect(value) },
+                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).height(26.dp).semantics {
+                        this.selected = isSelected
+                    },
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -244,7 +300,7 @@ private fun GuideSectionHeader(title: String, expanded: Boolean, onClick: () -> 
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics {
         stateDescription = if (expanded) "Expandido" else "Recolhido"
     }, color = Color.Transparent) {
-        Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                 color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp).rotate(if (expanded) 180f else 0f))
@@ -380,6 +436,269 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
     GuideOption("Escalar espessura", appearance.scaleWidth, !guide.locked) { update(appearance.copy(scaleWidth = it)) }
 }
 
+private fun previewRawSamples(closed: Boolean): GuideSamples {
+    val count = 33
+    val points = ArrayList<GuideSample>(count)
+    var ms = 0L
+    for (i in 0 until count) {
+        val t = i.toFloat() / (count - 1)
+        val envelope = sin(t * PI).toFloat()
+        val x: Float
+        val y: Float
+        val wobble = 2.4f * sin(t * 24f) + 1.1f * cos(t * 38f)
+        if (closed) {
+            val angle = t * (2f * PI.toFloat())
+            val rWobble = wobble * 0.65f
+            x = 120f + (86f + rWobble) * cos(angle)
+            y = 50f + (26f + rWobble * 0.45f) * sin(angle)
+        } else {
+            x = 10f + t * 220f
+            y = 50f - 28f * sin(t * 2f * PI.toFloat()) + wobble * envelope
+        }
+        val pressure = if (closed) {
+            (0.32f + 0.68f * (0.5f + 0.5f * sin(t * 2f * PI.toFloat() - 0.6f))).coerceIn(0.18f, 1f)
+        } else {
+            ((0.3f + 0.7f * (0.5f + 0.5f * sin(t * 1.35f * PI.toFloat() - 0.5f))) * (0.65f + 0.35f * envelope))
+                .coerceIn(0.15f, 1f)
+        }
+        if (i > 0) ms += (8f + 22f * (0.5f + 0.5f * sin(t * PI.toFloat()))).toLong()
+        points.add(GuideSample(x, y, pressure, ms))
+    }
+    return GuideSamples(points)
+}
+
+private fun sampleFittedCurve(nodes: List<VectorGuideNode>, closed: Boolean): List<Offset> {
+    if (nodes.size < 2) return nodes.map { Offset(it.x, it.y) }
+    val loop = closed && nodes.size >= 3
+    val segments = if (loop) nodes.size else nodes.lastIndex
+    val steps = 6
+    val out = ArrayList<Offset>(segments * steps + 1)
+    for (i in 0 until segments) {
+        val a = nodes[i]
+        val b = nodes[(i + 1) % nodes.size]
+        val lastStep = if (i == segments - 1 && !loop) steps else steps - 1
+        for (s in 0..lastStep) {
+            val t = s.toFloat() / steps
+            val u = 1f - t
+            val x = u * u * u * a.x + 3f * u * u * t * a.outX + 3f * u * t * t * b.inX + t * t * t * b.x
+            val y = u * u * u * a.y + 3f * u * u * t * a.outY + 3f * u * t * t * b.inY + t * t * t * b.y
+            out.add(Offset(x, y))
+        }
+    }
+    return out
+}
+
+private fun buildRibbonPath(
+    points: List<Offset>,
+    widths: FloatArray,
+    maxHalfWidth: Float,
+    closed: Boolean,
+): Path {
+    val path = Path()
+    if (points.size < 2 || widths.size != points.size) return path
+    val left = ArrayList<Offset>(points.size)
+    val right = ArrayList<Offset>(points.size)
+    var lastNx = 0f
+    var lastNy = -1f
+    for (i in points.indices) {
+        val prev = when {
+            i > 0 -> points[i - 1]
+            closed -> points.last()
+            else -> points[i]
+        }
+        val next = when {
+            i < points.lastIndex -> points[i + 1]
+            closed -> points.first()
+            else -> points[i]
+        }
+        val dx = next.x - prev.x
+        val dy = next.y - prev.y
+        val len = hypot(dx, dy)
+        val nx = if (len > 0.001f) -dy / len else lastNx
+        val ny = if (len > 0.001f) dx / len else lastNy
+        lastNx = nx
+        lastNy = ny
+        val hw = (widths[i].coerceIn(0f, 1.2f) * maxHalfWidth).coerceAtLeast(0.45f)
+        left.add(Offset(points[i].x + nx * hw, points[i].y + ny * hw))
+        right.add(Offset(points[i].x - nx * hw, points[i].y - ny * hw))
+    }
+    if (closed) {
+        path.moveTo(left[0].x, left[0].y)
+        for (i in 1 until left.size) path.lineTo(left[i].x, left[i].y)
+        path.close()
+        path.moveTo(right.last().x, right.last().y)
+        for (i in right.lastIndex - 1 downTo 0) path.lineTo(right[i].x, right[i].y)
+        path.close()
+    } else {
+        path.moveTo(left[0].x, left[0].y)
+        for (i in 1 until left.size) path.lineTo(left[i].x, left[i].y)
+        for (i in right.lastIndex downTo 0) path.lineTo(right[i].x, right[i].y)
+        path.close()
+    }
+    return path
+}
+
+@Composable
+private fun GuideStrokePreview(settings: GuideStrokeSettings, modifier: Modifier = Modifier) {
+    val d = settings.dynamics
+    val raw = remember(settings.closed) { previewRawSamples(settings.closed) }
+    val computed = remember(settings, raw) {
+        val fittedNodes = raw.fit(settings)
+        val fittedPts = sampleFittedCurve(fittedNodes, settings.closed)
+        val samples = if (fittedPts.size >= 2) {
+            var ms = 0L
+            List(fittedPts.size) { i ->
+                val t = i.toFloat() / (fittedPts.size - 1)
+                val envelope = sin(t * PI).toFloat()
+                val pressure = if (settings.closed) {
+                    (0.32f + 0.68f * (0.5f + 0.5f * sin(t * 2f * PI.toFloat() - 0.6f))).coerceIn(0.18f, 1f)
+                } else {
+                    ((0.3f + 0.7f * (0.5f + 0.5f * sin(t * 1.35f * PI.toFloat() - 0.5f))) * (0.65f + 0.35f * envelope))
+                        .coerceIn(0.15f, 1f)
+                }
+                if (i > 0) ms += (8f + 22f * (0.5f + 0.5f * sin(t * PI.toFloat()))).toLong()
+                GuideSample(fittedPts[i].x, fittedPts[i].y, pressure, ms)
+            }
+        } else emptyList()
+        Triple(fittedNodes, fittedPts, d.previewWidths(samples, settings.closed))
+    }
+    val inkColor = MaterialTheme.colorScheme.onSurface
+    val rawColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+    val nodeColor = MaterialTheme.colorScheme.primary
+    val bgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+    val showRaw = settings.stabilization > 0f || settings.smoothing > 0f || settings.simplification > 0f
+    val summary = buildString {
+        if (settings.closed) append("Fechado · ")
+        append("Estab ${(settings.stabilization * 100).roundToInt()}% · ")
+        append(d.pressure.label)
+        if (!settings.closed) append(" · ${d.profile.label}")
+    }
+    Column(
+        modifier.fillMaxWidth()
+            .background(bgColor, RoundedCornerShape(WorkspaceStyle.ItemRadius))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clearAndSetSemantics { contentDescription = "Prévia do traço: $summary" },
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp)) {
+            val sx = size.width / 240f
+            val sy = size.height / 100f
+            fun map(p: Offset) = Offset(p.x * sx, p.y * sy)
+            if (showRaw && raw.points.size >= 2) {
+                val rawPath = Path().apply {
+                    val first = map(Offset(raw.points[0].x, raw.points[0].y))
+                    moveTo(first.x, first.y)
+                    for (i in 1 until raw.points.size) {
+                        val pt = map(Offset(raw.points[i].x, raw.points[i].y))
+                        lineTo(pt.x, pt.y)
+                    }
+                    if (settings.closed) close()
+                }
+                drawPath(
+                    rawPath,
+                    rawColor,
+                    style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))),
+                )
+            }
+            val (nodes, pts, widths) = computed
+            if (pts.size >= 2) {
+                val mapped = pts.map(::map)
+                val ribbon = buildRibbonPath(mapped, widths, 5.dp.toPx(), settings.closed)
+                drawPath(ribbon, inkColor)
+            }
+            if (settings.manualSpacing) {
+                nodes.forEach { n ->
+                    drawCircle(nodeColor, radius = 1.9.dp.toPx(), center = map(Offset(n.x, n.y)))
+                }
+            }
+        }
+        Text(
+            summary,
+            Modifier.fillMaxWidth(),
+            fontSize = 9.5.sp,
+            lineHeight = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun GuideProfilePicker(
+    selectedProfile: GuideProfile,
+    onSelect: (GuideProfile) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("Perfil de espessura", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        GuideProfile.entries.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                row.forEach { profile ->
+                    val isSelected = selectedProfile == profile
+                    val tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        onClick = { onSelect(profile) },
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = if (isSelected) MaterialTheme.colorScheme.surfaceVariant
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                        contentColor = tint,
+                        modifier = Modifier.weight(1f).height(40.dp).semantics {
+                            contentDescription = profile.label
+                            this.selected = isSelected
+                        },
+                    ) {
+                        Column(
+                            Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Canvas(Modifier.fillMaxWidth().height(16.dp).padding(horizontal = 4.dp)) {
+                                val steps = 20
+                                val cy = size.height / 2f
+                                val maxHw = size.height * 0.44f
+                                val dynamics = GuideDynamics(profile = profile)
+                                val path = Path()
+                                for (i in 0..steps) {
+                                    val t = i.toFloat() / steps
+                                    val w = if (profile == GuideProfile.NATURAL) {
+                                        0.28f + 0.72f * sin(t * PI).toFloat()
+                                    } else {
+                                        dynamics.widthAt(t)
+                                    }
+                                    val x = t * size.width
+                                    val hw = (w * maxHw).coerceAtLeast(0.45f)
+                                    if (i == 0) path.moveTo(x, cy - hw) else path.lineTo(x, cy - hw)
+                                }
+                                for (i in steps downTo 0) {
+                                    val t = i.toFloat() / steps
+                                    val w = if (profile == GuideProfile.NATURAL) {
+                                        0.28f + 0.72f * sin(t * PI).toFloat()
+                                    } else {
+                                        dynamics.widthAt(t)
+                                    }
+                                    val x = t * size.width
+                                    val hw = (w * maxHw).coerceAtLeast(0.45f)
+                                    path.lineTo(x, cy + hw)
+                                }
+                                path.close()
+                                drawPath(path, tint)
+                            }
+                            Text(
+                                profile.label,
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun GuidePressureControls(settings: GuideStrokeSettings, update: (GuideStrokeSettings) -> Unit) {
     val latest by rememberUpdatedState(settings)
@@ -390,27 +709,18 @@ private fun GuidePressureControls(settings: GuideStrokeSettings, update: (GuideS
     fun percent(label: String, value: Float, set: GuideDynamics.(Float) -> GuideDynamics) {
         LabeledWorkspaceSlider(label, "${(value * 100).roundToInt()}%", value, 0f..1f) { adjust { set(it) } }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        GuidePressure.entries.forEach { mode ->
-            WorkspaceChoiceChip(d.pressure == mode, { adjust { copy(pressure = mode) } },
-                { Text(mode.label, style = MaterialTheme.typography.labelMedium) })
-        }
-    }
+    GuideSegmentedRow(
+        items = GuidePressure.entries.map { it to it.label },
+        selected = d.pressure,
+    ) { mode -> adjust { copy(pressure = mode) } }
     if (d.pressure == GuidePressure.FIXED) percent("Pressão fixa", d.fixed) { copy(fixed = it) }
     else percent("Suavizar pressão", d.smoothing) { copy(smoothing = it) }
-    if (!settings.closed) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Perfil", style = MaterialTheme.typography.labelMedium)
-        Box {
-            var expanded by remember { mutableStateOf(false) }
-            CompactPillSelector(d.profile.label, "Perfil de espessura") { expanded = true }
-            DropdownMenu(expanded, { expanded = false }) {
-                GuideProfile.entries.forEach { profile ->
-                    DropdownMenuItem(text = { Text(profile.label) }, onClick = {
-                        expanded = false
-                        adjust { copy(profile = profile) }
-                    })
-                }
-            }
+    if (!settings.closed) {
+        GuideProfilePicker(d.profile) { profile -> adjust { copy(profile = profile) } }
+        var endsExpanded by remember { mutableStateOf(false) }
+        GuideSectionHeader("Extremidades", endsExpanded) { endsExpanded = !endsExpanded }
+        if (endsExpanded) Column(Modifier.fillMaxWidth().padding(start = 6.dp)) {
+            GuideEndControls(settings, update)
         }
     }
     GuideAdvanced {
@@ -447,10 +757,17 @@ private fun GuideDrawingControls(settings: GuideStrokeSettings, update: (GuideSt
     val latest by rememberUpdatedState(settings)
     val change by rememberUpdatedState(update)
     @Composable
-    fun amount(label: String, value: Float, max: Float = 1f, set: GuideStrokeSettings.(Float) -> GuideStrokeSettings) {
-        LabeledWorkspaceSlider(label, "${(value * 100 / max).roundToInt()}%", value, 0f..max) { change(latest.set(it)) }
+    fun amount(
+        label: String,
+        value: Float,
+        max: Float = 1f,
+        relativePercent: Boolean = true,
+        set: GuideStrokeSettings.(Float) -> GuideStrokeSettings,
+    ) {
+        val displayed = if (relativePercent) (value * 100 / max).roundToInt() else (value * 100).roundToInt()
+        LabeledWorkspaceSlider(label, "$displayed%", value, 0f..max) { change(latest.set(it)) }
     }
-    amount("Estabilizador", settings.stabilization, .95f) { copy(stabilization = it) }
+    amount("Estabilizador", settings.stabilization, .95f, relativePercent = false) { copy(stabilization = it) }
     amount("Suavização final", settings.smoothing) { copy(smoothing = it) }
     amount("Simplificação", settings.simplification) { copy(simplification = it) }
     GuideAdvanced {
@@ -526,6 +843,7 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     var useAsDefault by remember { mutableStateOf(false) }
     val session = edit
     var restore by remember(session) { mutableStateOf(false) }
+    var activeTab by remember(session) { mutableIntStateOf(0) }
     fun update(next: GuideStrokeSettings) {
         settings = next
         if (session == null) ctrl.drawSettings = next else session.update(next)
@@ -539,9 +857,33 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
             }
         }
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (session == null) {
-            Text("Pincel vetorial", style = MaterialTheme.typography.titleSmall)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Pincel vetorial", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                if (GuideAppearance.supported(engine)) {
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Box(Modifier.size(8.dp).background(Color(engine.currentColor), CircleShape))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            engine.activeBrushDisplayName,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             GuideBehaviorPresets(ctrl) {
                 settings = ctrl.drawSettings
                 join = ctrl.continueStroke
@@ -550,29 +892,83 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
             }
             val target = ctrl.adjustableGuide()
             if (target != null) {
-                TextButton(onClick = {
-                    ctrl.beginAdjustment()?.let { edit = it; settings = it.initial }
-                }) {
-                    Text(if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) "Ajustar último traço" else "Ajustar traço selecionado")
+                val adjustLabel = if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) {
+                    "Ajustar último traço"
+                } else {
+                    "Ajustar traço selecionado"
+                }
+                Surface(
+                    onClick = { ctrl.beginAdjustment()?.let { edit = it; settings = it.initial } },
+                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.Edit, null, Modifier.size(13.dp))
+                        Text(adjustLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(13.dp))
+                    }
                 }
             }
         } else {
-            Text(session.guide.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { ctrl.finishAdjustment(false); close(); onChanged() }) { Text("Cancelar") }
-                Button(onClick = { ctrl.finishAdjustment(true, useAsDefault); close(); onChanged() }) { Text("Confirmar") }
+            Surface(
+                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(session.guide.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${session.preview.nodes.size} nós · edição", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Surface(
+                        onClick = { ctrl.finishAdjustment(false); close(); onChanged() },
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancelar", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Surface(
+                        onClick = { ctrl.finishAdjustment(true, useAsDefault); close(); onChanged() },
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                            Text("Confirmar", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
             }
-            Text("${session.preview.nodes.size} nós", style = MaterialTheme.typography.labelSmall)
         }
-        key(session) {
-            var section by remember { mutableStateOf<String?>("Desenho") }
-            val sections = listOf("Desenho", "Pressão e espessura") +
-                (if (!settings.closed) listOf("Extremidades") else emptyList()) +
-                listOf("Comportamento") + (if (session == null) listOf("Aparência") else emptyList()) + listOf("Visualização")
-            for (title in sections) key(title) {
-                GuideSectionHeader(title, section == title) { section = if (section == title) null else title }
-                if (section == title) when (title) {
-                    "Desenho" -> GuideDrawingControls(settings, ::update) {
+
+        GuideStrokePreview(settings)
+
+        WorkspaceSectionTabs(listOf("Traço", "Pressão", "Opções"), activeTab) { activeTab = it }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        key(session, activeTab) {
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                when (activeTab) {
+                    0 -> GuideDrawingControls(settings, ::update) {
                         if (session != null) {
                             if (session.canRestore) GuideOption("Retomar gesto original", restore, true) {
                                 restore = it
@@ -583,42 +979,46 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                             GuideOption("Usar como padrão", useAsDefault, true) { useAsDefault = it }
                         }
                     }
-                    "Pressão e espessura" -> GuidePressureControls(settings, ::update)
-                    "Extremidades" -> GuideEndControls(settings, ::update)
-                    "Comportamento" -> {
+                    1 -> GuidePressureControls(settings, ::update)
+                    2 -> {
+                        Text("Comportamento", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         if (session == null) {
-                            Row(Modifier.fillMaxWidth()) {
-                                listOf("Novo traço", "Continuar").forEachIndexed { i, label ->
-                                    WorkspaceChoiceChip(join == (i == 1), {
-                                        join = i == 1
-                                        ctrl.continueStroke = join
-                                        onChanged()
-                                    }, { Text(label, style = MaterialTheme.typography.labelMedium) }, Modifier.weight(1f))
-                                }
+                            GuideSegmentedRow(
+                                items = listOf(false to "Novo traço", true to "Continuar"),
+                                selected = join,
+                            ) { next ->
+                                join = next
+                                ctrl.continueStroke = join
+                                onChanged()
                             }
                             if (join) LabeledWorkspaceSlider("Raio de união", "${radius.roundToInt()} dp", radius, 2f..48f,
                                 finished = { ctrl.joinRadius = radius }) { radius = it }
                         }
                         GuideOption("Fechar caminho", settings.closed, true) { update(settings.copy(closed = it)) }
-                    }
-                    "Aparência" -> {
-                        if (GuideAppearance.supported(engine)) Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(16.dp).background(Color(engine.currentColor), CircleShape))
-                            Text("${engine.activeBrushDisplayName} · ${engine.currentTool.displayName}", style = MaterialTheme.typography.labelMedium)
-                        }
-                        Text(
-                            "Novos traços herdam a ferramenta raster atual. Aplique na camada quando terminar.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    "Visualização" -> {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Text("Visualização", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         GuideOption("Linhas e nós visíveis", auxiliaries, true) {
                             auxiliaries = it; ctrl.showAuxiliaries = it; onChanged()
                         }
                         if (session == null) GuideOption("Ocultar guias ao pintar", hide, true) {
                             hide = it; ctrl.hideWhileDrawing = it; onChanged()
+                        }
+                        if (session == null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Text("Aparência", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            if (GuideAppearance.supported(engine)) Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(Modifier.size(12.dp).background(Color(engine.currentColor), CircleShape))
+                                Text("${engine.activeBrushDisplayName} · ${engine.currentTool.displayName}", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(
+                                "Novos traços herdam a ferramenta raster atual. Aplique na camada quando terminar.",
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -1022,6 +1422,9 @@ fun VectorGuideCompactBar(
         }
 
         Box {
+            val configuration = LocalConfiguration.current
+            val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
+            val popupMaxHeight = minOf(480.dp, ((configuration.screenHeightDp / uiScale).dp - 160.dp).coerceAtLeast(180.dp))
             WorkspaceBarSelector(
                 if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
                 "Propriedades do pincel vetorial",
@@ -1029,7 +1432,9 @@ fun VectorGuideCompactBar(
             AnchoredWorkspacePopup(
                 drawPropsPopup,
                 { drawPropsPopup = false },
-                modifier = Modifier.width(304.dp),
+                scrollContent = false,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.width(304.dp).heightIn(max = popupMaxHeight),
             ) {
                 GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
             }

@@ -193,6 +193,7 @@ for src in base.rglob('*'):
                 engine.selectPreset(engine.presetCatalog.last())
                 refreshState(false)
             }
+            else -> handleEditorShortcut(command)
         }
     }
 
