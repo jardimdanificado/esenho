@@ -865,7 +865,16 @@ private fun GuideRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
 }
 
 @Composable
-private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: () -> Unit) {
+private fun GuideParametersPopup(
+    engine: EsenhoEngine,
+    guide: VectorGuideObject?,
+    multiple: Boolean,
+    activeTab: Int,
+    onTabChange: (Int) -> Unit,
+    onChanged: () -> Unit,
+    onOpenJsDialog: () -> Unit,
+    close: () -> Unit,
+) {
     val ctrl = engine.vectorGuideController
     var edit by remember { mutableStateOf<GuideStrokeAdjustment?>(null) }
     var settings by remember { mutableStateOf(ctrl.drawSettings) }
@@ -874,9 +883,12 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     var hide by remember { mutableStateOf(ctrl.hideWhileDrawing) }
     var useAsDefault by remember { mutableStateOf(false) }
     var presetError by remember { mutableStateOf<String?>(null) }
+    var modeMenu by remember { mutableStateOf(false) }
+    var subMenu by remember { mutableStateOf(false) }
     val session = edit
     var restore by remember(session) { mutableStateOf(false) }
-    var activeTab by remember(session) { mutableIntStateOf(0) }
+    val showGuideTab = session == null && guide != null
+    val effectiveTab = activeTab.coerceIn(if (showGuideTab) 0 else 1, 2)
     fun update(next: GuideStrokeSettings) {
         settings = next
         if (session == null) ctrl.drawSettings = next else session.update(next)
@@ -890,55 +902,15 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
             }
         }
     }
+    val tabs = if (showGuideTab) listOf("Guia", "Traço", "Pressão") else listOf("Traço", "Pressão")
+    val selectedTabIndex = if (showGuideTab) effectiveTab else effectiveTab - 1
     Column(
-        Modifier.fillMaxWidth().semantics { contentDescription = "Pincel vetorial" },
+        Modifier.fillMaxWidth().semantics {
+            contentDescription = if (effectiveTab == 0) "Parâmetros da guia" else "Pincel vetorial"
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (session == null) {
-            val target = ctrl.adjustableGuide()
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                GuideBehaviorPresets(
-                    ctrl = ctrl,
-                    modifier = Modifier.weight(1f),
-                    onError = { presetError = it },
-                ) {
-                    settings = ctrl.drawSettings
-                    join = ctrl.continueStroke
-                    radius = ctrl.joinRadius
-                    onChanged()
-                }
-                if (target != null) {
-                    val adjustLabel = if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) {
-                        "Ajustar último traço"
-                    } else {
-                        "Ajustar traço selecionado"
-                    }
-                    Surface(
-                        onClick = { ctrl.beginAdjustment()?.let { edit = it; settings = it.initial } },
-                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.height(28.dp).semantics { contentDescription = adjustLabel },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Default.Edit, null, Modifier.size(13.dp))
-                            Text("Ajustar", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                    }
-                }
-            }
-            if (presetError != null) {
-                Text(presetError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-            }
-        } else {
+        if (session != null) {
             Surface(
                 shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
@@ -977,21 +949,227 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                     }
                 }
             }
+            GuideStrokePreview(settings)
         }
 
-        GuideStrokePreview(settings)
-
-        WorkspaceSectionTabs(listOf("Traço", "Pressão"), activeTab) { activeTab = it }
+        WorkspaceSectionTabs(tabs, selectedTabIndex) { idx ->
+            onTabChange(if (showGuideTab) idx else idx + 1)
+        }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-        key(session, activeTab) {
+        if (session == null && effectiveTab != 0) {
+            val target = ctrl.adjustableGuide()
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                GuideBehaviorPresets(
+                    ctrl = ctrl,
+                    modifier = Modifier.weight(1f),
+                    onError = { presetError = it },
+                ) {
+                    settings = ctrl.drawSettings
+                    join = ctrl.continueStroke
+                    radius = ctrl.joinRadius
+                    onChanged()
+                }
+                if (target != null) {
+                    val adjustLabel = if (target.stroke != null && target === engine.vectorGuides.lastOrNull { it.stroke != null }) {
+                        "Ajustar último traço"
+                    } else {
+                        "Ajustar guia selecionada"
+                    }
+                    Surface(
+                        onClick = {
+                            ctrl.beginAdjustment()?.let {
+                                edit = it
+                                settings = it.initial
+                                onTabChange(effectiveTab.coerceAtLeast(1))
+                            }
+                        },
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.height(28.dp).semantics { contentDescription = adjustLabel },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Default.Edit, null, Modifier.size(13.dp))
+                            Text("Ajustar", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            if (presetError != null) {
+                Text(presetError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+            }
+            GuideStrokePreview(settings)
+        }
+
+        key(session, effectiveTab, guide?.id, multiple) {
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                when (activeTab) {
-                    0 -> GuideDrawingControls(
+                when (effectiveTab) {
+                    0 -> if (guide != null) {
+                        if (!multiple) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Modo", style = MaterialTheme.typography.labelMedium)
+                                Box {
+                                    CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
+                                    DropdownMenu(modeMenu, { modeMenu = false }) {
+                                        VectorGuideApplyMode.entries.forEach { mode ->
+                                            DropdownMenuItem(
+                                                enabled = !guide.locked,
+                                                text = { Text(mode.label) },
+                                                trailingIcon = if (guide.applyMode == mode) {
+                                                    { Icon(Icons.Default.Check, null) }
+                                                } else null,
+                                                onClick = {
+                                                    modeMenu = false
+                                                    engine.setGuidePaint(guide, mode = mode)
+                                                    onChanged()
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Padrão", style = MaterialTheme.typography.labelMedium)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box {
+                                            CompactPillSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") { subMenu = true }
+                                            DropdownMenu(subMenu, { subMenu = false }) {
+                                                BrushFillPattern.entries.forEach { pat ->
+                                                    DropdownMenuItem(
+                                                        enabled = !guide.locked,
+                                                        text = { Text(pat.label) },
+                                                        trailingIcon = if (guide.fillConfig.pattern == pat) {
+                                                            { Icon(Icons.Default.Check, null) }
+                                                        } else null,
+                                                        onClick = {
+                                                            subMenu = false
+                                                            if (pat == BrushFillPattern.CUSTOM_JS) {
+                                                                onOpenJsDialog()
+                                                            } else {
+                                                                engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
+                                                            }
+                                                            onChanged()
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS) {
+                                            IconButton(
+                                                onClick = onOpenJsDialog,
+                                                modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                                            ) {
+                                                Icon(Icons.Default.Code, "Editar cálculo JS", Modifier.size(WorkspaceStyle.BarIconSize))
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+                                val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
+                                    ?: engine.filterCatalog.firstOrNull()
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("Filtro", style = MaterialTheme.typography.labelMedium)
+                                    Box {
+                                        CompactPillSelector(activeFilter?.title ?: guide.lensConfig.filterId, "Filtro da lente") { subMenu = true }
+                                        DropdownMenu(subMenu, { subMenu = false }) {
+                                            engine.filterCatalog.take(30).forEach { f ->
+                                                DropdownMenuItem(
+                                                    text = { Text(f.title) },
+                                                    trailingIcon = if (guide.lensConfig.filterId == f.id) {
+                                                        { Icon(Icons.Default.Check, null) }
+                                                    } else null,
+                                                    onClick = {
+                                                        subMenu = false
+                                                        engine.updateVectorGuide(guide.id) {
+                                                            it.lensConfig = it.lensConfig.copy(filterId = f.id)
+                                                        }
+                                                        onChanged()
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                        if (multiple) {
+                            GuideSelectionAppearance(engine, onChanged)
+                        } else if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
+                            var popupTab by remember { mutableIntStateOf(0) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("Parâmetros", "Cálculo JS").forEachIndexed { idx, tabTitle ->
+                                    val selected = popupTab == idx
+                                    Surface(
+                                        onClick = {
+                                            if (idx == 1) {
+                                                onOpenJsDialog()
+                                            } else {
+                                                popupTab = idx
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                                        color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                                    ) {
+                                        Text(
+                                            tabTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            GuideHatchControls(engine, guide, onChanged)
+                            GuideAppearanceControls(engine, guide, onChanged)
+                        } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
+                            LabeledWorkspaceSlider(
+                                label = "Intensidade",
+                                valueText = "${guide.lensConfig.param1}",
+                                value = guide.lensConfig.param1.toFloat(),
+                                valueRange = 0f..100f,
+                                onValueChange = { v ->
+                                    engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }
+                                    onChanged()
+                                },
+                            )
+                        } else if (guide.applyMode == VectorGuideApplyMode.STROKE || guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
+                            GuideAppearanceControls(engine, guide, onChanged)
+                        } else {
+                            Text(
+                                "Traça o contorno da guia usando o pincel e cor atuais.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    1 -> GuideDrawingControls(
                         settings = settings,
                         update = ::update,
                         inlineExtras = {
@@ -1029,7 +1207,7 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                             GuideOption("Usar como padrão", useAsDefault, true) { useAsDefault = it }
                         }
                     }
-                    1 -> GuidePressureControls(settings, ::update)
+                    2 -> GuidePressureControls(settings, ::update)
                 }
             }
         }
@@ -1064,11 +1242,9 @@ fun VectorGuideCompactBar(
         engine.selectedVectorGuides()
     }
     val multiple = selectedGuides.size > 1
-    var modeMenu by remember { mutableStateOf(false) }
-    var subMenu by remember { mutableStateOf(false) }
-    var optionsPopup by remember { mutableStateOf(false) }
+    var guidePopupOpen by remember { mutableStateOf(false) }
+    var guidePopupTab by remember { mutableIntStateOf(0) }
     var refinePopup by remember { mutableStateOf(false) }
-    var drawPropsPopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
     var selMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
@@ -1078,10 +1254,10 @@ fun VectorGuideCompactBar(
     LaunchedEffect(optionsRequest) {
         if (optionsRequest > 0) {
             when (ctrl.tool) {
-                VectorGuideTool.DRAW -> drawPropsPopup = true
+                VectorGuideTool.DRAW -> { guidePopupTab = 1; guidePopupOpen = true }
                 VectorGuideTool.REFINE -> if (!ctrl.hasPendingTopology && !ctrl.hasPendingRedraw) refinePopup = true
                 VectorGuideTool.NODES -> if (guide != null) nodeMenu = true
-                else -> if (guide != null) optionsPopup = true else moreMenu = true
+                else -> if (guide != null) { guidePopupTab = 0; guidePopupOpen = true } else moreMenu = true
             }
         }
     }
@@ -1434,193 +1610,50 @@ fun VectorGuideCompactBar(
             val configuration = LocalConfiguration.current
             val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
             val popupMaxHeight = minOf(480.dp, ((configuration.screenHeightDp / uiScale).dp - 160.dp).coerceAtLeast(180.dp))
-            WorkspaceBarSelector(
-                if (ctrl.drawSettings.manualSpacing) "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)" else "Traço",
-                "Propriedades do pincel vetorial",
-            ) { drawPropsPopup = true }
+            val triggerLabel = when {
+                multiple -> "Editando ${selectedGuides.size}"
+                guide != null && ctrl.drawSettings.manualSpacing -> "Guia · ${ctrl.drawSettings.spacing.roundToInt()}px"
+                guide != null -> "Guia"
+                ctrl.drawSettings.manualSpacing -> "Traço (${ctrl.drawSettings.spacing.roundToInt()}px)"
+                else -> "Traço"
+            }
+            val triggerDesc = when {
+                multiple -> "Parâmetros da seleção"
+                guide != null -> "Parâmetros da guia"
+                else -> "Propriedades do pincel vetorial"
+            }
+            WorkspaceBarSelector(triggerLabel, triggerDesc) {
+                if (!guidePopupOpen) {
+                    guidePopupTab = if (guide != null) 0 else 1
+                    guidePopupOpen = true
+                } else {
+                    guidePopupOpen = false
+                }
+            }
             AnchoredWorkspacePopup(
-                drawPropsPopup,
-                { drawPropsPopup = false },
+                guidePopupOpen,
+                { guidePopupOpen = false },
                 scrollContent = false,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.width(304.dp).heightIn(max = popupMaxHeight),
             ) {
-                GuideBrushPopup(engine, onChanged) { drawPropsPopup = false }
+                GuideParametersPopup(
+                    engine = engine,
+                    guide = guide,
+                    multiple = multiple,
+                    activeTab = guidePopupTab,
+                    onTabChange = { guidePopupTab = it },
+                    onChanged = onChanged,
+                    onOpenJsDialog = {
+                        guidePopupOpen = false
+                        showJsDialog = true
+                    },
+                    close = { guidePopupOpen = false },
+                )
             }
         }
 
         if (guide != null) {
-            Box {
-                if (multiple) {
-                    WorkspaceBarSelector("Editando ${engine.selectedVectorGuides().size}", "Parâmetros da seleção") {
-                        optionsPopup = true
-                    }
-                } else {
-                    BarIconButton(Icons.Default.Tune, "Parâmetros da guia") { optionsPopup = true }
-                }
-                AnchoredWorkspacePopup(
-                    optionsPopup,
-                    { optionsPopup = false },
-                    modifier = Modifier.width(304.dp),
-                ) {
-                    Text(
-                        "Parâmetros da guia",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (!multiple) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Modo", style = MaterialTheme.typography.labelMedium)
-                            Box {
-                                CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
-                                DropdownMenu(modeMenu, { modeMenu = false }) {
-                                    VectorGuideApplyMode.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            enabled = !guide.locked,
-                                            text = { Text(mode.label) },
-                                            trailingIcon = if (guide.applyMode == mode) {
-                                                { Icon(Icons.Default.Check, null) }
-                                            } else null,
-                                            onClick = {
-                                                modeMenu = false
-                                                engine.setGuidePaint(guide, mode = mode)
-                                                onChanged()
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Padrão", style = MaterialTheme.typography.labelMedium)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Box {
-                                        CompactPillSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") { subMenu = true }
-                                        DropdownMenu(subMenu, { subMenu = false }) {
-                                            BrushFillPattern.entries.forEach { pat ->
-                                                DropdownMenuItem(
-                                                    enabled = !guide.locked,
-                                                    text = { Text(pat.label) },
-                                                    trailingIcon = if (guide.fillConfig.pattern == pat) {
-                                                        { Icon(Icons.Default.Check, null) }
-                                                    } else null,
-                                                    onClick = {
-                                                        subMenu = false
-                                                        if (pat == BrushFillPattern.CUSTOM_JS) {
-                                                            optionsPopup = false
-                                                            showJsDialog = true
-                                                        } else {
-                                                            engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
-                                                        }
-                                                        onChanged()
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS) {
-                                        BarIconButton(Icons.Default.Code, "Editar cálculo JS") {
-                                            optionsPopup = false
-                                            showJsDialog = true
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
-                            val activeFilter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
-                                ?: engine.filterCatalog.firstOrNull()
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text("Filtro", style = MaterialTheme.typography.labelMedium)
-                                Box {
-                                    CompactPillSelector(activeFilter?.title ?: guide.lensConfig.filterId, "Filtro da lente") { subMenu = true }
-                                    DropdownMenu(subMenu, { subMenu = false }) {
-                                        engine.filterCatalog.take(30).forEach { f ->
-                                            DropdownMenuItem(
-                                                text = { Text(f.title) },
-                                                trailingIcon = if (guide.lensConfig.filterId == f.id) {
-                                                    { Icon(Icons.Default.Check, null) }
-                                                } else null,
-                                                onClick = {
-                                                    subMenu = false
-                                                    engine.updateVectorGuide(guide.id) {
-                                                        it.lensConfig = it.lensConfig.copy(filterId = f.id)
-                                                    }
-                                                    onChanged()
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        HorizontalDivider()
-                    }
-                    if (multiple) {
-                        GuideSelectionAppearance(engine, onChanged)
-                    } else if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL) {
-                        var popupTab by remember { mutableIntStateOf(0) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Parâmetros", "Cálculo JS").forEachIndexed { idx, tabTitle ->
-                                val selected = popupTab == idx
-                                Surface(
-                                    onClick = {
-                                        if (idx == 1) {
-                                            optionsPopup = false
-                                            showJsDialog = true
-                                        } else {
-                                            popupTab = idx
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                                    color = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-                                ) {
-                                    Text(
-                                        tabTitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    )
-                                }
-                            }
-                        }
-                        GuideHatchControls(engine, guide, onChanged)
-                        GuideAppearanceControls(engine, guide, onChanged)
-                    } else if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
-                        LabeledWorkspaceSlider(
-                            label = "Intensidade",
-                            valueText = "${guide.lensConfig.param1}",
-                            value = guide.lensConfig.param1.toFloat(),
-                            valueRange = 0f..100f,
-                            onValueChange = { v ->
-                                engine.updateVectorGuide(guide.id) { it.lensConfig = it.lensConfig.copy(param1 = v.roundToInt()) }
-                                onChanged()
-                            },
-                        )
-                    } else if (guide.applyMode == VectorGuideApplyMode.STROKE || guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
-                        GuideAppearanceControls(engine, guide, onChanged)
-                    } else {
-                        Text(
-                            "Traça o contorno da guia usando o pincel e cor atuais.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
             val auxVisible = ctrl.showAuxiliaries
             val previewVisible = engine.guidePreviewEnabled
             val (visIcon, visDesc, visTint) = when {
