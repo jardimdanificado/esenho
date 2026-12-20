@@ -17,7 +17,12 @@ import androidx.compose.ui.unit.sp
 import app.esenho.nativeengine.VectorGuideController
 
 @Composable
-internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> Unit) {
+internal fun GuideBehaviorPresets(
+    ctrl: VectorGuideController,
+    modifier: Modifier = Modifier,
+    onError: ((String?) -> Unit)? = null,
+    onChanged: () -> Unit,
+) {
     val presets = ctrl.behaviorPresets
     val selected = presets.firstOrNull { it.id == ctrl.activeBehaviorPresetId }
     val modified = selected != null && (selected.settings != ctrl.drawSettings ||
@@ -27,14 +32,18 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
     var replaceId by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    fun setError(message: String?) {
+        error = message
+        onError?.invoke(message)
+    }
     fun edit(id: String?, title: String) {
         menu = false
         replaceId = id
         name = title
-        error = null
+        setError(null)
         dialog = true
     }
-    Box(Modifier.fillMaxWidth()) {
+    Box(modifier) {
         Surface(
             onClick = { menu = true },
             shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
@@ -51,7 +60,7 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    selected?.let { it.name + if (modified) " *" else "" } ?: "Presets de comportamento",
+                    selected?.let { it.name + if (modified) " *" else "" } ?: "Presets",
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -68,8 +77,8 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
                 DropdownMenuItem(text = { Text("Atualizar preset…") }, onClick = { edit(selected.id, selected.name) })
                 DropdownMenuItem(text = { Text("Excluir preset") }, onClick = {
                     menu = false
-                    if (ctrl.removeBehaviorPreset(selected.id)) { error = null; onChanged() }
-                    else error = "Não foi possível excluir o preset."
+                    if (ctrl.removeBehaviorPreset(selected.id)) { setError(null); onChanged() }
+                    else setError("Não foi possível excluir o preset.")
                 })
             }
             for ((title, items) in listOf("Personalizados" to presets.filterNot { it.isBuiltIn },
@@ -79,31 +88,41 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
                 Text(title, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 items.forEach { preset ->
-                    DropdownMenuItem(text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
-                        menu = false
-                        if (ctrl.applyBehaviorPreset(preset.id)) onChanged()
-                    })
+                    DropdownMenuItem(
+                        modifier = Modifier.semantics { contentDescription = preset.name },
+                        text = {
+                            Column {
+                                Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (preset.description.isNotBlank()) {
+                                    Text(
+                                        preset.description,
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
+                        onClick = {
+                            menu = false
+                            if (ctrl.applyBehaviorPreset(preset.id)) onChanged()
+                        },
+                    )
                 }
             }
         }
     }
-    if (selected?.description?.isNotBlank() == true) Text(
-        selected.description,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (!dialog && error != null) Text(error!!, color = MaterialTheme.colorScheme.error,
+    if (onError == null && !dialog && error != null) Text(error!!, color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.labelSmall)
     if (dialog) {
         val duplicate = presets.any { it.id != replaceId && it.name.equals(name.trim(), ignoreCase = true) }
-        AlertDialog(onDismissRequest = { dialog = false; error = null },
+        AlertDialog(onDismissRequest = { dialog = false; setError(null) },
             title = { Text(if (replaceId == null) "Salvar comportamento" else "Atualizar comportamento") },
             text = {
                 Column {
-                    OutlinedTextField(name, { name = it.take(60); error = null }, singleLine = true,
+                    OutlinedTextField(name, { name = it.take(60); setError(null) }, singleLine = true,
                         label = { Text("Nome do comportamento") }, modifier = Modifier.fillMaxWidth().semantics {
                             contentDescription = "Nome do comportamento"
                         },
@@ -116,11 +135,11 @@ internal fun GuideBehaviorPresets(ctrl: VectorGuideController, onChanged: () -> 
                 TextButton(enabled = name.isNotBlank() && !duplicate, onClick = {
                     if (ctrl.saveBehaviorPreset(name, replaceId) != null) {
                         dialog = false
-                        error = null
+                        setError(null)
                         onChanged()
-                    } else error = "Não foi possível salvar o preset."
+                    } else setError("Não foi possível salvar o preset.")
                 }) { Text("Salvar") }
             },
-            dismissButton = { TextButton(onClick = { dialog = false; error = null }) { Text("Cancelar") } })
+            dismissButton = { TextButton(onClick = { dialog = false; setError(null) }) { Text("Cancelar") } })
     }
 }
