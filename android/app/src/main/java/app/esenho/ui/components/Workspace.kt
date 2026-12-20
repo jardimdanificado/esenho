@@ -587,6 +587,7 @@ fun EditorToolStrip(
     revision: Int,
     onTool: (ToolMode) -> Unit,
     onGuideToolActivated: () -> Unit = {},
+    onActiveToolClick: () -> Unit = {},
     onChanged: () -> Unit,
 ) {
     @Suppress("UNUSED_EXPRESSION")
@@ -604,16 +605,25 @@ fun EditorToolStrip(
     val vgActive = vgCtrl.tool != VectorGuideTool.NONE
     val rasterTool = { tool: ToolMode ->
         ToolbarTool(tool.displayName, workspaceToolIcon(tool), !vgActive && engine.currentTool == tool) {
-            vgCtrl.tool = VectorGuideTool.NONE
-            vgCtrl.penGuideId = null
-            onTool(tool)
+            if (!vgActive && engine.currentTool == tool) {
+                onActiveToolClick()
+            } else {
+                vgCtrl.tool = VectorGuideTool.NONE
+                vgCtrl.penGuideId = null
+                onTool(tool)
+            }
             onChanged()
         }
     }
     fun toggleGuideTool(t: VectorGuideTool) {
-        vgCtrl.tool = if (vgCtrl.tool == t) VectorGuideTool.NONE else t
-        if (vgCtrl.tool != VectorGuideTool.PEN) vgCtrl.penGuideId = null
-        if (vgCtrl.tool != VectorGuideTool.NONE) onGuideToolActivated()
+        if (vgCtrl.tool == t) {
+            onGuideToolActivated()
+            onActiveToolClick()
+        } else {
+            vgCtrl.tool = t
+            if (t != VectorGuideTool.PEN) vgCtrl.penGuideId = null
+            onGuideToolActivated()
+        }
         onChanged()
     }
     if (showTextDialog) {
@@ -699,9 +709,14 @@ fun EditorToolStrip(
         VectorGuideTool.STAR to Icons.Default.Star,
     ).map { (tool, icon) ->
         ToolbarTool(tool.label, icon, vgCtrl.tool == tool) {
-            vgCtrl.tool = tool
-            vgCtrl.penGuideId = null
-            onGuideToolActivated()
+            if (vgCtrl.tool == tool) {
+                onGuideToolActivated()
+                onActiveToolClick()
+            } else {
+                vgCtrl.tool = tool
+                vgCtrl.penGuideId = null
+                onGuideToolActivated()
+            }
             onChanged()
         }
     }
