@@ -926,6 +926,28 @@ class EsenhoEngine(
         vectorGuidesRevision++
     }
 
+    fun selectVectorGuides(ids: Collection<String>, additive: Boolean = false) {
+        vectorGuideController.cancelPendingEdit()
+        endGuideToolGesture()
+        val idSet = ids.toSet()
+        val validIds = vectorGuides.filter { it.id in idSet }.map { it.id }
+        if (!additive) {
+            selectedVectorGuideIds.clear()
+            selectedVectorGuideIds.addAll(validIds)
+        } else {
+            for (id in validIds) {
+                if (id !in selectedVectorGuideIds) selectedVectorGuideIds.add(id)
+            }
+        }
+        selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
+        vectorGuideController.selectedNodeIndices.clear()
+        vectorGuideController.selectedNodeIndex = -1
+        if (selectedVectorGuideIds.size == 1) {
+            selectedVectorGuide()?.let { syncEditorFromGuide(it) }
+        }
+        vectorGuidesRevision++
+    }
+
     fun toggleAllVectorGuidesVisible() {
         if (vectorGuides.isEmpty()) return
         val target = vectorGuides.none { it.visible }

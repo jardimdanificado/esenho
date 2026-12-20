@@ -13,6 +13,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             if (field != value) {
                 candidate = null
                 clearNodeInsertion()
+                clearPendingGuideSelection()
+                if (value != VectorGuideTool.TRANSFORM && value != VectorGuideTool.NODES) {
+                    touchMultiSelectSession = false
+                }
                 if (field == VectorGuideTool.REFINE) {
                     refinement = null
                     redraw = null
@@ -34,7 +38,16 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     var nodeAdditiveSelect: Boolean = false
     var marqueeRect: RectF? = null
         private set
+    var marqueeSelectsGuides: Boolean = false
+        private set
     private var isMarqueeSelecting = false
+    private var gestureShift = false
+    private var touchMultiSelectSession = false
+    private var pendingSelectGuideId: String? = null
+    private var pendingLongPressGuideId: String? = null
+    private var pendingMultiTapToggleId: String? = null
+    val hasPendingLongPressGuide: Boolean
+        get() = pendingLongPressGuideId != null && isDragging && !nodeDragStarted
     private var pendingAdditiveToggleNode: Int = -1
     private var pendingNodeTypeCycle: Int = -1
     private data class NodeSegmentHit(
@@ -96,7 +109,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private var anchorStartX: Float = 0f
     private var anchorStartY: Float = 0f
     private var transformOrigBounds: RectF? = null
-    private var transformStyle: GuideAppearance? = null
+    private var transformTargets: List<Pair<VectorGuideObject, List<VectorGuideNode>>> = emptyList()
+    private var transformExcludeIds: Set<String> = emptySet()
+    private var transformStyles: Map<String, GuideAppearance> = emptyMap()
     private var transformAccumAngleRad: Float = 0f
     private var transformAppliedAngleRad: Float = 0f
 
@@ -570,6 +585,14 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return true
     }
 
+    private fun clearPendingGuideSelection() {
+        pendingSelectGuideId = null
+        pendingLongPressGuideId = null
+        pendingMultiTapToggleId = null
+    }
+
+    private fun effectiveGuideAdditive(): Boolean = guideAdditiveSelect || gestureShift
+
     private fun clearNodeInsertion() {
         lastNodeSegmentTap = null
         pendingNodeInsertion = null
@@ -578,7 +601,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     /** Only the selected guide's contour is eligible; anchors and handles retain their hit targets. */
     private fun nodeSegmentHit(g: VectorGuideObject, x: Float, y: Float): NodeSegmentHit? {
-        if (!showAuxiliaries || nodeAdditiveSelect || guideAdditiveSelect || !g.geometryEditable ||
+        if (!showAuxiliaries || nodeAdditiveSelect || effectiveGuideAdditive() || !g.geometryEditable ||
             !engine.isVectorGuideVisible(g.id)) return null
         val radius = gestureHitRadius
         val handleRadius = HandleMetrics.handleDp(12f, lastViewScale)
@@ -626,8 +649,88 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return RectF(minX, minY, maxX, maxY)
     }
 
+    private fun editableTransformGuides(): List<VectorGuideObject> {
+        if (engine.selectedVectorGuideIds.size >= 2) {
+            return engine.selectedVectorGuides().filter {
+                it.geometryEditable && engine.isVectorGuideVisible(it.id) && it.nodes.isNotEmpty()
+            }
+        }
+        return listOfNotNull(activeGuide()?.takeIf {
+            it.geometryEditable && engine.isVectorGuideVisible(it.id) && it.nodes.isNotEmpty()
+        })
+    }
+
+    private fun boundsOfGuides(guides: List<VectorGuideObject>): RectF? {
+        if (guides.isEmpty()) return null
+        if (guides.size == 1) return transformTargetBounds(guides[0])
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        for (g in guides) {
+            val b = g.bounds()
+            if (b.left < left) left = b.left
+            if (b.top < top) top = b.top
+            if (b.right > right) right = b.right
+            if (b.bottom > bottom) bottom = b.bottom
+        }
+        return if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite()) {
+            RectF(left, top, right, bottom)
+        } else null
+    }
+
+    fun transformSelectionBounds(): RectF? = boundsOfGuides(editableTransformGuides())
+
+    private fun beginGuideTransform(targets: List<VectorGuideObject>, handle: Int) {
+        transformHandle = handle
+        transformTargets = targets.map { g ->
+            g to if (targets.size == 1) transformTargetNodes(g) else g.allNodes()
+        }
+        transformExcludeIds = targets.mapTo(HashSet(targets.size * 2)) { it.id }
+        transformOrigBounds = boundsOfGuides(targets)?.let { RectF(it) }
+        transformStyles = buildMap {
+            for ((g, nodes) in transformTargets) {
+                g.appearance?.takeIf {
+                    it.scaleWidth && g.usesBrushAppearance && nodes.size == g.allNodes().size
+                }?.let { put(g.id, it) }
+            }
+        }
+        transformAccumAngleRad = 0f
+        transformAppliedAngleRad = 0f
+        gestureBefore = engine.beginVectorGuideUndoSnapshot()
+    }
+
+    fun onLongPress(): Boolean {
+        if (!isDragging || nodeDragStarted || (tool != VectorGuideTool.TRANSFORM && tool != VectorGuideTool.NODES)) {
+            return false
+        }
+        val targetId = pendingLongPressGuideId ?: return false
+        clearPendingGuideSelection()
+        clearNodeInsertion()
+        isMarqueeSelecting = false
+        marqueeRect = null
+        marqueeSelectsGuides = false
+        pendingAdditiveToggleNode = -1
+        pendingNodeTypeCycle = -1
+        transformHandle = -1
+        activeHandle = -1
+        transformTargets = emptyList()
+        transformExcludeIds = emptySet()
+        transformStyles = emptyMap()
+        transformOrigBounds = null
+        gestureBefore = null
+        gestureMutated = false
+        isDragging = false
+        engine.selectVectorGuide(targetId, additive = true)
+        selectedNodeIndices.clear()
+        selectedNodeIndex = -1
+        touchMultiSelectSession = engine.selectedVectorGuideIds.size >= 2
+        engine.notifyVectorGuidesChanged()
+        return true
+    }
+
     fun onDown(x: Float, y: Float, pressure: Float, viewScale: Float, isDirectTouch: Boolean = false,
-        eventTime: Long = System.nanoTime() / 1_000_000) {
+        eventTime: Long = System.nanoTime() / 1_000_000, shiftPressed: Boolean = false) {
         if (tool == VectorGuideTool.REFINE && (hasPendingRedraw || hasPendingTopology)) return
         lastViewScale = viewScale.coerceAtLeast(0.1f)
         val hitR = HandleMetrics.handleDp(HandleMetrics.NODE_HIT_DP, viewScale)
@@ -641,7 +744,15 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         prevPenGuideId = penGuideId
         gestureMutated = false
         gestureBefore = null
+        gestureShift = shiftPressed
         pendingNodeTypeCycle = -1
+        clearPendingGuideSelection()
+        isMarqueeSelecting = false
+        marqueeRect = null
+        marqueeSelectsGuides = false
+        transformTargets = emptyList()
+        transformExcludeIds = emptySet()
+        transformStyles = emptyMap()
         val previousSegmentTap = lastNodeSegmentTap
         clearNodeInsertion()
         nodeTapDownTime = eventTime
@@ -746,8 +857,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 pendingAdditiveToggleNode = -1
                 isMarqueeSelecting = false
                 marqueeRect = null
+                marqueeSelectsGuides = false
                 val cur = activeGuide()
-                if (showAuxiliaries && cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
+                val singleSelected = cur != null && engine.selectedVectorGuideIds.size <= 1
+                if (singleSelected && showAuxiliaries && cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
                     val all = cur.allNodes()
                     fun nearestAnchor(radius: Float): Int? = all.indices.minByOrNull { idx ->
                         hypot(all[idx].x - x, all[idx].y - y)
@@ -777,13 +890,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         if (hitNode >= 0) activeHandle = 0
                     }
                     if (hitNode >= 0) {
-                        if (isDirectTouch && !nodeAdditiveSelect && activeHandle == 0 &&
+                        if (isDirectTouch && !nodeAdditiveSelect && !gestureShift && !touchMultiSelectSession && activeHandle == 0 &&
                             selectedNodeIndex == hitNode && selectedNodeIndices.size == 1 && hitNode in selectedNodeIndices) {
                             pendingNodeTypeCycle = hitNode
                         }
                         selectedNodeIndex = hitNode
                         if (activeHandle == 0) {
-                            if (nodeAdditiveSelect) {
+                            if (nodeAdditiveSelect || gestureShift) {
                                 if (hitNode in selectedNodeIndices) {
                                     // Defer deselect until onUp so dragging moves all selected nodes
                                     pendingAdditiveToggleNode = hitNode
@@ -822,8 +935,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     }
                 } else {
                     isMarqueeSelecting = true
+                    marqueeSelectsGuides = cur == null || engine.selectedVectorGuideIds.size != 1 || guideAdditiveSelect
                     marqueeRect = if (showAuxiliaries) RectF(x, y, x, y) else null
-                    val hit = cur?.let { nodeSegmentHit(it, x, y) }
+                    val hit = if (singleSelected) cur?.let { nodeSegmentHit(it, x, y) } else null
                     if (hit != null && previousSegmentTap != null && previousSegmentTap.hit.guide === cur &&
                         previousSegmentTap.hit.contourIndex == hit.contourIndex &&
                         previousSegmentTap.hit.index == hit.index && previousSegmentTap.hit.unchanged() &&
@@ -832,6 +946,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         hypot(x - previousSegmentTap.x, y - previousSegmentTap.y) <= hitR) {
                         pendingNodeInsertion = hit
                         nodeInsertionPreview = hit.point
+                    } else if (!touchMultiSelectSession && !effectiveGuideAdditive()) {
+                        val hitGuide = hitTestGuide(x, y, hitR)
+                        if (hitGuide != null && !(engine.selectedVectorGuideIds.size == 1 && hitGuide.id == engine.selectedVectorGuideId)) {
+                            pendingLongPressGuideId = hitGuide.id
+                        }
                     }
                 }
                 engine.notifyVectorGuidesChanged()
@@ -839,73 +958,86 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
             VectorGuideTool.TRANSFORM -> {
                 transformHandle = -1
-                if (guideAdditiveSelect) {
+                val additiveGuide = effectiveGuideAdditive()
+                if (additiveGuide) {
                     val hit = hitTestGuide(x, y, hitR)
                     if (hit != null) {
                         engine.selectVectorGuide(hit.id, additive = true)
                         selectedNodeIndices.clear()
                         selectedNodeIndex = -1
+                        if (engine.selectedVectorGuideIds.size <= 1) touchMultiSelectSession = false
                         engine.notifyVectorGuidesChanged()
+                        isDragging = false
+                        return
                     }
-                    isDragging = false
+                    isMarqueeSelecting = true
+                    marqueeSelectsGuides = true
+                    marqueeRect = if (showAuxiliaries) RectF(x, y, x, y) else null
+                    engine.notifyVectorGuidesChanged()
                     return
                 }
-                val cur = activeGuide()
-                if (showAuxiliaries && cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id) && cur.nodes.isNotEmpty()) {
-                    val b = transformTargetBounds(cur)
-                    transformBounds = RectF(b)
-                    val rotX = b.centerX()
-                    val rotY = b.top - (28f * HandleMetrics.density * HandleMetrics.rotOffsetScale / viewScale.coerceAtLeast(0.2f))
+                val editableSelected = editableTransformGuides()
+                val selectionBounds = boundsOfGuides(editableSelected)
+                if (showAuxiliaries && selectionBounds != null) {
+                    transformBounds = RectF(selectionBounds)
+                    val rotX = selectionBounds.centerX()
+                    val rotY = selectionBounds.top - (28f * HandleMetrics.density * HandleMetrics.rotOffsetScale / viewScale.coerceAtLeast(0.2f))
                     val corners = listOf(
-                        b.left to b.top,
-                        b.right to b.top,
-                        b.right to b.bottom,
-                        b.left to b.bottom,
+                        selectionBounds.left to selectionBounds.top,
+                        selectionBounds.right to selectionBounds.top,
+                        selectionBounds.right to selectionBounds.bottom,
+                        selectionBounds.left to selectionBounds.bottom,
                     )
                     if (hypot(x - rotX, y - rotY) <= hitR) {
-                        transformHandle = 5
-                        transformPivotX = b.centerX()
-                        transformPivotY = b.centerY()
-                        transformStartAngle = atan2(y - transformPivotY, x - transformPivotX)
+                        beginGuideTransform(editableSelected, 5)
                     } else {
                         val hitCorner = corners.indexOfFirst { (cx, cy) -> hypot(x - cx, y - cy) <= hitR }
                         if (hitCorner >= 0) {
-                            transformHandle = hitCorner + 1
                             val opp = corners[(hitCorner + 2) % 4]
                             transformPivotX = opp.first
                             transformPivotY = opp.second
-                        } else if (selectedNodeIndices.size >= 2 && b.contains(x, y)) {
-                            transformHandle = 0
+                            beginGuideTransform(editableSelected, hitCorner + 1)
                         }
                     }
-                }
-                if (transformHandle >= 0) {
-                    gestureBefore = engine.beginVectorGuideUndoSnapshot()
-                    transformOrigBounds = cur?.let { RectF(transformTargetBounds(it)) }
-                    transformStyle = cur?.appearance?.takeIf { it.scaleWidth && cur.usesBrushAppearance &&
-                        transformTargetNodes(cur).size == cur.allNodes().size }
-                    transformAccumAngleRad = 0f
-                    transformAppliedAngleRad = 0f
-                } else {
-                    val hit = hitTestGuide(x, y, hitR)
-                    if (hit != null) {
-                        engine.selectVectorGuide(hit.id)
-                        selectedNodeIndices.clear()
-                        selectedNodeIndex = -1
-                        if (hit.geometryEditable) {
-                            transformHandle = 0
-                            transformOrigBounds = RectF(transformTargetBounds(hit))
-                            transformAccumAngleRad = 0f
-                            transformAppliedAngleRad = 0f
-                            gestureBefore = engine.beginVectorGuideUndoSnapshot()
-                        } else isDragging = false
-                    } else {
-                        engine.selectVectorGuide(null)
-                        selectedNodeIndices.clear()
-                        selectedNodeIndex = -1
-                        isDragging = false
+                    if (transformHandle == 5) {
+                        transformPivotX = selectionBounds.centerX()
+                        transformPivotY = selectionBounds.centerY()
+                        transformStartAngle = atan2(y - transformPivotY, x - transformPivotX)
                     }
                 }
+                if (transformHandle < 0) {
+                    val hit = hitTestGuide(x, y, hitR)
+                    if (hit != null) {
+                        val hitSelected = engine.isVectorGuideSelected(hit.id)
+                        val isSoleSelected = engine.selectedVectorGuideIds.size == 1 && hit.id == engine.selectedVectorGuideId
+                        if (!touchMultiSelectSession && !isSoleSelected) {
+                            pendingLongPressGuideId = hit.id
+                        }
+                        if (hitSelected) {
+                            if (touchMultiSelectSession) pendingMultiTapToggleId = hit.id
+                            if (editableSelected.isNotEmpty()) {
+                                beginGuideTransform(editableSelected, 0)
+                            } else {
+                                isDragging = false
+                            }
+                        } else if (touchMultiSelectSession) {
+                            pendingMultiTapToggleId = hit.id
+                        } else {
+                            // Defer replacing selection until drag starts or tap finishes so long-press can add.
+                            pendingSelectGuideId = hit.id
+                        }
+                    } else if (selectionBounds != null &&
+                        (editableSelected.size >= 2 || selectedNodeIndices.size >= 2) &&
+                        selectionBounds.contains(x, y)
+                    ) {
+                        beginGuideTransform(editableSelected, 0)
+                    } else {
+                        isMarqueeSelecting = true
+                        marqueeSelectsGuides = true
+                        marqueeRect = if (showAuxiliaries) RectF(x, y, x, y) else null
+                    }
+                }
+                engine.notifyVectorGuidesChanged()
             }
 
             VectorGuideTool.DRAW -> {
@@ -952,9 +1084,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     fun onMove(x: Float, y: Float, pressure: Float, independentPenHandle: Boolean = false,
         eventTime: Long = System.nanoTime() / 1_000_000) {
         if (!isDragging) return
-        if (tool == VectorGuideTool.NODES && hypot(x - startX, y - startY) >= nodeDragSlop) {
+        if ((tool == VectorGuideTool.NODES || tool == VectorGuideTool.TRANSFORM) &&
+            hypot(x - startX, y - startY) >= nodeDragSlop
+        ) {
             nodeTapMoved = true
-            clearNodeInsertion()
+            pendingLongPressGuideId = null
+            if (tool == VectorGuideTool.NODES) clearNodeInsertion()
         }
         val dx = x - lastX
         val dy = y - lastY
@@ -1069,95 +1204,127 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
 
             VectorGuideTool.TRANSFORM -> {
-                if (transformHandle < 0) return
-                if (!nodeDragStarted) {
-                    if (hypot(x - startX, y - startY) < nodeDragSlop) return
-                    nodeDragStarted = true
-                }
-                val g = activeGuide() ?: return
-                if (!g.geometryEditable || !engine.isVectorGuideVisible(g.id)) return
-                val targets = transformTargetNodes(g)
-                when (transformHandle) {
-                    0 -> {
-                        val origB = transformOrigBounds
-                        if (origB != null) {
-                            val snap = VectorGuideSnapSolver.snapBoundsDelta(
-                                origB, x - startX, y - startY,
+                if (isMarqueeSelecting) {
+                    if (marqueeRect != null) marqueeRect = RectF(
+                        min(startX, x), min(startY, y),
+                        max(startX, x), max(startY, y),
+                    )
+                } else {
+                    if (!nodeDragStarted) {
+                        if (hypot(x - startX, y - startY) < nodeDragSlop) return
+                        val deferredId = pendingSelectGuideId
+                        if (deferredId != null) {
+                            clearPendingGuideSelection()
+                            val target = engine.vectorGuides.firstOrNull {
+                                it.id == deferredId && engine.isVectorGuideVisible(it.id) && !it.locked
+                            } ?: return
+                            engine.selectVectorGuide(target.id)
+                            touchMultiSelectSession = false
+                            if (!target.geometryEditable || target.nodes.isEmpty()) {
+                                isDragging = false
+                                return
+                            }
+                            beginGuideTransform(listOf(target), 0)
+                        } else if (transformHandle < 0) {
+                            return
+                        }
+                        clearPendingGuideSelection()
+                        nodeDragStarted = true
+                    }
+                    val activeEntries = transformTargets.filter { (g, _) ->
+                        g.geometryEditable && engine.isVectorGuideVisible(g.id)
+                    }
+                    if (activeEntries.isEmpty()) return
+                    when (transformHandle) {
+                        0 -> {
+                            val origB = transformOrigBounds
+                            if (origB != null) {
+                                val snap = VectorGuideSnapSolver.snapBoundsDelta(
+                                    origB, x - startX, y - startY,
+                                    engine, lastViewScale,
+                                    excludeGuideIds = transformExcludeIds,
+                                )
+                                activeSnapLines = snap.lines
+                                val stepDx = snap.x - appliedDx
+                                val stepDy = snap.y - appliedDy
+                                activeEntries.forEach { (_, nodes) -> nodes.forEach { it.move(stepDx, stepDy) } }
+                                appliedDx = snap.x
+                                appliedDy = snap.y
+                            } else {
+                                activeEntries.forEach { (_, nodes) -> nodes.forEach { it.move(dx, dy) } }
+                            }
+                        }
+                        5 -> {
+                            val ang = atan2(y - transformPivotY, x - transformPivotX)
+                            var rawStep = ang - transformStartAngle
+                            while (rawStep > PI.toFloat()) rawStep -= (2f * PI.toFloat())
+                            while (rawStep < -PI.toFloat()) rawStep += (2f * PI.toFloat())
+                            transformStartAngle = ang
+                            transformAccumAngleRad += rawStep
+                            val cfg = engine.guideSnapConfig
+                            val targetAngleRad = if (cfg.snapEnabled && cfg.snapAngle) {
+                                val deg = Math.toDegrees(transformAccumAngleRad.toDouble()).toFloat()
+                                Math.toRadians(VectorGuideSnapSolver.snapAngle(deg, cfg.snapAngleStepDeg).toDouble()).toFloat()
+                            } else {
+                                transformAccumAngleRad
+                            }
+                            val delta = targetAngleRad - transformAppliedAngleRad
+                            transformAppliedAngleRad = targetAngleRad
+                            val c = cos(delta)
+                            val s = sin(delta)
+                            activeEntries.forEach { (_, nodes) ->
+                                nodes.forEach { n ->
+                                    fun rot(px: Float, py: Float): Pair<Float, Float> {
+                                        val vx = px - transformPivotX
+                                        val vy = py - transformPivotY
+                                        return (transformPivotX + vx * c - vy * s) to (transformPivotY + vx * s + vy * c)
+                                    }
+                                    val (nx, ny) = rot(n.x, n.y)
+                                    val (ix, iy) = rot(n.inX, n.inY)
+                                    val (ox, oy) = rot(n.outX, n.outY)
+                                    n.x = nx; n.y = ny; n.inX = ix; n.inY = iy; n.outX = ox; n.outY = oy
+                                }
+                            }
+                        }
+                        in 1..4 -> {
+                            val b = transformOrigBounds ?: return
+                            val cornerX = if (transformHandle == 1 || transformHandle == 4) b.left else b.right
+                            val cornerY = if (transformHandle <= 2) b.top else b.bottom
+                            val snap = VectorGuideSnapSolver.snapPoint(
+                                cornerX + (x - startX), cornerY + (y - startY),
                                 engine, lastViewScale,
-                                excludeGuideIds = setOf(g.id),
+                                excludeGuideIds = transformExcludeIds,
                             )
                             activeSnapLines = snap.lines
-                            val stepDx = snap.x - appliedDx
-                            val stepDy = snap.y - appliedDy
-                            targets.forEach { it.move(stepDx, stepDy) }
-                            appliedDx = snap.x
-                            appliedDy = snap.y
-                        } else {
-                            targets.forEach { it.move(dx, dy) }
-                        }
-                    }
-                    5 -> {
-                        val ang = atan2(y - transformPivotY, x - transformPivotX)
-                        var rawStep = ang - transformStartAngle
-                        while (rawStep > PI.toFloat()) rawStep -= (2f * PI.toFloat())
-                        while (rawStep < -PI.toFloat()) rawStep += (2f * PI.toFloat())
-                        transformStartAngle = ang
-                        transformAccumAngleRad += rawStep
-                        val cfg = engine.guideSnapConfig
-                        val targetAngleRad = if (cfg.snapEnabled && cfg.snapAngle) {
-                            val deg = Math.toDegrees(transformAccumAngleRad.toDouble()).toFloat()
-                            Math.toRadians(VectorGuideSnapSolver.snapAngle(deg, cfg.snapAngleStepDeg).toDouble()).toFloat()
-                        } else {
-                            transformAccumAngleRad
-                        }
-                        val delta = targetAngleRad - transformAppliedAngleRad
-                        transformAppliedAngleRad = targetAngleRad
-                        val c = cos(delta)
-                        val s = sin(delta)
-                        targets.forEach { n ->
-                            fun rot(px: Float, py: Float): Pair<Float, Float> {
-                                val vx = px - transformPivotX
-                                val vy = py - transformPivotY
-                                return (transformPivotX + vx * c - vy * s) to (transformPivotY + vx * s + vy * c)
+                            val ox = cornerX + appliedDx - transformPivotX
+                            val oy = cornerY + appliedDy - transformPivotY
+                            val sx = if (abs(ox) > 0.001f) ((snap.x - transformPivotX) / ox).coerceIn(0.2f, 5f) else 1f
+                            val sy = if (abs(oy) > 0.001f) ((snap.y - transformPivotY) / oy).coerceIn(0.2f, 5f) else 1f
+                            appliedDx += ox * (sx - 1f)
+                            appliedDy += oy * (sy - 1f)
+                            if (transformStyles.isNotEmpty()) {
+                                val fx = if (b.width() > .001f) abs((cornerX + appliedDx - transformPivotX) / b.width()) else null
+                                val fy = if (b.height() > .001f) abs((cornerY + appliedDy - transformPivotY) / b.height()) else null
+                                val factor = if (fx != null && fy != null) sqrt(fx * fy) else fx ?: fy ?: 1f
+                                activeEntries.forEach { (g, _) ->
+                                    transformStyles[g.id]?.let { original -> g.appearance = original.scaled(factor) }
+                                }
                             }
-                            val (nx, ny) = rot(n.x, n.y)
-                            val (ix, iy) = rot(n.inX, n.inY)
-                            val (ox, oy) = rot(n.outX, n.outY)
-                            n.x = nx; n.y = ny; n.inX = ix; n.inY = iy; n.outX = ox; n.outY = oy
+                            activeEntries.forEach { (_, nodes) ->
+                                nodes.forEach { n ->
+                                    n.x = transformPivotX + (n.x - transformPivotX) * sx
+                                    n.y = transformPivotY + (n.y - transformPivotY) * sy
+                                    n.inX = transformPivotX + (n.inX - transformPivotX) * sx
+                                    n.inY = transformPivotY + (n.inY - transformPivotY) * sy
+                                    n.outX = transformPivotX + (n.outX - transformPivotX) * sx
+                                    n.outY = transformPivotY + (n.outY - transformPivotY) * sy
+                                }
+                            }
                         }
                     }
-                    in 1..4 -> {
-                        val b = transformOrigBounds ?: return
-                        val cornerX = if (transformHandle == 1 || transformHandle == 4) b.left else b.right
-                        val cornerY = if (transformHandle <= 2) b.top else b.bottom
-                        val snap = VectorGuideSnapSolver.snapPoint(
-                            cornerX + (x - startX), cornerY + (y - startY), engine, lastViewScale, excludeGuideId = g.id,
-                        )
-                        activeSnapLines = snap.lines
-                        val ox = cornerX + appliedDx - transformPivotX
-                        val oy = cornerY + appliedDy - transformPivotY
-                        val sx = if (abs(ox) > 0.001f) ((snap.x - transformPivotX) / ox).coerceIn(0.2f, 5f) else 1f
-                        val sy = if (abs(oy) > 0.001f) ((snap.y - transformPivotY) / oy).coerceIn(0.2f, 5f) else 1f
-                        appliedDx += ox * (sx - 1f)
-                        appliedDy += oy * (sy - 1f)
-                        transformStyle?.let { original ->
-                            val fx = if (b.width() > .001f) abs((cornerX + appliedDx - transformPivotX) / b.width()) else null
-                            val fy = if (b.height() > .001f) abs((cornerY + appliedDy - transformPivotY) / b.height()) else null
-                            val factor = if (fx != null && fy != null) sqrt(fx * fy) else fx ?: fy ?: 1f
-                            g.appearance = original.scaled(factor)
-                        }
-                        targets.forEach { n ->
-                            n.x = transformPivotX + (n.x - transformPivotX) * sx
-                            n.y = transformPivotY + (n.y - transformPivotY) * sy
-                            n.inX = transformPivotX + (n.inX - transformPivotX) * sx
-                            n.inY = transformPivotY + (n.inY - transformPivotY) * sy
-                            n.outX = transformPivotX + (n.outX - transformPivotX) * sx
-                            n.outY = transformPivotY + (n.outY - transformPivotY) * sy
-                        }
-                    }
+                    activeEntries.forEach { (g, _) -> g.invalidateGeometry() }
+                    gestureMutated = true
                 }
-                g.invalidateGeometry()
-                gestureMutated = true
             }
 
             VectorGuideTool.DRAW -> {
@@ -1274,11 +1441,41 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 draftGuide = null
             }
 
-            VectorGuideTool.NODES -> {
+            VectorGuideTool.TRANSFORM -> {
                 if (isMarqueeSelecting) {
                     val box = marqueeRect
                     isMarqueeSelecting = false
                     marqueeRect = null
+                    marqueeSelectsGuides = false
+                    val additive = effectiveGuideAdditive()
+                    if (box != null && (box.width() >= 6f || box.height() >= 6f)) {
+                        val found = guidesInMarquee(box)
+                        engine.selectVectorGuides(found.map { it.id }, additive = additive)
+                        if (!additive) touchMultiSelectSession = false
+                    } else if (!additive) {
+                        engine.selectVectorGuide(null)
+                        touchMultiSelectSession = false
+                    }
+                    engine.notifyVectorGuidesChanged()
+                } else if (pendingMultiTapToggleId != null && !gestureMutated && !nodeDragStarted) {
+                    engine.selectVectorGuide(pendingMultiTapToggleId, additive = true)
+                    if (engine.selectedVectorGuideIds.size <= 1) touchMultiSelectSession = false
+                    engine.notifyVectorGuidesChanged()
+                } else if (pendingSelectGuideId != null && !gestureMutated && !nodeDragStarted) {
+                    engine.selectVectorGuide(pendingSelectGuideId)
+                    touchMultiSelectSession = false
+                    engine.notifyVectorGuidesChanged()
+                }
+            }
+
+            VectorGuideTool.NODES -> {
+                if (isMarqueeSelecting) {
+                    val box = marqueeRect
+                    val selectGuides = marqueeSelectsGuides
+                    val additiveGuide = effectiveGuideAdditive()
+                    isMarqueeSelecting = false
+                    marqueeRect = null
+                    marqueeSelectsGuides = false
                     val tapped = !nodeTapMoved && hypot(x - startX, y - startY) < nodeDragSlop &&
                         eventTime - nodeTapDownTime in 0L..350L
                     val insertion = pendingNodeInsertion
@@ -1290,24 +1487,33 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         splitSegmentAt(insertion.guide, insertion.index, insertion.t, insertion.contourIndex)
                     clearNodeInsertion()
                     if (!inserted && box != null && (box.width() >= 6f || box.height() >= 6f)) {
-                        val cur = activeGuide()
-                        if (cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
-                            if (!nodeAdditiveSelect) selectedNodeIndices.clear()
-                            cur.allNodes().forEachIndexed { idx, n ->
-                                if (box.contains(n.x, n.y)) {
-                                    selectedNodeIndices.add(idx)
-                                    selectedNodeIndex = idx
+                        if (selectGuides) {
+                            val found = guidesInMarquee(box)
+                            engine.selectVectorGuides(found.map { it.id }, additive = additiveGuide)
+                            if (!additiveGuide) touchMultiSelectSession = false
+                        } else {
+                            val cur = activeGuide()
+                            if (cur != null && cur.geometryEditable && engine.isVectorGuideVisible(cur.id)) {
+                                if (!nodeAdditiveSelect && !gestureShift) selectedNodeIndices.clear()
+                                cur.allNodes().forEachIndexed { idx, n ->
+                                    if (box.contains(n.x, n.y)) {
+                                        selectedNodeIndices.add(idx)
+                                        selectedNodeIndex = idx
+                                    }
                                 }
                             }
                         }
                     } else if (!inserted && (box != null || hypot(x - startX, y - startY) <= nodeDragSlop)) {
                         val hit = hitTestGuide(x, y, gestureHitRadius)
                         if (hit != null) {
-                            engine.selectVectorGuide(hit.id, additive = guideAdditiveSelect)
+                            val additive = additiveGuide || touchMultiSelectSession
+                            engine.selectVectorGuide(hit.id, additive = additive)
+                            if (engine.selectedVectorGuideIds.size <= 1) touchMultiSelectSession = false
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
-                        } else if (!nodeAdditiveSelect && !guideAdditiveSelect) {
+                        } else if (!nodeAdditiveSelect && !additiveGuide) {
                             engine.selectVectorGuide(null)
+                            touchMultiSelectSession = false
                             selectedNodeIndices.clear()
                             selectedNodeIndex = -1
                         }
@@ -1350,16 +1556,24 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         }
         gestureBefore = null
         gestureMutated = false
+        gestureShift = false
+        clearPendingGuideSelection()
+        isMarqueeSelecting = false
+        marqueeRect = null
+        marqueeSelectsGuides = false
         pendingNodeTypeCycle = -1
         transformHandle = -1
         activeHandle = -1
         activeSnapLines = emptyList()
         transformOrigBounds = null
-        transformStyle = null
+        transformTargets = emptyList()
+        transformExcludeIds = emptySet()
+        transformStyles = emptyMap()
     }
 
     fun onCancel() {
         clearNodeInsertion()
+        clearPendingGuideSelection()
         refinement = null
         redraw = null
         topology = null
@@ -1368,6 +1582,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         if (before != null && gestureMutated) {
             engine.vectorGuides.clear()
             before.guides.forEach { snap -> engine.vectorGuides.add(snap.deepCopy()) }
+            engine.selectedVectorGuideIds.clear()
+            engine.selectedVectorGuideIds.addAll(before.selectedIds)
             engine.selectedVectorGuideId = before.selectedId
             if (tool == VectorGuideTool.PEN) {
                 penGuideId = prevPenGuideId
@@ -1378,9 +1594,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         nodeDragStarted = false
         isMarqueeSelecting = false
         marqueeRect = null
+        marqueeSelectsGuides = false
+        gestureShift = false
         activeSnapLines = emptyList()
         transformOrigBounds = null
-        transformStyle = null
+        transformTargets = emptyList()
+        transformExcludeIds = emptySet()
+        transformStyles = emptyMap()
         clearStroke()
         gestureBefore = null
         gestureMutated = false
@@ -1408,6 +1628,56 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             VectorGuideTool.STAR -> VectorGuideObject.star(startX, startY, max(6f, r), max(3f, r * 0.45f), 5, "Estrela $idx")
             else -> null
         }?.also { it.appearance = GuideAppearance.capture(engine) }
+    }
+
+    private fun segmentIntersectsRect(x0: Float, y0: Float, x1: Float, y1: Float, r: RectF): Boolean {
+        val dx = x1 - x0
+        val dy = y1 - y0
+        var t0 = 0f
+        var t1 = 1f
+        fun clip(p: Float, q: Float): Boolean {
+            if (p == 0f) return q >= 0f
+            val t = q / p
+            if (p < 0f) {
+                if (t > t1) return false
+                if (t > t0) t0 = t
+            } else {
+                if (t < t0) return false
+                if (t < t1) t1 = t
+            }
+            return true
+        }
+        return clip(-dx, x0 - r.left) &&
+            clip(dx, r.right - x0) &&
+            clip(-dy, y0 - r.top) &&
+            clip(dy, r.bottom - y0)
+    }
+
+    private fun guidesInMarquee(box: RectF): List<VectorGuideObject> {
+        if (!showAuxiliaries && !engine.guidePreviewEnabled) return emptyList()
+        return engine.vectorGuides.filter { g ->
+            if (!engine.isVectorGuideVisible(g.id) || g.locked || g.nodes.isEmpty()) return@filter false
+            val b = g.bounds()
+            if (b.right < box.left || b.left > box.right || b.bottom < box.top || b.top > box.bottom) {
+                return@filter false
+            }
+            if (box.left <= b.left && box.right >= b.right && box.top <= b.top && box.bottom >= b.bottom) {
+                return@filter true
+            }
+            for (poly in g.sampleContours(4f, includePressure = false)) {
+                if (poly.size == 1) {
+                    val p = poly[0]
+                    if (p.first in box.left..box.right && p.second in box.top..box.bottom) return@filter true
+                    continue
+                }
+                for (i in 1..poly.lastIndex) {
+                    val a = poly[i - 1]
+                    val c = poly[i]
+                    if (segmentIntersectsRect(a.first, a.second, c.first, c.second, box)) return@filter true
+                }
+            }
+            false
+        }
     }
 
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {

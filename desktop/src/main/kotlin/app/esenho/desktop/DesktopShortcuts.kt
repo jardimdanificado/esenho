@@ -56,7 +56,6 @@ private fun fromAwtKeyCode(code: Int): EditorShortcutKey? =
         KeyEvent.VK_B -> EditorShortcutKey.B
         KeyEvent.VK_D -> EditorShortcutKey.D
         KeyEvent.VK_E -> EditorShortcutKey.E
-        KeyEvent.VK_F -> EditorShortcutKey.F
         KeyEvent.VK_G -> EditorShortcutKey.G
         KeyEvent.VK_H -> EditorShortcutKey.H
         KeyEvent.VK_I -> EditorShortcutKey.I
@@ -84,7 +83,6 @@ private fun fromAwtKeyCode(code: Int): EditorShortcutKey? =
         KeyEvent.VK_F7 -> EditorShortcutKey.F7
         KeyEvent.VK_F8 -> EditorShortcutKey.F8
         KeyEvent.VK_F9 -> EditorShortcutKey.F9
-        KeyEvent.VK_TAB -> EditorShortcutKey.TAB
         KeyEvent.VK_DELETE -> EditorShortcutKey.DELETE
         KeyEvent.VK_BACK_SPACE -> EditorShortcutKey.BACKSPACE
         else -> null

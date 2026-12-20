@@ -65,7 +65,6 @@ object EditorShortcuts {
                 EditorShortcutKey.I -> if (shift) "invertSelection" else null
                 EditorShortcutKey.T -> if (!shift) "transform" else null
                 EditorShortcutKey.J -> if (!shift) "layerDuplicate" else null
-                EditorShortcutKey.E -> if (shift) "layerMergeDown" else null
                 EditorShortcutKey.N -> if (shift) "layerNew" else null
                 EditorShortcutKey.LEFT_BRACKET -> if (!shift) "layerMoveDown" else null
                 EditorShortcutKey.RIGHT_BRACKET -> if (!shift) "layerMoveUp" else null
@@ -99,18 +98,14 @@ object EditorShortcuts {
             // Color swap
             EditorShortcutKey.X -> if (!shift) "swapColor" else null
 
-            // Canvas view & transform
+            // Canvas view
             EditorShortcutKey.ZERO -> if (!shift) "resetView" else null
             EditorShortcutKey.EQUALS, EditorShortcutKey.PLUS -> "zoomIn"
             EditorShortcutKey.MINUS -> if (!shift) "zoomOut" else null
-            EditorShortcutKey.F -> if (shift) "flipCanvasV" else "flipCanvasH"
 
-            // Workspace panels
-            EditorShortcutKey.TAB -> if (!shift) "toggleTools" else null
-
-            // Selection / layer deletion
+            // Delete selected node(s) or selected pixels only (never clears the whole layer)
             EditorShortcutKey.DELETE, EditorShortcutKey.BACKSPACE ->
-                if (!shift) "clearSelectionOrLayer" else null
+                if (!shift) "deleteSelected" else null
 
             else -> null
         }
@@ -131,7 +126,6 @@ object EditorShortcuts {
             Key.B -> EditorShortcutKey.B
             Key.D -> EditorShortcutKey.D
             Key.E -> EditorShortcutKey.E
-            Key.F -> EditorShortcutKey.F
             Key.G -> EditorShortcutKey.G
             Key.H -> EditorShortcutKey.H
             Key.I -> EditorShortcutKey.I
@@ -159,7 +153,6 @@ object EditorShortcuts {
             Key.F7 -> EditorShortcutKey.F7
             Key.F8 -> EditorShortcutKey.F8
             Key.F9 -> EditorShortcutKey.F9
-            Key.Tab -> EditorShortcutKey.TAB
             Key.Delete -> EditorShortcutKey.DELETE
             Key.Backspace -> EditorShortcutKey.BACKSPACE
             else -> null
@@ -195,11 +188,10 @@ object EditorShortcuts {
 }
 
 enum class EditorShortcutKey {
-    A, B, D, E, F, G, H, I, J, L, M, N, O, R, S, T, U, V, W, X, Y, Z,
+    A, B, D, E, G, H, I, J, L, M, N, O, R, S, T, U, V, W, X, Y, Z,
     ZERO,
     LEFT_BRACKET, RIGHT_BRACKET,
     EQUALS, PLUS, MINUS,
     F6, F7, F8, F9,
-    TAB,
     DELETE, BACKSPACE,
 }

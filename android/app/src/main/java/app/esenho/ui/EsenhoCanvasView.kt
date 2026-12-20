@@ -596,6 +596,40 @@ class EsenhoCanvasView @JvmOverloads constructor(
         style = Paint.Style.FILL
         color = Color.argb(255, 0, 230, 118) // Vivid emerald
     }
+    private val vectorGuideMarqueeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(36, 255, 61, 0)
+    }
+    private val vectorGuideMarqueeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        color = Color.argb(230, 255, 61, 0)
+    }
+    private var lastMarqueeDashScale = -1f
+    private val guideLongPressRunnable = Runnable {
+        val vgCtrl = engine?.vectorGuideController ?: return@Runnable
+        if (vgCtrl.onLongPress()) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onStateChanged?.invoke()
+            invalidate()
+        }
+    }
+
+    private fun cancelGuideLongPress() {
+        removeCallbacks(guideLongPressRunnable)
+    }
+
+    private fun scheduleGuideLongPress(vgCtrl: app.esenho.nativeengine.VectorGuideController) {
+        cancelGuideLongPress()
+        if (vgCtrl.hasPendingLongPressGuide) {
+            postDelayed(guideLongPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelGuideLongPress()
+        super.onDetachedFromWindow()
+    }
     private val virtualCursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.argb(240, 20, 20, 20)
@@ -928,85 +962,85 @@ class EsenhoCanvasView @JvmOverloads constructor(
             val isSelected = eng.isVectorGuideSelected(stored.id)
             val path = guide.toPath()
             canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
-            if (isSelected) {
-                if (ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM && guide.nodes.isNotEmpty()) {
-                    val b = ctrl.transformTargetBounds(guide)
-                    canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorGuideHandleLinePaint)
-                    val rotY = b.top - 28f * dp * app.esenho.nativeengine.HandleMetrics.rotOffsetScale * invScale
-                    canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
-                    canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorGuideSelectedNodePaint)
-                    canvas.drawCircle(b.left, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.top, nodeR, vectorGuideSelectedPaint)
-                    canvas.drawCircle(b.right, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.right, b.top, nodeR, vectorGuideSelectedPaint)
-                    canvas.drawCircle(b.right, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.right, b.bottom, nodeR, vectorGuideSelectedPaint)
-                    canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideSelectedPaint)
-                } else {
-                    val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
-                        ctrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN
-                    var flatIdx = 0
-                    fun drawNodeList(list: List<app.esenho.nativeengine.VectorGuideNode>) {
-                        for (nIdx in list.indices) {
-                            val node = list[nIdx]
-                            if (showHandles && node.type != app.esenho.nativeengine.VectorGuideNodeType.LINEAR) {
-                                if (node.inX != node.x || node.inY != node.y) {
-                                    canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
-                                    canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
-                                }
-                                if (node.outX != node.x || node.outY != node.y) {
-                                    canvas.drawLine(node.x, node.y, node.outX, node.outY, vectorGuideHandleLinePaint)
-                                    canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
-                                }
+            if (isSelected && ctrl.tool != app.esenho.nativeengine.VectorGuideTool.TRANSFORM) {
+                val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
+                    ctrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN
+                var flatIdx = 0
+                fun drawNodeList(list: List<app.esenho.nativeengine.VectorGuideNode>) {
+                    for (nIdx in list.indices) {
+                        val node = list[nIdx]
+                        if (showHandles && node.type != app.esenho.nativeengine.VectorGuideNodeType.LINEAR) {
+                            if (node.inX != node.x || node.inY != node.y) {
+                                canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
+                                canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
                             }
-                            val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
-                            val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
-                            when (node.type) {
-                                app.esenho.nativeengine.VectorGuideNodeType.CORNER -> {
-                                    val r = nodeR * 1.3f
-                                    scratchNodePath.reset()
-                                    scratchNodePath.moveTo(node.x, node.y - r)
-                                    scratchNodePath.lineTo(node.x + r * 0.866f, node.y + r * 0.5f)
-                                    scratchNodePath.lineTo(node.x - r * 0.866f, node.y + r * 0.5f)
-                                    scratchNodePath.close()
-                                    canvas.drawPath(scratchNodePath, fillP)
-                                    canvas.drawPath(scratchNodePath, vectorGuideSelectedPaint)
-                                }
-                                app.esenho.nativeengine.VectorGuideNodeType.LINEAR -> {
-                                    val r = nodeR * 1.15f
-                                    val w = r * 0.35f
-                                    scratchNodePath.reset()
-                                    scratchNodePath.moveTo(node.x - r, node.y - r + w)
-                                    scratchNodePath.lineTo(node.x - r + w, node.y - r)
-                                    scratchNodePath.lineTo(node.x, node.y - w)
-                                    scratchNodePath.lineTo(node.x + r - w, node.y - r)
-                                    scratchNodePath.lineTo(node.x + r, node.y - r + w)
-                                    scratchNodePath.lineTo(node.x + w, node.y)
-                                    scratchNodePath.lineTo(node.x + r, node.y + r - w)
-                                    scratchNodePath.lineTo(node.x + r - w, node.y + r)
-                                    scratchNodePath.lineTo(node.x, node.y + w)
-                                    scratchNodePath.lineTo(node.x - r + w, node.y + r)
-                                    scratchNodePath.lineTo(node.x - r, node.y + r - w)
-                                    scratchNodePath.lineTo(node.x - w, node.y)
-                                    scratchNodePath.close()
-                                    canvas.drawPath(scratchNodePath, fillP)
-                                    canvas.drawPath(scratchNodePath, vectorGuideSelectedPaint)
-                                }
-                                app.esenho.nativeengine.VectorGuideNodeType.SYMMETRIC -> {
-                                    canvas.drawCircle(node.x, node.y, nodeR, fillP)
-                                    canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
-                                    canvas.drawCircle(node.x, node.y, nodeR * 0.38f, vectorGuideSelectedPaint)
-                                }
-                                app.esenho.nativeengine.VectorGuideNodeType.SMOOTH -> {
-                                    canvas.drawCircle(node.x, node.y, nodeR, fillP)
-                                    canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
-                                }
+                            if (node.outX != node.x || node.outY != node.y) {
+                                canvas.drawLine(node.x, node.y, node.outX, node.outY, vectorGuideHandleLinePaint)
+                                canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
                             }
-                            flatIdx++
                         }
-                    }
-                    drawNodeList(guide.nodes)
-                    for (sIdx in guide.subPaths.indices) {
-                        drawNodeList(guide.subPaths[sIdx].nodes)
+                        val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
+                        val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
+                        when (node.type) {
+                            app.esenho.nativeengine.VectorGuideNodeType.CORNER -> {
+                                val r = nodeR * 1.3f
+                                scratchNodePath.reset()
+                                scratchNodePath.moveTo(node.x, node.y - r)
+                                scratchNodePath.lineTo(node.x + r * 0.866f, node.y + r * 0.5f)
+                                scratchNodePath.lineTo(node.x - r * 0.866f, node.y + r * 0.5f)
+                                scratchNodePath.close()
+                                canvas.drawPath(scratchNodePath, fillP)
+                                canvas.drawPath(scratchNodePath, vectorGuideSelectedPaint)
+                            }
+                            app.esenho.nativeengine.VectorGuideNodeType.LINEAR -> {
+                                val r = nodeR * 1.15f
+                                val w = r * 0.35f
+                                scratchNodePath.reset()
+                                scratchNodePath.moveTo(node.x - r, node.y - r + w)
+                                scratchNodePath.lineTo(node.x - r + w, node.y - r)
+                                scratchNodePath.lineTo(node.x, node.y - w)
+                                scratchNodePath.lineTo(node.x + r - w, node.y - r)
+                                scratchNodePath.lineTo(node.x + r, node.y - r + w)
+                                scratchNodePath.lineTo(node.x + w, node.y)
+                                scratchNodePath.lineTo(node.x + r, node.y + r - w)
+                                scratchNodePath.lineTo(node.x + r - w, node.y + r)
+                                scratchNodePath.lineTo(node.x, node.y + w)
+                                scratchNodePath.lineTo(node.x - r + w, node.y + r)
+                                scratchNodePath.lineTo(node.x - r, node.y + r - w)
+                                scratchNodePath.lineTo(node.x - w, node.y)
+                                scratchNodePath.close()
+                                canvas.drawPath(scratchNodePath, fillP)
+                                canvas.drawPath(scratchNodePath, vectorGuideSelectedPaint)
+                            }
+                            app.esenho.nativeengine.VectorGuideNodeType.SYMMETRIC -> {
+                                canvas.drawCircle(node.x, node.y, nodeR, fillP)
+                                canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                                canvas.drawCircle(node.x, node.y, nodeR * 0.38f, vectorGuideSelectedPaint)
+                            }
+                            app.esenho.nativeengine.VectorGuideNodeType.SMOOTH -> {
+                                canvas.drawCircle(node.x, node.y, nodeR, fillP)
+                                canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
+                            }
+                        }
+                        flatIdx++
                     }
                 }
+                drawNodeList(guide.nodes)
+                for (sIdx in guide.subPaths.indices) {
+                    drawNodeList(guide.subPaths[sIdx].nodes)
+                }
+            }
+        }
+        if (!hideAuxNow && ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM) {
+            ctrl.transformSelectionBounds()?.let { b ->
+                canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorGuideHandleLinePaint)
+                val rotY = b.top - 28f * dp * app.esenho.nativeengine.HandleMetrics.rotOffsetScale * invScale
+                canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorGuideHandleLinePaint)
+                canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorGuideSelectedNodePaint)
+                canvas.drawCircle(b.left, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.top, nodeR, vectorGuideSelectedPaint)
+                canvas.drawCircle(b.right, b.top, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.right, b.top, nodeR, vectorGuideSelectedPaint)
+                canvas.drawCircle(b.right, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.right, b.bottom, nodeR, vectorGuideSelectedPaint)
+                canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideSelectedPaint)
             }
         }
         if (draft != null && !hideAuxNow) {
@@ -1034,7 +1068,18 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         val mRect = ctrl.marqueeRect
         if (mRect != null) {
-            canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
+            if (ctrl.marqueeSelectsGuides) {
+                vectorGuideMarqueeStrokePaint.strokeWidth = 1.6f * dp * invScale
+                if (lastMarqueeDashScale != invScale) {
+                    vectorGuideMarqueeStrokePaint.pathEffect =
+                        DashPathEffect(floatArrayOf(6f * dp * invScale, 4f * dp * invScale), 0f)
+                    lastMarqueeDashScale = invScale
+                }
+                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideMarqueeFillPaint)
+                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideMarqueeStrokePaint)
+            } else {
+                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
+            }
         }
         drawActiveSnapLines(canvas, eng, ctrl.activeSnapLines)
     }
@@ -1433,6 +1478,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     pendingCanvasDown = null
 
                     // Cancel and erase any single-finger dab painted when finger 0 touched down
+                    cancelGuideLongPress()
                     engine?.cancelActiveStroke()
                     engine?.vectorGuideController?.onCancel()
                     engine?.transformState?.cancelGesture()
@@ -1581,6 +1627,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         val pressure = strokePressure(event.getToolType(0), event.pressure)
                         processGuideHistory(vgCtrl, event)
                         vgCtrl.onMove(cx, cy, pressure, (event.metaState and android.view.KeyEvent.META_ALT_ON) != 0, event.eventTime)
+                        if (!vgCtrl.hasPendingLongPressGuide) cancelGuideLongPress()
                         invalidate()
                         return true
                     }
@@ -1665,6 +1712,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    cancelGuideLongPress()
                     val (cx, cy) = mapToCanvas(event.x, event.y)
                     processGuideHistory(vgCtrl, event)
                     vgCtrl.onUp(cx, cy, strokePressure(event.getToolType(0), event.pressure), event.eventTime)
@@ -1716,6 +1764,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                cancelGuideLongPress()
                 draggingRulerGuide?.let { engine?.removeRulerGuide(it.id) }
                 draggingRulerGuide = null
                 if (creatingGuideType != null) finishGuideGesture(lastSingleTouchX, lastSingleTouchY, cancelled = true)
@@ -2149,7 +2198,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         cx, cy, pressure, currentViewScale(),
                         isDirectTouch = toolType == MotionEvent.TOOL_TYPE_FINGER && !virtualMouseEnabled,
                         eventTime = eventTime,
+                        shiftPressed = (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0,
                     )
+                    scheduleGuideLongPress(vgCtrl)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
@@ -2230,6 +2281,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val (cx, cy) = mapToCanvas(x, y)
                     processGuideHistory(vgCtrl, sourceEvent)
                     vgCtrl.onMove(cx, cy, pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0, eventTime)
+                    if (!vgCtrl.hasPendingLongPressGuide) cancelGuideLongPress()
                     invalidate()
                     return true
                 }
@@ -2269,6 +2321,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
+                    cancelGuideLongPress()
                     val (cx, cy) = mapToCanvas(x, y)
                     processGuideHistory(vgCtrl, sourceEvent)
                     vgCtrl.onUp(cx, cy, pressure, eventTime)

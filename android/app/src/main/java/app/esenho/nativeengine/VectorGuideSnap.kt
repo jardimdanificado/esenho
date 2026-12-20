@@ -191,6 +191,7 @@ object VectorGuideSnapSolver {
         originX: Float? = null,
         originY: Float? = null,
         excludeRuler: RulerGuide? = null,
+        excludeGuideIds: Set<String> = emptySet(),
     ): SnapResult {
         val cfg = engine.guideSnapConfig
         var curX = x
@@ -264,7 +265,7 @@ object VectorGuideSnapSolver {
 
         if (cfg.snapToSmartGuides) {
             for (g in engine.vectorGuides) {
-                if (g.id == excludeGuideId || !engine.isVectorGuideVisible(g.id)) continue
+                if (g.id == excludeGuideId || g.id in excludeGuideIds || !engine.isVectorGuideVisible(g.id)) continue
                 val b = g.bounds()
                 if (b.width() > 0f || b.height() > 0f) {
                     considerX(b.left, SnapKind.SMART_GUIDE)
