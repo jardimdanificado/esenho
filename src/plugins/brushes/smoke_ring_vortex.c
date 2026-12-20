@@ -21,7 +21,7 @@ const char* w_brush_get_info(void) {
         "\"name\":\"smoke_ring_vortex\","
         "\"title\":\"Toroidal Vortex Smoke Ring\","
         "\"category\":\"Fluid Dynamics\","
-        "\"spacing\":0.05,"
+        "\"spacing\":0.48,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
         "\"params\":["
@@ -70,7 +70,7 @@ void w_brush_render_dab(
     w_brush_compute_bounds((int)cx, (int)cy, (int)(radius + 2.0f), canvas_w, canvas_h, &x0, &y0, &x1, &y1);
 
     float ring_r = radius * ((float)_param_ring_radius * 0.01f);
-    float tube_r = radius * ((float)_param_core_thick * 0.01f);
+    float tube_r = radius * ((float)_param_core_thick * 0.008f);
     if (tube_r < 1.0f) tube_r = 1.0f;
     float inv_tube_sq = 1.0f / (tube_r * tube_r);
 
@@ -101,10 +101,10 @@ void w_brush_render_dab(
             float curl = w_sinf(theta * 8.0f + dist * swirl);
 
             float tube_falloff = w_brush_falloff_smooth(tube_dist_sq, inv_tube_sq);
-            float smoke_density = tube_falloff * (0.75f + 0.25f * curl) * eff_p;
+            float smoke_density = tube_falloff * (0.65f + 0.35f * curl) * eff_p;
             if (smoke_density <= 0.01f) continue;
 
-            uint32_t alpha = (uint32_t)(smoke_density * 220.0f);
+            uint32_t alpha = (uint32_t)(smoke_density * 168.0f);
             if (alpha > 255) alpha = 255;
 
             /* Ambient wispy color shading */

@@ -235,6 +235,45 @@ private fun LabeledWorkspaceSlider(
 }
 
 @Composable
+private fun InlineWorkspaceSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    finished: (() -> Unit)? = null,
+    onValueChange: (Float) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            label,
+            Modifier.width(116.dp),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        WorkspaceSlider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            onValueChangeFinished = finished,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            valueText,
+            Modifier.width(36.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun CompactPillSelector(
     label: String,
     contentDescription: String,
@@ -246,9 +285,9 @@ private fun CompactPillSelector(
 @Composable
 private fun GuideOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 32.dp)
+        Modifier.fillMaxWidth().heightIn(min = 28.dp)
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 2.dp, vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -573,14 +612,13 @@ private fun GuideStrokePreview(settings: GuideStrokeSettings, modifier: Modifier
         append(d.pressure.label)
         if (!settings.closed) append(" · ${d.profile.label}")
     }
-    Column(
+    Box(
         modifier.fillMaxWidth()
             .background(bgColor, RoundedCornerShape(WorkspaceStyle.ItemRadius))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
             .clearAndSetSemantics { contentDescription = "Prévia do traço: $summary" },
-        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Canvas(Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 2.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 2.dp)) {
             val sx = size.width / 240f
             val sy = size.height / 100f
             fun map(p: Offset) = Offset(p.x * sx, p.y * sy)
@@ -603,25 +641,15 @@ private fun GuideStrokePreview(settings: GuideStrokeSettings, modifier: Modifier
             val (nodes, pts, widths) = computed
             if (pts.size >= 2) {
                 val mapped = pts.map(::map)
-                val ribbon = buildRibbonPath(mapped, widths, 5.dp.toPx(), settings.closed)
+                val ribbon = buildRibbonPath(mapped, widths, 4.2.dp.toPx(), settings.closed)
                 drawPath(ribbon, inkColor)
             }
             if (settings.manualSpacing) {
                 nodes.forEach { n ->
-                    drawCircle(nodeColor, radius = 1.9.dp.toPx(), center = map(Offset(n.x, n.y)))
+                    drawCircle(nodeColor, radius = 1.7.dp.toPx(), center = map(Offset(n.x, n.y)))
                 }
             }
         }
-        Text(
-            summary,
-            Modifier.fillMaxWidth(),
-            fontSize = 9.5.sp,
-            lineHeight = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -707,7 +735,7 @@ private fun GuidePressureControls(settings: GuideStrokeSettings, update: (GuideS
     fun adjust(set: GuideDynamics.() -> GuideDynamics) = change(latest.copy(dynamics = latest.dynamics.set()))
     @Composable
     fun percent(label: String, value: Float, set: GuideDynamics.(Float) -> GuideDynamics) {
-        LabeledWorkspaceSlider(label, "${(value * 100).roundToInt()}%", value, 0f..1f) { adjust { set(it) } }
+        InlineWorkspaceSlider(label, "${(value * 100).roundToInt()}%", value, 0f..1f) { adjust { set(it) } }
     }
     GuideSegmentedRow(
         items = GuidePressure.entries.map { it to it.label },
@@ -719,7 +747,7 @@ private fun GuidePressureControls(settings: GuideStrokeSettings, update: (GuideS
         GuideProfilePicker(d.profile) { profile -> adjust { copy(profile = profile) } }
         var endsExpanded by remember { mutableStateOf(false) }
         GuideSectionHeader("Extremidades", endsExpanded) { endsExpanded = !endsExpanded }
-        if (endsExpanded) Column(Modifier.fillMaxWidth().padding(start = 6.dp)) {
+        if (endsExpanded) Column(Modifier.fillMaxWidth().padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             GuideEndControls(settings, update)
         }
     }
@@ -738,7 +766,7 @@ private fun GuideEndControls(settings: GuideStrokeSettings, update: (GuideStroke
     val d = settings.dynamics
     @Composable
     fun percent(label: String, value: Float, set: GuideDynamics.(Float) -> GuideDynamics) {
-        LabeledWorkspaceSlider(label, "${(value * 100).roundToInt()}%", value, 0f..1f) {
+        InlineWorkspaceSlider(label, "${(value * 100).roundToInt()}%", value, 0f..1f) {
             change(latest.copy(dynamics = latest.dynamics.set(it)))
         }
     }
@@ -752,8 +780,12 @@ private fun GuideEndControls(settings: GuideStrokeSettings, update: (GuideStroke
 }
 
 @Composable
-private fun GuideDrawingControls(settings: GuideStrokeSettings, update: (GuideStrokeSettings) -> Unit,
-    advanced: @Composable ColumnScope.() -> Unit) {
+private fun GuideDrawingControls(
+    settings: GuideStrokeSettings,
+    update: (GuideStrokeSettings) -> Unit,
+    inlineExtras: @Composable () -> Unit = {},
+    advanced: @Composable ColumnScope.() -> Unit,
+) {
     val latest by rememberUpdatedState(settings)
     val change by rememberUpdatedState(update)
     @Composable
@@ -765,18 +797,19 @@ private fun GuideDrawingControls(settings: GuideStrokeSettings, update: (GuideSt
         set: GuideStrokeSettings.(Float) -> GuideStrokeSettings,
     ) {
         val displayed = if (relativePercent) (value * 100 / max).roundToInt() else (value * 100).roundToInt()
-        LabeledWorkspaceSlider(label, "$displayed%", value, 0f..max) { change(latest.set(it)) }
+        InlineWorkspaceSlider(label, "$displayed%", value, 0f..max) { change(latest.set(it)) }
     }
     amount("Estabilizador", settings.stabilization, .95f, relativePercent = false) { copy(stabilization = it) }
     amount("Suavização final", settings.smoothing) { copy(smoothing = it) }
     amount("Simplificação", settings.simplification) { copy(simplification = it) }
+    inlineExtras()
     GuideAdvanced {
         amount("Tensão", settings.tension, .35f) { copy(tension = it) }
         GuideOption("Amostragem adaptativa", settings.adaptive, true) { update(settings.copy(adaptive = it)) }
         GuideOption("Preservar cantos", settings.preserveCorners, true) { update(settings.copy(preserveCorners = it)) }
         GuideOption("Espaçamento manual", settings.manualSpacing, true) { update(settings.copy(manualSpacing = it)) }
         if (settings.manualSpacing) {
-            LabeledWorkspaceSlider("Distância entre nós", "${settings.spacing.roundToInt()} px", settings.spacing, 4f..250f) {
+            InlineWorkspaceSlider("Distância entre nós", "${settings.spacing.roundToInt()} px", settings.spacing, 4f..250f) {
                 change(latest.copy(spacing = it))
             }
         }
@@ -839,8 +872,8 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
     var join by remember { mutableStateOf(ctrl.continueStroke) }
     var radius by remember { mutableFloatStateOf(ctrl.joinRadius) }
     var hide by remember { mutableStateOf(ctrl.hideWhileDrawing) }
-    var auxiliaries by remember { mutableStateOf(ctrl.showAuxiliaries) }
     var useAsDefault by remember { mutableStateOf(false) }
+    var presetError by remember { mutableStateOf<String?>(null) }
     val session = edit
     var restore by remember(session) { mutableStateOf(false) }
     var activeTab by remember(session) { mutableIntStateOf(0) }
@@ -857,63 +890,53 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
             }
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        Modifier.fillMaxWidth().semantics { contentDescription = "Pincel vetorial" },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         if (session == null) {
+            val target = ctrl.adjustableGuide()
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("Pincel vetorial", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                if (GuideAppearance.supported(engine)) {
-                    Row(
-                        Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        Box(Modifier.size(8.dp).background(Color(engine.currentColor), CircleShape))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            engine.activeBrushDisplayName,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            GuideBehaviorPresets(ctrl) {
-                settings = ctrl.drawSettings
-                join = ctrl.continueStroke
-                radius = ctrl.joinRadius
-                onChanged()
-            }
-            val target = ctrl.adjustableGuide()
-            if (target != null) {
-                val adjustLabel = if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) {
-                    "Ajustar último traço"
-                } else {
-                    "Ajustar traço selecionado"
-                }
-                Surface(
-                    onClick = { ctrl.beginAdjustment()?.let { edit = it; settings = it.initial } },
-                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                GuideBehaviorPresets(
+                    ctrl = ctrl,
+                    modifier = Modifier.weight(1f),
+                    onError = { presetError = it },
                 ) {
-                    Row(
-                        Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    settings = ctrl.drawSettings
+                    join = ctrl.continueStroke
+                    radius = ctrl.joinRadius
+                    onChanged()
+                }
+                if (target != null) {
+                    val adjustLabel = if (target === engine.vectorGuides.lastOrNull { it.stroke != null }) {
+                        "Ajustar último traço"
+                    } else {
+                        "Ajustar traço selecionado"
+                    }
+                    Surface(
+                        onClick = { ctrl.beginAdjustment()?.let { edit = it; settings = it.initial } },
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.height(28.dp).semantics { contentDescription = adjustLabel },
                     ) {
-                        Icon(Icons.Default.Edit, null, Modifier.size(13.dp))
-                        Text(adjustLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(13.dp))
+                        Row(
+                            Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Default.Edit, null, Modifier.size(13.dp))
+                            Text("Ajustar", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
                     }
                 }
+            }
+            if (presetError != null) {
+                Text(presetError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
         } else {
             Surface(
@@ -958,17 +981,44 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
 
         GuideStrokePreview(settings)
 
-        WorkspaceSectionTabs(listOf("Traço", "Pressão", "Opções"), activeTab) { activeTab = it }
+        WorkspaceSectionTabs(listOf("Traço", "Pressão"), activeTab) { activeTab = it }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
         key(session, activeTab) {
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 when (activeTab) {
-                    0 -> GuideDrawingControls(settings, ::update) {
+                    0 -> GuideDrawingControls(
+                        settings = settings,
+                        update = ::update,
+                        inlineExtras = {
+                            if (session == null) {
+                                Spacer(Modifier.height(2.dp))
+                                GuideSegmentedRow(
+                                    items = listOf(false to "Novo traço", true to "Continuar"),
+                                    selected = join,
+                                ) { next ->
+                                    join = next
+                                    ctrl.continueStroke = join
+                                    onChanged()
+                                }
+                                if (join) InlineWorkspaceSlider(
+                                    "Raio de união",
+                                    "${radius.roundToInt()} dp",
+                                    radius,
+                                    2f..48f,
+                                    finished = { ctrl.joinRadius = radius },
+                                ) { radius = it }
+                            }
+                            GuideOption("Fechar caminho", settings.closed, true) { update(settings.copy(closed = it)) }
+                            if (session == null) GuideOption("Ocultar guias ao pintar", hide, true) {
+                                hide = it; ctrl.hideWhileDrawing = it; onChanged()
+                            }
+                        },
+                    ) {
                         if (session != null) {
                             if (session.canRestore) GuideOption("Retomar gesto original", restore, true) {
                                 restore = it
@@ -980,47 +1030,6 @@ private fun GuideBrushPopup(engine: EsenhoEngine, onChanged: () -> Unit, close: 
                         }
                     }
                     1 -> GuidePressureControls(settings, ::update)
-                    2 -> {
-                        Text("Comportamento", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        if (session == null) {
-                            GuideSegmentedRow(
-                                items = listOf(false to "Novo traço", true to "Continuar"),
-                                selected = join,
-                            ) { next ->
-                                join = next
-                                ctrl.continueStroke = join
-                                onChanged()
-                            }
-                            if (join) LabeledWorkspaceSlider("Raio de união", "${radius.roundToInt()} dp", radius, 2f..48f,
-                                finished = { ctrl.joinRadius = radius }) { radius = it }
-                        }
-                        GuideOption("Fechar caminho", settings.closed, true) { update(settings.copy(closed = it)) }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Text("Visualização", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        GuideOption("Linhas e nós visíveis", auxiliaries, true) {
-                            auxiliaries = it; ctrl.showAuxiliaries = it; onChanged()
-                        }
-                        if (session == null) GuideOption("Ocultar guias ao pintar", hide, true) {
-                            hide = it; ctrl.hideWhileDrawing = it; onChanged()
-                        }
-                        if (session == null) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Text("Aparência", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            if (GuideAppearance.supported(engine)) Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(Modifier.size(12.dp).background(Color(engine.currentColor), CircleShape))
-                                Text("${engine.activeBrushDisplayName} · ${engine.currentTool.displayName}", style = MaterialTheme.typography.labelSmall)
-                            }
-                            Text(
-                                "Novos traços herdam a ferramenta raster atual. Aplique na camada quando terminar.",
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
             }
         }
