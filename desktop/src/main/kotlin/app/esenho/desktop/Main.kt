@@ -14,20 +14,21 @@ private fun runCliScript(args: Array<String>) {
     var evalCode: String? = null
     var width = 1080
     var height = 1920
+    var timeoutMs = 120_000L
     var i = 0
     while (i < args.size) {
         when (args[i]) {
             "--script" -> {
                 scriptPath = args.getOrNull(++i)
                 if (scriptPath.isNullOrBlank()) {
-                    System.err.println("Uso: --script <arquivo.js> [--width N] [--height N]")
+                    System.err.println("Uso: --script <arquivo.js> [--width N] [--height N] [--timeout MS]")
                     kotlin.system.exitProcess(2)
                 }
             }
             "--eval" -> {
                 evalCode = args.getOrNull(++i)
                 if (evalCode == null) {
-                    System.err.println("Uso: --eval <codigo.js> [--width N] [--height N]")
+                    System.err.println("Uso: --eval <codigo.js> [--width N] [--height N] [--timeout MS]")
                     kotlin.system.exitProcess(2)
                 }
             }
@@ -40,6 +41,12 @@ private fun runCliScript(args: Array<String>) {
             "--height" -> {
                 height = args.getOrNull(++i)?.toIntOrNull()?.coerceAtLeast(1) ?: run {
                     System.err.println("Valor inválido para --height")
+                    kotlin.system.exitProcess(2)
+                }
+            }
+            "--timeout" -> {
+                timeoutMs = args.getOrNull(++i)?.toLongOrNull()?.takeIf { it > 0L } ?: run {
+                    System.err.println("Valor inválido para --timeout")
                     kotlin.system.exitProcess(2)
                 }
             }
@@ -61,7 +68,7 @@ private fun runCliScript(args: Array<String>) {
         evalCode.orEmpty()
     }
     val engine = app.esenho.nativeengine.EsenhoEngine(Context(), width, height)
-    val result = app.esenho.scripting.EsenhoScriptEngine.execute(engine, source)
+    val result = app.esenho.scripting.EsenhoScriptEngine.execute(engine, source, timeoutMs = timeoutMs)
     if (!result.ok) {
         System.err.println(result.error ?: "Erro ao executar script")
         kotlin.system.exitProcess(1)

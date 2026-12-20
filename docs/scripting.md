@@ -26,6 +26,7 @@ Quick guide and complete cheatsheet for the **189 commands** exposed by [`Esenho
 | `--eval <code.js>` | Executes inline JS code (mutually exclusive with `--script`). |
 | `--width <N>` | Initial canvas width in pixels (default `1080`). |
 | `--height <N>` | Initial canvas height in pixels (default `1920`). |
+| `--timeout <MS>` | Script timeout in milliseconds (CLI default `120000`). |
 
 ### Headless behavior and exit codes
 
@@ -33,6 +34,7 @@ Quick guide and complete cheatsheet for the **189 commands** exposed by [`Esenho
 - Calling `esenho.canvas.create(w, h, bg)` inside the script replaces the initial resolution immediately.
 - `esenho.output(value)` serializes `value` as JSON and prints it to `stdout` when the script finishes.
 - JS and command errors throw real `Error` instances with stack traces, print to `stderr`, and exit with code `1` (invalid flags or missing files exit with code `2`).
+- Standard `Promise` microtasks are drained before exit; unhandled rejections fail with `UnhandledPromiseRejection: ...` (exit code `1`).
 
 ### Kotlin host (Android & Desktop)
 
@@ -51,7 +53,7 @@ if (!result.ok) {
 
 - Memory limit: `64 MiB`
 - Stack limit: `512 KiB`
-- Default timeout: `30s` (cooperative CPU/deadline check)
+- Default timeout: `30s` Kotlin UI host / `120s` CLI default (configurable via `--timeout MS`, cooperative host `shouldStop()` check)
 - Standard `Promise` support (pending microtasks are drained before exit).
 - Calls cross the JNI boundary as JSON envelopes (`{"ok": true, "value": ...}` / `{"ok": false, "error": ...}`).
 
@@ -203,9 +205,9 @@ Every color argument accepts any of these forms:
 | `all(op?)` | Select entire canvas. |
 | `clear()` | Clear selection. |
 | `invert()` | Invert selection. |
-| `feather(radius)` | Feather selection border. |
+| `feather(radius)` | Binary `0/1` box majority filter (`radius` clamped `1..16`), **not** soft alpha feathering (`src/quadro.c:3862-3889`). |
 | `clearPixels()` | Erase selected pixels. |
-| `fill(color?)` | Fill selection (defaults to current color). |
+| `fill(color?)` | Fill selection flat (no AA/soft fade; defaults to current color). |
 
 ### `esenho.transform` (17)
 
@@ -261,7 +263,7 @@ Every color argument accepts any of these forms:
 | `get(x, y, layerId?)` | Read straight ARGB pixel `{ argb, hex, r, g, b, a }` (composite if `layerId` omitted). |
 | `set(x, y, color, opts?)` | Write pixel (`opts`: `{ layerId?, blend? }`; `blend` defaults to `false`, overwriting even alpha `0`). |
 | `readRect(x, y, width, height, layerId?)` | Read rectangle (max `1_048_576` px) → `{ x, y, width, height, pixels: [...] }`. |
-| `writeRect(x, y, width, height, pixels, opts?)` | Write straight ARGB ints or hex strings (max `1_048_576` px, recorded in undo history; `blend` defaults to `false` and replaces pixels via a full-layer bitmap copy + undo snapshot per call). |
+| `writeRect(x, y, width, height, pixels, opts?)` | Write straight ARGB ints or hex strings (max `1_048_576` px, recorded in undo history; `blend` defaults to `false` and replaces pixels via a full-layer bitmap copy + undo snapshot per call). `esenho_jni.c` converts premultiplied `Bitmap` ↔ straight `quadro.c` RGBA at the JNI boundary. |
 
 ### `esenho.text` (4)
 
@@ -269,8 +271,8 @@ Every color argument accepts any of these forms:
 | --- | --- |
 | `fonts()` | Font families discovered from the host OS (`VectorFont`). |
 | `measure(text, opts?)` | Measured width in px (`opts`: `{ size?, family?, weight?, style? }`). |
-| `outline(text, opts?)` | Glyph contour polygons `[[[x, y], ...], ...]`. |
-| `addGuide(opts)` | Create vector text guide `{ text, size?, family?, weight?, style?, x?, y? }`. |
+| `outline(text, opts?)` | Closed double-contour glyph border polygons `[[[x, y], ...], ...]` (AWT baseline at `y = 0`; curve segments sampled at endpoints). |
+| `addGuide(opts)` | Create vector text guide `{ text, size?, family?, weight?, style?, x?, y? }` (`evenOdd: true`, `(x, y)` = **baseline**, top `≈ y - 0.75 * size`, bottom `≈ y + 0.22 * size`). |
 
 ### `esenho.clipboard` (4)
 
@@ -321,7 +323,7 @@ Procedural JS brushes evaluated directly inside the C QuickJS runtime (`esenho_j
 | `select(id)` / `delete(id)` | Activate or delete JS brush. |
 | `preview(id)` | Validate and render preview → `{ ok, error }`. |
 
-> **Tip:** Call `esenho.jsBrush.preview(id)` before `esenho.brush.stroke(...)` when authoring a JS brush. Runtime errors inside `jsBrushRuntime` are not automatically re-thrown by `brush.stroke`.
+> **Tip:** Call `esenho.jsBrush.preview(id)` **once after `save()`** (never inside draw/stroke loops, which wastes budget and can hit the `50 ms` per-segment limit). Runtime errors inside `jsBrushRuntime` are not automatically re-thrown by `brush.stroke`.
 
 ### `esenho.wasmBrush` (8)
 
