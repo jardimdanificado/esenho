@@ -1097,6 +1097,10 @@ static uint32_t stroke_buf_cap = 0;
    output while scanning amplifies marks into rows and repeated round spots. */
 static uint32_t *dab_source_pixels = 0;
 static uint32_t dab_source_capacity = 0;
+static uint32_t *tool_mask_pixels = 0;
+static uint32_t tool_mask_capacity = 0;
+static int32_t tool_color_override_enabled = 0;
+static uint32_t tool_color_override_value = 0;
 static uint8_t  *g_water_map = 0;
 static uint8_t  *g_height_map = 0;
 static uint32_t paint_physics_cap = 0;
@@ -2060,6 +2064,246 @@ W_EXPORT void w_brush_set_type(int32_t type) {
     brush_config.type = type;
 }
 
+int32_t w_brush_get_type(void) {
+    return brush_config.type;
+}
+
+void w_brush_set_tool_color_override(int32_t enabled, uint32_t color) {
+    tool_color_override_enabled = enabled ? 1 : 0;
+    tool_color_override_value = color;
+}
+
+uint32_t *w_brush_acquire_tool_mask(int cw, int ch) {
+    if (cw <= 0 || ch <= 0) return 0;
+    uint32_t required = (uint32_t)cw * (uint32_t)ch;
+    if (required > tool_mask_capacity) {
+        uint32_t *next = (uint32_t*)canvas_resize_buffer(tool_mask_pixels, tool_mask_capacity * 4u, required * 4u);
+        if (!next) return 0;
+        canvas_clear_bytes((uint8_t*)(next + tool_mask_capacity), (required - tool_mask_capacity) * 4u);
+        tool_mask_pixels = next;
+        tool_mask_capacity = required;
+    }
+    return tool_mask_pixels;
+}
+
+void w_brush_clear_tool_mask(uint32_t *mask, int cw, int ch, int x0, int y0, int x1, int y1) {
+    if (!mask || cw <= 0 || ch <= 0) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= cw) x1 = cw - 1;
+    if (y1 >= ch) y1 = ch - 1;
+    if (x0 > x1 || y0 > y1) return;
+    uint32_t row_bytes = (uint32_t)(x1 - x0 + 1) * 4u;
+    for (int y = y0; y <= y1; ++y) {
+        canvas_clear_bytes((uint8_t*)(mask + (uint32_t)y * (uint32_t)cw + x0), row_bytes);
+    }
+}
+
+static inline uint32_t tool_mode_sample(const uint32_t *pixels, const uint32_t *before,
+        int cw, int ch, int x0, int y0, int x1, int y1, int rw, int sx, int sy) {
+    if (sx < 0 || sx >= cw || sy < 0 || sy >= ch) return 0;
+    if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) {
+        return before[(sy - y0) * rw + (sx - x0)];
+    }
+    return pixels[sy * cw + sx];
+}
+
+static inline void tool_mode_round_move(float dx, float dy, int *out_dx, int *out_dy) {
+    int mdx = (int)(dx >= 0.0f ? dx + 0.5f : dx - 0.5f);
+    int mdy = (int)(dy >= 0.0f ? dy + 0.5f : dy - 0.5f);
+    if (mdx == 0 && mdy == 0 && (dx != 0.0f || dy != 0.0f)) {
+        float ax = dx < 0.0f ? -dx : dx;
+        float ay = dy < 0.0f ? -dy : dy;
+        if (ax >= ay) mdx = dx > 0.0f ? 1 : -1;
+        else mdy = dy > 0.0f ? 1 : -1;
+    }
+    *out_dx = mdx;
+    *out_dy = mdy;
+}
+
+static inline void tool_mode_apply_pixel(uint32_t *pixels, const uint32_t *before,
+        int cw, int ch, int x0, int y0, int x1, int y1, int rw,
+        int x, int y, uint32_t mask_a, int mdx, int mdy, int step,
+        uint32_t color, uint32_t coverage, int textured, int is_alpha_locked) {
+    if (mask_a == 0) return;
+    if (clip_active && is_pixel_clipped(x, y)) return;
+    int idx = y * cw + x;
+    uint32_t dst_p = before[(y - y0) * rw + (x - x0)];
+    uint32_t orig_a = (dst_p >> 24) & 0xFF;
+    if (is_alpha_locked && orig_a == 0) return;
+    if (textured && esenho_surface) {
+        mask_a = (uint32_t)(mask_a * surface_contact_for(esenho_surface, x, y) + 0.5f);
+        if (mask_a > 255) mask_a = 255;
+    }
+    uint32_t eff_a = (coverage >= 255) ? mask_a : DIV255(mask_a * coverage);
+    if (eff_a == 0) return;
+
+    if (brush_config.type == W_MODE_SMUDGE) {
+        if (mdx == 0 && mdy == 0) return;
+        uint32_t src_p = tool_mode_sample(pixels, before, cw, ch, x0, y0, x1, y1, rw, x - mdx, y - mdy);
+        uint32_t src_a = (src_p >> 24) & 0xFF;
+        if (src_a == 0 && orig_a == 0) return;
+        int strength = (brush_config.smudge_strength > 0) ? brush_config.smudge_strength : 70;
+        int eff_t = (int)DIV255((uint32_t)strength * eff_a);
+        if (eff_t <= 0) return;
+        if (eff_t > 100) eff_t = 100;
+        uint32_t res;
+        if (orig_a == 0 && src_a > 0) {
+            uint32_t out_a = ((uint32_t)eff_t * src_a) / 100u;
+            res = out_a ? ((out_a << 24) | (src_p & 0x00FFFFFF)) : 0;
+        } else {
+            res = w_mix_paint(brush_config.pigment_mode, src_p, dst_p, eff_t);
+        }
+        pixels[idx] = is_alpha_locked ? ((res & 0x00FFFFFF) | (orig_a << 24)) : res;
+    } else if (brush_config.type == W_MODE_BLEND) {
+        uint32_t c0 = dst_p;
+        uint32_t c1 = (x - step >= 0) ? tool_mode_sample(pixels, before, cw, ch, x0, y0, x1, y1, rw, x - step, y) : c0;
+        uint32_t c2 = (x + step < cw) ? tool_mode_sample(pixels, before, cw, ch, x0, y0, x1, y1, rw, x + step, y) : c0;
+        uint32_t c3 = (y - step >= 0) ? tool_mode_sample(pixels, before, cw, ch, x0, y0, x1, y1, rw, x, y - step) : c0;
+        uint32_t c4 = (y + step < ch) ? tool_mode_sample(pixels, before, cw, ch, x0, y0, x1, y1, rw, x, y + step) : c0;
+        uint32_t sum_r = 0, sum_g = 0, sum_b = 0, sum_a = 0, count = 0;
+        uint32_t samples[5] = { c0, c1, c2, c3, c4 };
+        for (int s = 0; s < 5; ++s) {
+            uint32_t p = samples[s];
+            uint32_t pa = (p >> 24) & 0xFF;
+            if (pa > 0) {
+                sum_r += (p & 0xFF);
+                sum_g += ((p >> 8) & 0xFF);
+                sum_b += ((p >> 16) & 0xFF);
+                sum_a += pa;
+                count++;
+            }
+        }
+        uint32_t local_c = count > 0
+            ? (((sum_a / count) << 24) | ((sum_b / count) << 16) | ((sum_g / count) << 8) | (sum_r / count))
+            : color;
+        if (brush_config.smudge_strength > 0 && (mdx != 0 || mdy != 0)) {
+            uint32_t src_p = tool_mode_sample(pixels, before, cw, ch, x0, y0, x1, y1, rw, x - mdx, y - mdy);
+            if (((src_p >> 24) & 0xFF) > 0) {
+                local_c = w_mix_paint(brush_config.pigment_mode, src_p, local_c, brush_config.smudge_strength);
+            }
+        }
+        /* Non-parametric brushes often leave wetness at 0; default to strong wet mixing in BLEND mode. */
+        int wetness = (brush_config.wetness > 0) ? brush_config.wetness : 85;
+        int brush_rate = 100 - wetness;
+        if (brush_rate < 0) brush_rate = 0;
+        if (brush_rate > 100) brush_rate = 100;
+        uint32_t target_c;
+        if (orig_a == 0 && count == 0) {
+            if (brush_rate <= 0) return;
+            target_c = color;
+        } else {
+            target_c = w_mix_paint(brush_config.pigment_mode, color, local_c, brush_rate);
+            uint32_t col_a = (color >> 24) & 0xFF;
+            uint32_t loc_a = (local_c >> 24) & 0xFF;
+            uint32_t max_a = col_a > loc_a ? col_a : loc_a;
+            if (max_a > 0) {
+                target_c = (max_a << 24) | (target_c & 0x00FFFFFF);
+            }
+        }
+        uint32_t res = w_blend_fast(target_c, dst_p, eff_a, 255);
+        pixels[idx] = is_alpha_locked ? ((res & 0x00FFFFFF) | (orig_a << 24)) : res;
+    }
+}
+
+static uint32_t *tool_mode_snapshot(const uint32_t *pixels, int cw, int x0, int y0, int x1, int y1) {
+    int rw = x1 - x0 + 1;
+    int rh = y1 - y0 + 1;
+    uint32_t required = (uint32_t)rw * (uint32_t)rh;
+    if (required > dab_source_capacity) {
+        uint32_t *next = (uint32_t*)canvas_resize_buffer(dab_source_pixels, dab_source_capacity * 4u, required * 4u);
+        if (!next) return 0;
+        dab_source_pixels = next;
+        dab_source_capacity = required;
+    }
+    for (int y = 0; y < rh; ++y) {
+        const uint32_t *src = pixels + (uint32_t)(y0 + y) * (uint32_t)cw + x0;
+        uint32_t *dst = dab_source_pixels + (uint32_t)y * (uint32_t)rw;
+        for (int x = 0; x < rw; ++x) dst[x] = src[x];
+    }
+    return dab_source_pixels;
+}
+
+int w_brush_apply_tool_mask(uint32_t *pixels, int cw, int ch,
+        const uint32_t *mask, int mask_stride, int mask_ox, int mask_oy,
+        int x0, int y0, int x1, int y1,
+        float move_dx, float move_dy, float radius,
+        uint32_t color, uint32_t coverage, int textured) {
+    if (!pixels || !mask || cw <= 0 || ch <= 0 || mask_stride <= 0) return 0;
+    if (brush_config.type != W_MODE_SMUDGE && brush_config.type != W_MODE_BLEND) return 0;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= cw) x1 = cw - 1;
+    if (y1 >= ch) y1 = ch - 1;
+    if (x0 > x1 || y0 > y1) return 0;
+
+    int mdx = 0, mdy = 0;
+    tool_mode_round_move(move_dx, move_dy, &mdx, &mdy);
+    if (brush_config.type == W_MODE_SMUDGE && mdx == 0 && mdy == 0) return 1;
+
+    uint32_t *before = tool_mode_snapshot(pixels, cw, x0, y0, x1, y1);
+    if (!before) return 0;
+    int rw = x1 - x0 + 1;
+    int r = (int)(radius + 0.5f);
+    if (r < 1) r = 1;
+    int step = (r > 6) ? (r / 4) : 1;
+    int is_alpha_locked = (active_layer >= 0 && active_layer < layer_count) ? layers[active_layer].alpha_lock : 0;
+    int any_alpha = 0;
+    for (int y = y0; y <= y1; ++y) {
+        const uint32_t *mrow = mask + (uint32_t)(y - mask_oy) * (uint32_t)mask_stride;
+        for (int x = x0; x <= x1; ++x) {
+            uint32_t a = (mrow[x - mask_ox] >> 24) & 0xFF;
+            if (!a) continue;
+            any_alpha = 1;
+            tool_mode_apply_pixel(pixels, before, cw, ch, x0, y0, x1, y1, rw,
+                x, y, a, mdx, mdy, step, color, coverage, textured, is_alpha_locked);
+        }
+    }
+    return any_alpha;
+}
+
+void w_brush_apply_tool_fallback(uint32_t *pixels, int cw, int ch,
+        float cx, float cy, float move_dx, float move_dy, float radius,
+        uint32_t color, uint32_t coverage, int textured) {
+    if (!pixels || cw <= 0 || ch <= 0 || radius <= 0.0f) return;
+    if (brush_config.type != W_MODE_SMUDGE && brush_config.type != W_MODE_BLEND) return;
+    int mdx = 0, mdy = 0;
+    tool_mode_round_move(move_dx, move_dy, &mdx, &mdy);
+    if (brush_config.type == W_MODE_SMUDGE && mdx == 0 && mdy == 0) return;
+
+    int x0 = (int)(cx - radius) - 1;
+    int y0 = (int)(cy - radius) - 1;
+    int x1 = (int)(cx + radius) + 1;
+    int y1 = (int)(cy + radius) + 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= cw) x1 = cw - 1;
+    if (y1 >= ch) y1 = ch - 1;
+    if (x0 > x1 || y0 > y1) return;
+
+    uint32_t *before = tool_mode_snapshot(pixels, cw, x0, y0, x1, y1);
+    if (!before) return;
+    int rw = x1 - x0 + 1;
+    int r = (int)(radius + 0.5f);
+    if (r < 1) r = 1;
+    int step = (r > 6) ? (r / 4) : 1;
+    float inv_r2 = 1.0f / (radius * radius);
+    int is_alpha_locked = (active_layer >= 0 && active_layer < layer_count) ? layers[active_layer].alpha_lock : 0;
+    for (int y = y0; y <= y1; ++y) {
+        float dy = (float)y + 0.5f - cy;
+        for (int x = x0; x <= x1; ++x) {
+            float dx = (float)x + 0.5f - cx;
+            float d2 = (dx * dx + dy * dy) * inv_r2;
+            if (d2 >= 1.0f) continue;
+            float f = 1.0f - d2;
+            uint32_t a = (uint32_t)(f * f * 255.0f + 0.5f);
+            if (!a) continue;
+            tool_mode_apply_pixel(pixels, before, cw, ch, x0, y0, x1, y1, rw,
+                x, y, a, mdx, mdy, step, color, coverage, textured, is_alpha_locked);
+        }
+    }
+}
+
 W_EXPORT void w_brush_set_shape(int32_t shape) {
     brush_config.shape = shape;
 }
@@ -2405,11 +2649,30 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
         .scratch = dab_source_pixels, .scratch_pixels = dab_source_capacity,
         .dirty_x0 = w, .dirty_y0 = h, .dirty_x1 = -1, .dirty_y1 = -1,
     };
+    int generic_tool_mode = !eraser && render != brush_parametric_render_segment &&
+        (brush_config.type == W_MODE_SMUDGE || brush_config.type == W_MODE_BLEND);
+    uint32_t *mask_buf = 0;
+    if (generic_tool_mode) {
+        mask_buf = w_brush_acquire_tool_mask(w, h);
+        if (!mask_buf) return;
+        c.target = (wframebuffer_t){ mask_buf, w, h };
+        c.coverage = (w_brush_coverage_t){0};
+    }
     render(&c);
     last_trajectory_angle = c.trajectory_deg;
     rng_state = c.random_state;
-    if (c.dirty_x1 >= c.dirty_x0 && c.dirty_y1 >= c.dirty_y0)
+    if (c.dirty_x1 >= c.dirty_x0 && c.dirty_y1 >= c.dirty_y0) {
+        if (generic_tool_mode) {
+            uint32_t tool_color = tool_color_override_enabled ? tool_color_override_value : color;
+            w_brush_apply_tool_mask(target.pixels, w, h, mask_buf, w, 0, 0,
+                c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1,
+                x - px, y - py, (float)brush_config.size * 0.5f,
+                tool_color, 255, 0);
+            w_brush_clear_tool_mask(mask_buf, w, h,
+                c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
+        }
         mark_dirty_rect(c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
+    }
     if (phase == 2) active = 0;
 }
 

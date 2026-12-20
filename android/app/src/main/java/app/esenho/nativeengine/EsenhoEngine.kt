@@ -3811,7 +3811,7 @@ class EsenhoEngine(
         val pInt = (pressure.coerceIn(0.01f, 1f) * 1000).toInt()
 
         when (currentTool) {
-            ToolMode.BRUSH, ToolMode.ERASER -> {
+            ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
                 val activeWasm = selectedWasmBrush
                 val activeJs = selectedJsBrush
                 if (activeWasm != null) {
@@ -3822,17 +3822,14 @@ class EsenhoEngine(
                     curveRuntime.applyAt(x, y)
                     jsBrushRuntime.segment(0, x, y, pressure, tiltX, tiltY)
                 } else {
-                    EsenhoNativeBridge.nativeBrushSetType(0) // Draw mode
+                    val mode = when (currentTool) {
+                        ToolMode.SMUDGE -> 1
+                        ToolMode.BLEND -> 2
+                        else -> 0
+                    }
+                    EsenhoNativeBridge.nativeBrushSetType(mode)
                     emitCurveStroke(0, x, y, x, y, nativeCol, isEraser, pInt, tiltX, tiltY)
                 }
-            }
-            ToolMode.SMUDGE -> {
-                EsenhoNativeBridge.nativeBrushSetType(1) // W_MODE_SMUDGE
-                emitCurveStroke(0, x, y, x, y, nativeCol, 0, pInt, tiltX, tiltY)
-            }
-            ToolMode.BLEND -> {
-                EsenhoNativeBridge.nativeBrushSetType(2) // W_MODE_BLEND
-                emitCurveStroke(0, x, y, x, y, nativeCol, 0, pInt, tiltX, tiltY)
             }
             ToolMode.FILL -> {
                 EsenhoNativeBridge.nativeBrushSetType(3) // W_MODE_FILL
@@ -3891,9 +3888,9 @@ class EsenhoEngine(
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
                 val activeWasm = selectedWasmBrush
                 val activeJs = selectedJsBrush
-                if (activeWasm != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                if (activeWasm != null) {
                     wasmBrushRuntime.segment(1, x, y, pressure, tiltX, tiltY)
-                } else if (activeJs != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                } else if (activeJs != null) {
                     jsBrushRuntime.segment(1, x, y, pressure, tiltX, tiltY)
                 } else {
                 val p = selectedPreset?.takeIf { selectedBrush == null }
@@ -4000,9 +3997,9 @@ class EsenhoEngine(
 
         when (currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {
-                if (selectedWasmBrush != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                if (selectedWasmBrush != null) {
                     wasmBrushRuntime.segment(2, x, y, pressure, tiltX, tiltY)
-                } else if (selectedJsBrush != null && currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER)) {
+                } else if (selectedJsBrush != null) {
                     jsBrushRuntime.segment(2, x, y, pressure, tiltX, tiltY)
                 } else {
                 val finalX = strokeSmoothX

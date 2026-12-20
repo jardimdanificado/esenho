@@ -9,7 +9,11 @@ class EsenhoNativeBridge {
     static native int nativePickColor(int x, int y, int composite);
     static native boolean nativeSelectBrush(String name);
     static native void nativeBrushSetParam(int id, int value);
+    static native void nativeBrushSetSize(float size);
+    static native void nativeBrushSetType(int type);
     static native void nativeBrushSetProceduralOpacity(float opacity);
+    static native void nativeDrawRect(int x, int y, int w, int h, int color);
+    static native void nativeStrokeExt(int state, float x0, float y0, float x1, float y1, int color, int eraser, int pressure, int tiltX, int tiltY);
     static native int[] nativeBrushPreview(int color);
     static native byte[] nativeJsBrushBegin(byte[] source, byte[] params, float spacing);
     static native void nativeJsBrushSetParam(String name, int value);
@@ -68,6 +72,87 @@ class EsenhoNativeBridge {
             }
         }
         assert nativePickColor(1,1,0) == 0xffff0000;
-        System.out.println("QuickJS lifecycle, maps, preview isolation, timeout and " + args.length + " procedural previews passed");
+        // Verify SMUDGE and BLEND work for JS brush and every registered C brush.
+        nativeInit(64, 64);
+        nativeBrushSetSize(16f);
+        nativeBrushSetProceduralOpacity(1f);
+        nativeDrawRect(0, 0, 32, 64, 0xff0000ff); // red (ABGR) on left half
+        nativeDrawRect(32, 0, 32, 64, 0xffff0000); // blue (ABGR) on right half
+        byte[] jsDisc = "({renderDab(s,x,y,r,p,a,v,col){s.fillCircle(x,y,10,col)}})".getBytes(StandardCharsets.UTF_8);
+        nativeBrushSetType(1); // SMUDGE
+        check(nativeJsBrushBegin(jsDisc, "{}".getBytes(StandardCharsets.UTF_8), 0.1f));
+        check(nativeJsBrushSegment(0, 26, 32, 1f, 0, 0, 0xff00ff00, false));
+        check(nativeJsBrushSegment(1, 36, 32, 1f, 0, 0, 0xff00ff00, false));
+        check(nativeJsBrushSegment(2, 36, 32, 1f, 0, 0, 0xff00ff00, false));
+        int jsSmudged = nativePickColor(34, 32, 0);
+        int jsSr = (jsSmudged >>> 16) & 0xff, jsSg = (jsSmudged >>> 8) & 0xff, jsSb = jsSmudged & 0xff;
+        assert jsSr > 20 && jsSg == 0 : "JS smudge did not smear red cleanly: " + Integer.toHexString(jsSmudged);
+
+        nativeInit(64, 64);
+        nativeDrawRect(0, 0, 32, 64, 0xff0000ff); // red (ABGR)
+        nativeDrawRect(32, 0, 32, 64, 0xffff0000); // blue (ABGR)
+        nativeBrushSetType(2); // BLEND
+        nativeBrushSetParam(11, 100); // wetness = 100% (no brush tint)
+        check(nativeJsBrushBegin(jsDisc, "{}".getBytes(StandardCharsets.UTF_8), 0.1f));
+        check(nativeJsBrushSegment(0, 32, 32, 1f, 0, 0, 0xff00ff00, false));
+        check(nativeJsBrushSegment(2, 32, 32, 1f, 0, 0, 0xff00ff00, false));
+        int jsBlended = nativePickColor(32, 32, 0);
+        int jsBr = (jsBlended >>> 16) & 0xff, jsBg = (jsBlended >>> 8) & 0xff, jsBb = jsBlended & 0xff;
+        assert jsBr > 20 && jsBb > 20 && jsBg == 0 : "JS blend did not mix red+blue cleanly: " + Integer.toHexString(jsBlended);
+
+        for (String id : args) {
+            int tw = 128, th = 256, midX = 64, midY = 96;
+            nativeInit(tw, th);
+            nativeBrushSetSize(16f);
+            nativeBrushSetProceduralOpacity(1f);
+            nativeBrushSetParam(10, 80); // smudge_strength
+            nativeBrushSetParam(11, 100); // wetness
+            assert nativeSelectBrush(id) : id;
+            nativeDrawRect(0, 0, midX, th, 0xff0000ff); // red (ABGR)
+            nativeDrawRect(midX, 0, tw - midX, th, 0xffff0000); // blue (ABGR)
+            nativeBrushSetType(1); // SMUDGE
+            nativeStrokeExt(0, midX - 6, midY, midX - 6, midY, 0xff00ff00, 0, 1000, 0, 0);
+            if (id.equals("parametric")) {
+                nativeStrokeExt(1, midX + 4, midY, midX - 6, midY, 0xff00ff00, 0, 1000, 0, 0);
+            } else {
+                nativeStrokeExt(1, midX - 6, midY, midX + 4, midY, 0xff00ff00, 0, 1000, 0, 0);
+            }
+            nativeStrokeExt(2, midX + 4, midY, midX + 4, midY, 0xff00ff00, 0, 1000, 0, 0);
+            boolean smudged = false;
+            for (int y = 0; y < th && !smudged; y++) {
+                for (int x = midX; x < tw; x++) {
+                    int p = nativePickColor(x, y, 0);
+                    int pr = (p >>> 16) & 0xff, pg = (p >>> 8) & 0xff;
+                    if (pr > 0 && pg == 0) { smudged = true; break; }
+                }
+            }
+            assert smudged : "SMUDGE failed on brush: " + id;
+
+            nativeInit(tw, th);
+            nativeBrushSetSize(16f);
+            nativeBrushSetProceduralOpacity(1f);
+            nativeBrushSetParam(11, 100); // wetness
+            assert nativeSelectBrush(id) : id;
+            nativeDrawRect(0, 0, midX, th, 0xff0000ff); // red (ABGR)
+            nativeDrawRect(midX, 0, tw - midX, th, 0xffff0000); // blue (ABGR)
+            nativeBrushSetType(2); // BLEND
+            nativeStrokeExt(0, midX, midY, midX, midY, 0xff00ff00, 0, 1000, 0, 0);
+            if (id.equals("parametric")) {
+                nativeStrokeExt(1, midX + 4, midY, midX, midY, 0xff00ff00, 0, 1000, 0, 0);
+            } else {
+                nativeStrokeExt(1, midX, midY, midX + 4, midY, 0xff00ff00, 0, 1000, 0, 0);
+            }
+            nativeStrokeExt(2, midX + 4, midY, midX + 4, midY, 0xff00ff00, 0, 1000, 0, 0);
+            boolean blended = false;
+            for (int y = 0; y < th && !blended; y++) {
+                for (int x = midX - 4; x <= midX + 6; x++) {
+                    int p = nativePickColor(x, y, 0);
+                    int pr = (p >>> 16) & 0xff, pg = (p >>> 8) & 0xff, pb = p & 0xff;
+                    if (pr > 0 && pb > 0 && pg == 0) { blended = true; break; }
+                }
+            }
+            assert blended : "BLEND failed on brush: " + id;
+        }
+        System.out.println("QuickJS lifecycle, maps, preview isolation, timeout, " + args.length + " procedural previews, and SMUDGE/BLEND across all brushes passed");
     }
 }

@@ -8,6 +8,7 @@
 #include <math.h>
 #include <time.h>
 #include "quadro.h"
+#include "quadro_brush_context.h"
 #include "quadro_brush_coverage.h"
 #include "quadro_brush_realism.h"
 #include "esenho_surface.h"
@@ -60,6 +61,7 @@ static int g_brush_accept_angle = 1;
 static int g_brush_accept_speed = 1;
 static int g_brush_uses_height;
 static int g_brush_uses_surface;
+static int g_brush_preview_ink;
 
 JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSetSurface(JNIEnv *env, jobject thiz, jint surface) {
     esenho_surface = surface >= ORIGINAL && surface <= WOOD ? surface : ORIGINAL;
@@ -192,6 +194,21 @@ static void procedural_apply_region(uint32_t *pixels, int cw,
 
 /* Brush metadata is immutable for the life of a selection. Parse its JSON
  * once here instead of once per dab (eight times per dab under radial symmetry). */
+static int brush_flag_true(const native_brush_t *brush, const char *flag) {
+    if (!brush || !brush->get_info) return 0;
+    const char *info = brush->get_info();
+    if (!info) return 0;
+    char key[48];
+    snprintf(key, sizeof(key), "\"%s\"", flag);
+    const char *p = strstr(info, key);
+    if (!p) return 0;
+    p = strchr(p + strlen(key), ':');
+    if (!p) return 0;
+    p++;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    return strncmp(p, "true", 4) == 0;
+}
+
 static void refresh_procedural_inputs(void) {
     g_brush_accept_pressure = procedural_accepts("pressure");
     g_brush_accept_tilt = procedural_accepts("tilt");
@@ -199,6 +216,66 @@ static void refresh_procedural_inputs(void) {
     g_brush_accept_speed = procedural_accepts("speed");
     g_brush_uses_height = g_current_brush && g_current_brush->set_context && procedural_accepts("heightMap");
     g_brush_uses_surface = g_current_brush && g_current_brush->set_context && procedural_accepts("surface");
+    g_brush_preview_ink = brush_flag_true(g_current_brush, "previewInk");
+}
+
+static void render_procedural_tool_dab(uint32_t *pixels, int cw, int ch,
+    float x, float y, float move_dx, float move_dy, float radius,
+    float pressure, float angle, float speed, uint32_t color,
+    float tilt_x, float tilt_y, float reach, uint32_t coverage, int textured) {
+    uint8_t *relief = g_brush_uses_height ? w_get_height_map() : NULL;
+    float coverage_f = g_procedural_opacity * g_procedural_flow;
+    int copies = (g_procedural_symmetry == 4) ? 8 : 4;
+    for (int copy = 0; copy < copies; ++copy) {
+        float mx = x, my = y, mdx = move_dx, mdy = move_dy, dir = angle;
+        float tx = tilt_x, ty = tilt_y;
+        if (g_procedural_symmetry == 4) {
+            if (copy > 0) {
+                float cx = ((float)cw - 1.0f) * 0.5f, cy = ((float)ch - 1.0f) * 0.5f;
+                float a = (float)copy * 0.7853981634f, ca = cosf(a), sa = sinf(a);
+                float dx = x - cx, dy = y - cy;
+                mx = cx + dx * ca - dy * sa;
+                my = cy + dx * sa + dy * ca;
+                mdx = move_dx * ca - move_dy * sa;
+                mdy = move_dx * sa + move_dy * ca;
+                dir = angle + (float)copy * 45.0f;
+                tx = tilt_x * ca - tilt_y * sa;
+                ty = tilt_x * sa + tilt_y * ca;
+            }
+        } else {
+            if (copy > 0 && (g_procedural_symmetry & copy) != copy) continue;
+            if (copy & 1) { mx = (float)(cw - 1) - x; mdx = -move_dx; tx = -tilt_x; }
+            if (copy & 2) { my = (float)(ch - 1) - y; mdy = -move_dy; ty = -tilt_y; }
+            if (copy == 1) dir = 180.0f - angle;
+            else if (copy == 2) dir = -angle;
+            else if (copy == 3) dir = 180.0f + angle;
+        }
+        if (g_brush_preview_ink) {
+            w_brush_apply_tool_fallback(pixels, cw, ch, mx, my, mdx, mdy, radius, color, coverage, textured);
+            continue;
+        }
+        uint32_t *mask = w_brush_acquire_tool_mask(cw, ch);
+        if (!mask) {
+            w_brush_apply_tool_fallback(pixels, cw, ch, mx, my, mdx, mdy, radius, color, coverage, textured);
+            continue;
+        }
+        int bx0 = (int)floorf(mx - reach) - 1;
+        int by0 = (int)floorf(my - reach) - 1;
+        int bx1 = (int)ceilf(mx + reach) + 1;
+        int by1 = (int)ceilf(my + reach) + 1;
+        if (bx0 < 0) bx0 = 0;
+        if (by0 < 0) by0 = 0;
+        if (bx1 >= cw) bx1 = cw - 1;
+        if (by1 >= ch) by1 = ch - 1;
+        if (g_current_brush->set_context) g_current_brush->set_context(copy, tx, ty, relief, coverage_f);
+        g_current_brush->render_dab(mask, cw, ch, mx, my, radius, pressure, dir, speed, color, 0);
+        int applied = w_brush_apply_tool_mask(pixels, cw, ch, mask, cw, 0, 0,
+            bx0, by0, bx1, by1, mdx, mdy, radius, color, coverage, textured);
+        w_brush_clear_tool_mask(mask, cw, ch, bx0, by0, bx1, by1);
+        if (!applied) {
+            w_brush_apply_tool_fallback(pixels, cw, ch, mx, my, mdx, mdy, radius, color, coverage, textured);
+        }
+    }
 }
 
 static void render_procedural_dab(uint32_t *pixels, int cw, int ch, float x, float y, float radius,
@@ -886,9 +963,11 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
         float radius = g_brush_size * 0.5f;
         if (radius < 0.5f) radius = 0.5f;
         uint32_t procedural_color = (uint32_t)color;
+        int tool_mode = w_brush_get_type();
+        int use_tool_mode = !eraser && (tool_mode == W_MODE_SMUDGE || tool_mode == W_MODE_BLEND);
         uint32_t coverage = (uint32_t)(g_procedural_opacity * g_procedural_flow * 255.0f + 0.5f);
         int textured = esenho_surface && !eraser && !g_brush_uses_surface;
-        int capture = coverage < 255 || textured;
+        int capture = !use_tool_mode && (coverage < 255 || textured);
         /* Capture only the region this segment can touch. Whole-layer copies
          * cost ~8 MB per move event on a phone screen at partial opacity. */
         int box_x0 = 0, box_y0 = 0, box_x1 = -1, box_y1 = -1;
@@ -923,7 +1002,13 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                 procedural_reach_box(x1, y1, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                 if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
             }
-            render_procedural_dab(pixels, cw, ch, x1, y1, radius, g_brush_accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, procedural_color, eraser, tilt_x, tilt_y);
+            if (use_tool_mode) {
+                render_procedural_tool_dab(pixels, cw, ch, x1, y1, 0.0f, 0.0f, radius,
+                    g_brush_accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, procedural_color,
+                    (float)tilt_x, (float)tilt_y, reach, coverage, textured);
+            } else {
+                render_procedural_dab(pixels, cw, ch, x1, y1, radius, g_brush_accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, procedural_color, eraser, tilt_x, tilt_y);
+            }
             g_last_dab_x = x1;
             g_last_dab_y = y1;
             w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
@@ -963,10 +1048,20 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                     float iy = g_last_dab_y + dy * t;
                     float dab_pressure = ((float)g_procedural_last_pressure +
                         ((float)stroke_pressure - (float)g_procedural_last_pressure) * t) / 1000.0f;
-                    render_procedural_dab(pixels, cw, ch, ix, iy, radius,
-                        g_brush_accept_pressure ? dab_pressure : 1.0f,
-                        g_brush_accept_angle ? angle_deg : 0.0f,
-                        g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser, tilt_x, tilt_y);
+                    float step_dx = dx / (float)steps;
+                    float step_dy = dy / (float)steps;
+                    if (use_tool_mode) {
+                        render_procedural_tool_dab(pixels, cw, ch, ix, iy, step_dx, step_dy, radius,
+                            g_brush_accept_pressure ? dab_pressure : 1.0f,
+                            g_brush_accept_angle ? angle_deg : 0.0f,
+                            g_brush_accept_speed ? speed : 0.0f, procedural_color,
+                            (float)tilt_x, (float)tilt_y, reach, coverage, textured);
+                    } else {
+                        render_procedural_dab(pixels, cw, ch, ix, iy, radius,
+                            g_brush_accept_pressure ? dab_pressure : 1.0f,
+                            g_brush_accept_angle ? angle_deg : 0.0f,
+                            g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser, tilt_x, tilt_y);
+                    }
                 }
                 g_last_dab_x = x1;
                 g_last_dab_y = y1;

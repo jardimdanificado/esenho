@@ -123,6 +123,18 @@ static inline uint32_t w_brush_random(w_brush_context_t *c) {
 typedef void (*w_brush_segment_fn)(w_brush_context_t *);
 void w_brush_preview_segment(w_brush_segment_fn render, uint32_t *buffer, int w, int h, uint32_t color);
 int w_brush_is_fill(void);
+int32_t w_brush_get_type(void);
+void w_brush_set_tool_color_override(int32_t enabled, uint32_t color);
+uint32_t *w_brush_acquire_tool_mask(int cw, int ch);
+void w_brush_clear_tool_mask(uint32_t *mask, int cw, int ch, int x0, int y0, int x1, int y1);
+int w_brush_apply_tool_mask(uint32_t *pixels, int cw, int ch,
+    const uint32_t *mask, int mask_stride, int mask_ox, int mask_oy,
+    int x0, int y0, int x1, int y1,
+    float move_dx, float move_dy, float radius,
+    uint32_t color, uint32_t coverage, int textured);
+void w_brush_apply_tool_fallback(uint32_t *pixels, int cw, int ch,
+    float cx, float cy, float move_dx, float move_dy, float radius,
+    uint32_t color, uint32_t coverage, int textured);
 void w_brush_set_seed(uint32_t seed);
 void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
     float x, float y, float px, float py, uint32_t color, int32_t eraser,
