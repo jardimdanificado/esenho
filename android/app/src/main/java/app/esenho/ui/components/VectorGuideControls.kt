@@ -1801,15 +1801,22 @@ fun VectorGuideCompactBar(
                 }
                 if (guide != null && selectedGuides.size == 1)
                     GuideQuickActionItems(engine, guide, { moreMenu = false }, onChanged)
-                if (guide != null && engine.vectorGuides.count { it.visible && it.closed } >= 2) {
+                val isBooleanEligible: (VectorGuideObject) -> Boolean = { g ->
+                    g.visible && g.contours().all { c -> c.closed && c.nodes.size >= 3 }
+                }
+                val booleanTargets = if (multiple) {
+                    selectedGuides.filter(isBooleanEligible).takeIf { it.size >= 2 } ?: emptyList()
+                } else if (guide != null && isBooleanEligible(guide)) {
+                    val other = guides.firstOrNull { it.id != guide.id && isBooleanEligible(it) }
+                    if (other != null) listOf(guide, other) else emptyList()
+                } else emptyList()
+                if (booleanTargets.size >= 2) {
                     VectorGuideBooleanOp.entries.forEach { op ->
                         DropdownMenuItem(
                             text = { Text("Booleana: ${op.label}") },
                             onClick = {
                                 moreMenu = false
-                                val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
-                                val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
-                                engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
+                                engine.combineVectorGuides(booleanTargets.map { it.id }, op)
                                 onChanged()
                             },
                         )
@@ -1942,7 +1949,13 @@ fun VectorGuideInspector(
                 shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             ) { Text("Aplicar na Camada", style = MaterialTheme.typography.labelSmall) }
-            if (engine.vectorGuides.count { it.visible && it.closed } >= 2) {
+            val isBooleanEligible: (VectorGuideObject) -> Boolean = { g ->
+                g.visible && g.contours().all { c -> c.closed && c.nodes.size >= 3 }
+            }
+            val otherClosed = if (isBooleanEligible(guide)) {
+                engine.vectorGuides.firstOrNull { it.id != guide.id && isBooleanEligible(it) }
+            } else null
+            if (otherClosed != null) {
                 Box {
                     WorkspaceBarSelector("Booleana", "Operação booleana") { booleanMenu = true }
                     DropdownMenu(expanded = booleanMenu, onDismissRequest = { booleanMenu = false }) {
@@ -1951,9 +1964,7 @@ fun VectorGuideInspector(
                                 text = { Text(op.label) },
                                 onClick = {
                                     booleanMenu = false
-                                    val closedGuides = engine.vectorGuides.filter { it.visible && it.closed }
-                                    val ordered = listOf(guide) + closedGuides.filter { it.id != guide.id }
-                                    engine.combineVectorGuides(ordered.take(2).map { it.id }, op)
+                                    engine.combineVectorGuides(listOf(guide.id, otherClosed.id), op)
                                     onChanged()
                                 },
                             )

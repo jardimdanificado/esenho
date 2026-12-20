@@ -601,8 +601,8 @@ data class VectorGuideObject(
         }
 
         fun combineBoolean(guides: List<VectorGuideObject>, op: VectorGuideBooleanOp): VectorGuideObject? {
-            if (guides.size < 2 || guides.any { !it.closed || it.nodes.size < 3 }) return null
-            val path = guides.first().toPath()
+            if (guides.size < 2 || guides.any { g -> g.contours().any { !it.closed || it.nodes.size < 3 } }) return null
+            val path = Path(guides.first().toPath())
             for (other in guides.drop(1)) {
                 if (!path.op(other.toPath(), op.pathOp)) return null
             }
