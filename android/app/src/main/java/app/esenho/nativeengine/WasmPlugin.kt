@@ -95,7 +95,12 @@ class WasmBrushRuntime(private val engine: EsenhoEngine) {
         private set
 
     fun beginStroke(brush: WasmBrushDef) {
-        EsenhoNativeBridge.nativeBrushSetType(0)
+        val mode = when (engine.currentTool) {
+            ToolMode.SMUDGE -> 1
+            ToolMode.BLEND -> 2
+            else -> 0
+        }
+        EsenhoNativeBridge.nativeBrushSetType(mode)
         error = EsenhoNativeBridge.nativeWasmBrushBegin(brush.bytes, brush.spacing, brush.paramValues())
             ?.decodeToString()
     }

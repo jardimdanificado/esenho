@@ -89,7 +89,12 @@ class JsProceduralBrushRuntime(private val engine: EsenhoEngine) {
         private set
 
     fun beginStroke(brush: JsProceduralBrushDef) {
-        EsenhoNativeBridge.nativeBrushSetType(0)
+        val mode = when (engine.currentTool) {
+            ToolMode.SMUDGE -> 1
+            ToolMode.BLEND -> 2
+            else -> 0
+        }
+        EsenhoNativeBridge.nativeBrushSetType(mode)
         error = EsenhoNativeBridge.nativeJsBrushBegin(brush.source(), brush.values(), brush.spacing)?.decodeToString()
     }
 

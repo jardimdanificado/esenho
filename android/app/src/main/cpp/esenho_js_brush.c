@@ -1489,8 +1489,12 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
         JNIEnv *env, jobject self, jint phase, jfloat x, jfloat y, jfloat pressure, jint tx, jint ty, jint color, jboolean erase) {
     if (!live.js) return NULL;
     double now = now_seconds();
+    uint32_t c = (uint32_t)color;
+    uint32_t native_color = (c & 0xFF00FF00u) | ((c & 0x00FF0000u) >> 16) | ((c & 0x000000FFu) << 16);
+    w_brush_set_tool_color_override(1, native_color);
     w_brush_dispatch_segment(render_live, phase, x, y, live.x, live.y, color, erase,
         (int)(pressure*1000+.5f), tx, ty, now - live.last_time);
+    w_brush_set_tool_color_override(0, 0);
     live.x = x;
     live.y = y;
     live.last_time = now;

@@ -442,6 +442,14 @@ static void copy_rect_u32(uint32_t *dst, const uint32_t *src, int w, int x0, int
     }
 }
 
+static void clear_rect_u32(uint32_t *dst, int w, int x0, int y0, int x1, int y1) {
+    if (x0 > x1 || y0 > y1) return;
+    size_t row_bytes = (size_t)(x1 - x0 + 1) * sizeof(uint32_t);
+    for (int y = y0; y <= y1; y++) {
+        memset(dst + (size_t)y * w + x0, 0, row_bytes);
+    }
+}
+
 static void copy_rect_u8(uint8_t *dst, const uint8_t *src, int w, int x0, int y0, int x1, int y1) {
     if (x0 > x1 || y0 > y1) return;
     size_t row_bytes = (size_t)(x1 - x0 + 1);
@@ -625,6 +633,74 @@ static M3Result wb_render_dab_with_symmetry(
             r = m3_CallV(wb->fn_render_dab, pixels_off, cw, ch, cx + dx * ca - dy * sa, cy + dx * sa + dy * ca,
                 radius, pressure, angle + (float)i * 45.0f, speed, color, eraser);
             if (r) return r;
+        }
+    }
+    return m3Err_none;
+}
+
+static M3Result wb_render_dab_tool_mode(
+    wasm_brush_state_t *wb,
+    uint32_t *pixels, uint32_t pixels_off, uint32_t height_off,
+    int cw, int ch, float x, float y, float move_dx, float move_dy, float radius,
+    float pressure, float angle, float speed, uint32_t color,
+    float tilt_x, float tilt_y, float reach, float coverage_f,
+    uint32_t coverage, int textured, int symmetry) {
+    uint32_t hptr = (wb->uses_height && height_off) ? height_off : 0;
+    int copies = (symmetry == 4) ? 8 : 4;
+    size_t mem_size = 0;
+    for (int copy = 0; copy < copies; ++copy) {
+        float mx = x, my = y, mdx = move_dx, mdy = move_dy, dir = angle;
+        float tx = tilt_x, ty = tilt_y;
+        if (symmetry == 4) {
+            if (copy > 0) {
+                float cx = ((float)cw - 1.0f) * 0.5f, cy = ((float)ch - 1.0f) * 0.5f;
+                float a = (float)copy * 0.7853981634f, ca = cosf(a), sa = sinf(a);
+                float dx = x - cx, dy = y - cy;
+                mx = cx + dx * ca - dy * sa;
+                my = cy + dx * sa + dy * ca;
+                mdx = move_dx * ca - move_dy * sa;
+                mdy = move_dx * sa + move_dy * ca;
+                dir = angle + (float)copy * 45.0f;
+                tx = tilt_x * ca - tilt_y * sa;
+                ty = tilt_x * sa + tilt_y * ca;
+            }
+        } else {
+            if (copy > 0 && (symmetry & copy) != copy) continue;
+            if (copy & 1) { mx = (float)(cw - 1) - x; mdx = -move_dx; tx = -tilt_x; }
+            if (copy & 2) { my = (float)(ch - 1) - y; mdy = -move_dy; ty = -tilt_y; }
+            if (copy == 1) dir = 180.0f - angle;
+            else if (copy == 2) dir = -angle;
+            else if (copy == 3) dir = 180.0f + angle;
+        }
+        if (wb->preview_ink) {
+            w_brush_apply_tool_fallback(pixels, cw, ch, mx, my, mdx, mdy, radius, color, coverage, textured);
+            continue;
+        }
+        int bx0 = (int)floorf(mx - reach) - 1;
+        int by0 = (int)floorf(my - reach) - 1;
+        int bx1 = (int)ceilf(mx + reach) + 1;
+        int by1 = (int)ceilf(my + reach) + 1;
+        if (bx0 < 0) bx0 = 0;
+        if (by0 < 0) by0 = 0;
+        if (bx1 >= cw) bx1 = cw - 1;
+        if (by1 >= ch) by1 = ch - 1;
+        uint8_t *mem = m3_GetMemory(wb->mod, &mem_size, 0);
+        if (!mem) return "Memória WASM indisponível";
+        clear_rect_u32((uint32_t *)(mem + pixels_off), cw, bx0, by0, bx1, by1);
+        if (wb->fn_set_context) {
+            m3_SetResourceLimit(wb->rt, c_m3Limit_GasUnits, ES_WASM_INFO_GAS);
+            M3Result r = m3_CallV(wb->fn_set_context, copy, tx, ty, hptr, coverage_f);
+            if (r) return r;
+        }
+        m3_SetResourceLimit(wb->rt, c_m3Limit_GasUnits, ES_WASM_SEGMENT_GAS);
+        M3Result r = m3_CallV(wb->fn_render_dab, pixels_off, cw, ch, mx, my, radius, pressure, dir, speed, color, 0);
+        if (r) return r;
+        mem = m3_GetMemory(wb->mod, &mem_size, 0);
+        if (!mem) return "Memória WASM indisponível";
+        int applied = w_brush_apply_tool_mask(pixels, cw, ch, (const uint32_t *)(mem + pixels_off), cw, 0, 0,
+            bx0, by0, bx1, by1, mdx, mdy, radius, color, coverage, textured);
+        if (!applied) {
+            w_brush_apply_tool_fallback(pixels, cw, ch, mx, my, mdx, mdy, radius, color, coverage, textured);
         }
     }
     return m3Err_none;
@@ -895,10 +971,12 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
     if (pNorm > 1.0f) pNorm = 1.0f;
     float radius = host.brush_size * 0.5f;
     if (radius < 0.5f) radius = 0.5f;
+    int tool_mode = w_brush_get_type();
+    int use_tool_mode = !is_eraser && (tool_mode == W_MODE_SMUDGE || tool_mode == W_MODE_BLEND);
     float coverage_f = host.procedural_opacity * host.procedural_flow;
     uint32_t coverage = (uint32_t)(coverage_f * 255.0f + 0.5f);
     int textured = esenho_surface && !is_eraser && !g_wb.uses_surface;
-    int capture = coverage < 255 || textured;
+    int capture = !use_tool_mode && (coverage < 255 || textured);
     int symmetry = host.procedural_symmetry;
 
     float reach = radius * 2.0f + 160.0f;
@@ -937,17 +1015,24 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
         }
         host.reach_box(x, y, x, y, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
         host.reach_box(x, y, x, y, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
-        if (capture && host.capture_region) host.capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1);
-        copy_rect_u32((uint32_t *)(mem + pixels_off), pixels, cw, box_x0, box_y0, box_x1, box_y1);
-        if (height_host && height_off) copy_rect_u8(mem + height_off, height_host, cw, box_x0, box_y0, box_x1, box_y1);
+        if (use_tool_mode) {
+            r = wb_render_dab_tool_mode(&g_wb, pixels, pixels_off, height_off, cw, ch, x, y, 0.0f, 0.0f, radius,
+                g_wb.accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, (uint32_t)color,
+                (float)tilt_x, (float)tilt_y, reach, coverage_f, coverage, textured, symmetry);
+            if (r) return to_jbytes(env, r);
+        } else {
+            if (capture && host.capture_region) host.capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1);
+            copy_rect_u32((uint32_t *)(mem + pixels_off), pixels, cw, box_x0, box_y0, box_x1, box_y1);
+            if (height_host && height_off) copy_rect_u8(mem + height_off, height_host, cw, box_x0, box_y0, box_x1, box_y1);
 
-        r = wb_render_dab_with_symmetry(&g_wb, pixels_off, height_off, cw, ch, x, y, radius,
-            g_wb.accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, (uint32_t)color, is_eraser,
-            (float)tilt_x, (float)tilt_y, coverage_f, symmetry);
-        if (r) return to_jbytes(env, r);
-        mem = m3_GetMemory(g_wb.mod, &mem_size, 0);
-        copy_rect_u32(pixels, (const uint32_t *)(mem + pixels_off), cw, box_x0, box_y0, box_x1, box_y1);
-        if (height_host && height_off) copy_rect_u8(height_host, mem + height_off, cw, box_x0, box_y0, box_x1, box_y1);
+            r = wb_render_dab_with_symmetry(&g_wb, pixels_off, height_off, cw, ch, x, y, radius,
+                g_wb.accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, (uint32_t)color, is_eraser,
+                (float)tilt_x, (float)tilt_y, coverage_f, symmetry);
+            if (r) return to_jbytes(env, r);
+            mem = m3_GetMemory(g_wb.mod, &mem_size, 0);
+            copy_rect_u32(pixels, (const uint32_t *)(mem + pixels_off), cw, box_x0, box_y0, box_x1, box_y1);
+            if (height_host && height_off) copy_rect_u8(height_host, mem + height_off, cw, box_x0, box_y0, box_x1, box_y1);
+        }
 
         g_wb.last_dab_x = x;
         g_wb.last_dab_y = y;
@@ -979,21 +1064,33 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
                 if (steps > max_steps) steps = max_steps;
             }
             if (steps < 1) steps = 1;
+            float step_dx = dx / (float)steps;
+            float step_dy = dy / (float)steps;
             for (int s = 1; s <= steps; s++) {
                 float t = (float)s / (float)steps;
                 float ix = g_wb.last_dab_x + dx * t;
                 float iy = g_wb.last_dab_y + dy * t;
                 float dab_p = ((float)g_wb.last_pressure + ((float)stroke_pressure - (float)g_wb.last_pressure) * t) / 1000.0f;
-                r = wb_render_dab_with_symmetry(&g_wb, pixels_off, height_off, cw, ch, ix, iy, radius,
-                    g_wb.accept_pressure ? dab_p : 1.0f,
-                    g_wb.accept_angle ? angle_deg : 0.0f,
-                    g_wb.accept_speed ? speed : 0.0f, (uint32_t)color, is_eraser,
-                    (float)tilt_x, (float)tilt_y, coverage_f, symmetry);
+                if (use_tool_mode) {
+                    r = wb_render_dab_tool_mode(&g_wb, pixels, pixels_off, height_off, cw, ch, ix, iy, step_dx, step_dy, radius,
+                        g_wb.accept_pressure ? dab_p : 1.0f,
+                        g_wb.accept_angle ? angle_deg : 0.0f,
+                        g_wb.accept_speed ? speed : 0.0f, (uint32_t)color,
+                        (float)tilt_x, (float)tilt_y, reach, coverage_f, coverage, textured, symmetry);
+                } else {
+                    r = wb_render_dab_with_symmetry(&g_wb, pixels_off, height_off, cw, ch, ix, iy, radius,
+                        g_wb.accept_pressure ? dab_p : 1.0f,
+                        g_wb.accept_angle ? angle_deg : 0.0f,
+                        g_wb.accept_speed ? speed : 0.0f, (uint32_t)color, is_eraser,
+                        (float)tilt_x, (float)tilt_y, coverage_f, symmetry);
+                }
                 if (r) return to_jbytes(env, r);
             }
-            mem = m3_GetMemory(g_wb.mod, &mem_size, 0);
-            copy_rect_u32(pixels, (const uint32_t *)(mem + pixels_off), cw, box_x0, box_y0, box_x1, box_y1);
-            if (height_host && height_off) copy_rect_u8(height_host, mem + height_off, cw, box_x0, box_y0, box_x1, box_y1);
+            if (!use_tool_mode) {
+                mem = m3_GetMemory(g_wb.mod, &mem_size, 0);
+                copy_rect_u32(pixels, (const uint32_t *)(mem + pixels_off), cw, box_x0, box_y0, box_x1, box_y1);
+                if (height_host && height_off) copy_rect_u8(height_host, mem + height_off, cw, box_x0, box_y0, box_x1, box_y1);
+            }
             g_wb.last_dab_x = x;
             g_wb.last_dab_y = y;
             g_wb.last_pressure = stroke_pressure;
