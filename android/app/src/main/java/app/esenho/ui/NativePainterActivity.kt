@@ -736,6 +736,46 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         androidx.compose.ui.unit.Density(baseDensity.density * uiScale, baseDensity.fontScale)
     }
 
+    fun openActiveToolOptions() {
+        val activeGuideTool = engine.vectorGuideController.tool
+        when {
+            activeGuideTool != VectorGuideTool.NONE -> {
+                guidesBarVisible = true
+                workspacePreferences.edit()
+                    .putBoolean("guides_bar_visible", true).apply()
+                guideOptionsRequest++
+            }
+            isTransformActive || currentTool == ToolMode.TRANSFORM -> {
+                if (!isTransformActive) chooseTool(ToolMode.TRANSFORM)
+            }
+            currentTool == ToolMode.EYEDROPPER -> {
+                openPopup(WorkspacePopup.COLOR)
+            }
+            currentTool == ToolMode.PAN -> Unit
+            currentTool.name.startsWith("SELECT_") || currentTool == ToolMode.LASSO_FILL -> {
+                selectionBarVisible = true
+            }
+            currentTool == ToolMode.BRUSH ||
+                currentTool == ToolMode.ERASER ||
+                currentTool == ToolMode.SMUDGE ||
+                currentTool == ToolMode.BLEND ||
+                currentTool == ToolMode.LINE ||
+                currentTool == ToolMode.RECTANGLE ||
+                currentTool == ToolMode.ELLIPSE ||
+                currentTool == ToolMode.ERASE_RECTANGLE ||
+                currentTool == ToolMode.ERASE_ELLIPSE -> {
+                activePopup = null
+                quickSlidersTab = 2
+                quickSlidersOpen = true
+            }
+            else -> {
+                activePopup = null
+                quickSlidersTab = 1
+                quickSlidersOpen = true
+            }
+        }
+    }
+
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalUiScale provides uiScale,
@@ -776,40 +816,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             isTransformActive -> ToolMode.TRANSFORM.displayName
                             activeGuideTool != app.esenho.nativeengine.VectorGuideTool.NONE -> "Guia: ${activeGuideTool.label}"
                             else -> currentTool.displayName
-                        }
-                        fun openActiveToolOptions() {
-                            when {
-                                activeGuideTool != app.esenho.nativeengine.VectorGuideTool.NONE -> {
-                                    guidesBarVisible = true
-                                    workspacePreferences.edit()
-                                        .putBoolean("guides_bar_visible", true).apply()
-                                    guideOptionsRequest++
-                                }
-                                isTransformActive || currentTool == ToolMode.TRANSFORM -> {
-                                    if (!isTransformActive) chooseTool(ToolMode.TRANSFORM)
-                                }
-                                currentTool.name.startsWith("SELECT_") || currentTool == ToolMode.LASSO_FILL -> {
-                                    selectionBarVisible = true
-                                }
-                                currentTool == ToolMode.BRUSH ||
-                                    currentTool == ToolMode.ERASER ||
-                                    currentTool == ToolMode.SMUDGE ||
-                                    currentTool == ToolMode.BLEND ||
-                                    currentTool == ToolMode.LINE ||
-                                    currentTool == ToolMode.RECTANGLE ||
-                                    currentTool == ToolMode.ELLIPSE ||
-                                    currentTool == ToolMode.ERASE_RECTANGLE ||
-                                    currentTool == ToolMode.ERASE_ELLIPSE -> {
-                                    activePopup = null
-                                    quickSlidersTab = 2
-                                    quickSlidersOpen = true
-                                }
-                                else -> {
-                                    activePopup = null
-                                    quickSlidersTab = 1
-                                    quickSlidersOpen = true
-                                }
-                            }
                         }
                         Box {
                             WorkspaceOverflowMenu(
@@ -1121,6 +1127,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engineRevision,
                         onTool = { chooseTool(it) },
                         onGuideToolActivated = { guidesBarVisible = true },
+                        onActiveToolClick = ::openActiveToolOptions,
                     ) { refreshState(false) }
                     if (swatchesBarVisible) WorkspaceQuickShelf(
                         engine = engine,

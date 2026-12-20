@@ -1253,11 +1253,24 @@ fun VectorGuideCompactBar(
 
     LaunchedEffect(optionsRequest) {
         if (optionsRequest > 0) {
+            guidePopupOpen = false
+            refinePopup = false
+            nodeMenu = false
+            selMenu = false
+            moreMenu = false
             when (ctrl.tool) {
-                VectorGuideTool.DRAW -> { guidePopupTab = 1; guidePopupOpen = true }
-                VectorGuideTool.REFINE -> if (!ctrl.hasPendingTopology && !ctrl.hasPendingRedraw) refinePopup = true
-                VectorGuideTool.NODES -> if (guide != null) nodeMenu = true
-                else -> if (guide != null) { guidePopupTab = 0; guidePopupOpen = true } else moreMenu = true
+                VectorGuideTool.DRAW, VectorGuideTool.PEN -> {
+                    guidePopupTab = 1
+                    guidePopupOpen = true
+                }
+                VectorGuideTool.REFINE -> if (!ctrl.hasPendingTopology && !ctrl.hasPendingRedraw) {
+                    refinePopup = true
+                }
+                VectorGuideTool.NODES -> if (guide != null) nodeMenu = true else moreMenu = true
+                else -> {
+                    guidePopupTab = if (guide != null) 0 else 1
+                    guidePopupOpen = true
+                }
             }
         }
     }
