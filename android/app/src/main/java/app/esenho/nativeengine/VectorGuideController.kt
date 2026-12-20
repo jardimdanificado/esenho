@@ -357,8 +357,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     fun adjustableGuide(): VectorGuideObject? {
         val selected = activeGuide()
         val guide = selected ?: engine.vectorGuides.lastOrNull { it.stroke != null }
-        return guide?.takeIf { it.geometryEditable && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 &&
-            it.subPaths.isEmpty() && it.applyMode == VectorGuideApplyMode.STROKE }
+        return guide?.takeIf {
+            it.geometryEditable && engine.isVectorGuideVisible(it.id) && it.nodes.size >= 2 && it.subPaths.isEmpty()
+        }
     }
 
     fun beginAdjustment(): GuideStrokeAdjustment? {
