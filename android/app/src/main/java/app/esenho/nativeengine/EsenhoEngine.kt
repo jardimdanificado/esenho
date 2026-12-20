@@ -1132,7 +1132,15 @@ class EsenhoEngine(
     fun combineVectorGuides(ids: List<String>, op: VectorGuideBooleanOp): VectorGuideObject? {
         val targets = ids.mapNotNull { id -> vectorGuides.firstOrNull { it.id == id } }
         val combined = VectorGuideObject.combineBoolean(targets, op) ?: return null
-        combined.appearance = targets.firstOrNull()?.appearance ?: GuideAppearance.capture(this)
+        val source = targets.firstOrNull()
+        if (source != null) {
+            combined.applyMode = source.applyMode
+            combined.fillConfig = source.fillConfig
+            combined.lensConfig = source.lensConfig
+            combined.appearance = source.appearance ?: GuideAppearance.capture(this)
+        } else {
+            combined.appearance = GuideAppearance.capture(this)
+        }
         return addVectorGuide(combined)
     }
 
