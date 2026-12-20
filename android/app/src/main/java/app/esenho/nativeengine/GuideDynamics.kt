@@ -83,4 +83,19 @@ data class GuideDynamics(
             if (distance >= length || length <= 0f) 1f else 1f - amount * (1f - distance / length)
         return shape * tip(t, startLength, startAmount) * tip(1f - t, endLength, endAmount)
     }
+
+    /** Relative stroke widths computed with the same pressure and taper math used when rendering. */
+    fun previewWidths(points: List<GuideSample>, closed: Boolean): FloatArray {
+        if (points.isEmpty()) return FloatArray(0)
+        val distances = FloatArray(points.size)
+        for (i in 1..points.lastIndex) {
+            distances[i] = distances[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+        }
+        val total = distances.last().coerceAtLeast(.0001f)
+        val dynamic = pressures(points, distances)
+        return FloatArray(points.size) { i ->
+            val t = if (points.size == 1) 0f else (distances[i] / total).coerceIn(0f, 1f)
+            dynamic[i] * if (closed || !shapesWidth) 1f else widthAt(t)
+        }
+    }
 }
