@@ -101,6 +101,7 @@ In C/WASM, prefer `w_color_get_r/g/b/a(c)` and `w_color_pack(r, g, b, a)` from `
 | `--eval <code.js>` | Executes inline JS code (mutually exclusive with `--script`). |
 | `--width <N>` | Initial canvas width in pixels (default `1080`). |
 | `--height <N>` | Initial canvas height in pixels (default `1920`). |
+| `--timeout <MS>` | Script timeout in milliseconds (CLI default `120000`). |
 
 ### Headless behavior & exit codes
 
@@ -108,7 +109,7 @@ In C/WASM, prefer `w_color_get_r/g/b/a(c)` and `w_color_pack(r, g, b, a)` from `
 - `esenho.canvas.create(w, h, bg)` replaces the initial resolution immediately.
 - `esenho.output(value)` serializes `value` as JSON and prints it to `stdout` when the script exits.
 - JS and command errors throw real `Error` instances with stack traces, print to `stderr`, and exit with code `1` (invalid flags or missing files exit with code `2`).
-- Standard `Promise` microtasks are drained before exit.
+- Standard `Promise` microtasks are drained before exit. Unhandled rejections are tracked (`JS_SetHostPromiseRejectionTracker`) and fail with `UnhandledPromiseRejection: ...` (exit code `1`).
 
 ### Kotlin host (Android & Desktop)
 
@@ -125,7 +126,7 @@ if (!result.ok) {
 
 - Memory limit: `64 MiB`
 - Stack limit: `512 KiB`
-- Default timeout: `30s` (cooperative deadline check)
+- Default timeout: `30s` Kotlin UI host / `120s` CLI default (configurable via `--timeout MS`, cooperative host `shouldStop()` check)
 - JNI envelope: JSON (`{"ok": true, "value": ...}` / `{"ok": false, "error": ...}`). Use `esenho.batch(...)` to bundle many commands into a single JNI crossing.
 
 ---
@@ -290,9 +291,13 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | `wand(x, y, tolerance?, contiguous?, op?)` | Magic wand on active layer. |
 | `all(op?)` | Select entire canvas. |
 | `clear()` / `invert()` | Clear or invert selection. |
-| `feather(radius)` | Feather selection border. |
+| `feather(radius)` | Binary `0/1` box majority filter (`radius` clamped `1..16`), **not** soft alpha feathering. |
 | `clearPixels()` | Erase selected pixels. |
-| `fill(color?)` | Fill selection (defaults to current color). |
+| `fill(color?)` | Fill selection flat (no AA/soft fade; defaults to current color). |
+
+> **Important (`selection.feather`):** `w_select_feather` (`src/quadro.c:3862-3889`) outputs a hard binary mask (`(sum * 2) >= count ? 1 : 0`), and `fillSelection` paints uniform flat color where `mask[i] != 0`. Calling `feather` on an ellipse produces a hard-edged stepped/octagonal shape, not a soft glow. For soft radial glows or halos, paint concentric low-opacity brush strokes or composite opaque `alpha = 255` pixels via `pixels.readRect` + `pixels.writeRect`.
+
+> **Important (`canvas.create` & straight RGBA):** `esenho.canvas.create(w, h, bg)` paints `bg` on layer 0, leaving `activeLayer` transparent (`#00000000`) — fill your target layer explicitly before `readRect` compositing. `src/quadro.c` stores straight RGBA while Android/Desktop `Bitmap`s expose premultiplied RGBA; `esenho_jni.c` converts cleanly at the JNI boundary (`premul_rgba_pixel` / `unpremul_rgba_pixel`), so semi-transparent `pixels.writeRect` and `pixels.readRect` preserve exact straight ARGB colors (within 8-bit rounding).
 
 ### `esenho.transform` (17)
 
@@ -356,8 +361,14 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | --- | --- |
 | `fonts()` | Font families discovered on the host OS (`VectorFont`). |
 | `measure(text, opts?)` | Measured width in px (`opts`: `{ size?, family?, weight?, style? }`). |
-| `outline(text, opts?)` | Glyph contour polygons `[[[x, y], ...], ...]`. |
-| `addGuide(opts)` | Create vector text guide `{ text, size?, family?, weight?, style?, x?, y? }`. |
+| `outline(text, opts?)` | Closed double-contour glyph border polygons `[[[x, y], ...], ...]` (AWT baseline at `y = 0`). |
+| `addGuide(opts)` | Create vector text guide `{ text, size?, family?, weight?, style?, x?, y? }` (`evenOdd: true`, `(x, y)` = **baseline**). |
+
+> **Text placement & contour notes:** `VectorFont` uses AWT `createGlyphVector().outline` (`desktop/src/main/kotlin/app/esenho/desktop/graphics/VectorFont.kt`).
+> - `(x, y)` is the **baseline**, not the top-left corner. Glyphs extend upward to roughly `y - 0.75 * size` and descenders down to `y + 0.22 * size`. To place text inside a box `[top, bottom]`, use `y = top + size * 0.78` and check `esenho.text.measure(text, opts)` for horizontal centering (`x = cx - width * 0.5`).
+> - `text.outline` returns **closed double-contour glyph outlines**, not single-stroke cursive centerlines. Stroking it with a thick calligraphy brush fills the glyph interior into solid blobs; for handwritten script effects, author explicit centerline strokes instead.
+> - Quadratic/cubic outline segments are sampled at endpoints only, so huge curves may show slight polygonal chords.
+> - For `SOLID_FILL` guides (`guides.setPaint(id, { mode: "SOLID_FILL" })`), call `esenho.brush.setColor(color)` before `setPaint` / `addGuide` (or while the guide is selected) so `appearance.color` captures the intended color.
 
 ### `esenho.clipboard` (4)
 
@@ -404,7 +415,7 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | `list()` | List saved JS procedural brushes. |
 | `save(def)` | Save `{ id?, title?, code?, spacing?, params? }`. |
 | `select(id)` / `delete(id)` | Activate or delete JS brush. |
-| `preview(id)` | Validate & render `200×140` preview → `{ ok, error }`. |
+| `preview(id)` | Validate & render `200×140` preview → `{ ok, error }`. Call **once after `save()`**, not inside draw loops. |
 
 ### `esenho.wasmBrush` (8)
 
@@ -755,7 +766,7 @@ const jb = esenho.jsBrush.save({
   })`,
 });
 
-// Always call preview() before brush.stroke()!
+// Call preview() ONCE after save() (never inside stroke loops)!
 // Runtime JS errors inside jsBrush are not auto-rethrown by brush.stroke().
 const prev = esenho.jsBrush.preview(jb.id);
 if (!prev.ok) throw new Error(prev.error);
@@ -766,7 +777,7 @@ esenho.brush.setSize(24);
 esenho.brush.stroke([[40, 120, 0.4], [180, 90, 1.0], [320, 140, 0.6]]);
 ```
 
-Preview runs one stamp in an isolated `200 × 140` buffer (`radius = 35`, `pressure = 0.85`).
+Preview runs one stamp in an isolated `200 × 140` buffer (`radius = 35`, `pressure = 0.85`). Calling `preview()` repeatedly inside render/stroke helpers wastes budget and can trigger `50 ms` per-segment timeouts under load.
 
 ### 7.2 Callback signatures
 
@@ -777,9 +788,12 @@ Preview runs one stamp in an isolated `200 × 140` buffer (`radius = 35`, `press
 | `renderSegment` | One of these | `renderSegment(s, prevX, prevY, x, y, radius, pressure, angle, speed, color, isEraser)` (11 args) |
 | `strokeEnd` | No | `strokeEnd(s, x, y, radius, pressure, angle, speed, color, isEraser)` |
 
+- `esenho.brush.setSize(px)` sets the **diameter**. The `radius` (`r`) passed to every callback is **`size * 0.5`**.
+- `surface.fillCircle(x, y, r, ...)` takes a **radius** `r`; `surface.strokeLine(x0, y0, x1, y1, width, ...)` takes the full **width** (`radius = width * 0.5`).
 - With `renderDab`, the C host interpolates dabs using `spacing` (min `1.5 px`) and applies **symmetry** automatically.
-- With `renderSegment`, you receive the full segment `(prevX, prevY) -> (x, y)` and handle interpolation, spacing, and symmetry yourself.
+- With `renderSegment`, you receive the full segment `(prevX, prevY) -> (x, y)` once with **no automatic interpolation and no automatic symmetry**; handle both yourself if needed.
 - `this` persists for the whole stroke. Inside vector guides, each contour gets a fresh VM seeded with the guide's random seed (`s.random()` and `Math.random()`).
+- In your own JS helper math (like `lerpColor`), always **parse hex strings to integers before bit-shifting** — `"#FFF1C98B" >>> 16` evaluates to `0` in JS and silently turns colors black.
 
 ### 7.3 Declaring editor controls & presets (`$brush`)
 
@@ -840,7 +854,7 @@ Parameter types: `slider` (default), `toggle` (`0`/`1`), `select` (0-based index
 | `coverageSubpixel(x, y[, uint32])` | Read/write `subpixels` plane. |
 | `mixCoverage(before, after, amount01)` | Coverage mix between two ARGB colors. |
 | `applyDabBlend(mode, src, dst)` | Apply dab blend mode `0..5` (`NORMAL..ADD`). |
-| `pigmentMix(paint, other, amount01)` | Physical subtractive pigment mix. |
+| `pigmentMix(paint, other, amount01)` | Kubelka-Munk subtractive mix (`src/include/esenho_pigment.h`) with cyan×yellow green boost; clamps `amount01` to `0..1`, **preserves `paint`'s alpha byte** (including `0`). Pass opaque RGB (`0xFF...`) or set alpha explicitly after mixing. Blue + yellow yields green/olive; complementary pairs (e.g. blue + orange) cancel toward dark gray/black. |
 | `realismNoise(x, y[, seed])` | Deterministic realism noise. |
 | `realismPressure(pressure, curve)` | Evaluate realism pressure curve. |
 | `realismCoverage(u, v, dx, dy, x, y, moisture)` | Evaluate bristle/paper/deposition coverage (`0..1`). |
@@ -922,7 +936,8 @@ const def = esenho.jsBrush.save({
           if (wet > water[idx]) water[idx] = Math.round(wet * (1 - d * 0.5));
         }
       }
-      s.writeRect(x0, y0, side, side, buf, "target", "coverage", true, true);
+      // usePigment=false here because we already ran s.pigmentMix() above.
+      s.writeRect(x0, y0, side, side, buf, "target", "coverage", true, false);
       s.writeMapRect(x0, y0, side, side, water, "water");
     }
   })`,
@@ -1922,3 +1937,8 @@ make test-brush-curves
 | `pixels.readRect`/`writeRect` fails on large canvas | Rect exceeded `1,048,576` pixels | Process in horizontal tiles (Section 9.2). |
 | WASM filter exceeds memory limit | Default `workspaceImages: 3` × canvas size > `96 MiB` | Set `"workspaceImages": 1` (or `2`) in `w_plugin_get_info()`. |
 | `guides.apply` ignores active `wasmBrush` | `nativeGuideStroke` only accepts native or `jsBrush` | Iterate `esenho.guides.generateFill(id)` and call `esenho.brush.stroke(poly)` with the `wasmBrush` selected. |
+| `selection.feather` produces hard octagon/steps | `w_select_feather` is a binary `0/1` majority filter (`1..16`), not soft alpha | Use concentric low-opacity brush strokes or radial alpha via `pixels.writeRect(..., { blend: true })` (on a separate layer or composited via `readRect`). |
+| `text.addGuide` clips top or turns into black blobs | `(x, y)` is AWT baseline; `text.outline` returns closed double borders | Place with `y = top + size * 0.78`; never feed `text.outline` into a thick calligraphy brush for script lettering. |
+| `pigmentMix` returns alpha `0` or near-black mix | `paint` had alpha `0`, or complementary colors (e.g. blue + orange) cancelled | Pass opaque `0xFF...` RGB to `pigmentMix`, apply alpha afterward, and test green mixing with blue + yellow. |
+| `jsBrush.preview()` hits `50 ms` timeout mid-draw | `preview()` called inside stroke/draw helper loops | Call `esenho.jsBrush.preview(id)` once immediately after `save()`. |
+| Pure `#FF000000` black fills from JS helper | Helper bit-shifted hex string (`"#FFF1C98B" >>> 16 === 0`) | Parse hex strings to uint32 ARGB before any bitwise channel extraction. |

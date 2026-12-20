@@ -1325,6 +1325,31 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCreateBrushAsset(
     return slot;
 }
 
+/* Quadro stores straight RGBA; Android/Desktop Bitmaps expose premultiplied RGBA. */
+static inline uint32_t premul_rgba_pixel(uint32_t p) {
+    uint32_t a = (p >> 24) & 0xFFu;
+    if (a == 255u) return p;
+    if (a == 0u) return 0u;
+    uint32_t r = ((p & 0xFFu) * a + 127u) / 255u;
+    uint32_t g = (((p >> 8) & 0xFFu) * a + 127u) / 255u;
+    uint32_t b = (((p >> 16) & 0xFFu) * a + 127u) / 255u;
+    return (a << 24) | (b << 16) | (g << 8) | r;
+}
+
+static inline uint32_t unpremul_rgba_pixel(uint32_t p) {
+    uint32_t a = (p >> 24) & 0xFFu;
+    if (a == 255u) return p;
+    if (a == 0u) return 0u;
+    uint32_t half = a / 2u;
+    uint32_t r = ((p & 0xFFu) * 255u + half) / a;
+    uint32_t g = (((p >> 8) & 0xFFu) * 255u + half) / a;
+    uint32_t b = (((p >> 16) & 0xFFu) * 255u + half) / a;
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    return (a << 24) | (b << 16) | (g << 8) | r;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderToBitmap(
     JNIEnv *env, jobject thiz, jobject bitmap) {
@@ -1353,14 +1378,10 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderToBitmap(
         int copy_w = ((int)info.width < doc_w) ? (int)info.width : doc_w;
         int copy_h = ((int)info.height < doc_h) ? (int)info.height : doc_h;
 
-        if (copy_w == (int)info.width && copy_w == doc_w) {
-            memcpy(pixels, comp_pixels, (size_t)(copy_w * copy_h * 4));
-        } else {
-            for (int y = 0; y < copy_h; y++) {
-                uint32_t *dst_row = (uint32_t *)((char *)pixels + y * info.stride);
-                uint32_t *src_row = comp_pixels + y * doc_w;
-                memcpy(dst_row, src_row, (size_t)(copy_w * 4));
-            }
+        for (int y = 0; y < copy_h; y++) {
+            uint32_t *dst_row = (uint32_t *)((char *)pixels + y * info.stride);
+            const uint32_t *src_row = comp_pixels + y * doc_w;
+            for (int x = 0; x < copy_w; x++) dst_row[x] = premul_rgba_pixel(src_row[x]);
         }
     }
 
@@ -1414,12 +1435,16 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderDisplayBitmap(
         int dx1=(int)(((int64_t)(x1+1)*info.width+width-1)/width)-1;
         int dy1=(int)(((int64_t)(y1+1)*info.height+height-1)/height)-1;
         w_viewport_reduce(src,width,height,pixels,info.width,info.height,info.stride,dx0,dy0,dx1,dy1);
+        for (int y = dy0; y <= dy1; ++y) {
+            uint32_t *dst_row = (uint32_t *)((char *)pixels + (size_t)y * info.stride);
+            for (int x = dx0; x <= dx1; ++x) dst_row[x] = premul_rgba_pixel(dst_row[x]);
+        }
         x0=dx0; y0=dy0; x1=dx1; y1=dy1;
     } else if (x0 <= x1 && y0 <= y1) {
-        size_t bytes = (size_t)(x1 - x0 + 1) * sizeof(uint32_t);
         for (int y = y0; y <= y1; ++y) {
-            memcpy((char *)pixels + (size_t)y * info.stride + (size_t)x0 * 4,
-                   src + (size_t)y * width + x0, bytes);
+            uint32_t *dst_row = (uint32_t *)((char *)pixels + (size_t)y * info.stride);
+            const uint32_t *src_row = src + (size_t)y * width;
+            for (int x = x0; x <= x1; ++x) dst_row[x] = premul_rgba_pixel(src_row[x]);
         }
     }
 #ifdef ESENHO_DESKTOP_BITMAP
@@ -1453,14 +1478,10 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetBitmap(
     if (layer_pixels != NULL && pixels != NULL && lw > 0 && lh > 0) {
         int copy_w = ((int)info.width < lw) ? (int)info.width : lw;
         int copy_h = ((int)info.height < lh) ? (int)info.height : lh;
-        if (copy_w == (int)info.width && copy_w == lw) {
-            memcpy(pixels, layer_pixels, (size_t)(copy_w * copy_h * 4));
-        } else {
-            for (int y = 0; y < copy_h; y++) {
-                uint32_t *dst_row = (uint32_t *)((char *)pixels + y * info.stride);
-                uint32_t *src_row = layer_pixels + y * lw;
-                memcpy(dst_row, src_row, (size_t)(copy_w * 4));
-            }
+        for (int y = 0; y < copy_h; y++) {
+            uint32_t *dst_row = (uint32_t *)((char *)pixels + y * info.stride);
+            const uint32_t *src_row = layer_pixels + y * lw;
+            for (int x = 0; x < copy_w; x++) dst_row[x] = premul_rgba_pixel(src_row[x]);
         }
     }
 
@@ -1739,17 +1760,44 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeMergeCelBitmaps(
         }
     }
 
+    size_t dest_count = have_dest ? (size_t)dest_info.width * dest_info.height : 0;
+    size_t src_count = have_src ? (size_t)src_info.width * src_info.height : 0;
+    uint32_t *dest_straight = dest_count ? malloc(dest_count * sizeof(uint32_t)) : NULL;
+    uint32_t *src_straight = src_count ? malloc(src_count * sizeof(uint32_t)) : NULL;
+    if ((dest_count && !dest_straight) || (src_count && !src_straight)) {
+        free(dest_straight);
+        free(src_straight);
+        if (have_src) AndroidBitmap_unlockPixels(env, src_bitmap);
+        if (have_dest) AndroidBitmap_unlockPixels(env, dest_bitmap);
+        if (have_out) AndroidBitmap_unlockPixels(env, out_bitmap);
+        return;
+    }
+    if (dest_straight) {
+        const uint32_t *dpx = (const uint32_t *)dest_pixels;
+        for (size_t i = 0; i < dest_count; i++) dest_straight[i] = unpremul_rgba_pixel(dpx[i]);
+    }
+    if (src_straight) {
+        const uint32_t *spx = (const uint32_t *)src_pixels;
+        for (size_t i = 0; i < src_count; i++) src_straight[i] = unpremul_rgba_pixel(spx[i]);
+    }
+
     w_merge_cel_pixels(
         (uint32_t *)out_pixels, (int32_t)out_info.width, (int32_t)out_info.height,
-        have_dest ? (const uint32_t *)dest_pixels : NULL,
+        dest_straight,
         have_dest ? (int32_t)dest_info.width : 0,
         have_dest ? (int32_t)dest_info.height : 0,
-        have_src ? (const uint32_t *)src_pixels : NULL,
+        src_straight,
         have_src ? (int32_t)src_info.width : 0,
         have_src ? (int32_t)src_info.height : 0,
         (uint8_t)(source_opacity < 0 ? 0 : (source_opacity > 255 ? 255 : source_opacity)),
         (uint8_t)(blend_mode < 0 ? 0 : blend_mode),
         (uint8_t)(clip_to_dest ? 1 : 0));
+
+    size_t out_count = (size_t)out_info.width * out_info.height;
+    uint32_t *opx = (uint32_t *)out_pixels;
+    for (size_t i = 0; i < out_count; i++) opx[i] = premul_rgba_pixel(opx[i]);
+    free(dest_straight);
+    free(src_straight);
 
     if (have_src) AndroidBitmap_unlockPixels(env, src_bitmap);
     if (have_dest) AndroidBitmap_unlockPixels(env, dest_bitmap);
@@ -1792,20 +1840,27 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerDrawBitmap(
                 if (sa == 255) {
                     dst_row[px] = sp;
                 } else if (sa > 0) {
+                    // Android/Desktop Bitmaps expose premultiplied RGBA, whereas
+                    // quadro.c layers store straight RGBA. Convert source to
+                    // straight RGBA before Porter-Duff source-over compositing.
+                    uint32_t src_straight = unpremul_rgba_pixel(sp);
+                    uint32_t sr = src_straight & 0xFFu;
+                    uint32_t sg = (src_straight >> 8) & 0xFFu;
+                    uint32_t sb = (src_straight >> 16) & 0xFFu;
                     uint32_t dp = dst_row[px];
-                    uint32_t da = (dp >> 24) & 0xFF;
-                    uint32_t sr = sp & 0xFF, sg = (sp >> 8) & 0xFF, sb = (sp >> 16) & 0xFF;
-                    uint32_t dr = dp & 0xFF, dg = (dp >> 8) & 0xFF, db = (dp >> 16) & 0xFF;
-                    uint32_t out_a = sa + (da * (255 - sa)) / 255;
-                    if (out_a > 0) {
-                        // Android ARGB_8888 bitmaps expose premultiplied color
-                        // channels through AndroidBitmap_lockPixels. The raster
-                        // engine also stores premultiplied channels, so source
-                        // color must not be multiplied by alpha a second time.
-                        uint32_t inv_sa = 255 - sa;
-                        uint32_t out_r = sr + (dr * inv_sa + 127) / 255;
-                        uint32_t out_g = sg + (dg * inv_sa + 127) / 255;
-                        uint32_t out_b = sb + (db * inv_sa + 127) / 255;
+                    uint32_t da = (dp >> 24) & 0xFFu;
+                    uint32_t inv_sa = 255u - sa;
+                    uint32_t da_w = (da * inv_sa + 127u) / 255u;
+                    uint32_t out_a = sa + da_w;
+                    if (out_a > 0u) {
+                        uint32_t dr = dp & 0xFFu, dg = (dp >> 8) & 0xFFu, db = (dp >> 16) & 0xFFu;
+                        uint32_t half = out_a / 2u;
+                        uint32_t out_r = (sr * sa + dr * da_w + half) / out_a;
+                        uint32_t out_g = (sg * sa + dg * da_w + half) / out_a;
+                        uint32_t out_b = (sb * sa + db * da_w + half) / out_a;
+                        if (out_r > 255u) out_r = 255u;
+                        if (out_g > 255u) out_g = 255u;
+                        if (out_b > 255u) out_b = 255u;
                         dst_row[px] = (out_a << 24) | (out_b << 16) | (out_g << 8) | out_r;
                     }
                 }

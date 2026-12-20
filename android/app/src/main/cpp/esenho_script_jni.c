@@ -1,22 +1,50 @@
 #include <jni.h>
 #include <string.h>
-#include <time.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "quickjs.h"
+
+#define MAX_TRACKED_REJECTIONS 16
+
+typedef struct {
+    JSValue promise;
+    JSValue reason;
+} TrackedRejection;
 
 typedef struct {
     JNIEnv *env;
     jobject host;
     jmethodID invoke;
     jmethodID stopped;
-    double started;
+    TrackedRejection rejections[MAX_TRACKED_REJECTIONS];
+    int rejection_count;
 } ScriptHost;
 
-static double cpu_seconds(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
-    return t.tv_sec + t.tv_nsec / 1e9;
+static void track_promise_rejection(JSContext *ctx, JSValueConst promise,
+        JSValueConst reason, JS_BOOL is_handled, void *opaque) {
+    ScriptHost *host = opaque;
+    if (!is_handled) {
+        for (int i = 0; i < host->rejection_count; ++i) {
+            if (JS_VALUE_GET_PTR(host->rejections[i].promise) == JS_VALUE_GET_PTR(promise)) return;
+        }
+        if (host->rejection_count < MAX_TRACKED_REJECTIONS) {
+            host->rejections[host->rejection_count].promise = JS_DupValue(ctx, promise);
+            host->rejections[host->rejection_count].reason = JS_DupValue(ctx, reason);
+            host->rejection_count++;
+        }
+    } else {
+        for (int i = 0; i < host->rejection_count; ++i) {
+            if (JS_VALUE_GET_PTR(host->rejections[i].promise) == JS_VALUE_GET_PTR(promise)) {
+                JS_FreeValue(ctx, host->rejections[i].promise);
+                JS_FreeValue(ctx, host->rejections[i].reason);
+                for (int j = i + 1; j < host->rejection_count; ++j) {
+                    host->rejections[j - 1] = host->rejections[j];
+                }
+                host->rejection_count--;
+                return;
+            }
+        }
+    }
 }
 
 static jbyteArray bytes(JNIEnv *env, const char *s, size_t length) {
@@ -25,9 +53,29 @@ static jbyteArray bytes(JNIEnv *env, const char *s, size_t length) {
     return result;
 }
 
+static jbyteArray format_exception(JNIEnv *env, JSContext *ctx, JSValueConst exception, const char *prefix) {
+    JSValue stack = JS_GetPropertyStr(ctx, exception, "stack");
+    const char *message = JS_ToCString(ctx, exception);
+    const char *trace = JS_IsUndefined(stack) ? NULL : JS_ToCString(ctx, stack);
+    const char *description = message ? message : "Erro JavaScript";
+    const char *pfx = prefix ? prefix : "";
+    size_t length = strlen(pfx) + strlen(description) + (trace ? strlen(trace) : 0) + 2;
+    char *report = malloc(length);
+    jbyteArray error;
+    if (report) {
+        snprintf(report, length, "%s%s%s%s", pfx, description, trace ? "\n" : "", trace ? trace : "");
+        error = bytes(env, report, strlen(report));
+        free(report);
+    } else error = bytes(env, description, strlen(description));
+    JS_FreeCString(ctx, message);
+    JS_FreeCString(ctx, trace);
+    JS_FreeValue(ctx, stack);
+    return error;
+}
+
 static int interrupt_script(JSRuntime *rt, void *opaque) {
+    (void)rt;
     ScriptHost *host = opaque;
-    if (cpu_seconds() - host->started > 30.0) return 1;
     jboolean stopped = (*host->env)->CallBooleanMethod(host->env, host->host, host->stopped);
     if ((*host->env)->ExceptionCheck(host->env)) {
         (*host->env)->ExceptionClear(host->env);
@@ -91,12 +139,17 @@ Java_app_esenho_scripting_NativeScriptRuntime_execute(JNIEnv *env, jobject self,
     JSContext *ctx = JS_NewContext(rt);
     if (!ctx) { JS_FreeRuntime(rt); return bytes(env, "Sem memória", strlen("Sem memória")); }
     jclass cls = (*env)->GetObjectClass(env, hostObject);
-    ScriptHost host = {env, hostObject,
-        (*env)->GetMethodID(env, cls, "invoke", "(Ljava/lang/String;[B)[B"),
-        (*env)->GetMethodID(env, cls, "shouldStop", "()Z"), cpu_seconds()};
+    ScriptHost host = {
+        .env = env,
+        .host = hostObject,
+        .invoke = (*env)->GetMethodID(env, cls, "invoke", "(Ljava/lang/String;[B)[B"),
+        .stopped = (*env)->GetMethodID(env, cls, "shouldStop", "()Z"),
+        .rejection_count = 0,
+    };
     (*env)->DeleteLocalRef(env, cls);
     JS_SetContextOpaque(ctx, &host);
     JS_SetInterruptHandler(rt, interrupt_script, &host);
+    JS_SetHostPromiseRejectionTracker(rt, track_promise_rejection, &host);
     JSValue global = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(ctx, global, "__esenhoHost", JS_NewCFunction(ctx, host_call, "__esenhoHost", 2));
     JS_FreeValue(ctx, global);
@@ -118,19 +171,14 @@ Java_app_esenho_scripting_NativeScriptRuntime_execute(JNIEnv *env, jobject self,
     jbyteArray error = NULL;
     if (JS_IsException(value)) {
         JSValue exception = JS_GetException(ctx);
-        JSValue stack = JS_GetPropertyStr(ctx, exception, "stack");
-        const char *message = JS_ToCString(ctx, exception);
-        const char *trace = JS_IsUndefined(stack) ? NULL : JS_ToCString(ctx, stack);
-        const char *description = message ? message : "Erro JavaScript";
-        size_t length = strlen(description) + (trace ? strlen(trace) : 0) + 2;
-        char *report = malloc(length);
-        if (report) {
-            snprintf(report, length, "%s%s%s", description, trace ? "\n" : "", trace ? trace : "");
-            error = bytes(env, report, strlen(report));
-            free(report);
-        } else error = bytes(env, description, strlen(description));
-        JS_FreeCString(ctx, message); JS_FreeCString(ctx, trace);
-        JS_FreeValue(ctx, stack); JS_FreeValue(ctx, exception);
+        error = format_exception(env, ctx, exception, NULL);
+        JS_FreeValue(ctx, exception);
+    } else if (host.rejection_count > 0) {
+        error = format_exception(env, ctx, host.rejections[0].reason, "UnhandledPromiseRejection: ");
+    }
+    for (int i = 0; i < host.rejection_count; ++i) {
+        JS_FreeValue(ctx, host.rejections[i].promise);
+        JS_FreeValue(ctx, host.rejections[i].reason);
     }
     JS_FreeValue(ctx, value);
     JS_FreeContext(ctx);
