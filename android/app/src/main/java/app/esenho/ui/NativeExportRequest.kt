@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 data class NativeExportRequest(
     val format: Format,
     val bitmap: Bitmap? = null,
+    val svgContent: String? = null,
 ) {
-    enum class Format { PNG, JPEG, WEBP }
+    enum class Format { PNG, JPEG, WEBP, SVG }
 }

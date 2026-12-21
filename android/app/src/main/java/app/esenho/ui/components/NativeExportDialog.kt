@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
+import app.esenho.nativeengine.VectorGuideSvgExporter
 import app.esenho.ui.NativeExportRequest
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -19,12 +20,19 @@ fun NativeExportDialog(
     onDismiss: () -> Unit,
 ) {
     var selectedFormat by remember { mutableStateOf(NativeExportRequest.Format.PNG) }
+    var svgSelectedOnly by remember { mutableStateOf(false) }
     val formats =
         listOf(
             NativeExportRequest.Format.PNG,
             NativeExportRequest.Format.JPEG,
             NativeExportRequest.Format.WEBP,
+            NativeExportRequest.Format.SVG,
         )
+    val isSvg = selectedFormat == NativeExportRequest.Format.SVG
+    val svgOptions = VectorGuideSvgExporter.ExportOptions(selectedOnly = svgSelectedOnly)
+    val svgPreview = remember(isSvg, svgSelectedOnly, engine.vectorGuidesRevision, engine.selectedVectorGuideId) {
+        if (isSvg) VectorGuideSvgExporter.export(engine, svgOptions) else null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -37,7 +45,14 @@ fun NativeExportDialog(
             ) {
                 EditorPanelHeader("Exportar criação", onDismiss)
                 Text(
-                    "${engine.width} × ${engine.height} px · ${engine.layers.size} camadas",
+                    if (isSvg) {
+                        val exported = svgPreview?.guideCount ?: 0
+                        val skipped = svgPreview?.skippedCount ?: 0
+                        val skippedLabel = if (skipped > 0) " · $skipped ignoradas" else ""
+                        "${engine.width} × ${engine.height} px · $exported guias$skippedLabel"
+                    } else {
+                        "${engine.width} × ${engine.height} px · ${engine.layers.size} camadas"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -51,6 +66,22 @@ fun NativeExportDialog(
                         )
                     }
                 }
+                if (isSvg) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Guias incluídas", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WorkspaceChoiceChip(
+                            selected = !svgSelectedOnly,
+                            onClick = { svgSelectedOnly = false },
+                            label = { Text("Todas visíveis") },
+                        )
+                        WorkspaceChoiceChip(
+                            selected = svgSelectedOnly,
+                            onClick = { svgSelectedOnly = true },
+                            label = { Text("Só selecionadas") },
+                        )
+                    }
+                }
                 Text(
                     when (selectedFormat) {
                         NativeExportRequest.Format.PNG ->
@@ -59,6 +90,8 @@ fun NativeExportDialog(
                             "Arquivo menor para compartilhar imagens com fundo."
                         NativeExportRequest.Format.WEBP ->
                             "Imagem compacta com suporte a transparência."
+                        NativeExportRequest.Format.SVG ->
+                            "Exporta apenas as linhas das guias vetoriais (curvas, preenchimentos sólidos e hachuras)."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -66,10 +99,18 @@ fun NativeExportDialog(
                 )
                 Button(
                     shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                    enabled = !isSvg || (svgPreview?.guideCount ?: 0) > 0,
                     onClick = {
-                        engine.getRenderBitmap()?.let {
-                            onExport(NativeExportRequest(selectedFormat, bitmap = it))
+                        if (isSvg) {
+                            val result = svgPreview ?: return@Button
+                            if (result.guideCount <= 0) return@Button
+                            onExport(NativeExportRequest(NativeExportRequest.Format.SVG, svgContent = result.svg))
                             onDismiss()
+                        } else {
+                            engine.getRenderBitmap()?.let {
+                                onExport(NativeExportRequest(selectedFormat, bitmap = it))
+                                onDismiss()
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),

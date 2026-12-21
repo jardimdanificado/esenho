@@ -28,6 +28,7 @@ import app.esenho.nativeengine.VectorGuideApplyMode
 import app.esenho.nativeengine.VectorGuideBooleanOp
 import app.esenho.nativeengine.VectorGuideFillConfig
 import app.esenho.nativeengine.VectorGuideJsPattern
+import app.esenho.nativeengine.VectorGuideSvgExporter
 import app.esenho.nativeengine.VectorGuideWasmPattern
 import app.esenho.nativeengine.VectorGuideLensConfig
 import app.esenho.nativeengine.VectorGuideNode
@@ -227,6 +228,7 @@ object EsenhoScriptEngine {
       nodeRemove: (id, index, subPathIndex) => call("guides.nodeRemove", { id, index, subPathIndex }),
       setClosed: (id, closed) => call("guides.setClosed", { id, closed }),
       move: (id, dx, dy) => call("guides.move", { id, dx, dy }),
+      toSvg: (selectedOnly) => call("guides.toSvg", { selectedOnly: !!selectedOnly }),
     },
 
     pixels: {
@@ -319,6 +321,7 @@ object EsenhoScriptEngine {
       exportImage: (path, format, quality) => call("io.exportImage", { path, format, quality }),
       exportLayer: (path, layerId, format, quality) => call("io.exportLayer", { path, layerId, format, quality }),
       loadImageToLayer: (path, addNewLayer) => call("io.loadImageToLayer", { path, addNewLayer }),
+      exportGuidesSvg: (path, selectedOnly) => call("io.exportGuidesSvg", { path, selectedOnly: !!selectedOnly }),
       saveProject: (path) => call("io.saveProject", { path }),
       loadProject: (path) => call("io.loadProject", { path }),
     },
@@ -1483,6 +1486,30 @@ object EsenhoScriptEngine {
                 } finally {
                     bitmap.recycle()
                 }
+            }
+            map["io.exportGuidesSvg"] = { args ->
+                val selectedOnly = args.optBoolean("selectedOnly", false)
+                val result = VectorGuideSvgExporter.export(
+                    engine,
+                    VectorGuideSvgExporter.ExportOptions(selectedOnly = selectedOnly),
+                )
+                val file = resolveOutputFile(args.getString("path"))
+                FileOutputStream(file).use { out -> out.write(result.svg.toByteArray(Charsets.UTF_8)) }
+                JSONObject()
+                    .put("path", file.absolutePath)
+                    .put("guideCount", result.guideCount)
+                    .put("skippedCount", result.skippedCount)
+            }
+            map["guides.toSvg"] = { args ->
+                val selectedOnly = args.optBoolean("selectedOnly", false)
+                val result = VectorGuideSvgExporter.export(
+                    engine,
+                    VectorGuideSvgExporter.ExportOptions(selectedOnly = selectedOnly),
+                )
+                JSONObject()
+                    .put("svg", result.svg)
+                    .put("guideCount", result.guideCount)
+                    .put("skippedCount", result.skippedCount)
             }
             map["io.saveProject"] = { args ->
                 val file = resolveOutputFile(args.getString("path"))
