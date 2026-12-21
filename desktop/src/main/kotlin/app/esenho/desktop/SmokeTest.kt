@@ -739,9 +739,26 @@ private fun scriptEngineSmokeTest(context: Context) {
             // Text (host VectorFont)
             assert(esenho.text.fonts().length > 0, "text.fonts empty");
             assert(esenho.text.measure("Oi", { size: 24 }) > 0, "text.measure failed");
+            assert(esenho.text.measure("O", { size: 24.75 }) > esenho.text.measure("O", { size: 24 }), "text.measure truncated fractional size");
             assert(esenho.text.outline("A", { size: 24 }).length > 0, "text.outline empty");
+            const oContours = esenho.text.outline("O", { size: 64 });
+            assert(oContours.length >= 2, "text.outline('O') missing inner contour");
+            for (const c of oContours) {
+                assert(c.length > 16, "text.outline('O') curves were not flattened: " + c.length);
+                let maxEdge = 0;
+                for (let i = 0; i < c.length; i++) {
+                    const a = c[i];
+                    const b = c[(i + 1) % c.length];
+                    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                    if (d > maxEdge) maxEdge = d;
+                }
+                assert(maxEdge < 12, "text.outline('O') has unflattened segment: " + maxEdge);
+            }
             const tg = esenho.text.addGuide({ text: "Hi", size: 24, x: 16, y: 64 });
             assert(tg && tg.nodes.length >= 3, "text.addGuide failed");
+            assert(tg.applyMode === "SOLID_FILL" && tg.evenOdd === true, "text.addGuide must default to SOLID_FILL with evenOdd");
+            const og = esenho.text.addGuide({ text: "O", size: 64, x: 16, y: 96 });
+            assert(og && og.subPaths.length >= 1 && og.evenOdd === true && og.applyMode === "SOLID_FILL", "text.addGuide('O') hole lost");
 
             // Groups
             const grp = esenho.groups.create("GrupoScript");

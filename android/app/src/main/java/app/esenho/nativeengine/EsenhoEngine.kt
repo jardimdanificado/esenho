@@ -772,7 +772,8 @@ class EsenhoEngine(
             evenOdd = true,
             nodes = contours.first().nodes,
             subPaths = contours.drop(1).toMutableList(),
-            appearance = GuideAppearance.capture(this),
+            applyMode = VectorGuideApplyMode.SOLID_FILL,
+            appearance = GuideAppearance.solid(this),
         )
         return addVectorGuide(guide)
     }
