@@ -322,9 +322,11 @@ private fun export(request: NativeExportRequest) {
     ) {
         return
     }
+    val isSvg = request.format == NativeExportRequest.Format.SVG
     // The live composite belongs to the editor. The encoder owns this snapshot.
     val snapshot =
-        request.copy(
+        if (isSvg) request
+        else request.copy(
             bitmap =
                 request.bitmap?.copy(app.esenho.desktop.graphics.Bitmap.Config.ARGB_8888, false)
         )
@@ -332,16 +334,21 @@ private fun export(request: NativeExportRequest) {
             {
                 try {
                     file.outputStream().use {
-                        check(
-                            snapshot.bitmap!!.compress(
-                                app.esenho.desktop.graphics.Bitmap.CompressFormat.valueOf(
-                                    snapshot.format.name
-                                ),
-                                95,
-                                it,
-                            )
-                        ) {
-                            "Falha ao exportar imagem"
+                        if (isSvg) {
+                            val svg = checkNotNull(snapshot.svgContent) { "Conteúdo SVG vazio" }
+                            it.write(svg.toByteArray(Charsets.UTF_8))
+                        } else {
+                            check(
+                                snapshot.bitmap!!.compress(
+                                    app.esenho.desktop.graphics.Bitmap.CompressFormat.valueOf(
+                                        snapshot.format.name
+                                    ),
+                                    95,
+                                    it,
+                                )
+                            ) {
+                                "Falha ao exportar imagem"
+                            }
                         }
                     }
                     javax.swing.SwingUtilities.invokeLater {

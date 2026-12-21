@@ -97,6 +97,7 @@ class NativePainterActivity : ComponentActivity() {
                         else Bitmap.CompressFormat.WEBP
                     exportBitmapToGallery(it, format)
                 }
+            NativeExportRequest.Format.SVG -> Unit
         }
     }
 
@@ -482,6 +483,32 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             )
                             .show()
                     }
+        }
+    var pendingSvgExport by remember { mutableStateOf<String?>(null) }
+    val saveSvgLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("image/svg+xml")
+        ) { uri ->
+            val svg = pendingSvgExport
+            pendingSvgExport = null
+            if (uri != null && svg != null) {
+                runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(svg.toByteArray(Charsets.UTF_8))
+                        } ?: error("Não foi possível criar o arquivo")
+                    }
+                    .onSuccess {
+                        Toast.makeText(context, "SVG exportado", Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure {
+                        Toast.makeText(
+                                context,
+                                "Falha ao exportar SVG: ${it.message}",
+                                Toast.LENGTH_LONG,
+                            )
+                            .show()
+                    }
+            }
         }
 
     fun handleEditorShortcut(command: String): Boolean {
@@ -1902,7 +1929,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         if (showExportDialog) {
             NativeExportDialog(
                 engine = engine,
-                onExport = onExport,
+                onExport = { req ->
+                    if (req.format == NativeExportRequest.Format.SVG && req.svgContent != null) {
+                        pendingSvgExport = req.svgContent
+                        saveSvgLauncher.launch("esenho_${System.currentTimeMillis()}.svg")
+                    } else {
+                        onExport(req)
+                    }
+                },
                 onDismiss = { showExportDialog = false },
             )
         }

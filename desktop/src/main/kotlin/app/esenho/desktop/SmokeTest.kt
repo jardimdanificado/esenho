@@ -794,7 +794,12 @@ private fun scriptEngineSmokeTest(context: Context) {
             assert(esenho.jsBrush.select(jb.id), "jsBrush.select failed");
             assert(esenho.jsBrush.delete(jb.id), "jsBrush.delete failed");
 
-            // I/O (PNG, JPEG, WEBP, layer export, image import, .esenho project round-trip)
+            // I/O (PNG, JPEG, WEBP, SVG, layer export, image import, .esenho project round-trip)
+            const svgPath = "${tempDir.absolutePath}/guides.svg";
+            const svgRes = esenho.io.exportGuidesSvg(svgPath, false);
+            assert(svgRes.guideCount >= 2, "exportGuidesSvg missing guides: " + svgRes.guideCount);
+            const svgObj = esenho.guides.toSvg(false);
+            assert(svgObj.svg.includes("<svg") && svgObj.svg.includes("fill-rule=\"evenodd\"") && svgObj.svg.includes("</svg>"), "guides.toSvg invalid");
             esenho.io.savePng("$pngPath");
             esenho.io.exportImage("$jpgPath", "JPEG", 90);
             esenho.io.exportImage("$webpPath", "WEBP", 90);
@@ -829,6 +834,7 @@ private fun scriptEngineSmokeTest(context: Context) {
         check(result.ok) { "EsenhoScriptEngine smoke test failed: ${result.error}" }
         val out = org.json.JSONObject(checkNotNull(result.outputJson) { "Missing script output" })
         check(out.getInt("loadedWidth") == 128)
+        check(java.io.File(tempDir, "guides.svg").length() > 0L) { "exportGuidesSvg wrote empty file" }
         check(java.io.File(pngPath).length() > 0L) { "savePng wrote empty file" }
         check(java.io.File(jpgPath).length() > 0L) { "exportImage JPEG wrote empty file" }
         check(java.io.File(webpPath).length() > 0L) { "exportImage WEBP wrote empty file" }
