@@ -71,6 +71,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     // Floating Transform Tool gesture state (M4 / R1)
     private var activeTransformHandle: app.esenho.nativeengine.TransformState.Handle = app.esenho.nativeengine.TransformState.Handle.NONE
+    private val transformHandlePicker = app.esenho.nativeengine.OverlappingHandlePicker<app.esenho.nativeengine.TransformState.Handle>()
     private var transformDragStartX = 0f
     private var transformDragStartY = 0f
     private var initialHandleAngle = 0f
@@ -2154,7 +2155,18 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val currentScale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
                     val (cx, cy) = mapToCanvas(x, y)
                     val handleRadius = HandleMetrics.handleDp(HandleMetrics.TRANSFORM_HIT_DP, currentScale)
-                    val hit = tState.hitTest(cx, cy, handleRadius, currentScale)
+                    val cornerHandles = listOf(
+                        TransformState.Handle.TOP_LEFT,
+                        TransformState.Handle.TOP_RIGHT,
+                        TransformState.Handle.BOTTOM_RIGHT,
+                        TransformState.Handle.BOTTOM_LEFT,
+                    ).mapNotNull { handle -> tState.getHandlePoint(handle, currentScale)?.let { handle to it } }
+                    val baseHit = tState.hitTest(cx, cy, handleRadius, currentScale)
+                    val hit = if (baseHit == TransformState.Handle.ROTATION) {
+                        baseHit
+                    } else {
+                        transformHandlePicker.choose(cx, cy, handleRadius * 1.3f, cornerHandles) ?: baseHit
+                    }
                     if (hit != app.esenho.nativeengine.TransformState.Handle.NONE) {
                         tState.beginGesture()
                         activeTransformHandle = hit

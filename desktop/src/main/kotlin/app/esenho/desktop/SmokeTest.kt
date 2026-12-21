@@ -949,7 +949,10 @@ private fun wasmPatternSmokeTest(context: Context) {
     }
     val tmpDir = java.nio.file.Files.createTempDirectory("esenho-wasm-pat-").toFile()
     try {
-        val includeDir = java.io.File("src/include").absolutePath
+        val includeDir = sequenceOf(
+            java.io.File("src/include"),
+            java.io.File("../src/include"),
+        ).first { java.io.File(it, "quadro_pattern_plugin.h").isFile }.absolutePath
         fun compile(name: String, code: String): java.io.File {
             val src = java.io.File(tmpDir, "$name.c").apply { writeText(code) }
             val out = java.io.File(tmpDir, "$name.wasm")

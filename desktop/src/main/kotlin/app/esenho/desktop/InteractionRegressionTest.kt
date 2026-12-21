@@ -12,6 +12,7 @@ import java.awt.event.MouseEvent
 
 /** Regression checks for shared Android/desktop vector and transform interactions. */
 fun interactionRegressionTest(context: Context) {
+    overlappingTransformHandleRegression()
     val engine = EsenhoEngine(context, 256, 256)
     val guide = engine.addVectorGuide(VectorGuideObject.rectangle(128f, 128f, 160f, 160f, "Selection"))
     val ctrl = engine.vectorGuideController
@@ -165,6 +166,18 @@ fun interactionRegressionTest(context: Context) {
     guideSnapRegression(context)
     guideNodeInsertionTest(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
+}
+
+private fun overlappingTransformHandleRegression() {
+    val picker = OverlappingHandlePicker<String>()
+    val overlapping = listOf(
+        "top-left" to PointF(20f, 20f),
+        "bottom-right" to PointF(20f, 20f),
+    )
+    check(picker.choose(20f, 20f, 12f, overlapping) == "top-left")
+    check(picker.choose(20f, 20f, 12f, overlapping) == "bottom-right") {
+        "Repeated tap did not select the other coincident transform handle"
+    }
 }
 
 private fun nodeHitRegression(engine: EsenhoEngine) {
