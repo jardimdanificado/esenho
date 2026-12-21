@@ -71,9 +71,8 @@ internal val NodeEditIcon: ImageVector by lazy {
     ImageVector.Builder("NodeEdit", 24.dp, 24.dp, 24f, 24f).apply {
         addPath(
             pathData = addPathNodes("M5 3L19 14H12.5L16 20.5L13 22L9.5 15.5L5 20Z"),
-            fill = SolidColor(Color.White),
             stroke = SolidColor(Color.White),
-            strokeLineWidth = 1f,
+            strokeLineWidth = 1.8f,
             strokeLineJoin = StrokeJoin.Round,
         )
     }.build()

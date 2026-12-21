@@ -91,13 +91,39 @@ internal val LassoFillIcon =
         "M21 18c1 1.5 1.6 2.4 1.6 3.2a1.6 1.6 0 0 1-3.2 0c0-.8.6-1.7 1.6-3.2z",
     )
 
-internal val SmudgeIcon =
-    toolbarIcon(
-        "Smudge",
-        "M12 3a9 9 0 1 0 0 18",
-        "M12 8a4 4 0 1 1 0 8",
-        "M12 12h.01",
-    )
+/** Solid pointer cursor icon for moving/transforming vector guides. */
+internal val GuideMoveIcon: ImageVector by lazy {
+    ImageVector.Builder("GuideMove", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            pathData = addPathNodes("M5 3L19 14H12.5L16 20.5L13 22L9.5 15.5L5 20Z"),
+            fill = SolidColor(Color.White),
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1f,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+    }.build()
+}
+
+/** Classic pointing-finger icon over a paint smear for the Smudge tool. */
+internal val SmudgeIcon: ImageVector by lazy {
+    ImageVector.Builder("Smudge", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M8.5 10.5V16a2 2 0 0 0 4 0v-5",
+            "M12.5 11.5a1.65 1.65 0 0 0 3.3 0V10",
+            "M15.8 10.5a1.6 1.6 0 0 0 3.2 0V8.2c0-2.8-2-4.7-4.8-4.7H9.8C7.2 3.5 5.4 5.3 5.4 7.8v1.4c0 1.4 1.1 2.5 2.5 2.5h.6",
+            "M3.5 21c2.8-1.2 5.4 1.2 8.2 0s5.4-1.2 8.2 0",
+        ).forEach { pathData ->
+            addPath(
+                pathData = addPathNodes(pathData),
+                stroke = stroke,
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
 
 internal val BlendIcon =
     toolbarIcon(
