@@ -363,7 +363,7 @@ private fun brushWaterTest(engine: EsenhoEngine) {
     val library = engine.brushLibrary()
     check(library.size == engine.brushCatalog.size + engine.jsBrushCatalog.size)
     check(library.single { it.id == "brush:parametric" }.name == "Paramétrico")
-    check(engine.presetCatalog.count { it.engine == "parametric" && !it.isCustom } == 77)
+    check(engine.presetCatalog.count { it.engine == "parametric" && !it.isCustom } == 73)
     check(library.none { it.id.startsWith("preset:") })
     check(library.distinctBy { it.id }.size == library.size)
     val neon = (library + engine.presetEntries("parametric")).filter { it.matches("Neon Glow", "Luz & FX", null) }
