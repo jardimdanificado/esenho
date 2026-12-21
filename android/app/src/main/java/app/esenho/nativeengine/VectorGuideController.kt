@@ -79,6 +79,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         private set
     private var activeHandle: Int = -1 // 0=anchor, 1=in, 2=out
     private var transformHandle: Int = -1 // 0=move, 1=TL, 2=TR, 3=BR, 4=BL, 5=rotate
+    private val transformCornerPicker = OverlappingHandlePicker<Int>()
     private var transformBounds: RectF? = null
     private var transformPivotX: Float = 0f
     private var transformPivotY: Float = 0f
@@ -992,12 +993,16 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     if (hypot(x - rotX, y - rotY) <= hitR) {
                         beginGuideTransform(editableSelected, 5)
                     } else {
-                        val hitCorner = corners.indexOfFirst { (cx, cy) -> hypot(x - cx, y - cy) <= hitR }
-                        if (hitCorner >= 0) {
-                            val opp = corners[(hitCorner + 2) % 4]
+                        val cornerHits = corners.mapIndexed { index, (cx, cy) ->
+                            (index + 1) to android.graphics.PointF(cx, cy)
+                        }
+                        val hitCorner = transformCornerPicker.choose(x, y, hitR, cornerHits)
+                        if (hitCorner != null) {
+                            val cornerIndex = hitCorner - 1
+                            val opp = corners[(cornerIndex + 2) % 4]
                             transformPivotX = opp.first
                             transformPivotY = opp.second
-                            beginGuideTransform(editableSelected, hitCorner + 1)
+                            beginGuideTransform(editableSelected, hitCorner)
                         }
                     }
                     if (transformHandle == 5) {
