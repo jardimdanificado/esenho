@@ -598,6 +598,7 @@ fun EditorToolStrip(
     var textFamily by remember { mutableStateOf("sans") }
     var textBold by remember { mutableStateOf(false) }
     var textItalic by remember { mutableStateOf(false) }
+    var textError by remember { mutableStateOf<String?>(null) }
     var fontMenu by remember { mutableStateOf(false) }
     val fontFamilies = remember { engine.availableTextFonts() }
 
@@ -628,11 +629,22 @@ fun EditorToolStrip(
     }
     if (showTextDialog) {
         AlertDialog(
-            onDismissRequest = { showTextDialog = false },
+            onDismissRequest = {
+                showTextDialog = false
+                textError = null
+            },
             title = { Text("Texto → Guia Vetorial") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = textValue, onValueChange = { textValue = it }, label = { Text("Texto") }, singleLine = true)
+                    OutlinedTextField(
+                        value = textValue,
+                        onValueChange = {
+                            textValue = it
+                            textError = null
+                        },
+                        label = { Text("Texto") },
+                        singleLine = true,
+                    )
                     OutlinedTextField(value = textSize, onValueChange = { textSize = it }, label = { Text("Tamanho (px)") }, singleLine = true)
                     Box {
                         OutlinedButton(onClick = { fontMenu = true }) {
@@ -642,7 +654,11 @@ fun EditorToolStrip(
                             fontFamilies.forEach { fam ->
                                 DropdownMenuItem(
                                     text = { Text(fam) },
-                                    onClick = { textFamily = fam; fontMenu = false },
+                                    onClick = {
+                                        textFamily = fam
+                                        textError = null
+                                        fontMenu = false
+                                    },
                                 )
                             }
                         }
@@ -651,27 +667,46 @@ fun EditorToolStrip(
                         FilterChip(selected = textBold, onClick = { textBold = !textBold }, label = { Text("Negrito") })
                         FilterChip(selected = textItalic, onClick = { textItalic = !textItalic }, label = { Text("Itálico") })
                     }
+                    textError?.let { msg ->
+                        Text(
+                            msg,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    showTextDialog = false
-                    val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
-                    if (textValue.isNotBlank()) {
-                        engine.addTextVectorGuide(
-                            textValue,
-                            sz,
-                            family = textFamily,
-                            weight = if (textBold) "bold" else "normal",
-                            style = if (textItalic) "italic" else "normal",
-                        )
-                        vgCtrl.tool = VectorGuideTool.TRANSFORM
-                        onGuideToolActivated()
-                        onChanged()
+                    if (textValue.isBlank()) {
+                        textError = "Digite um texto."
+                        return@TextButton
                     }
+                    val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
+                    val created = engine.addTextVectorGuide(
+                        textValue,
+                        sz,
+                        family = textFamily,
+                        weight = if (textBold) "bold" else "normal",
+                        style = if (textItalic) "italic" else "normal",
+                    )
+                    if (created == null) {
+                        textError = "Não foi possível gerar o contorno desse texto com a fonte selecionada."
+                        return@TextButton
+                    }
+                    textError = null
+                    showTextDialog = false
+                    vgCtrl.tool = VectorGuideTool.TRANSFORM
+                    onGuideToolActivated()
+                    onChanged()
                 }) { Text("Criar Guia") }
             },
-            dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancelar") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    showTextDialog = false
+                    textError = null
+                }) { Text("Cancelar") }
+            },
         )
     }
     val rasterTools = listOf(
@@ -744,7 +779,10 @@ fun EditorToolStrip(
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
         EditorToolDropdown("Guia: Formas", guideShapes, defaultLabel = VectorGuideTool.RECT.label)
-        EditorToolButton(false, "Guia: Texto", Icons.Default.Title) { showTextDialog = true }
+        EditorToolButton(false, "Guia: Texto", Icons.Default.Title) {
+            textError = null
+            showTextDialog = true
+        }
         VerticalDivider(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,
