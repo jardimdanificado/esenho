@@ -430,12 +430,12 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     // Exposed raster tools + guide tools sit immediately after raster; Selection/Shapes/utilities follow.
     assertUniformBar(window, "Barra de ferramentas", listOf(
         "Pincel", "Borracha", "Borrar (Smudge)", "Mesclar (Blend)", "Balde de Tinta", "Laço Preenchido",
-        "Guia: Caneta Bézier", "Guia: Traço Vetorial",
+        "Guia: Mover/Escalar/Rotacionar", "Guia: Editar Nós",
     ))
     scrollBarToControl(window, "Barra de ferramentas", "Guia: Texto")
     for (tool in listOf(
-        "Guia: Caneta Bézier", "Guia: Traço Vetorial", "Guia: Editar Nós",
-        "Guia: Refinar", "Guia: Mover/Escalar/Rotacionar", "Guia: Texto",
+        "Guia: Mover/Escalar/Rotacionar", "Guia: Editar Nós", "Guia: Caneta Bézier",
+        "Guia: Traço Vetorial", "Guia: Texto", "Guia: Refinar",
     )) {
         assertBarVisible(window, tool)
     }

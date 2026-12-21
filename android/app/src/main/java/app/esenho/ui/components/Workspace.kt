@@ -756,11 +756,10 @@ fun EditorToolStrip(
         }
     }
     val guideTools = listOf(
+        Triple(VectorGuideTool.TRANSFORM, "Guia: Mover/Escalar/Rotacionar", GuideMoveIcon),
+        Triple(VectorGuideTool.NODES, "Guia: Editar Nós", NodeEditIcon),
         Triple(VectorGuideTool.PEN, "Guia: Caneta Bézier", PenToolIcon),
         Triple(VectorGuideTool.DRAW, "Guia: Traço Vetorial", Icons.Default.Brush),
-        Triple(VectorGuideTool.NODES, "Guia: Editar Nós", NodeEditIcon),
-        Triple(VectorGuideTool.REFINE, "Guia: Refinar", NodeRefineIcon),
-        Triple(VectorGuideTool.TRANSFORM, "Guia: Mover/Escalar/Rotacionar", Icons.Default.OpenWith),
     ).map { (tool, label, icon) ->
         ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleGuideTool(tool) }
     }
@@ -778,11 +777,14 @@ fun EditorToolStrip(
         guideTools.forEach { tool ->
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
-        EditorToolDropdown("Guia: Formas", guideShapes, defaultLabel = VectorGuideTool.RECT.label)
         EditorToolButton(false, "Guia: Texto", Icons.Default.Title) {
             textError = null
             showTextDialog = true
         }
+        EditorToolButton(vgCtrl.tool == VectorGuideTool.REFINE, "Guia: Refinar", NodeRefineIcon) {
+            toggleGuideTool(VectorGuideTool.REFINE)
+        }
+        EditorToolDropdown("Guia: Formas", guideShapes, defaultLabel = VectorGuideTool.RECT.label)
         VerticalDivider(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,
