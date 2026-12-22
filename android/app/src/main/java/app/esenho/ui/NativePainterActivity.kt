@@ -333,8 +333,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var activeTransformInterpolation by remember { mutableStateOf(engine.transformInterpolation) }
     var transformLockAspect by remember { mutableStateOf(engine.transformLockAspect) }
     var showSymmetryMenu by remember { mutableStateOf(false) }
-    var showGuidesMenu by remember { mutableStateOf(false) }
-    var guideMenuRevision by remember { mutableIntStateOf(0) }
 
     // Reactive State
     var canUndo by remember { mutableStateOf(false) }
@@ -906,7 +904,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     scrollContent = false,
                                     contentPadding = PaddingValues(6.dp),
                                 ) {
-                                    VectorGuideCompactBar(
+                                    VectorGuideMenu(
                                         engine,
                                         engine.selectedVectorGuide(),
                                         onChanged = { refreshState(false) },
@@ -1343,14 +1341,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         1 -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "Guias, grade e simetria",
+                                    "Grade e simetria",
                                     Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Box {
                                     TooltipIconButton(
                                         onClick = { showAssistMenu = true },
-                                        description = "Auxiliares: guias, grade e simetria",
+                                        description = "Auxiliares: grade e simetria",
                                         modifier = Modifier.size(40.dp),
                                     ) {
                                         Icon(
@@ -1358,11 +1356,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                             "Auxiliares",
                                             modifier = Modifier.size(20.dp),
                                             tint =
-                                                if (
-                                                    pixelArtGrid ||
-                                                        symmetryMode != SymmetryMode.OFF ||
-                                                        engine.guideSnapEnabled
-                                                )
+                                                if (pixelArtGrid || symmetryMode != SymmetryMode.OFF)
                                                     MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurface,
                                         )
@@ -1371,14 +1365,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                         expanded = showAssistMenu,
                                         onDismissRequest = { showAssistMenu = false },
                                     ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Guias de traçado") },
-                                            leadingIcon = { Icon(Icons.Default.Straighten, null) },
-                                            onClick = {
-                                                showAssistMenu = false
-                                                showGuidesMenu = true
-                                            },
-                                        )
                                         DropdownMenuItem(
                                             text = { Text("Grade Pixel Art") },
                                             leadingIcon = { Icon(Icons.Default.GridOn, null) },
@@ -1402,137 +1388,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                                 showSymmetryMenu = true
                                             },
                                         )
-                                    }
-                                    DropdownMenu(
-                                        expanded = showGuidesMenu,
-                                        onDismissRequest = { showGuidesMenu = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (engine.guideSnapEnabled)
-                                                        "Desativar aderência"
-                                                    else "Ativar aderência"
-                                                )
-                                            },
-                                            onClick = {
-                                                engine.guideSnapEnabled = !engine.guideSnapEnabled
-                                                showGuidesMenu = false
-                                                canvasViewRef?.invalidate()
-                                            },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Aderir a todas as guias visíveis") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    if (engine.snapToAllVisibleGuides)
-                                                        Icons.Default.CheckBox
-                                                    else Icons.Default.CheckBoxOutlineBlank,
-                                                    null,
-                                                )
-                                            },
-                                            onClick = {
-                                                engine.snapToAllVisibleGuides =
-                                                    !engine.snapToAllVisibleGuides
-                                                engine.guideSnapEnabled = true
-                                                showGuidesMenu = false
-                                                canvasViewRef?.invalidate()
-                                            },
-                                        )
-                                        HorizontalDivider()
-                                        listOf(
-                                                DrawingGuideType.LINE to "Criar linha",
-                                                DrawingGuideType.CURVE to "Criar curva livre",
-                                                DrawingGuideType.ELLIPSE to "Criar elipse",
-                                                DrawingGuideType.SPHERE to "Criar esfera",
-                                            )
-                                            .forEach { (type, label) ->
-                                                DropdownMenuItem(
-                                                    text = { Text(label) },
-                                                    onClick = {
-                                                        engine.guideCreationType = type
-                                                        engine.guideSnapEnabled = true
-                                                        showGuidesMenu = false
-                                                        canvasViewRef?.invalidate()
-                                                    },
-                                                )
-                                            }
-                                        key(guideMenuRevision) {
-                                            if (engine.canvasGuides.isNotEmpty()) {
-                                                HorizontalDivider()
-                                                engine.canvasGuides.indices.forEach { index ->
-                                                    val isGuideSelected =
-                                                        engine.snapToAllVisibleGuides ||
-                                                            index in engine.snapGuideIndices
-                                                    val guideTypeName =
-                                                        when (engine.canvasGuides[index].type) {
-                                                            DrawingGuideType.LINE -> "Linha"
-                                                            DrawingGuideType.CURVE -> "Curva"
-                                                            DrawingGuideType.ELLIPSE -> "Elipse"
-                                                            DrawingGuideType.SPHERE -> "Esfera"
-                                                        }
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                "Guia ${index + 1} · $guideTypeName"
-                                                            )
-                                                        },
-                                                        leadingIcon = {
-                                                            Icon(
-                                                                if (isGuideSelected)
-                                                                    Icons.Default.CheckBox
-                                                                else
-                                                                    Icons.Default
-                                                                        .CheckBoxOutlineBlank,
-                                                                contentDescription =
-                                                                    if (isGuideSelected)
-                                                                        "Aderência ativada"
-                                                                    else "Aderência desativada",
-                                                            )
-                                                        },
-                                                        trailingIcon = {
-                                                            IconButton(
-                                                                onClick = {
-                                                                    engine.removeCanvasGuide(index)
-                                                                    guideMenuRevision++
-                                                                    canvasViewRef?.invalidate()
-                                                                },
-                                                                modifier = Modifier.size(32.dp),
-                                                            ) {
-                                                                Icon(
-                                                                    Icons.Default.DeleteOutline,
-                                                                    contentDescription =
-                                                                        "Apagar guia",
-                                                                    modifier = Modifier.size(18.dp),
-                                                                    tint =
-                                                                        MaterialTheme.colorScheme
-                                                                            .error,
-                                                                )
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            if (engine.snapToAllVisibleGuides) {
-                                                                engine.snapToAllVisibleGuides =
-                                                                    false
-                                                                engine.snapGuideIndices.clear()
-                                                                engine.snapGuideIndices.addAll(
-                                                                    engine.canvasGuides.indices
-                                                                )
-                                                            }
-                                                            if (isGuideSelected)
-                                                                engine.snapGuideIndices.remove(
-                                                                    index
-                                                                )
-                                                            else engine.snapGuideIndices.add(index)
-                                                            engine.activeCanvasGuideIndex = index
-                                                            engine.guideSnapEnabled = true
-                                                            guideMenuRevision++
-                                                            canvasViewRef?.invalidate()
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
                                     }
                                     DropdownMenu(
                                         expanded = showSymmetryMenu,
@@ -1589,19 +1444,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     refreshState()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("Remover todas as guias") },
-                                leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                                enabled = engine.canvasGuides.isNotEmpty(),
-                                onClick = {
-                                    showWorkspaceActions = false
-                                    engine.canvasGuides.clear()
-                                    engine.snapGuideIndices.clear()
-                                    engine.snapToAllVisibleGuides = false
-                                    engine.activeCanvasGuideIndex = -1
-                                    canvasViewRef?.invalidate()
-                                },
-                            )
+
                         }
                         else -> {
                             DropdownMenuItem(

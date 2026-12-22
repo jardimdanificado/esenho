@@ -102,13 +102,13 @@ fun WorkspaceHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                actions()
                 IconButton(onClick = onUndo, enabled = canUndo, modifier = Modifier.size((36f * WorkspaceStyle.barScale).dp)) {
                     Icon(Icons.AutoMirrored.Filled.Undo, "Desfazer", Modifier.size(WorkspaceStyle.BarIconSize))
                 }
                 IconButton(onClick = onRedo, enabled = canRedo, modifier = Modifier.size((36f * WorkspaceStyle.barScale).dp)) {
                     Icon(Icons.AutoMirrored.Filled.Redo, "Refazer", Modifier.size(WorkspaceStyle.BarIconSize))
                 }
-                actions()
             }
         }
     }

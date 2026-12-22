@@ -1226,11 +1226,11 @@ fun GridSnapButton(
     modifier: Modifier = Modifier,
 ) {
     val cfg = engine.guideSnapConfig
-    val active = cfg.showGrid || cfg.showRulers || cfg.snapEnabled || engine.vectorGuideSnapEnabled
+    val active = cfg.showGrid || cfg.snapEnabled || engine.vectorGuideSnapEnabled
     Box(modifier) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text("Configurar Grid, Réguas e Snap") } },
+            tooltip = { PlainTooltip { Text("Configurar Grid e Snap") } },
             state = rememberTooltipState(),
         ) {
             IconButton(
@@ -1250,7 +1250,7 @@ fun GridSnapButton(
             ) {
                 Icon(
                     Icons.Default.GridOn,
-                    "Configurar Grid, Réguas e Snap",
+                    "Configurar Grid e Snap",
                     Modifier.size(WorkspaceStyle.BarIconSize),
                     tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1266,7 +1266,7 @@ fun GridSnapButton(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    "Grid, Réguas & Snap",
+                    "Grid & Snap",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1333,32 +1333,12 @@ fun GridSnapButton(
                     )
                 }
                 HorizontalDivider()
-                GuideOption("Mostrar Réguas", cfg.showRulers, true) {
-                    cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
-                }
-                if (engine.rulerGuides.isNotEmpty()) {
-                    Surface(
-                        onClick = { engine.clearRulerGuides(); onChanged() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                            Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                HorizontalDivider()
                 GuideOption("Snap de Edição", cfg.snapEnabled, true) {
                     cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged()
                 }
                 if (cfg.snapEnabled) {
                     GuideOption("Snap no Grid", cfg.snapToGrid, true) {
                         cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
-                    }
-                    GuideOption("Snap nas Réguas", cfg.snapToRulerGuides, true) {
-                        cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
                     }
                     GuideOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
                         cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged()
@@ -1382,10 +1362,10 @@ fun GridSnapButton(
     }
 }
 
-/** Unified single-row guide management and properties bar with pinned overflow actions. */
+/** Scrollable guide menu with named actions and contextual submenus. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VectorGuideCompactBar(
+fun VectorGuideMenu(
     engine: EsenhoEngine,
     guide: VectorGuideObject?,
     onChanged: () -> Unit,
@@ -1413,7 +1393,6 @@ fun VectorGuideCompactBar(
     var refinePopup by remember { mutableStateOf(false) }
     var nodeMenu by remember { mutableStateOf(false) }
     var selMenu by remember { mutableStateOf(false) }
-    var moreMenu by remember { mutableStateOf(false) }
     var showJsDialog by remember { mutableStateOf(false) }
     var renamingGuideId by remember { mutableStateOf<String?>(null) }
 
@@ -1423,7 +1402,6 @@ fun VectorGuideCompactBar(
             refinePopup = false
             nodeMenu = false
             selMenu = false
-            moreMenu = false
             when (ctrl.tool) {
                 VectorGuideTool.DRAW, VectorGuideTool.PEN -> {
                     guidePopupTab = 1
@@ -1432,7 +1410,7 @@ fun VectorGuideCompactBar(
                 VectorGuideTool.REFINE -> if (!ctrl.hasPendingTopology && !ctrl.hasPendingRedraw) {
                     refinePopup = true
                 }
-                VectorGuideTool.NODES -> if (guide != null) nodeMenu = true else moreMenu = true
+                VectorGuideTool.NODES -> if (guide != null) nodeMenu = true else guidePopupOpen = true
                 else -> {
                     guidePopupTab = if (guide != null) 0 else 1
                     guidePopupOpen = true
@@ -1459,41 +1437,39 @@ fun VectorGuideCompactBar(
         tint: Color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         onClick: () -> Unit,
     ) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text(desc) } },
-            state = rememberTooltipState(),
-        ) {
-            IconButton(
-                enabled = enabled,
-                onClick = onClick,
-                modifier = Modifier
-                    .size(WorkspaceStyle.ButtonSize)
-                    .then(
-                        if (active) {
-                            Modifier.background(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                Icon(icon, desc, Modifier.size(WorkspaceStyle.BarIconSize), tint = tint)
-            }
-        }
+        DropdownMenuItem(
+            text = { Text(desc, style = MaterialTheme.typography.bodySmall) },
+            leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = tint) },
+            enabled = enabled,
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        )
     }
 
-    CompactBarSurface(
-        modifier.semantics { contentDescription = "Barra de propriedades da guia" },
+    @Composable
+    fun MenuSelector(label: String, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text(description, style = MaterialTheme.typography.bodySmall)
+                    if (label != description) Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            trailingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp)) },
+            modifier = modifier.fillMaxWidth(),
+            onClick = onClick,
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        )
+    }
+
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .semantics { contentDescription = "Menu de guias" },
     ) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
-        ) {
-        GuideShapePickerButton(engine, guides, selectedGuides, guide, onChanged)
+        EditorPanelHeader("Guias (${guides.size})", onClose)
+        GuideManagerList(engine, guides, onChanged)
+        HorizontalDivider()
 
         // Pen active path controls
         if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {
@@ -1528,39 +1504,8 @@ fun VectorGuideCompactBar(
 
         // Node actions and multi-node selection mode
         if (ctrl.tool == VectorGuideTool.NODES && guide != null) {
-            Box {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = { PlainTooltip { Text("Opções dos nós (${guide.nodes.size}). Dois toques ou cliques no traçado inserem um nó") } },
-                    state = rememberTooltipState(),
-                ) {
-                    Surface(
-                        onClick = { nodeMenu = true },
-                        modifier = Modifier
-                            .height(WorkspaceStyle.ButtonSize)
-                            .semantics { contentDescription = "Opções dos nós" },
-                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                        color = if (ctrl.nodeAdditiveSelect) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        contentColor = if (ctrl.nodeAdditiveSelect) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(GuideNodeIcon, null, Modifier.size(WorkspaceStyle.BarIconSize))
-                            Text("${guide.nodes.size}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                        }
-                    }
-                }
+            Box(Modifier.fillMaxWidth()) {
+                BarIconButton(GuideNodeIcon, "Opções dos nós (${guide.nodes.size})") { nodeMenu = true }
                 GuideBarMenu(nodeMenu, { nodeMenu = false }) {
                     DropdownMenuItem(
                         text = { Text("Seleção múltipla de nós") },
@@ -1610,8 +1555,8 @@ fun VectorGuideCompactBar(
                 if (joining) {
                     val sources = ctrl.topologyAppearanceSources
                     var appearancePopup by remember { mutableStateOf(false) }
-                    Box {
-                        WorkspaceBarSelector(
+                    Box(Modifier.fillMaxWidth()) {
+                        MenuSelector(
                             "Aparência: ${sources[ctrl.topologyAppearanceIndex].name.take(16)}",
                             "Escolher aparência da união",
                             modifier = Modifier.semantics {
@@ -1639,8 +1584,8 @@ fun VectorGuideCompactBar(
                 BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
                 BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
             } else {
-                Box {
-                    WorkspaceBarSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
+                Box(Modifier.fillMaxWidth()) {
+                    MenuSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
                     AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
                         GuideRefinePopup(engine, onChanged)
                     }
@@ -1648,7 +1593,7 @@ fun VectorGuideCompactBar(
             }
         }
 
-        Box {
+        Box(Modifier.fillMaxWidth()) {
             val configuration = LocalConfiguration.current
             val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
             val popupMaxHeight = minOf(480.dp, ((configuration.screenHeightDp / uiScale).dp - 160.dp).coerceAtLeast(180.dp))
@@ -1664,7 +1609,7 @@ fun VectorGuideCompactBar(
                 guide != null -> "Parâmetros da guia"
                 else -> "Propriedades do pincel vetorial"
             }
-            WorkspaceBarSelector(triggerLabel, triggerDesc) {
+            MenuSelector(triggerLabel, triggerDesc) {
                 if (!guidePopupOpen) {
                     guidePopupTab = if (guide != null) 0 else 1
                     guidePopupOpen = true
@@ -1753,7 +1698,7 @@ fun VectorGuideCompactBar(
             }
 
             if (guide.closed) {
-                Box {
+                Box(Modifier.fillMaxWidth()) {
                     BarIconButton(GuideToSelectionIcon, "Criar ou editar seleção a partir da área da guia") { selMenu = true }
                     GuideBarMenu(selMenu, { selMenu = false }) {
                         listOf(
@@ -1778,16 +1723,15 @@ fun VectorGuideCompactBar(
                 }
             }
         }
-        }
 
-        Box {
-            BarIconButton(Icons.Default.MoreVert, "Mais ações da guia") { moreMenu = true }
-            GuideBarMenu(moreMenu, { moreMenu = false }) {
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider()
+            Column(Modifier.fillMaxWidth()) {
                 if (guide != null) {
                     DropdownMenuItem(
                         text = { Text(if (guide.visible) "Ocultar guia" else "Mostrar guia") },
                         leadingIcon = { Icon(if (guide.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
-                        onClick = { engine.toggleVectorGuideVisible(guide.id); moreMenu = false; onChanged() },
+                        onClick = { engine.toggleVectorGuideVisible(guide.id); onChanged() },
                     )
                 }
                 if (guides.isNotEmpty()) {
@@ -1795,30 +1739,29 @@ fun VectorGuideCompactBar(
                     DropdownMenuItem(
                         text = { Text(if (anyVisible) "Ocultar todas as guias" else "Mostrar todas as guias") },
                         leadingIcon = { Icon(if (anyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
-                        onClick = { engine.toggleAllVectorGuidesVisible(); moreMenu = false; onChanged() },
+                        onClick = { engine.toggleAllVectorGuidesVisible(); onChanged() },
                     )
                 }
                 DropdownMenuItem(
                     text = { Text(if (ctrl.showAuxiliaries) "Ocultar linhas e nós" else "Mostrar linhas e nós") },
                     leadingIcon = { Icon(if (ctrl.showAuxiliaries) Icons.Default.Visibility else Icons.Default.VisibilityOff, null) },
-                    onClick = { ctrl.showAuxiliaries = !ctrl.showAuxiliaries; moreMenu = false; onChanged() },
+                    onClick = { ctrl.showAuxiliaries = !ctrl.showAuxiliaries; onChanged() },
                 )
                 if (multiple) {
                     HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text("Aplicar (${selectedGuides.size}) na camada") },
-                        onClick = { engine.applySelectedVectorGuides(keepGuide = true); moreMenu = false; onChanged() },
+                        onClick = { engine.applySelectedVectorGuides(keepGuide = true); onChanged() },
                     )
                     DropdownMenuItem(
                         text = { Text("Combinar em 1 guia") },
-                        onClick = { engine.combineSelectedGuidesCompound(); moreMenu = false; onChanged() },
+                        onClick = { engine.combineSelectedGuidesCompound(); onChanged() },
                     )
                     DropdownMenuItem(
                         text = { Text("Excluir (${selectedGuides.size}) guias") },
                         onClick = {
                             selectedGuides.forEach { engine.removeVectorGuide(it.id) }
-                            moreMenu = false
-                            onChanged()
+                                            onChanged()
                         },
                     )
                 }
@@ -1827,22 +1770,22 @@ fun VectorGuideCompactBar(
                     DropdownMenuItem(
                         text = { Text("Duplicar guia") },
                         leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                        onClick = { moreMenu = false; engine.duplicateVectorGuide(guide.id); onChanged() },
+                        onClick = { engine.duplicateVectorGuide(guide.id); onChanged() },
                     )
                     DropdownMenuItem(
                         text = { Text("Renomear guia") },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
-                        onClick = { renamingGuideId = guide.id; moreMenu = false },
+                        onClick = { renamingGuideId = guide.id },
                     )
                     DropdownMenuItem(
                         text = { Text("Excluir guia") },
                         leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                        onClick = { moreMenu = false; engine.removeVectorGuide(guide.id); onChanged() },
+                        onClick = { engine.removeVectorGuide(guide.id); onChanged() },
                     )
                     HorizontalDivider()
                 }
                 if (guide != null && selectedGuides.size == 1)
-                    GuideQuickActionItems(engine, guide, { moreMenu = false }, onChanged)
+                    GuideQuickActionItems(engine, guide, {}, onChanged)
                 val isBooleanEligible: (VectorGuideObject) -> Boolean = { g ->
                     g.visible && g.contours().all { c -> c.closed && c.nodes.size >= 3 }
                 }
@@ -1857,8 +1800,7 @@ fun VectorGuideCompactBar(
                         DropdownMenuItem(
                             text = { Text("Booleana: ${op.label}") },
                             onClick = {
-                                moreMenu = false
-                                engine.combineVectorGuides(booleanTargets.map { it.id }, op)
+                                                    engine.combineVectorGuides(booleanTargets.map { it.id }, op)
                                 onChanged()
                             },
                         )
@@ -1866,10 +1808,9 @@ fun VectorGuideCompactBar(
                     HorizontalDivider()
                 }
                 DropdownMenuItem(
-                    text = { Text("Fechar barra de guias") },
+                    text = { Text("Fechar menu de guias") },
                     onClick = {
-                        moreMenu = false
-                        onClose()
+                                    onClose()
                     },
                 )
             }
