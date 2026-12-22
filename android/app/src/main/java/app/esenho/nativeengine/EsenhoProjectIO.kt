@@ -148,12 +148,9 @@ object EsenhoProjectIO {
             }
             guidesJson.put(org.json.JSONObject().put("type", guide.type.name).put("paths", paths))
         }
-        val metadata = org.json.JSONObject().put("format", 9).put("width", snapshot.width).put("height", snapshot.height)
+        val metadata = org.json.JSONObject().put("format", 10).put("width", snapshot.width).put("height", snapshot.height)
             .put("active", snapshot.active).put("layers", layersJson)
             .put("rasterGroups", groupsJson).put("rasterGroupOrder", org.json.JSONArray(snapshot.rasterGroupOrder))
-            .put("guides", guidesJson)
-            .put("snapAllVisibleGuides", snapshot.snapAllVisibleGuides)
-            .put("snapGuideIndices", org.json.JSONArray(snapshot.snapGuideIndices))
             .put("selectionOp", snapshot.selectionOp.name)
             .put("wandTolerance", snapshot.wandTolerance)
             .put("wandContiguous", snapshot.wandContiguous)
@@ -162,7 +159,6 @@ object EsenhoProjectIO {
             .put("transformLockAspect", snapshot.transformLockAspect)
             .put("vectorGuides", org.json.JSONArray().also { arr -> snapshot.vectorGuides.forEach { arr.put(it) } })
             .apply { if (snapshot.selectedVectorGuideId != null) put("selectedVectorGuideId", snapshot.selectedVectorGuideId) }
-            .put("rulerGuides", org.json.JSONArray().also { arr -> snapshot.rulerGuides.forEach { arr.put(it) } })
             .apply { if (snapshot.guideSnapConfig != null) put("guideSnapConfig", snapshot.guideSnapConfig) }
         zip.putNextEntry(ZipEntry("project.json"))
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
@@ -196,7 +192,7 @@ object EsenhoProjectIO {
         val meta = entries["project.json"] ?: error("Arquivo de projeto inválido")
         val json = org.json.JSONObject(meta.toString(Charsets.UTF_8))
         val format = json.optInt("format", 1)
-        require(format in 1..9) { "Versão de projeto não suportada" }
+        require(format in 1..10) { "Versão de projeto não suportada" }
         val width = json.getInt("width").coerceIn(1, 8192)
         val height = json.getInt("height").coerceIn(1, 8192)
         val savedLayers = json.getJSONArray("layers")
@@ -227,7 +223,7 @@ object EsenhoProjectIO {
                 engine.selectVectorGuide(engine.vectorGuides.lastOrNull()?.id)
             }
         }
-        if (format >= 5) {
+        if (format in 1..9) {
             val guides = json.optJSONArray("guides") ?: org.json.JSONArray()
             repeat(guides.length()) guideLoop@ { index ->
                 val guide = guides.optJSONObject(index) ?: return@guideLoop
@@ -272,6 +268,44 @@ object EsenhoProjectIO {
             } else if (engine.activeCanvasGuideIndex >= 0) {
                 engine.snapGuideIndices += engine.activeCanvasGuideIndex
             }
+            val guideIndices = engine.snapGuideIndices.toSet()
+            val snapCanvasGuides = engine.snapToAllVisibleGuides || guideIndices.isNotEmpty()
+            engine.canvasGuides.forEachIndexed { index, canvasGuide ->
+                val contours = canvasGuide.paths.mapNotNull { path ->
+                    path.takeIf { it.size >= 2 }?.map { VectorGuideNode(it.x, it.y, type = VectorGuideNodeType.LINEAR) }
+                }
+                if (contours.isNotEmpty()) {
+                    val closed = canvasGuide.type == DrawingGuideType.ELLIPSE || canvasGuide.type == DrawingGuideType.SPHERE
+                    engine.vectorGuides += VectorGuideObject(
+                        name = "Guia ${canvasGuide.type.name.lowercase().replaceFirstChar { it.uppercase() }} ${index + 1}",
+                        closed = closed,
+                        nodes = contours.first().toMutableList(),
+                        subPaths = contours.drop(1).map { VectorGuideContour(it.toMutableList(), closed) }.toMutableList(),
+                    )
+                }
+            }
+            engine.rulerGuides.forEachIndexed { index, ruler ->
+                val nodes = if (ruler.axis == RulerGuideAxis.HORIZONTAL) {
+                    mutableListOf(
+                        VectorGuideNode(0f, ruler.position, type = VectorGuideNodeType.LINEAR),
+                        VectorGuideNode(width.toFloat(), ruler.position, type = VectorGuideNodeType.LINEAR),
+                    )
+                } else {
+                    mutableListOf(
+                        VectorGuideNode(ruler.position, 0f, type = VectorGuideNodeType.LINEAR),
+                        VectorGuideNode(ruler.position, height.toFloat(), type = VectorGuideNodeType.LINEAR),
+                    )
+                }
+                engine.vectorGuides += VectorGuideObject(name = "Régua ${index + 1}", closed = false, nodes = nodes)
+            }
+            if (snapCanvasGuides || engine.rulerGuides.isNotEmpty()) engine.vectorGuideSnapEnabled = true
+            engine.canvasGuides.clear()
+            engine.snapGuideIndices.clear()
+            engine.snapToAllVisibleGuides = false
+            engine.activeCanvasGuideIndex = -1
+            engine.rulerGuides.clear()
+            engine.guideSnapConfig.showRulers = false
+            engine.guideSnapConfig.snapToRulerGuides = false
         }
         engine.layerNames.clear()
         engine.transformInterpolation = runCatching {

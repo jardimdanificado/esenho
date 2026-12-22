@@ -25,6 +25,46 @@ import javax.accessibility.AccessibleContext
 import kotlinx.coroutines.delay
 import org.jetbrains.skiko.SkiaLayer
 
+/** Focused regression for the top-bar order and vertical guide manager. */
+internal suspend fun exerciseGuideMenu(window: Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val command = checkNotNull(desktopUiTestCommand)
+    engine.createDocument(320, 240)
+    command("compact")
+    delay(300)
+    val undo = checkNotNull(compactBarLabelBounds(window, "Desfazer"))
+    val redo = checkNotNull(compactBarLabelBounds(window, "Refazer"))
+    for (label in listOf("Opções da interface", "Gerenciador de camadas", "Gerenciador de guias", "Configurar Grid e Snap")) {
+        val bounds = checkNotNull(compactBarLabelBounds(window, label))
+        check(bounds.maxX <= undo.x) { "$label must precede undo/redo: $bounds, $undo" }
+    }
+    check(undo.maxX <= redo.x) { "Redo must be the rightmost control" }
+    clickBarControl(window, "Gerenciador de guias")
+    assertBarVisible(window, "Nenhuma guia criada")
+    check(barControl(window) { it == "Barra de propriedades da guia" } == null)
+    command("compact")
+    val first = engine.addVectorGuide(VectorGuideObject.rectangle(20f, 20f, 80f, 60f).apply { this.name = "Guia teste A" })
+    engine.addVectorGuide(VectorGuideObject.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Guia teste B" })
+    command("compact")
+    delay(250)
+    clickBarControl(window, "Gerenciador de guias")
+    assertBarVisible(window, "Guias (2)")
+    val a = checkNotNull(compactBarLabelBounds(window, "Guia teste A"))
+    val b = checkNotNull(compactBarLabelBounds(window, "Guia teste B"))
+    check(b.y > a.y) { "Guide entries must form a vertical list" }
+    clickBarControl(window, "Guia teste A")
+    check(engine.selectedVectorGuideId == first.id)
+    assertBarVisible(window, "Parâmetros da guia")
+    assertBarVisible(window, "Aplicar na camada ativa")
+    captureEditor(window, File("desktop/build/ui-guide-menu-$name.png"))
+    clickBarControl(window, "Parâmetros da guia")
+    assertBarVisible(window, "Modo de aplicação")
+    command("compact")
+    delay(250)
+    check(barControl(window) { it == "Menu de guias" } == null)
+    println("Guide menu ($name): rightmost undo/redo, empty state, vertical list, selection and parameters passed")
+}
+
 private data class BarControl(val owner: Window, val context: AccessibleContext)
 
 private fun barWindows(window: Window): List<Window> = listOf(window) + Window.getWindows().filter {

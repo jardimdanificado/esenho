@@ -84,7 +84,7 @@ fun main(args: Array<String>) {
         runCliScript(args)
         return
     }
-    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--node-insertion-test") }
+    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--guide-menu-test", "--node-insertion-test") }
     if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
         failure.printStackTrace()
         kotlin.system.exitProcess(1)
@@ -98,8 +98,9 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(0)
     }
     val guideTest = args.contains("--guide-ui-test")
+    val guideMenuTest = args.contains("--guide-menu-test")
     val compactBarsTest = args.contains("--compact-bars-test")
-    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || guideTest || compactBarsTest
+    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || guideTest || compactBarsTest || guideMenuTest
     System.setProperty("esenho.uiSmoke", uiTest.toString())
     if (uiTest && !guideTest) {
         // Every run starts from the compact default layout, not from the previous test leftovers.
@@ -124,7 +125,17 @@ fun main(args: Array<String>) {
         }
         CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides errors) {
             Window(onCloseRequest = ::exitApplication, title = "Esenho", state = state) {
-                if (compactBarsTest) {
+                if (guideMenuTest) {
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(3000)
+                        for (width in listOf(1000, 360)) {
+                            state.size = androidx.compose.ui.unit.DpSize(width.dp, 900.dp)
+                            kotlinx.coroutines.delay(700)
+                            exerciseGuideMenu(window, width.toString())
+                        }
+                        exitApplication()
+                    }
+                } else if (compactBarsTest) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
                         state.size = androidx.compose.ui.unit.DpSize(1000.dp, 900.dp)
