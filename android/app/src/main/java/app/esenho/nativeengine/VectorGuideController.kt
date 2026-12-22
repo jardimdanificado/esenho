@@ -681,7 +681,40 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         } else null
     }
 
-    fun transformSelectionBounds(): RectF? = boundsOfGuides(editableTransformGuides())
+    fun transformSelectionBounds(): RectF? = boundsOfGuides(editableTransformGuides())?.also { bounds ->
+        if (isGuideTransformDragging() && transformHandle == 0) {
+            bounds.left += appliedDx
+            bounds.right += appliedDx
+            bounds.top += appliedDy
+            bounds.bottom += appliedDy
+        }
+    }
+
+    /** True while geometry moves and appearance previews would rebuild every frame. */
+    fun isGuideTransformDragging(): Boolean =
+        tool == VectorGuideTool.TRANSFORM && isDragging && nodeDragStarted && !isMarqueeSelecting
+
+    fun isGuideTransformTarget(guideId: String): Boolean =
+        isGuideTransformDragging() && transformTargets.any { it.first.id == guideId }
+
+    fun guideTransformOffsetX(guideId: String): Float =
+        if (isGuideTransformDragging() && transformHandle == 0 && transformTargets.any { it.first.id == guideId }) appliedDx else 0f
+
+    fun guideTransformOffsetY(guideId: String): Float =
+        if (isGuideTransformDragging() && transformHandle == 0 && transformTargets.any { it.first.id == guideId }) appliedDy else 0f
+
+    private fun commitPendingGuideTranslation() {
+        if (tool != VectorGuideTool.TRANSFORM || transformHandle != 0 || !gestureMutated) return
+        for ((guide, nodes) in transformTargets) {
+            if (!guide.geometryEditable || !engine.isVectorGuideVisible(guide.id)) continue
+            nodes.forEach { it.move(appliedDx, appliedDy) }
+            if (nodes.size == guide.nodes.size + guide.subPaths.sumOf { it.nodes.size }) {
+                guide.translateGeometry(appliedDx, appliedDy)
+            } else {
+                guide.invalidateGeometry()
+            }
+        }
+    }
 
     private fun beginGuideTransform(targets: List<VectorGuideObject>, handle: Int) {
         transformHandle = handle
@@ -1157,6 +1190,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     val nodes = g.allNodes()
                     if (selectedNodeIndex !in nodes.indices) return
                     val n = nodes[selectedNodeIndex]
+                    var geometryTranslated = false
                     when (activeHandle) {
                         1 -> {
                             val snap = VectorGuideSnapSolver.snapPoint(
@@ -1200,11 +1234,15 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             val stepDx = desiredDx - appliedDx
                             val stepDy = desiredDy - appliedDy
                             toMove.forEach { nodes[it].move(stepDx, stepDy) }
+                            if (toMove.size == nodes.size) {
+                                g.translateGeometry(stepDx, stepDy)
+                                geometryTranslated = true
+                            }
                             appliedDx = desiredDx
                             appliedDy = desiredDy
                         }
                     }
-                    g.invalidateGeometry()
+                    if (!geometryTranslated) g.invalidateGeometry()
                     gestureMutated = true
                 }
             }
@@ -1251,13 +1289,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                                     excludeGuideIds = transformExcludeIds,
                                 )
                                 activeSnapLines = snap.lines
-                                val stepDx = snap.x - appliedDx
-                                val stepDy = snap.y - appliedDy
-                                activeEntries.forEach { (_, nodes) -> nodes.forEach { it.move(stepDx, stepDy) } }
                                 appliedDx = snap.x
                                 appliedDy = snap.y
                             } else {
-                                activeEntries.forEach { (_, nodes) -> nodes.forEach { it.move(dx, dy) } }
+                                appliedDx += dx
+                                appliedDy += dy
                             }
                         }
                         5 -> {
@@ -1328,7 +1364,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             }
                         }
                     }
-                    activeEntries.forEach { (g, _) -> g.invalidateGeometry() }
+                    if (transformHandle != 0) activeEntries.forEach { (g, _) -> g.invalidateGeometry() }
                     gestureMutated = true
                 }
             }
@@ -1408,6 +1444,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             onMove(x, y, 1f)
         }
         isDragging = false
+        commitPendingGuideTranslation()
 
         when (tool) {
             VectorGuideTool.REFINE -> finishRefinement(x, y, pressure ?: refinePressure)

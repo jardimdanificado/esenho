@@ -62,6 +62,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private var historyGestureStartTime = 0L
     private val matrixBeforeTwoFinger = Matrix()
+    private val guideTransformMatrix = Matrix()
     private var twoFingerMoved = false
     private var maxPointersInGesture = 0
     private var historyGestureHandled = false
@@ -932,6 +933,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val redrawOriginal = ctrl.redrawOriginal()
         val redrawSketch = ctrl.redrawSketch()
         val hideAuxNow = !ctrl.showAuxiliaries || (ctrl.tool == VectorGuideTool.DRAW && draft != null && ctrl.hideWhileDrawing)
+        val interactiveTransform = ctrl.isGuideTransformDragging()
         val drawPreviews = eng.guidePreviewEnabled && eng.guidePreviewOpacity > 0f &&
             !(ctrl.tool == VectorGuideTool.DRAW && draft != null && ctrl.hideWhileDrawing)
         if (hideAuxNow && !drawPreviews && draft == null && ctrl.candidate == null && ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
@@ -950,6 +952,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (drawPreviews) {
             for (stored in eng.vectorGuides) for (guide in ctrl.displayGuides(stored)) {
                 if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) continue
+                // Moving geometry invalidates expensive ribbon and hatch caches. Keep
+                // previews for stationary guides and draw moving guides as wireframe.
+                if (interactiveTransform && ctrl.isGuideTransformTarget(stored.id)) continue
                 drawSingleGuidePreview(canvas, eng, guide, dp, invScale)
             }
         }
@@ -961,7 +966,15 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (!hideAuxNow) for (stored in eng.vectorGuides) for (guide in ctrl.displayGuides(stored)) {
             if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) continue
             val isSelected = eng.isVectorGuideSelected(stored.id)
-            val path = guide.toPath()
+            val offsetX = ctrl.guideTransformOffsetX(stored.id)
+            val offsetY = ctrl.guideTransformOffsetY(stored.id)
+            if (offsetX != 0f || offsetY != 0f) {
+                canvas.save()
+                guideTransformMatrix.reset()
+                guideTransformMatrix.postTranslate(offsetX, offsetY)
+                canvas.concat(guideTransformMatrix)
+            }
+            val path = if (ctrl.isGuideTransformTarget(stored.id)) guide.dragPath() else guide.toPath()
             canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
             if (isSelected && ctrl.tool != app.esenho.nativeengine.VectorGuideTool.TRANSFORM) {
                 val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
@@ -1031,6 +1044,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     drawNodeList(guide.subPaths[sIdx].nodes)
                 }
             }
+            if (offsetX != 0f || offsetY != 0f) canvas.restore()
         }
         if (!hideAuxNow && ctrl.tool == app.esenho.nativeengine.VectorGuideTool.TRANSFORM) {
             ctrl.transformSelectionBounds()?.let { b ->
