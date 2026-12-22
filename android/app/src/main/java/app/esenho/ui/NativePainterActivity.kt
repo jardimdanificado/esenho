@@ -723,6 +723,33 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
 
     @Composable
+    fun GuidesPopupAnchor(expanded: Boolean) {
+        AnchoredWorkspacePopup(
+            expanded = expanded,
+            onDismiss = { activePopup = null },
+            modifier = Modifier.width(360.dp).heightIn(max = 480.dp),
+            scrollContent = false,
+            contentPadding = PaddingValues(6.dp),
+        ) {
+            VectorGuideMenu(
+                engine = engine,
+                guide = engine.selectedVectorGuide(),
+                onChanged = { refreshState(false) },
+                onClose = { activePopup = null },
+                onConvertedToSelection = {
+                    engine.vectorGuideController.tool = VectorGuideTool.NONE
+                    engine.selectVectorGuide(null)
+                    activePopup = null
+                    selectionBarVisible = true
+                    refreshState(false)
+                },
+                revision = engineRevision,
+                optionsRequest = guideOptionsRequest,
+            )
+        }
+    }
+
+    @Composable
     fun EffectsPopupAnchor(expanded: Boolean) {
         AnchoredWorkspacePopup(
             expanded = expanded,
@@ -1041,29 +1068,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 IconButton(onClick = { togglePopup(WorkspacePopup.GUIDES) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                                     Icon(VectorGuidesIcon, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
                                 }
-                                AnchoredWorkspacePopup(
-                                    expanded = activePopup == WorkspacePopup.GUIDES,
-                                    onDismiss = { activePopup = null },
-                                    modifier = Modifier.width(360.dp).heightIn(max = 480.dp),
-                                    scrollContent = false,
-                                    contentPadding = PaddingValues(6.dp),
-                                ) {
-                                    VectorGuideMenu(
-                                        engine,
-                                        engine.selectedVectorGuide(),
-                                        onChanged = { refreshState(false) },
-                                        onClose = { activePopup = null },
-                                        onConvertedToSelection = {
-                                            engine.vectorGuideController.tool = VectorGuideTool.NONE
-                                            engine.selectVectorGuide(null)
-                                            activePopup = null
-                                            selectionBarVisible = true
-                                            refreshState(false)
-                                        },
-                                        revision = engineRevision,
-                                        optionsRequest = guideOptionsRequest,
-                                    )
-                                }
+                                GuidesPopupAnchor(activePopup == WorkspacePopup.GUIDES)
                             }
                             Box {
                                 IconButton(onClick = { togglePopup(WorkspacePopup.LAYERS) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {

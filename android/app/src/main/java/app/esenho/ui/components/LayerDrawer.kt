@@ -70,15 +70,11 @@ fun LayerDrawer(
     }
 
     var movingLayer by remember { mutableStateOf<Int?>(null) }
-    var movingGuide by remember { mutableStateOf<String?>(null) }
     var draggingLayerId by remember { mutableStateOf<Int?>(null) }
-    var guideMenuId by remember { mutableStateOf<String?>(null) }
-    var addGuideMenu by remember { mutableStateOf(false) }
-    val treeRows = remember(layersList, guideRevision) { layerTree(engine, layersList) }
+    val treeRows = remember(layersList, guideRevision, revision, localRefresh) { layerTree(engine, layersList) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var layerMenuId by remember { mutableStateOf<Int?>(null) }
     var renamingLayerId by remember { mutableStateOf<Int?>(null) }
-    var renamingGuideId by remember { mutableStateOf<String?>(null) }
     val rowPixels = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     val layerIds = remember(layersList) { layersList.map { it.id } }
     LaunchedEffect(activeLayerId, layerIds, draggingLayerId) {
@@ -90,15 +86,8 @@ fun LayerDrawer(
     movingLayer?.let { id ->
         LayerGroupPicker(engine,"Mover camada",onDismiss={movingLayer=null}) { group -> engine.editRasterGroups { engine.moveLayerToRasterGroup(id,group) };refresh() }
     }
-    movingGuide?.let { id ->
-        LayerGroupPicker(engine, "Mover guia para pasta", onDismiss = { movingGuide = null }) { group ->
-            engine.editRasterGroups { engine.moveVectorGuideToRasterGroup(id, group) }
-            refresh()
-        }
-    }
-
     Column(modifier.fillMaxWidth().heightIn(max = 428.dp)) {
-            EditorPanelHeader("Camadas e guias · ${layersList.size + engine.vectorGuides.size}", onDismiss) {
+            EditorPanelHeader("Camadas · ${layersList.size}", onDismiss) {
                 IconButton(
                     onClick = {
                         engine.addLayer()
@@ -107,48 +96,6 @@ fun LayerDrawer(
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(Icons.Default.Add, "Adicionar camada", Modifier.size(18.dp))
-                }
-                Box {
-                    IconButton(onClick = { addGuideMenu = true }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Timeline, "Nova guia vetorial", Modifier.size(18.dp))
-                    }
-                    DropdownMenu(expanded = addGuideMenu, onDismissRequest = { addGuideMenu = false }) {
-                        val cx = engine.width / 2f
-                        val cy = engine.height / 2f
-                        val size = minOf(engine.width, engine.height) * 0.35f
-                        DropdownMenuItem(
-                            text = { Text("Retângulo") },
-                            onClick = {
-                                addGuideMenu = false
-                                engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.rectangle(cx, cy, size, size * 0.7f))
-                                refresh()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Elipse") },
-                            onClick = {
-                                addGuideMenu = false
-                                engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.ellipse(cx, cy, size * 0.5f, size * 0.38f))
-                                refresh()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Polígono (Hexágono)") },
-                            onClick = {
-                                addGuideMenu = false
-                                engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.polygon(cx, cy, size * 0.48f, 6))
-                                refresh()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Estrela") },
-                            onClick = {
-                                addGuideMenu = false
-                                engine.addVectorGuide(app.esenho.nativeengine.VectorGuideObject.star(cx, cy, size * 0.5f, size * 0.22f, 5))
-                                refresh()
-                            },
-                        )
-                    }
                 }
                 IconButton(
                     onClick = {
@@ -429,70 +376,8 @@ fun LayerDrawer(
                             }
                         }
                         }
-                    } else if (entry.guide != null) {
-                        val guide = entry.guide
-                        val isSelected = guide.id == engine.selectedVectorGuideId
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .padding(start = (entry.depth * 12).dp)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (isSelected) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
-                                .clickable {
-                                    engine.selectVectorGuide(guide.id)
-                                    refresh()
-                                }
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(
-                                onClick = { engine.toggleVectorGuideVisible(guide.id); refresh() },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                val visible = guide.visible
-                                Icon(
-                                    if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    "Visibilidade ${guide.name}",
-                                    Modifier.size(16.dp),
-                                )
-                            }
-                            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                                Text(guide.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                                Text(guide.applyMode.label, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Box {
-                                IconButton(onClick = { guideMenuId = guide.id }, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Default.MoreVert, "Ações de ${guide.name}", Modifier.size(16.dp))
-                                }
-                                DropdownMenu(guideMenuId == guide.id, { guideMenuId = null }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Renomear") },
-                                        onClick = { guideMenuId = null; renamingGuideId = guide.id },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Mover para pasta…") },
-                                        onClick = { guideMenuId = null; movingGuide = guide.id },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Duplicar guia") },
-                                        onClick = { guideMenuId = null; engine.duplicateVectorGuide(guide.id); refresh() },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Excluir guia", color = MaterialTheme.colorScheme.error) },
-                                        onClick = { guideMenuId = null; engine.removeVectorGuide(guide.id); refresh() },
-                                    )
-                                }
-                            }
-                        }
                     }
                     }
-                val selectedGuide = engine.selectedVectorGuide()
-                if (selectedGuide != null) {
-                    item(key = "vector-guide-inspector:${selectedGuide.id}") {
-                        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        VectorGuideInspector(engine, selectedGuide, ::refresh)
-                    }
-                }
             }
             if (activeLayer != null) {
                 var localOpacity by
@@ -623,21 +508,6 @@ fun LayerDrawer(
             )
         }
     }
-    renamingGuideId?.let { id ->
-        engine.vectorGuides.firstOrNull { it.id == id }?.let { guide ->
-            RenameDialog(
-                title = "Renomear guia",
-                initialName = guide.name,
-                onConfirm = { name ->
-                    engine.renameVectorGuide(id, name)
-                    renamingGuideId = null
-                    refresh()
-                },
-                onDismiss = { renamingGuideId = null },
-            )
-        }
-    }
-
     if (showBrushAssetDialog) {
         val isGrain = brushAssetKind == "grain"
         AlertDialog(

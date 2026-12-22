@@ -2,6 +2,7 @@ package app.esenho.nativeengine
 
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Matrix
 import java.util.UUID
 import kotlin.math.*
 import org.json.JSONArray
@@ -285,6 +286,8 @@ data class VectorGuideObject(
     @Transient internal var cachedFillPreviewVersion: Long = -1L
     @Transient internal var geometryVersion: Long = 0L
     @Transient private var cachedPath: Path? = null
+    @Transient private var cachedDragPath: Path? = null
+    @Transient private var cachedDragPathVersion: Long = -1L
     @Transient private var cachedBounds: RectF? = null
     @Transient private var cachedFillLines: List<List<VectorGuideApplicator.StrokePoint>>? = null
     @Transient private var cachedFillConfig: VectorGuideFillConfig? = null
@@ -353,7 +356,35 @@ data class VectorGuideObject(
         cachedFillPreviewConfig = null
         cachedFillPreviewVersion = -1L
         cachedPath = null
+        cachedDragPath = null
+        cachedDragPathVersion = -1L
         cachedBounds = null
+        cachedFillLines = null
+        cachedFillConfig = null
+        cachedSnapContours = null
+        cachedSampledContours = null
+        cachedSampleStep = -1f
+        cachedSampleStroke = null
+    }
+
+    /** Keeps the cached wireframe path and bounds current after a uniform translation. */
+    fun translateGeometry(dx: Float, dy: Float, edited: Boolean = true) {
+        if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
+        geometryVersion++
+        cachedPath?.transform(Matrix().apply { postTranslate(dx, dy) })
+        cachedBounds?.let {
+            it.left += dx
+            it.right += dx
+            it.top += dy
+            it.bottom += dy
+        }
+        cachedDragPath = null
+        cachedDragPathVersion = -1L
+        cachedPreviewRibbon = null
+        cachedPreviewRibbonKey = null
+        cachedFillPreviewPath = null
+        cachedFillPreviewConfig = null
+        cachedFillPreviewVersion = -1L
         cachedFillLines = null
         cachedFillConfig = null
         cachedSnapContours = null
@@ -420,6 +451,32 @@ data class VectorGuideObject(
             }
         }
         cachedPath = path
+        return path
+    }
+
+    /** Lower point-count wireframe for interactive transforms; full geometry returns at release. */
+    fun dragPath(maxPoints: Int = 4096): Path {
+        cachedDragPath?.takeIf { cachedDragPathVersion == geometryVersion }?.let { return it }
+        val totalNodes = nodes.size + subPaths.sumOf { it.nodes.size }
+        val stride = ceil(totalNodes / maxPoints.coerceAtLeast(1).toFloat()).toInt().coerceAtLeast(1)
+        val path = Path()
+        path.fillType = if (evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+        for (contour in contours()) {
+            val points = contour.nodes
+            if (points.isEmpty()) continue
+            path.moveTo(points.first().x, points.first().y)
+            var lastAdded = 0
+            var index = stride
+            while (index < points.size) {
+                path.lineTo(points[index].x, points[index].y)
+                lastAdded = index
+                index += stride
+            }
+            if (lastAdded != points.lastIndex) path.lineTo(points.last().x, points.last().y)
+            if (contour.closed && points.size >= 2) path.close()
+        }
+        cachedDragPath = path
+        cachedDragPathVersion = geometryVersion
         return path
     }
 

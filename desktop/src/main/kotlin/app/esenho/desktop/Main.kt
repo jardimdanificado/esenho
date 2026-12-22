@@ -84,13 +84,17 @@ fun main(args: Array<String>) {
         runCliScript(args)
         return
     }
-    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--guide-menu-test", "--node-insertion-test") }
+    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--guide-menu-test", "--node-insertion-test", "--guide-drag-benchmark") }
     if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
         failure.printStackTrace()
         kotlin.system.exitProcess(1)
     }
     if (args.contains("--node-insertion-test")) {
         guideNodeInsertionTest(Context())
+        kotlin.system.exitProcess(0)
+    }
+    if (args.contains("--guide-drag-benchmark")) {
+        guideDragBenchmark(Context())
         kotlin.system.exitProcess(0)
     }
     if (args.contains("--smoke-test")) {

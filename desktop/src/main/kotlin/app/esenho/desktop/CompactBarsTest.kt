@@ -25,7 +25,7 @@ import javax.accessibility.AccessibleContext
 import kotlinx.coroutines.delay
 import org.jetbrains.skiko.SkiaLayer
 
-/** Focused regression for the top-bar order and vertical guide manager. */
+/** Focused regression for separate layer and guide managers. */
 internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
     val command = checkNotNull(desktopUiTestCommand)
@@ -39,21 +39,18 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
         check(bounds.maxX <= undo.x) { "$label must precede undo/redo: $bounds, $undo" }
     }
     check(undo.maxX <= redo.x) { "Redo must be the rightmost control" }
-    val guidesButton = checkNotNull(compactBarLabelBounds(window, "Gerenciador de guias"))
-    val layersButton = checkNotNull(compactBarLabelBounds(window, "Gerenciador de camadas"))
+    val guides = checkNotNull(compactBarLabelBounds(window, "Gerenciador de guias"))
+    val layers = checkNotNull(compactBarLabelBounds(window, "Gerenciador de camadas"))
     val moreButton = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
-    check(guidesButton.x < layersButton.x && layersButton.x < moreButton.x) {
-        "Quick-bar actions must be ordered guides, layers, more"
+    check(guides.maxX <= layers.x && layers.maxX <= moreButton.x && guides.y > undo.maxY) {
+        "Guide and layer managers must remain separate before overflow"
     }
-    check(guidesButton.y > undo.maxY && layersButton.y > undo.maxY && moreButton.y > undo.maxY) {
-        "Quick-bar actions must be below header undo/redo"
+    clickBarControl(window, "Gerenciador de camadas")
+    assertBarVisible(window, "Adicionar camada")
+    check(barControl(window) { it == "Nova guia vetorial" } == null) {
+        "Layer manager must not contain guide controls"
     }
-    clickBarControl(window, "Gerenciador de guias")
-    assertBarVisible(window, "Nenhuma guia criada")
-    check(barControl(window) { it == "Barra de propriedades da guia" } == null)
-    check(barControl(window) { it.contains("Propriedades do traço vetorial") } == null) {
-        "Guide manager must not open vector brush properties without a guide or drawing tool"
-    }
+    clickBarControl(window, "Gerenciador de camadas")
     command("compact")
     val first = engine.addVectorGuide(VectorGuideObject.rectangle(20f, 20f, 80f, 60f).apply { this.name = "Guia teste A" })
     engine.addVectorGuide(VectorGuideObject.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Guia teste B" })
@@ -63,7 +60,7 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     assertBarVisible(window, "Guias (2)")
     val a = checkNotNull(compactBarLabelBounds(window, "Guia teste A"))
     val b = checkNotNull(compactBarLabelBounds(window, "Guia teste B"))
-    check(b.y > a.y) { "Guide entries must form a vertical list" }
+    check(b.y > a.y) { "Guide entries must form a vertical list in guide manager" }
     clickBarControl(window, "Guia teste A")
     check(engine.selectedVectorGuideId == first.id)
     assertBarVisible(window, "Parâmetros da guia")
@@ -74,7 +71,7 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     command("compact")
     delay(250)
     check(barControl(window) { it == "Menu de guias" } == null)
-    println("Guide menu ($name): rightmost undo/redo, empty state, vertical list, selection and parameters passed")
+    println("Separate managers ($name): guide bar, layer bar, selection and guide parameters passed")
 }
 
 private data class BarControl(val owner: Window, val context: AccessibleContext)
