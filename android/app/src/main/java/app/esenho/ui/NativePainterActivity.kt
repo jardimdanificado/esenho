@@ -220,7 +220,7 @@ fun EsenhoNativeTheme(
     }
 }
 
-private enum class WorkspacePopup { COLOR, LAYERS, EFFECTS }
+private enum class WorkspacePopup { COLOR, LAYERS, GUIDES, GRID, EFFECTS }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -260,21 +260,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
     // Default to the compact layout: the canvas keeps the space, the bars open on demand.
     var selectionBarVisible by remember { mutableStateOf(false) }
-    var guidesBarVisible by remember {
-        mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
-    }
     var guideOptionsRequest by remember { mutableIntStateOf(0) }
-    val activeVgTool = engine.vectorGuideController.tool
-    val activeVgId = engine.selectedVectorGuideId
-    LaunchedEffect(activeVgTool, activeVgId) {
-        if (activeVgTool != app.esenho.nativeengine.VectorGuideTool.NONE || activeVgId != null) {
-            guidesBarVisible = true
-        }
-    }
     var brushSectionRequest by remember { mutableStateOf<BrushSection?>(null) }
-    var layersBarVisible by remember {
-        mutableStateOf(workspacePreferences.getBoolean("layers_bar_visible", false))
-    }
     // Keep the legacy shelf preference as the default for the color strip.
     var swatchesBarVisible by remember {
         mutableStateOf(
@@ -767,9 +754,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         val activeGuideTool = engine.vectorGuideController.tool
         when {
             activeGuideTool != VectorGuideTool.NONE -> {
-                guidesBarVisible = true
-                workspacePreferences.edit()
-                    .putBoolean("guides_bar_visible", true).apply()
+                activePopup = WorkspacePopup.GUIDES
                 guideOptionsRequest++
             }
             isTransformActive || currentTool == ToolMode.TRANSFORM -> {
@@ -844,70 +829,115 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             activeGuideTool != app.esenho.nativeengine.VectorGuideTool.NONE -> "Guia: ${activeGuideTool.label}"
                             else -> currentTool.displayName
                         }
-                        Box {
-                            WorkspaceOverflowMenu(
-                                toolName = activeToolName,
-                                toolsVisible = rasterToolsVisible,
-                                onToggleTools = { toggleTools() },
-                                layersBarVisible = layersBarVisible,
-                                onToggleLayersBar = {
-                                    layersBarVisible = !layersBarVisible
-                                    workspacePreferences.edit().putBoolean("layers_bar_visible", layersBarVisible).apply()
-                                },
-                                swatchesBarVisible = swatchesBarVisible,
-                                onToggleSwatchesBar = {
-                                    swatchesBarVisible = !swatchesBarVisible
-                                    persistShelfVisibility()
-                                },
-                                onToolOptions = ::openActiveToolOptions,
-                                onColor = { togglePopup(WorkspacePopup.COLOR) },
-                                onBrush = {
-                                    activePopup = null
-                                    if (quickSlidersOpen && quickSlidersTab == 0) {
-                                        quickSlidersOpen = false
-                                    } else {
-                                        quickSlidersTab = 0
-                                        quickSlidersOpen = true
-                                    }
-                                },
-                                onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
-                                selectionBarVisible = selectionBarVisible,
-                                onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
-                                guidesBarVisible = guidesBarVisible,
-                                onToggleGuidesBar = {
-                                    guidesBarVisible = !guidesBarVisible
-                                    workspacePreferences.edit()
-                                        .putBoolean("guides_bar_visible", guidesBarVisible).apply()
-                                },
-                                virtualMouseEnabled = virtualMouseEnabled,
-                                onToggleVirtualMouse = {
-                                    virtualMouseEnabled = !virtualMouseEnabled
-                                    canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                WorkspaceOverflowMenu(
+                                    toolName = activeToolName,
+                                    toolsVisible = rasterToolsVisible,
+                                    onToggleTools = { toggleTools() },
+                                    swatchesBarVisible = swatchesBarVisible,
+                                    onToggleSwatchesBar = {
+                                        swatchesBarVisible = !swatchesBarVisible
+                                        persistShelfVisibility()
+                                    },
+                                    onToolOptions = ::openActiveToolOptions,
+                                    onColor = { togglePopup(WorkspacePopup.COLOR) },
+                                    onBrush = {
+                                        activePopup = null
+                                        if (quickSlidersOpen && quickSlidersTab == 0) {
+                                            quickSlidersOpen = false
+                                        } else {
+                                            quickSlidersTab = 0
+                                            quickSlidersOpen = true
+                                        }
+                                    },
+                                    onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
+                                    selectionBarVisible = selectionBarVisible,
+                                    onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
+                                    virtualMouseEnabled = virtualMouseEnabled,
+                                    onToggleVirtualMouse = {
+                                        virtualMouseEnabled = !virtualMouseEnabled
+                                        canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
+                                    },
+                                    largeHandles = largeHandles,
+                                    onToggleLargeHandles = {
+                                        largeHandles = !largeHandles
+                                        HandleMetrics.largeHandles = largeHandles
+                                        workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply()
+                                        canvasViewRef?.invalidate()
+                                    },
+                                    themeName = activeTheme.name,
+                                    onTheme = { showThemeDialog = true },
+                                    uiScale = uiScale,
+                                    onUiScaleChange = { next ->
+                                        uiScale = next.coerceIn(0.75f, 1.5f)
+                                        workspacePreferences.edit().putFloat("ui_scale", uiScale).apply()
+                                    },
+                                    barScale = barScale,
+                                    onBarScaleChange = { next ->
+                                        barScale = next.coerceIn(0.85f, 1.5f)
+                                        WorkspaceStyle.barScale = barScale
+                                        workspacePreferences.edit().putFloat("bar_scale", barScale).apply()
+                                    },
+                                )
+                                EffectsPopupAnchor(activePopup == WorkspacePopup.EFFECTS)
+                                ColorPopupAnchor(activePopup == WorkspacePopup.COLOR && !swatchesBarVisible)
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { togglePopup(WorkspacePopup.LAYERS) },
+                                    modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                                ) {
+                                    Icon(Icons.Default.Layers, "Gerenciador de camadas", Modifier.size(WorkspaceStyle.BarIconSize))
+                                }
+                                LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS)
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { togglePopup(WorkspacePopup.GUIDES) },
+                                    modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+                                ) {
+                                    Icon(Icons.Default.Straighten, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
+                                }
+                                AnchoredWorkspacePopup(
+                                    expanded = activePopup == WorkspacePopup.GUIDES,
+                                    onDismiss = { activePopup = null },
+                                    modifier = Modifier.width(360.dp).heightIn(max = 480.dp),
+                                    scrollContent = false,
+                                    contentPadding = PaddingValues(6.dp),
+                                ) {
+                                    VectorGuideCompactBar(
+                                        engine,
+                                        engine.selectedVectorGuide(),
+                                        onChanged = { refreshState(false) },
+                                        onClose = { activePopup = null },
+                                        onConvertedToSelection = {
+                                            engine.vectorGuideController.tool = VectorGuideTool.NONE
+                                            engine.selectVectorGuide(null)
+                                            activePopup = null
+                                            selectionBarVisible = true
+                                            refreshState(false)
+                                        },
+                                        revision = engineRevision,
+                                        optionsRequest = guideOptionsRequest,
+                                    )
+                                }
+                            }
+                            GridSnapButton(
+                                engine = engine,
+                                expanded = activePopup == WorkspacePopup.GRID,
+                                onExpandedChange = { active ->
+                                    activePopup = if (active) WorkspacePopup.GRID else null
                                 },
                                 largeHandles = largeHandles,
-                                onToggleLargeHandles = {
-                                    largeHandles = !largeHandles
-                                    HandleMetrics.largeHandles = largeHandles
-                                    workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply()
+                                onLargeHandlesChange = { enabled ->
+                                    largeHandles = enabled
+                                    HandleMetrics.largeHandles = enabled
+                                    workspacePreferences.edit().putBoolean("large_handles", enabled).apply()
                                     canvasViewRef?.invalidate()
                                 },
-                                themeName = activeTheme.name,
-                                onTheme = { showThemeDialog = true },
-                                uiScale = uiScale,
-                                onUiScaleChange = { next ->
-                                    uiScale = next.coerceIn(0.75f, 1.5f)
-                                    workspacePreferences.edit().putFloat("ui_scale", uiScale).apply()
-                                },
-                                barScale = barScale,
-                                onBarScaleChange = { next ->
-                                    barScale = next.coerceIn(0.85f, 1.5f)
-                                    WorkspaceStyle.barScale = barScale
-                                    workspacePreferences.edit().putFloat("bar_scale", barScale).apply()
-                                },
+                                onChanged = { refreshState(false) },
                             )
-                            EffectsPopupAnchor(activePopup == WorkspacePopup.EFFECTS)
-                            ColorPopupAnchor(activePopup == WorkspacePopup.COLOR && !swatchesBarVisible)
-                            LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS && !layersBarVisible)
                         }
                     },
                 )
@@ -1049,48 +1079,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onClose = { selectionBarVisible = false },
                         )
                     }
-                    val selectedGuide = engine.selectedVectorGuide()
-                    if (guidesBarVisible) {
-                        VectorGuideCompactBar(
-                            engine,
-                            selectedGuide,
-                            onChanged = { refreshState(false) },
-                            onClose = {
-                                engine.exitGuideMode()
-                                guidesBarVisible = false
-                                workspacePreferences.edit()
-                                    .putBoolean("guides_bar_visible", false).apply()
-                                refreshState(false)
-                            },
-                            onConvertedToSelection = {
-                                engine.vectorGuideController.tool = VectorGuideTool.NONE
-                                engine.selectVectorGuide(null)
-                                guidesBarVisible = false
-                                selectionBarVisible = true
-                                refreshState(false)
-                            },
-                            revision = engineRevision,
-                            optionsRequest = guideOptionsRequest,
-                            largeHandles = largeHandles,
-                            onLargeHandlesChange = { enabled ->
-                                largeHandles = enabled
-                                HandleMetrics.largeHandles = enabled
-                                workspacePreferences.edit().putBoolean("large_handles", enabled).apply()
-                                canvasViewRef?.invalidate()
-                            },
-                        )
-                    }
-                    if (layersBarVisible) {
-                        LayersCompactBar(
-                            engine,
-                            engineRevision,
-                            onChanged = { refreshState(false) },
-                            onOpenDrawer = { openPopup(WorkspacePopup.LAYERS) },
-                            layersPopup = {
-                                LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS)
-                            },
-                        )
-                    }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
                         engine = engine,
                         settings = sideSliderSettings,
@@ -1153,7 +1141,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engine,
                         engineRevision,
                         onTool = { chooseTool(it) },
-                        onGuideToolActivated = { guidesBarVisible = true },
                         onActiveToolClick = ::openActiveToolOptions,
                     ) { refreshState(false) }
                     if (swatchesBarVisible) WorkspaceQuickShelf(

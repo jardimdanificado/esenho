@@ -42,26 +42,21 @@ for src in base.rglob('*'):
             }
             "layers" -> openPopup(WorkspacePopup.LAYERS)
             "guideBrush" -> {
-                activePopup = null
                 engine.vectorGuideController.tool = VectorGuideTool.DRAW
-                guidesBarVisible = true
+                activePopup = WorkspacePopup.GUIDES
                 refreshState(false)
             }
             "guideRefine" -> {
-                activePopup = null
                 engine.vectorGuideController.tool = VectorGuideTool.REFINE
-                guidesBarVisible = true
+                activePopup = WorkspacePopup.GUIDES
                 refreshState(false)
             }
             "layersBar" -> {
-                activePopup = null
-                layersBarVisible = true
+                openPopup(WorkspacePopup.LAYERS)
                 refreshState(false)
             }
             "managersBar" -> {
-                activePopup = null
-                layersBarVisible = true
-                guidesBarVisible = true
+                openPopup(WorkspacePopup.GUIDES)
                 quickSlidersOpen = false
                 refreshState(false)
             }
@@ -73,7 +68,6 @@ for src in base.rglob('*'):
             }
             "pinnedParams" -> {
                 activePopup = null
-                layersBarVisible = false
                 selectionBarVisible = false
                 quickSlidersOpen = false
                 val pinned = sideSliderSettings.filter { it.pinned }
@@ -124,7 +118,7 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "compact" -> { activePopup = null; layersBarVisible = false; guidesBarVisible = false; quickSlidersOpen = false; refreshState(false) }
+            "compact" -> { activePopup = null; quickSlidersOpen = false; refreshState(false) }
             "quickParams" -> { activePopup = null; quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {
@@ -161,7 +155,6 @@ for src in base.rglob('*'):
             "resetView" -> canvasViewRef?.resetView()
             "shelfShow" -> {
                 activePopup = null
-                layersBarVisible = false
                 rasterToolsVisible = true
                 swatchesBarVisible = true
                 colorShelfRecent = false

@@ -1183,61 +1183,26 @@ suspend fun clickEditor(window: java.awt.Window, x: Int, y: Int) {
     kotlinx.coroutines.delay(400)
 }
 
-/** Long-press drags a layer chip sideways and checks the stack order really moved. */
+/** Reorders a layer from the top-bar layer manager and checks the stack really moved. */
 suspend fun exerciseLayerReordering(window: java.awt.Window) {
     val engine = checkNotNull(desktopUiTestCanvas).engine!!
     checkNotNull(desktopUiTestCommand)("layersBar")
     kotlinx.coroutines.delay(450)
     val before = engine.layers.map { it.id }
     check(before.size >= 3) { "expected at least three layers, got $before" }
-    val target = children(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
     val topLayer = engine.layers.last()
-    scrollBarToControl(window, "Barra de camadas", topLayer.name)
-    val chipBounds = checkNotNull(compactBarLabelBounds(window, topLayer.name)) {
-        "Layer chip ${topLayer.name} is not visible in Barra de camadas"
+    checkNotNull(compactBarLabelBounds(window, topLayer.name)) {
+        "Layer row ${topLayer.name} is not visible in the layer manager"
     }
-    val startX = chipBounds.centerX.toInt()
-    val y = chipBounds.centerY.toInt()
-    var stamp = System.currentTimeMillis()
-    fun event(id: Int, x: Int, mask: Int) {
-        stamp += 30
-        target.dispatchEvent(
-            java.awt.event.MouseEvent(
-                target,
-                id,
-                stamp,
-                mask,
-                x,
-                y,
-                1,
-                false,
-                1,
-            )
-        )
-    }
-    event(java.awt.event.MouseEvent.MOUSE_PRESSED, startX, java.awt.event.InputEvent.BUTTON1_DOWN_MASK)
-    kotlinx.coroutines.delay(700)
-    val dragSteps = 20
-    for (step in 1..dragSteps) {
-        event(
-            java.awt.event.MouseEvent.MOUSE_DRAGGED,
-            startX + step * 10,
-            java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
-        )
-        kotlinx.coroutines.delay(40)
-    }
-    event(java.awt.event.MouseEvent.MOUSE_RELEASED, startX + dragSteps * 10, 0)
+    clickBarControl(window, "Ações de ${topLayer.name}")
+    clickBarControl(window, "Mover para baixo")
     kotlinx.coroutines.delay(500)
     val after = engine.layers.map { it.id }
-    check(after.toSet() == before.toSet()) { "layer drag lost a layer: $before -> $after" }
-    check(after != before) { "layer drag did not reorder the stack: $before" }
-    val biggestMove =
-        before.indices.maxOf { index ->
-            kotlin.math.abs(after.indexOf(before[index]) - index)
-        }
-    check(biggestMove >= 2) { "layer drag only moved one position: $before -> $after" }
-    captureEditor(window, File("desktop/build/ui-layers-dragged.png"))
-    println("Desktop UI: layer chip long-press reorder OK")
+    check(after.toSet() == before.toSet()) { "layer reorder lost a layer: $before -> $after" }
+    check(after != before) { "layer reorder did not move the stack: $before" }
+    captureEditor(window, File("desktop/build/ui-layers-reordered.png"))
+    checkNotNull(desktopUiTestCommand)("compact")
+    println("Desktop UI: layer manager reorder OK")
 }
 
 /** A vertical drag over a slider must scroll the list and keep the brush value unchanged. */
