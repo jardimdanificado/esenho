@@ -51,6 +51,9 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     clickBarControl(window, "Gerenciador de guias")
     assertBarVisible(window, "Nenhuma guia criada")
     check(barControl(window) { it == "Barra de propriedades da guia" } == null)
+    check(barControl(window) { it.contains("Propriedades do traço vetorial") } == null) {
+        "Guide manager must not open vector brush properties without a guide or drawing tool"
+    }
     command("compact")
     val first = engine.addVectorGuide(VectorGuideObject.rectangle(20f, 20f, 80f, 60f).apply { this.name = "Guia teste A" })
     engine.addVectorGuide(VectorGuideObject.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Guia teste B" })
