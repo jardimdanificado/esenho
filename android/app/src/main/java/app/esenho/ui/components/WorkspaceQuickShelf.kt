@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,15 +30,22 @@ fun WorkspaceQuickShelf(
     revision: Int,
     onChanged: () -> Unit,
     onColor: () -> Unit,
-    colorsRecent: Boolean,
-    onToggleColorsRecent: () -> Unit,
+    shelfMode: Int,
+    onShelfModeChange: (Int) -> Unit,
+    favoriteBrushIds: Set<String> = emptySet(),
     colorPopup: @Composable () -> Unit = {},
 ) {
-    val colors = remember(engine, revision, colorsRecent) {
-        (if (colorsRecent) engine.recentColors
-        else
-            engine.palettes.firstOrNull { it.id == engine.activePaletteId }?.colors
-                ?: engine.palettes.firstOrNull()?.colors.orEmpty()).toList()
+    val colors = remember(engine, revision, shelfMode) {
+        when (shelfMode) {
+            0 -> engine.recentColors.toList()
+            else -> engine.palettes.firstOrNull { it.id == engine.activePaletteId }?.colors
+                ?: engine.palettes.firstOrNull()?.colors.orEmpty()
+        }
+    }
+    val allBrushes = remember(engine, revision) { engine.brushLibrary() + engine.presetEntries() }
+    val brushes = remember(engine, revision, shelfMode, favoriteBrushIds) {
+        val ids = if (shelfMode == 2) favoriteBrushIds.toList() else engine.recentBrushIds.toList()
+        ids.mapNotNull { id -> allBrushes.firstOrNull { it.id == id } }
     }
     val scrollState = rememberScrollState()
 
@@ -65,15 +73,15 @@ fun WorkspaceQuickShelf(
                 )
                 colorPopup()
             }
-            if (colors.isEmpty()) {
+            if (shelfMode < 2 && colors.isEmpty()) {
                 Text(
-                    if (colorsRecent) "Cores recentes" else "Cores favoritas",
+                    if (shelfMode == 0) "Cores recentes" else "Cores favoritas",
                     Modifier.weight(1f).clickable(onClick = onColor),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
-            } else {
+            } else if (shelfMode < 2) {
                 Row(
                     Modifier.weight(1f)
                         .horizontalScroll(scrollState)
@@ -101,17 +109,52 @@ fun WorkspaceQuickShelf(
                         )
                     }
                 }
+            } else {
+                Row(
+                    Modifier.weight(1f).horizontalScroll(scrollState)
+                        .semantics { contentDescription = if (shelfMode == 2) "Pincéis favoritos" else "Pincéis recentes" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    brushes.forEach { brush ->
+                        Surface(
+                            onClick = { if (brush.select(engine)) onChanged() },
+                            shape = RoundedCornerShape(3.dp),
+                            color = if (brush.id == engine.activeLibraryId || brush.id == engine.activeBrushId)
+                                MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Brush, null, Modifier.size(14.dp))
+                                Text(brush.name, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                    if (brushes.isEmpty()) Text(
+                        if (shelfMode == 2) "Pincéis favoritos" else "Pincéis recentes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Box(
-                Modifier.size(WorkspaceStyle.ButtonSize).clickable(onClick = onToggleColorsRecent).semantics {
-                    contentDescription =
-                        if (colorsRecent) "Mostrar cores favoritas"
-                        else "Mostrar cores recentes"
+                Modifier.size(WorkspaceStyle.ButtonSize).clickable {
+                    onShelfModeChange((shelfMode + 1) % 4)
+                }.semantics {
+                    contentDescription = when (shelfMode) {
+                        0 -> "Mostrar cores favoritas"
+                        1 -> "Mostrar pincéis favoritos"
+                        2 -> "Mostrar pincéis recentes"
+                        else -> "Mostrar cores recentes"
+                    }
                 },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (colorsRecent) Icons.Default.History else Icons.Default.Star,
+                    when (shelfMode) {
+                        0, 3 -> Icons.Default.History
+                        1, 2 -> Icons.Default.Star
+                        else -> Icons.Default.History
+                    },
                     null,
                     Modifier.size(WorkspaceStyle.BarIconSize),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
