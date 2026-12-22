@@ -82,15 +82,24 @@ fun smokeTest() {
     engine.getRenderBitmap(0.125f)
     check(engine.getRenderBitmap()!!.getPixel(88, 88) != Color.rgb(20, 90, 200))
     val initialLayerCount = engine.layers.size
+    check(engine.selectBrushById("parametric"))
+    engine.brushSize = 8f
     engine.currentColor = Color.rgb(220, 30, 40)
+    val preservedColor = Color.rgb(15, 180, 95)
+    EsenhoNativeBridge.nativeDrawRect(110, 110, 4, 4, engine.toNativeColor(preservedColor))
+    engine.captureCurrentFrame()
     val before = engine.getRenderBitmap()!!.getPixel(64, 64)
     engine.onTouchDown(64f, 64f, 1f)
     engine.onTouchMove(80f, 64f, 1f)
     engine.onTouchUp(80f, 64f)
+    val dirtyStroke = checkNotNull(EsenhoNativeBridge.nativeStrokeDirtyRect())
+    check(dirtyStroke[0] >= 0 && dirtyStroke[2] < engine.width && dirtyStroke[3] < engine.height)
+    check((dirtyStroke[2] - dirtyStroke[0] + 1) < engine.width / 2) { "Stroke bounds unexpectedly cover the canvas: ${dirtyStroke.toList()}" }
     val after = engine.getRenderBitmap()!!.getPixel(64, 64)
     check(before != after) { "Traço desktop não alterou pixels" }
     check(engine.undo())
     check(engine.getRenderBitmap()!!.getPixel(64, 64) == before)
+    check(engine.getRenderBitmap()!!.getPixel(111, 111) == preservedColor) { "Regional undo changed pixels outside stroke" }
     check(engine.redo())
     check(engine.getRenderBitmap()!!.getPixel(64, 64) == after)
     engine.addLayer()

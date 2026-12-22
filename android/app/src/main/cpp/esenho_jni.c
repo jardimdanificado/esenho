@@ -345,6 +345,9 @@ extern int32_t w_get_dirty_x1(void);
 extern int32_t w_get_dirty_y1(void);
 extern void w_clear_dirty_bounds(void);
 extern void w_mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+extern void w_stroke_dirty_get(int32_t *rect);
+extern void w_stroke_dirty_reset(void);
+extern void w_stroke_dirty_add(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 
 extern void w_select_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t op_mode);
 extern void w_select_ellipse(int32_t x, int32_t y, int32_t w, int32_t h, int32_t op_mode);
@@ -472,7 +475,7 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     if ((js_source && !js) || (js && *esenho_js_guide_error(js)) || (!b && !js)) { esenho_js_guide_close(js); return JNI_FALSE; }
     int segment = !js && b->render_segment != NULL, legacy = !js && !segment;
     size_t work_words = segment ? 4 : legacy ? 1 : 0;
-    size_t total_words = work_words + (replace && clip ? 1 : 0);
+    size_t total_words = work_words;
     size_t map_bytes = (segment ? 3 : 2) + (clip ? 1 : 0);
     uint32_t *aux = calloc(n, total_words*sizeof(uint32_t) + map_bytes);
     if (!aux) { esenho_js_guide_close(js); return JNI_FALSE; }
@@ -485,6 +488,8 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     uint8_t *maps = (uint8_t *)(aux + n * total_words);
     uint8_t *water = maps + (segment ? n : 0), *height = water+n, *mask = height+n;
     uint32_t *ink = pixels;
+    uint32_t *replace_source = NULL;
+    int replace_width = 0;
     if (clip && clip_bitmap) {
         AndroidBitmapInfo mask_info; void *mask_pixels = NULL;
         if (AndroidBitmap_getInfo(env, clip_bitmap, &mask_info) < 0 || mask_info.width != info.width ||
@@ -498,9 +503,10 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         uint32_t *layer = w_layer_get_pixels(w_layer_get_active());
         int lw = w_layer_get_width(w_layer_get_active()), lh = w_layer_get_height(w_layer_get_active());
         if (!layer || apply_x + w > lw || apply_y + h > lh) goto unlock;
+        replace_source = layer;
+        replace_width = lw;
         for (int row = 0; row < h; row++) memcpy(ink + row*w, layer + (row+apply_y)*lw+apply_x, w*4);
     } else memset(pixels, 0, n * 4);
-    if (before) memcpy(before, pixels, n*4);
     esenho_surface = surface >= ORIGINAL && surface <= WOOD ? surface : ORIGINAL;
     if (b && !js) { if (b->init) b->init(w, h); if (b->set_seed) b->set_seed(seed); }
     union { uint64_t alignment; uint8_t data[4096]; } state;
@@ -572,7 +578,11 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     }
     // Quadro layers use straight RGBA. Android's Canvas expects premultiplied RGBA.
     if (clip) for (size_t i = 0; i < n; i++) {
-        if (replace) ink[i] = w_brush_mix_coverage(before[i], ink[i], mask[i]);
+        if (replace) {
+            size_t row = i / (size_t)w, col = i % (size_t)w;
+            uint32_t original = replace_source[(size_t)(apply_y + row) * replace_width + apply_x + col];
+            ink[i] = w_brush_mix_coverage(original, ink[i], mask[i]);
+        }
         else {
             uint32_t a = DIV255((ink[i] >> 24) * mask[i]);
             ink[i] = (ink[i] & 0xffffffu) | (a << 24);
@@ -656,8 +666,11 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
 #define MAX_UNDO_DEPTH 24
 typedef struct {
     int layer_idx;
+    int x;
+    int y;
     int width;
     int height;
+    int full;
     uint64_t token;
     uint32_t *pixels;
 } layer_snapshot_t;
@@ -683,17 +696,23 @@ static void clear_snapshot_stack(layer_snapshot_t *stack, int *count) {
     *count = 0;
 }
 
-static uint64_t push_layer_snapshot(layer_snapshot_t *stack, int *count, int max_depth, uint64_t token, int layer_idx) {
+static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count, int max_depth,
+        uint64_t token, int layer_idx, int x, int y, int width, int height) {
     int active = (layer_idx >= 0) ? layer_idx : w_layer_get_active();
     uint32_t *src_pix = w_layer_get_pixels(active);
-    int w = w_layer_get_width(active);
-    int h = w_layer_get_height(active);
-    if (!src_pix || w <= 0 || h <= 0) return 0;
+    int layer_w = w_layer_get_width(active);
+    int layer_h = w_layer_get_height(active);
+    int w = width > 0 ? width : layer_w;
+    int h = height > 0 ? height : layer_h;
+    if (width <= 0 || height <= 0) { x = 0; y = 0; }
+    if (!src_pix || layer_w <= 0 || layer_h <= 0 || x < 0 || y < 0 ||
+        w <= 0 || h <= 0 || x + w > layer_w || y + h > layer_h) return 0;
 
     size_t byte_size = (size_t)w * (size_t)h * sizeof(uint32_t);
     uint32_t *buf = (uint32_t *)malloc(byte_size);
     if (!buf) return 0;
-    memcpy(buf, src_pix, byte_size);
+    for (int row = 0; row < h; ++row)
+        memcpy(buf + (size_t)row * w, src_pix + (size_t)(y + row) * layer_w + x, (size_t)w * 4);
 
     if (*count >= max_depth) {
         free_snapshot(&stack[0]);
@@ -704,12 +723,55 @@ static uint64_t push_layer_snapshot(layer_snapshot_t *stack, int *count, int max
     }
 
     stack[*count].layer_idx = active;
+    stack[*count].x = x;
+    stack[*count].y = y;
     stack[*count].width = w;
     stack[*count].height = h;
+    stack[*count].full = x == 0 && y == 0 && w == layer_w && h == layer_h;
     stack[*count].token = token ? token : s_next_snapshot_token++;
     stack[*count].pixels = buf;
     (*count)++;
     return stack[*count - 1].token;
+}
+
+static uint64_t push_layer_snapshot(layer_snapshot_t *stack, int *count, int max_depth,
+        uint64_t token, int layer_idx) {
+    return push_layer_snapshot_region(stack, count, max_depth, token, layer_idx, 0, 0, 0, 0);
+}
+
+static int restore_snapshot_region(layer_snapshot_t *snap) {
+    int layer_w = w_layer_get_width(snap->layer_idx);
+    int layer_h = w_layer_get_height(snap->layer_idx);
+    uint32_t *dst = w_layer_get_pixels(snap->layer_idx);
+    if (!dst || layer_w <= 0 || layer_h <= 0 || snap->x < 0 || snap->y < 0 ||
+        snap->x + snap->width > layer_w || snap->y + snap->height > layer_h) return 0;
+    for (int row = 0; row < snap->height; ++row)
+        memcpy(dst + (size_t)(snap->y + row) * layer_w + snap->x,
+            snap->pixels + (size_t)row * snap->width, (size_t)snap->width * 4);
+    return 1;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCompactUndoToRect(
+    JNIEnv *env, jobject thiz, jlong token, jint x0, jint y0, jint x1, jint y1) {
+    (void)env; (void)thiz;
+    if (s_undo_count <= 0) return JNI_FALSE;
+    layer_snapshot_t *snap = &s_undo_stack[s_undo_count - 1];
+    int layer_w = w_layer_get_width(snap->layer_idx), layer_h = w_layer_get_height(snap->layer_idx);
+    if (snap->token != (uint64_t)token || !snap->full) return JNI_FALSE;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x1 >= layer_w) x1 = layer_w - 1; if (y1 >= layer_h) y1 = layer_h - 1;
+    if (x0 > x1 || y0 > y1) return JNI_FALSE;
+    int width = x1 - x0 + 1, height = y1 - y0 + 1;
+    size_t bytes = (size_t)width * (size_t)height * sizeof(uint32_t);
+    uint32_t *region = (uint32_t *)malloc(bytes);
+    if (!region) return JNI_FALSE;
+    for (int row = 0; row < height; ++row)
+        memcpy(region + (size_t)row * width, snap->pixels + (size_t)(y0 + row) * layer_w + x0, (size_t)width * 4);
+    free(snap->pixels);
+    snap->pixels = region; snap->x = x0; snap->y = y0; snap->width = width; snap->height = height;
+    snap->full = x0 == 0 && y0 == 0 && width == layer_w && height == layer_h;
+    return JNI_TRUE;
 }
 
 JNIEXPORT jlong JNICALL
@@ -741,7 +803,9 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
     // 1. Save current state to redo
     uint64_t token = s_undo_stack[s_undo_count - 1].token;
     int layer_idx = s_undo_stack[s_undo_count - 1].layer_idx;
-    push_layer_snapshot(s_redo_stack, &s_redo_count, MAX_UNDO_DEPTH, token, layer_idx);
+    layer_snapshot_t *source = &s_undo_stack[s_undo_count - 1];
+    push_layer_snapshot_region(s_redo_stack, &s_redo_count, MAX_UNDO_DEPTH, token, layer_idx,
+        source->x, source->y, source->width, source->height);
 
     // 2. Pop from undo
     s_undo_count--;
@@ -749,7 +813,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
 
     int w = w_layer_get_width(snap->layer_idx);
     int h = w_layer_get_height(snap->layer_idx);
-    if ((w != snap->width || h != snap->height) && w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
+    if (snap->full && (w != snap->width || h != snap->height) &&
+        w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
         free_snapshot(snap);
         return 0;
     }
@@ -757,8 +822,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
     w = w_layer_get_width(snap->layer_idx);
     h = w_layer_get_height(snap->layer_idx);
 
-    if (dst_pix && w == snap->width && h == snap->height) {
-        memcpy(dst_pix, snap->pixels, (size_t)w * (size_t)h * sizeof(uint32_t));
+    if (dst_pix && restore_snapshot_region(snap)) {
         free_snapshot(snap);
         w_invalidate_layers();
         force_composite();
@@ -777,7 +841,9 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
     // 1. Save current state to undo
     uint64_t token = s_redo_stack[s_redo_count - 1].token;
     int layer_idx = s_redo_stack[s_redo_count - 1].layer_idx;
-    push_layer_snapshot(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, token, layer_idx);
+    layer_snapshot_t *source = &s_redo_stack[s_redo_count - 1];
+    push_layer_snapshot_region(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, token, layer_idx,
+        source->x, source->y, source->width, source->height);
 
     // 2. Pop from redo
     s_redo_count--;
@@ -785,7 +851,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
 
     int w = w_layer_get_width(snap->layer_idx);
     int h = w_layer_get_height(snap->layer_idx);
-    if ((w != snap->width || h != snap->height) && w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
+    if (snap->full && (w != snap->width || h != snap->height) &&
+        w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
         free_snapshot(snap);
         return 0;
     }
@@ -793,8 +860,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
     w = w_layer_get_width(snap->layer_idx);
     h = w_layer_get_height(snap->layer_idx);
 
-    if (dst_pix && w == snap->width && h == snap->height) {
-        memcpy(dst_pix, snap->pixels, (size_t)w * (size_t)h * sizeof(uint32_t));
+    if (dst_pix && restore_snapshot_region(snap)) {
         free_snapshot(snap);
         w_invalidate_layers();
         force_composite();
@@ -936,6 +1002,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
     JNIEnv *env, jobject thiz,
     jint state, jfloat x0, jfloat y0, jfloat x1, jfloat y1,
     jint color, jint eraser, jint pressure, jint tilt_x, jint tilt_y) {
+    if (state == 0) w_stroke_dirty_reset();
     int stroke_pressure = mapped_pressure(pressure);
 
     if (g_current_brush && g_current_brush->render_segment) {
@@ -1081,6 +1148,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
         }
         if (capture && box_x1 >= box_x0 && box_y1 >= box_y0) {
             procedural_apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage, textured);
+            w_stroke_dirty_add(box_x0, box_y0, box_x1, box_y1);
             w_invalidate_layers();
             if (state == 2) force_composite();
         }
@@ -1582,6 +1650,43 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetBitmap(
 
     AndroidBitmap_unlockPixels(env, bitmap);
     return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetBitmapRegion(
+    JNIEnv *env, jobject thiz, jint layer_idx, jobject bitmap,
+    jint x0, jint y0, jint x1, jint y1) {
+    (void)thiz;
+    AndroidBitmapInfo info;
+    void *pixels = NULL;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) return JNI_FALSE;
+    int active = layer_idx >= 0 ? layer_idx : w_layer_get_active();
+    uint32_t *source = w_layer_get_pixels(active);
+    int width = w_layer_get_width(active), height = w_layer_get_height(active);
+    if (!source || !pixels || info.width != width || info.height != height ||
+        x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 >= width || y1 >= height) {
+        AndroidBitmap_unlockPixels(env, bitmap);
+        return JNI_FALSE;
+    }
+    for (int y = y0; y <= y1; ++y) {
+        uint32_t *destination = (uint32_t *)((char *)pixels + (size_t)y * info.stride);
+        const uint32_t *source_row = source + (size_t)y * width;
+        for (int x = x0; x <= x1; ++x) destination[x] = premul_rgba_pixel(source_row[x]);
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeDirtyRect(
+    JNIEnv *env, jobject thiz) {
+    (void)thiz;
+    jint rect[4];
+    w_stroke_dirty_get(rect);
+    jintArray result = (*env)->NewIntArray(env, 4);
+    if (result) (*env)->SetIntArrayRegion(env, result, 0, 4, rect);
+    return result;
 }
 
 JNIEXPORT void JNICALL
