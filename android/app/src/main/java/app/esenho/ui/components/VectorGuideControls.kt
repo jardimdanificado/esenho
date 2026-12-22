@@ -1213,6 +1213,175 @@ private fun GuideParametersPopup(
     }
 }
 
+/** Top-bar button opening the Grid, Rulers & Snap menu. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GridSnapButton(
+    engine: EsenhoEngine,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    largeHandles: Boolean,
+    onLargeHandlesChange: (Boolean) -> Unit,
+    onChanged: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cfg = engine.guideSnapConfig
+    val active = cfg.showGrid || cfg.showRulers || cfg.snapEnabled || engine.vectorGuideSnapEnabled
+    Box(modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text("Configurar Grid, Réguas e Snap") } },
+            state = rememberTooltipState(),
+        ) {
+            IconButton(
+                onClick = { onExpandedChange(!expanded) },
+                modifier = Modifier
+                    .size(WorkspaceStyle.ButtonSize)
+                    .then(
+                        if (active) {
+                            Modifier.background(
+                                MaterialTheme.colorScheme.primaryContainer,
+                                RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Icon(
+                    Icons.Default.GridOn,
+                    "Configurar Grid, Réguas e Snap",
+                    Modifier.size(WorkspaceStyle.BarIconSize),
+                    tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AnchoredWorkspacePopup(
+            expanded,
+            { onExpandedChange(false) },
+            modifier = Modifier.width(304.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "Grid, Réguas & Snap",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GuideOption("Snap nas guias", engine.vectorGuideSnapEnabled, true) {
+                    engine.vectorGuideSnapEnabled = it
+                    engine.notifyVectorGuidesChanged()
+                    onChanged()
+                }
+                GuideOption("Nós e alças grandes", largeHandles, true) {
+                    onLargeHandlesChange(it)
+                    onChanged()
+                }
+                HorizontalDivider()
+                GuideOption("Preview vetorial das guias", engine.guidePreviewEnabled, true) {
+                    engine.guidePreviewEnabled = it
+                    engine.notifyVectorGuidesChanged()
+                    onChanged()
+                }
+                if (engine.guidePreviewEnabled) {
+                    LabeledWorkspaceSlider(
+                        label = "Opacidade do preview",
+                        valueText = "${(engine.guidePreviewOpacity * 100).roundToInt()}%",
+                        value = engine.guidePreviewOpacity,
+                        valueRange = 0f..1f,
+                        onValueChange = {
+                            engine.guidePreviewOpacity = it
+                            engine.notifyVectorGuidesChanged()
+                            onChanged()
+                        },
+                    )
+                }
+                HorizontalDivider()
+                GuideOption("Mostrar Grid", cfg.showGrid, true) {
+                    cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
+                }
+                if (cfg.showGrid || cfg.snapToGrid) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CanvasGridType.entries.forEach { gt ->
+                            WorkspaceChoiceChip(
+                                selected = cfg.gridType == gt,
+                                onClick = { cfg.gridType = gt; engine.notifyGuideOverlayChanged(); onChanged() },
+                                label = { Text(gt.label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    LabeledWorkspaceSlider(
+                        label = "Passo do Grid",
+                        valueText = "${cfg.gridStep.roundToInt()}px",
+                        value = cfg.gridStep,
+                        valueRange = 8f..128f,
+                        onValueChange = { cfg.gridStep = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
+                    )
+                    LabeledWorkspaceSlider(
+                        label = "Subdivisões",
+                        valueText = "${cfg.gridSubdivisions}x",
+                        value = cfg.gridSubdivisions.toFloat(),
+                        valueRange = 1f..4f,
+                        onValueChange = {
+                            cfg.gridSubdivisions = it.roundToInt().coerceIn(1, 4)
+                            engine.notifyGuideOverlayChanged()
+                            onChanged()
+                        },
+                    )
+                }
+                HorizontalDivider()
+                GuideOption("Mostrar Réguas", cfg.showRulers, true) {
+                    cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
+                }
+                if (engine.rulerGuides.isNotEmpty()) {
+                    Surface(
+                        onClick = { engine.clearRulerGuides(); onChanged() },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                            Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                HorizontalDivider()
+                GuideOption("Snap de Edição", cfg.snapEnabled, true) {
+                    cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged()
+                }
+                if (cfg.snapEnabled) {
+                    GuideOption("Snap no Grid", cfg.snapToGrid, true) {
+                        cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
+                    }
+                    GuideOption("Snap nas Réguas", cfg.snapToRulerGuides, true) {
+                        cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
+                    }
+                    GuideOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
+                        cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged()
+                    }
+                    GuideOption("Smart Guides (outras guias)", cfg.snapToSmartGuides, true) {
+                        cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
+                    }
+                    GuideOption("Snap Angular (15°)", cfg.snapAngle, true) {
+                        cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged()
+                    }
+                    LabeledWorkspaceSlider(
+                        label = "Tolerância",
+                        valueText = "${cfg.snapToleranceDp.roundToInt()}dp",
+                        value = cfg.snapToleranceDp,
+                        valueRange = 4f..24f,
+                        onValueChange = { cfg.snapToleranceDp = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Unified single-row guide management and properties bar with pinned overflow actions. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1225,8 +1394,6 @@ fun VectorGuideCompactBar(
     modifier: Modifier = Modifier,
     revision: Int = 0,
     optionsRequest: Int = 0,
-    largeHandles: Boolean = HandleMetrics.largeHandles,
-    onLargeHandlesChange: (Boolean) -> Unit = { HandleMetrics.largeHandles = it },
 ) {
     val ctrl = engine.vectorGuideController
     val guides = remember(revision, engine.vectorGuidesRevision, engine.vectorGuides.size) {
@@ -1327,143 +1494,6 @@ fun VectorGuideCompactBar(
             horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
         ) {
         GuideShapePickerButton(engine, guides, selectedGuides, guide, onChanged)
-
-        // Grid, Rulers & Edit Snap popover
-        run {
-            var snapGridPopup by remember { mutableStateOf(false) }
-            val cfg = engine.guideSnapConfig
-            val gridSnapActive = cfg.showGrid || cfg.showRulers || cfg.snapEnabled || engine.vectorGuideSnapEnabled
-            Box {
-                BarIconButton(
-                    icon = Icons.Default.GridOn,
-                    desc = "Configurar Grid, Réguas e Snap",
-                    active = gridSnapActive,
-                ) { snapGridPopup = true }
-                AnchoredWorkspacePopup(
-                    snapGridPopup,
-                    { snapGridPopup = false },
-                    modifier = Modifier.width(304.dp),
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            "Grid, Réguas & Snap",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        GuideOption("Snap nas guias", engine.vectorGuideSnapEnabled, true) {
-                            engine.vectorGuideSnapEnabled = it
-                            engine.notifyVectorGuidesChanged()
-                            onChanged()
-                        }
-                        GuideOption("Nós e alças grandes", largeHandles, true) {
-                            onLargeHandlesChange(it)
-                            onChanged()
-                        }
-                        HorizontalDivider()
-                        GuideOption("Preview vetorial das guias", engine.guidePreviewEnabled, true) {
-                            engine.guidePreviewEnabled = it
-                            engine.notifyVectorGuidesChanged()
-                            onChanged()
-                        }
-                        if (engine.guidePreviewEnabled) {
-                            LabeledWorkspaceSlider(
-                                label = "Opacidade do preview",
-                                valueText = "${(engine.guidePreviewOpacity * 100).roundToInt()}%",
-                                value = engine.guidePreviewOpacity,
-                                valueRange = 0f..1f,
-                                onValueChange = {
-                                    engine.guidePreviewOpacity = it
-                                    engine.notifyVectorGuidesChanged()
-                                    onChanged()
-                                },
-                            )
-                        }
-                        HorizontalDivider()
-                        GuideOption("Mostrar Grid", cfg.showGrid, true) {
-                            cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
-                        }
-                        if (cfg.showGrid || cfg.snapToGrid) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                CanvasGridType.entries.forEach { gt ->
-                                    WorkspaceChoiceChip(
-                                        selected = cfg.gridType == gt,
-                                        onClick = { cfg.gridType = gt; engine.notifyGuideOverlayChanged(); onChanged() },
-                                        label = { Text(gt.label, style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                            LabeledWorkspaceSlider(
-                                label = "Passo do Grid",
-                                valueText = "${cfg.gridStep.roundToInt()}px",
-                                value = cfg.gridStep,
-                                valueRange = 8f..128f,
-                                onValueChange = { cfg.gridStep = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
-                            )
-                            LabeledWorkspaceSlider(
-                                label = "Subdivisões",
-                                valueText = "${cfg.gridSubdivisions}x",
-                                value = cfg.gridSubdivisions.toFloat(),
-                                valueRange = 1f..4f,
-                                onValueChange = {
-                                    cfg.gridSubdivisions = it.roundToInt().coerceIn(1, 4)
-                                    engine.notifyGuideOverlayChanged()
-                                    onChanged()
-                                },
-                            )
-                        }
-                        HorizontalDivider()
-                        GuideOption("Mostrar Réguas", cfg.showRulers, true) {
-                            cfg.showRulers = it; engine.notifyGuideOverlayChanged(); onChanged()
-                        }
-                        if (engine.rulerGuides.isNotEmpty()) {
-                            Surface(
-                                onClick = { engine.clearRulerGuides(); onChanged() },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            ) {
-                                Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
-                                    Text("Limpar réguas (${engine.rulerGuides.size})", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        HorizontalDivider()
-                        GuideOption("Snap de Edição", cfg.snapEnabled, true) {
-                            cfg.snapEnabled = it; engine.notifyGuideOverlayChanged(); onChanged()
-                        }
-                        if (cfg.snapEnabled) {
-                            GuideOption("Snap no Grid", cfg.snapToGrid, true) {
-                                cfg.snapToGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            GuideOption("Snap nas Réguas", cfg.snapToRulerGuides, true) {
-                                cfg.snapToRulerGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            GuideOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
-                                cfg.snapToCanvasBounds = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            GuideOption("Smart Guides (outras guias)", cfg.snapToSmartGuides, true) {
-                                cfg.snapToSmartGuides = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            GuideOption("Snap Angular (15°)", cfg.snapAngle, true) {
-                                cfg.snapAngle = it; engine.notifyGuideOverlayChanged(); onChanged()
-                            }
-                            LabeledWorkspaceSlider(
-                                label = "Tolerância",
-                                valueText = "${cfg.snapToleranceDp.roundToInt()}dp",
-                                value = cfg.snapToleranceDp,
-                                valueRange = 4f..24f,
-                                onValueChange = { cfg.snapToleranceDp = it.roundToInt().toFloat(); engine.notifyGuideOverlayChanged(); onChanged() },
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
         // Pen active path controls
         if (ctrl.tool == VectorGuideTool.PEN && ctrl.penGuideId != null) {

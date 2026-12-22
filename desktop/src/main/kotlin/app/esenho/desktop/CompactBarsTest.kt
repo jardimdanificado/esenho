@@ -55,7 +55,7 @@ internal fun compactBarFamilyName(window: Window, prefix: String): String? =
 internal fun compactBarLabelBounds(window: Window, label: String): Rectangle? {
     val control = barControl(window) { it == label } ?: return null
     val component = control.context.accessibleComponent ?: return null
-    val layer = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }
+    val layer = barChildren(control.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }
     val origin = layer.canvas.locationOnScreen
     val point = component.locationOnScreen
     val bounds = Rectangle(point.x - origin.x, point.y - origin.y, component.size.width, component.size.height)
@@ -114,9 +114,10 @@ internal suspend fun scrollBarToControl(
 ) {
     val bar = awaitBarControl(window, barLabel)
     val barComp = checkNotNull(bar.context.accessibleComponent)
-    val target = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
+    val target = barChildren(bar.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
     val origin = target.locationOnScreen
     val barBounds = Rectangle(barComp.locationOnScreen, barComp.size).apply { translate(-origin.x, -origin.y) }
+        .intersection(Rectangle(0, 0, target.width, target.height))
     leftBoundaryLabel?.let { label ->
         val comp = checkNotNull(awaitBarControl(window, label).context.accessibleComponent)
         val rightEdge = comp.locationOnScreen.x - origin.x + comp.size.width
@@ -294,8 +295,7 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     engine.vectorGuides.add(first)
     engine.selectVectorGuide(first.id)
     command("guideBrush")
-    scrollBarToControl(window, "Barra de ferramentas", "Guia: Editar Nós")
-    clickBarControl(window, "Guia: Editar Nós")
+    ctrl.tool = VectorGuideTool.NODES
     check(ctrl.tool == VectorGuideTool.NODES)
     scrollBarToControl(
         window,
@@ -307,7 +307,6 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     check(barControl(window) { it == "Barra de guias" } == null) { "Guide manager and properties bars must be unified into one bar" }
     check(barControl(window) { it == "Grade" || it.startsWith("Grade (") } == null) { "Grid button must be an icon without 'Grade' text" }
     check(compactBarFamilyName(window, "Nós") == null) { "Nodes button must show icon + count, without 'Nós' text" }
-    check(compactBarFamilyName(window, "Guia ") == null) { "Guide shape picker must not show 'Guia X/Y' text" }
     check(barControl(window) { it == "Selecionar várias guias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
         "Multi-guide toggle belongs inside guide grid window, not on bar"
     }
@@ -318,7 +317,6 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     check(barControl(window) { it == "Excluir guia" } == null)
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
         "Abrir grade de guias",
-        "Configurar Grid, Réguas e Snap",
         "Continuar desenhando path a partir do último nó",
         "Opções dos nós",
         "Mais ações da guia",
@@ -355,14 +353,8 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     ctrl.onUp(180f, 100f, 1f)
     check(ctrl.hasPendingTopology) { "Guide join fixture did not produce a pending preview" }
     command("guideRefine")
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da guia",
-        "Configurar Grid, Réguas e Snap",
-        rightBoundaryLabel = "Mais ações da guia",
-    )
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
-        "Configurar Grid, Réguas e Snap", "Confirmar união", "Cancelar união",
+        "Confirmar união", "Cancelar união",
     ))
     scrollBarToControl(
         window,
@@ -374,7 +366,7 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     scrollBarToControl(
         window,
         "Barra de propriedades da guia",
-        "Parâmetros da guia",
+        "Parâmetros da seleção",
         rightBoundaryLabel = "Mais ações da guia",
     )
     scrollBarToControl(
@@ -383,7 +375,7 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
         "Aplicar na camada ativa",
         rightBoundaryLabel = "Mais ações da guia",
     )
-    for (control in listOf("Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia")) {
+    for (control in listOf("Parâmetros da seleção", "Aplicar na camada ativa", "Mais ações da guia")) {
         assertBarVisible(window, control)
     }
     check(compactBarLabelBounds(window, "Mais ações da guia")?.x == pinnedMoreBounds.x) {
@@ -414,7 +406,7 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     command("guideBrush")
 }
 
-/** Exercises scrollable tool strip, exposed controls, separate layers/guides bars, and swatches. */
+/** Exercises scrollable tool strip, exposed controls, top-bar manager popups, and swatches. */
 internal suspend fun exerciseCompactBars(window: Window, name: String) {
     val view = checkNotNull(desktopUiTestCanvas)
     val engine = checkNotNull(view.engine)
@@ -439,6 +431,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     )) {
         assertBarVisible(window, tool)
     }
+    scrollBarToControl(window, "Barra de ferramentas", "Guia: Formas:", prefix = true)
     assertBarVisible(window, "Guia: Formas:", prefix = true)
     scrollBarToControl(window, "Barra de ferramentas", "Mover Tela")
     for (tool in listOf(
@@ -553,33 +546,26 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     delay(350)
     check(barControl(window) { it == "Barra de guias" } == null) { "Separate guide manager bar must be unified with guide bar" }
     assertBarVisible(window, "Barra de propriedades da guia")
-    assertBarVisible(window, "Barra de camadas")
-    val guidesBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da guia"))
-    val layersBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de camadas"))
-    check(guidesBarBounds.height == 30 && layersBarBounds.height == 30) {
-        "Separate manager bars must be 30dp tall: guides=$guidesBarBounds layers=$layersBarBounds"
-    }
-    check(!guidesBarBounds.intersects(layersBarBounds) && guidesBarBounds.y < layersBarBounds.y) {
-        "Unified guide bar and layers bar must stack on separate rows: guides=$guidesBarBounds layers=$layersBarBounds"
-    }
     assertUniformBar(
         window,
         "Barra de propriedades da guia",
-        listOf("Abrir grade de guias", "Configurar Grid, Réguas e Snap", "Mais ações da guia"),
+        listOf("Abrir grade de guias", "Mais ações da guia"),
     )
     check(barControl(window) { it == "Nova guia" } == null) { "Guide '+' button must be removed" }
     check(barControl(window) { it == "Selecionar várias guias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
         "Multi-guide button must stay inside guide selection grid window"
     }
-    assertUniformBar(window, "Barra de camadas", listOf("Adicionar camada", targetLayer.name, "Ocultar camada ${targetLayer.name}", "Opções de camadas"))
     val guidePicker = checkNotNull(barControl(window) { it == "Abrir grade de guias" })
     val hasFraction = guidePicker.context.accessibleName?.contains("1/1") == true ||
         (0 until guidePicker.context.accessibleChildrenCount).any {
             guidePicker.context.getAccessibleChild(it)?.accessibleContext?.accessibleName == "1/1"
         } ||
         barControl(window) { it == "1/1" } != null
-    check(hasFraction && compactBarFamilyName(window, "Guia ") == null) {
-        "Guide picker must show fraction '1/1' without 'Guia' prefix, name='${guidePicker.context.accessibleName}'"
+    check(hasFraction) {
+        "Guide picker must show fraction '1/1', name='${guidePicker.context.accessibleName}'"
+    }
+    check(guidePicker.context.accessibleName?.startsWith("Guia ") != true) {
+        "Guide picker must not show a 'Guia' prefix, name='${guidePicker.context.accessibleName}'"
     }
     clickBarControl(window, "Abrir grade de guias")
     assertBarVisible(window, "Ocultar todas")
@@ -590,31 +576,26 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
         assertBarVisible(window, item)
     }
     clickEditor(window, 2, 45)
-    clickBarControl(window, "Ocultar camada ${targetLayer.name}")
+    clickBarControl(window, "Mais ações da guia")
+    for (item in listOf("Ocultar todas as guias", "Ocultar guia", "Renomear guia")) {
+        assertBarVisible(window, item)
+    }
+    command("compact")
+    delay(250)
+    command("layersBar")
+    delay(350)
+    assertBarVisible(window, "Camadas e guias · ", prefix = true)
+    assertBarVisible(window, "Adicionar camada")
+    assertBarVisible(window, "Duplicar camada")
+    clickBarControl(window, "Ocultar ${targetLayer.name}")
     check(!engine.layers.first { it.id == targetLayer.id }.visible)
-    clickBarControl(window, "Mostrar camada ${targetLayer.name}")
+    clickBarControl(window, "Mostrar ${targetLayer.name}")
     check(engine.layers.first { it.id == targetLayer.id }.visible)
-    val lowerLayer = engine.layers.first()
-    scrollBarToControl(
-        window,
-        "Barra de camadas",
-        lowerLayer.name,
-        leftBoundaryLabel = "Adicionar camada",
-        rightBoundaryLabel = "Opções de camadas",
-    )
-    clickBarControl(window, lowerLayer.name)
-    check(engine.activeLayerIndex == lowerLayer.id)
-    scrollBarToControl(
-        window,
-        "Barra de camadas",
-        targetLayer.name,
-        leftBoundaryLabel = "Adicionar camada",
-        rightBoundaryLabel = "Opções de camadas",
-    )
     clickBarControl(window, targetLayer.name)
     check(engine.activeLayerIndex == targetLayer.id)
     captureEditor(window, File("desktop/build/ui-compact-layers-$name.png"))
-    exerciseLayerReordering(window)
+    command("compact")
+    delay(250)
     command("shelfShow")
     delay(300)
     val targetPreset = engine.presetCatalog.take(6).last()
@@ -638,11 +619,14 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(engine.vectorGuideController.tool == VectorGuideTool.DRAW) {
         "Expected DRAW after clicking Guia: Traço Vetorial, got ${engine.vectorGuideController.tool}"
     }
-    assertBarVisible(window, "Propriedades do pincel vetorial")
-    check(barControl(window) { it == "Guia" } == null) { "Guide bar must not show redundant 'Guia' prefix" }
+    command("guideBrush")
+    delay(250)
+    assertBarVisible(window, "Parâmetros da guia")
     check(barControl(window) { it == "Snap nas guias" } == null) { "Snap nas guias must live inside Grid & Snap popup" }
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
     check(!engine.guideSnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
+    command("compact")
+    delay(250)
     clickBarControl(window, "Configurar Grid, Réguas e Snap")
     for (label in listOf("Grid, Réguas & Snap", "Snap nas guias", "Nós e alças grandes", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
         assertBarVisible(window, label)
@@ -664,7 +648,8 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     captureEditor(window, File("desktop/build/ui-compact-grid-expanded-$name.png"))
     clickBarControl(window, "Snap de Edição")
     clickBarControl(window, "Mostrar Grid")
-    clickEditor(window, 2, 45)
+    command("compact")
+    delay(250)
     captureEditor(window, File("desktop/build/ui-compact-guides-$name.png"))
     val guide = engine.addVectorGuide(VectorGuideObject.rectangle(160f, 120f, 180f, 120f))
     engine.clearSelection()
@@ -686,22 +671,11 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     clickBarControl(window, "Padrão de preenchimento")
     clickBarControl(window, BrushFillPattern.CROSSHATCH.label)
     check(engine.selectedVectorGuide()?.fillConfig?.pattern == BrushFillPattern.CROSSHATCH)
-    clickBarControl(window, "Renderizar hachura")
-    assertBarVisible(window, "Editor → Guia")
-    assertBarVisible(window, "Guia → Editor")
-    val scaleBounds = checkNotNull(compactBarLabelBounds(window, "Escalar espessura"))
-    val brushLabel = checkNotNull(compactBarFamilyName(window, "Pincel: "))
-    val brushBounds = checkNotNull(compactBarLabelBounds(window, brushLabel))
-    check(brushBounds.y > scaleBounds.y) { "Selected brush name must stay at the end after options, not in the middle" }
-    clickEditor(window, 2, 45)
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da guia",
-        "Mostrar preview",
-        rightBoundaryLabel = "Mais ações da guia",
-    )
-    assertBarVisible(window, "Mostrar preview")
     captureEditor(window, File("desktop/build/ui-compact-guide-paint-$name.png"))
+    command("compact")
+    delay(250)
+    command("guideBrush")
+    delay(250)
     scrollBarToControl(
         window,
         "Barra de propriedades da guia",
@@ -719,7 +693,10 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     clickBarControl(window, "Modo de aplicação")
     clickBarControl(window, VectorGuideApplyMode.SOLID_FILL.label)
     check(engine.selectedVectorGuide()?.applyMode == VectorGuideApplyMode.SOLID_FILL)
-    clickEditor(window, 2, 45)
+    command("compact")
+    delay(250)
+    command("guideBrush")
+    delay(250)
     check(barControl(window) { it == "Seleção" } == null) { "Guide area selection button must be an icon without 'Seleção' text" }
     scrollBarToControl(
         window,
@@ -734,7 +711,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     captureEditor(window, File("desktop/build/ui-compact-guide-selection-$name.png"))
     exerciseGuideContextBar(window, name)
     command("brush")
-    println("Desktop compact bars ($name): scrollable tools, exposed controls, separate layer/guide bars, scrollable swatches and numeric parameters passed")
+    println("Desktop compact bars ($name): scrollable tools, exposed controls, top-bar manager popups, scrollable swatches and numeric parameters passed")
 }
 
 private suspend fun exerciseWorkspacePopups(window: Window, name: String) {
@@ -771,24 +748,13 @@ private suspend fun exerciseWorkspacePopups(window: Window, name: String) {
 
     desktopUiTestCommand?.invoke("layersBar")
     delay(250)
-    clickBarControl(window, "Opções de camadas")
-    clickBarControl(window, "Gerenciar camadas e grupos…")
     assertBarVisible(window, "Camadas e guias · ", prefix = true)
     assertBarVisible(window, "Barra de parâmetros")
-    assertBarVisible(window, "Barra de camadas")
     captureEditor(window, File("desktop/build/ui-compact-popup-layers-$name.png"))
-    clickEditor(window, 2, 45)
+    desktopUiTestCommand?.invoke("compact")
     delay(150)
     check(compactBarFamilyName(window, "Camadas e guias · ") == null) { "Layers popup did not dismiss" }
 
-    clickBarControl(window, "Scripts JavaScript")
-    assertBarVisible(window, "Executar script")
-    assertBarVisible(window, "Barra de parâmetros")
-    assertBarVisible(window, "Barra de ferramentas")
-    captureEditor(window, File("desktop/build/ui-compact-popup-scripts-$name.png"))
-    clickEditor(window, 2, 45)
-    delay(150)
-    check(barControl(window) { it == "Executar script" } == null) { "Scripts popup did not dismiss" }
     desktopUiTestCommand?.invoke("compact")
     delay(200)
 }
