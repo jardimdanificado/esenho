@@ -1039,7 +1039,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         trailingActions = {
                             Box {
                                 IconButton(onClick = { togglePopup(WorkspacePopup.GUIDES) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                                    Icon(Icons.Default.Gesture, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
+                                    Icon(VectorGuidesIcon, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
                                 }
                                 AnchoredWorkspacePopup(
                                     expanded = activePopup == WorkspacePopup.GUIDES,

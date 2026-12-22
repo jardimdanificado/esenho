@@ -1593,7 +1593,7 @@ fun VectorGuideMenu(
             }
         }
 
-        Box(Modifier.fillMaxWidth()) {
+        if (guide != null || ctrl.tool == VectorGuideTool.DRAW || ctrl.tool == VectorGuideTool.PEN) Box(Modifier.fillMaxWidth()) {
             val configuration = LocalConfiguration.current
             val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
             val popupMaxHeight = minOf(480.dp, ((configuration.screenHeightDp / uiScale).dp - 160.dp).coerceAtLeast(180.dp))
@@ -1607,7 +1607,7 @@ fun VectorGuideMenu(
             val triggerDesc = when {
                 multiple -> "Parâmetros da seleção"
                 guide != null -> "Parâmetros da guia"
-                else -> "Propriedades do pincel vetorial"
+                else -> "Propriedades do traço vetorial"
             }
             MenuSelector(triggerLabel, triggerDesc) {
                 if (!guidePopupOpen) {
