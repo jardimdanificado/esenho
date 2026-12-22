@@ -34,11 +34,20 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     delay(300)
     val undo = checkNotNull(compactBarLabelBounds(window, "Desfazer"))
     val redo = checkNotNull(compactBarLabelBounds(window, "Refazer"))
-    for (label in listOf("Opções da interface", "Gerenciador de camadas", "Gerenciador de guias", "Configurar Grid e Snap")) {
+    for (label in listOf("Configurar Grid e Snap")) {
         val bounds = checkNotNull(compactBarLabelBounds(window, label))
         check(bounds.maxX <= undo.x) { "$label must precede undo/redo: $bounds, $undo" }
     }
     check(undo.maxX <= redo.x) { "Redo must be the rightmost control" }
+    val guidesButton = checkNotNull(compactBarLabelBounds(window, "Gerenciador de guias"))
+    val layersButton = checkNotNull(compactBarLabelBounds(window, "Gerenciador de camadas"))
+    val moreButton = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
+    check(guidesButton.x < layersButton.x && layersButton.x < moreButton.x) {
+        "Quick-bar actions must be ordered guides, layers, more"
+    }
+    check(guidesButton.y > undo.maxY && layersButton.y > undo.maxY && moreButton.y > undo.maxY) {
+        "Quick-bar actions must be below header undo/redo"
+    }
     clickBarControl(window, "Gerenciador de guias")
     assertBarVisible(window, "Nenhuma guia criada")
     check(barControl(window) { it == "Barra de propriedades da guia" } == null)

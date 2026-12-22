@@ -271,13 +271,19 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         )
     }
-    var colorShelfRecent by remember {
-        mutableStateOf(workspacePreferences.getBoolean("color_shelf_recent", false))
+    var quickShelfMode by remember {
+        mutableIntStateOf(
+            workspacePreferences.getInt(
+                "quick_shelf_mode",
+                if (workspacePreferences.getBoolean("color_shelf_recent", false)) 0 else 1,
+            ).coerceIn(0, 3),
+        )
     }
     fun persistShelfVisibility() {
         workspacePreferences.edit()
             .putBoolean("swatches_bar_visible", swatchesBarVisible)
-            .putBoolean("color_shelf_recent", colorShelfRecent)
+            .putBoolean("color_shelf_recent", quickShelfMode == 0)
+            .putInt("quick_shelf_mode", quickShelfMode)
             .apply()
     }
     var largeHandles by remember {
@@ -821,122 +827,19 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     },
                     onDocument = { showWorkspaceActions = true },
                     actions = {
-                        val activeGuideTool = engine.vectorGuideController.tool
-                        val activeToolName = when {
-                            isTransformActive -> ToolMode.TRANSFORM.displayName
-                            activeGuideTool != app.esenho.nativeengine.VectorGuideTool.NONE -> "Guia: ${activeGuideTool.label}"
-                            else -> currentTool.displayName
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box {
-                                WorkspaceOverflowMenu(
-                                    toolName = activeToolName,
-                                    toolsVisible = rasterToolsVisible,
-                                    onToggleTools = { toggleTools() },
-                                    swatchesBarVisible = swatchesBarVisible,
-                                    onToggleSwatchesBar = {
-                                        swatchesBarVisible = !swatchesBarVisible
-                                        persistShelfVisibility()
-                                    },
-                                    onToolOptions = ::openActiveToolOptions,
-                                    onColor = { togglePopup(WorkspacePopup.COLOR) },
-                                    onBrush = {
-                                        activePopup = null
-                                        if (quickSlidersOpen && quickSlidersTab == 0) {
-                                            quickSlidersOpen = false
-                                        } else {
-                                            quickSlidersTab = 0
-                                            quickSlidersOpen = true
-                                        }
-                                    },
-                                    onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
-                                    selectionBarVisible = selectionBarVisible,
-                                    onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
-                                    virtualMouseEnabled = virtualMouseEnabled,
-                                    onToggleVirtualMouse = {
-                                        virtualMouseEnabled = !virtualMouseEnabled
-                                        canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
-                                    },
-                                    largeHandles = largeHandles,
-                                    onToggleLargeHandles = {
-                                        largeHandles = !largeHandles
-                                        HandleMetrics.largeHandles = largeHandles
-                                        workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply()
-                                        canvasViewRef?.invalidate()
-                                    },
-                                    themeName = activeTheme.name,
-                                    onTheme = { showThemeDialog = true },
-                                    uiScale = uiScale,
-                                    onUiScaleChange = { next ->
-                                        uiScale = next.coerceIn(0.75f, 1.5f)
-                                        workspacePreferences.edit().putFloat("ui_scale", uiScale).apply()
-                                    },
-                                    barScale = barScale,
-                                    onBarScaleChange = { next ->
-                                        barScale = next.coerceIn(0.85f, 1.5f)
-                                        WorkspaceStyle.barScale = barScale
-                                        workspacePreferences.edit().putFloat("bar_scale", barScale).apply()
-                                    },
-                                )
-                                EffectsPopupAnchor(activePopup == WorkspacePopup.EFFECTS)
-                                ColorPopupAnchor(activePopup == WorkspacePopup.COLOR && !swatchesBarVisible)
-                            }
-                            Box {
-                                IconButton(
-                                    onClick = { togglePopup(WorkspacePopup.LAYERS) },
-                                    modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-                                ) {
-                                    Icon(Icons.Default.Layers, "Gerenciador de camadas", Modifier.size(WorkspaceStyle.BarIconSize))
-                                }
-                                LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS)
-                            }
-                            Box {
-                                IconButton(
-                                    onClick = { togglePopup(WorkspacePopup.GUIDES) },
-                                    modifier = Modifier.size(WorkspaceStyle.ButtonSize),
-                                ) {
-                                    Icon(Icons.Default.Straighten, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
-                                }
-                                AnchoredWorkspacePopup(
-                                    expanded = activePopup == WorkspacePopup.GUIDES,
-                                    onDismiss = { activePopup = null },
-                                    modifier = Modifier.width(360.dp).heightIn(max = 480.dp),
-                                    scrollContent = false,
-                                    contentPadding = PaddingValues(6.dp),
-                                ) {
-                                    VectorGuideMenu(
-                                        engine,
-                                        engine.selectedVectorGuide(),
-                                        onChanged = { refreshState(false) },
-                                        onClose = { activePopup = null },
-                                        onConvertedToSelection = {
-                                            engine.vectorGuideController.tool = VectorGuideTool.NONE
-                                            engine.selectVectorGuide(null)
-                                            activePopup = null
-                                            selectionBarVisible = true
-                                            refreshState(false)
-                                        },
-                                        revision = engineRevision,
-                                        optionsRequest = guideOptionsRequest,
-                                    )
-                                }
-                            }
-                            GridSnapButton(
-                                engine = engine,
-                                expanded = activePopup == WorkspacePopup.GRID,
-                                onExpandedChange = { active ->
-                                    activePopup = if (active) WorkspacePopup.GRID else null
-                                },
-                                largeHandles = largeHandles,
-                                onLargeHandlesChange = { enabled ->
-                                    largeHandles = enabled
-                                    HandleMetrics.largeHandles = enabled
-                                    workspacePreferences.edit().putBoolean("large_handles", enabled).apply()
-                                    canvasViewRef?.invalidate()
-                                },
-                                onChanged = { refreshState(false) },
-                            )
-                        }
+                        GridSnapButton(
+                            engine = engine,
+                            expanded = activePopup == WorkspacePopup.GRID,
+                            onExpandedChange = { active -> activePopup = if (active) WorkspacePopup.GRID else null },
+                            largeHandles = largeHandles,
+                            onLargeHandlesChange = { enabled ->
+                                largeHandles = enabled
+                                HandleMetrics.largeHandles = enabled
+                                workspacePreferences.edit().putBoolean("large_handles", enabled).apply()
+                                canvasViewRef?.invalidate()
+                            },
+                            onChanged = { refreshState(false) },
+                        )
                     },
                 )
             }
@@ -1133,6 +1036,75 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             storageManager.saveFavoriteBrushes(updated)
                         },
                         quickSlidersCurveParamId = quickSlidersCurveParamId,
+                        trailingActions = {
+                            Box {
+                                IconButton(onClick = { togglePopup(WorkspacePopup.GUIDES) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                                    Icon(Icons.Default.Gesture, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
+                                }
+                                AnchoredWorkspacePopup(
+                                    expanded = activePopup == WorkspacePopup.GUIDES,
+                                    onDismiss = { activePopup = null },
+                                    modifier = Modifier.width(360.dp).heightIn(max = 480.dp),
+                                    scrollContent = false,
+                                    contentPadding = PaddingValues(6.dp),
+                                ) {
+                                    VectorGuideMenu(
+                                        engine,
+                                        engine.selectedVectorGuide(),
+                                        onChanged = { refreshState(false) },
+                                        onClose = { activePopup = null },
+                                        onConvertedToSelection = {
+                                            engine.vectorGuideController.tool = VectorGuideTool.NONE
+                                            engine.selectVectorGuide(null)
+                                            activePopup = null
+                                            selectionBarVisible = true
+                                            refreshState(false)
+                                        },
+                                        revision = engineRevision,
+                                        optionsRequest = guideOptionsRequest,
+                                    )
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { togglePopup(WorkspacePopup.LAYERS) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                                    Icon(Icons.Default.Layers, "Gerenciador de camadas", Modifier.size(WorkspaceStyle.BarIconSize))
+                                }
+                                LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS)
+                            }
+                            Box {
+                                val activeGuideTool = engine.vectorGuideController.tool
+                                val activeToolName = when {
+                                    isTransformActive -> ToolMode.TRANSFORM.displayName
+                                    activeGuideTool != VectorGuideTool.NONE -> "Guia: ${activeGuideTool.label}"
+                                    else -> currentTool.displayName
+                                }
+                                WorkspaceOverflowMenu(
+                                    toolName = activeToolName,
+                                    toolsVisible = rasterToolsVisible,
+                                    onToggleTools = { toggleTools() },
+                                    swatchesBarVisible = swatchesBarVisible,
+                                    onToggleSwatchesBar = { swatchesBarVisible = !swatchesBarVisible; persistShelfVisibility() },
+                                    onToolOptions = ::openActiveToolOptions,
+                                    onColor = { togglePopup(WorkspacePopup.COLOR) },
+                                    onBrush = { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true },
+                                    onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
+                                    selectionBarVisible = selectionBarVisible,
+                                    onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
+                                    virtualMouseEnabled = virtualMouseEnabled,
+                                    onToggleVirtualMouse = { virtualMouseEnabled = !virtualMouseEnabled; canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled },
+                                    largeHandles = largeHandles,
+                                    onToggleLargeHandles = { largeHandles = !largeHandles; HandleMetrics.largeHandles = largeHandles; workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply(); canvasViewRef?.invalidate() },
+                                    themeName = activeTheme.name,
+                                    onTheme = { showThemeDialog = true },
+                                    uiScale = uiScale,
+                                    onUiScaleChange = { uiScale = it.coerceIn(0.75f, 1.5f); workspacePreferences.edit().putFloat("ui_scale", uiScale).apply() },
+                                    barScale = barScale,
+                                    onBarScaleChange = { barScale = it.coerceIn(0.85f, 1.5f); WorkspaceStyle.barScale = barScale; workspacePreferences.edit().putFloat("bar_scale", barScale).apply() },
+                                )
+                                EffectsPopupAnchor(activePopup == WorkspacePopup.EFFECTS)
+                                ColorPopupAnchor(activePopup == WorkspacePopup.COLOR && !swatchesBarVisible)
+                            }
+                        },
                     )
                     }
                     if (rasterToolsVisible) EditorToolStrip(
@@ -1146,11 +1118,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         revision = engineRevision,
                         onChanged = { refreshState() },
                         onColor = { togglePopup(WorkspacePopup.COLOR) },
-                        colorsRecent = colorShelfRecent,
-                        onToggleColorsRecent = {
-                            colorShelfRecent = !colorShelfRecent
+                        shelfMode = quickShelfMode,
+                        onShelfModeChange = { mode ->
+                            quickShelfMode = mode
                             persistShelfVisibility()
                         },
+                        favoriteBrushIds = favoriteBrushIds,
                         colorPopup = {
                             ColorPopupAnchor(activePopup == WorkspacePopup.COLOR)
                         },

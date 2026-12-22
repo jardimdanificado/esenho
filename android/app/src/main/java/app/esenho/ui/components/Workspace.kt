@@ -250,13 +250,14 @@ fun WorkspaceProperties(
     requestedBrushSection: BrushSection? = null,
     onToggleFavorite: (String) -> Unit = {},
     quickSlidersCurveParamId: Int? = null,
+    trailingActions: @Composable RowScope.() -> Unit = {},
 ) {
     val relevantSliders = relevantQuickSliders(engine, configuredSliders)
     val pinnedSliders = relevantSliders.filter { it.pinned }
     CompactControls {
         CompactBarSurface(Modifier.semantics { contentDescription = "Barra de parâmetros" }) {
             Row(
-                Modifier.weight(1f).height(WorkspaceStyle.ItemHeight),
+                Modifier.fillMaxWidth().height(WorkspaceStyle.ItemHeight),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
             ) {
@@ -308,6 +309,7 @@ fun WorkspaceProperties(
                         }
                     }
                 }
+                trailingActions()
             }
         }
     }

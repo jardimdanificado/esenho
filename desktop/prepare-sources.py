@@ -157,7 +157,7 @@ for src in base.rglob('*'):
                 activePopup = null
                 rasterToolsVisible = true
                 swatchesBarVisible = true
-                colorShelfRecent = false
+                 quickShelfMode = 1
                 persistShelfVisibility()
                 refreshState(false)
             }
