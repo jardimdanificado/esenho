@@ -38,6 +38,8 @@ object EsenhoNativeBridge {
     external fun nativeCanUndo(): Boolean
     external fun nativeCanRedo(): Boolean
     external fun nativeCancelStroke()
+    external fun nativeCompactUndoToRect(token: Long, x0: Int, y0: Int, x1: Int, y1: Int): Boolean
+    external fun nativeStrokeDirtyRect(): IntArray?
 
     // Brush Selection & Dynamic Parameters
     external fun nativeGetBrushCount(): Int
@@ -112,6 +114,7 @@ object EsenhoNativeBridge {
     external fun nativeRenderToBitmap(bitmap: Bitmap): Boolean
     external fun nativeRenderDisplayBitmap(bitmap: Bitmap): Boolean
     external fun nativeLayerGetBitmap(layerIdx: Int, bitmap: Bitmap): Boolean
+    external fun nativeLayerGetBitmapRegion(layerIdx: Int, bitmap: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Boolean
     external fun nativeDrawLine(x0: Int, y0: Int, x1: Int, y1: Int, color: Int)
     external fun nativeDrawRect(x: Int, y: Int, w: Int, h: Int, color: Int)
     external fun nativeDrawAffineShape(x0: Float, y0: Float, x1: Float, y1: Float,

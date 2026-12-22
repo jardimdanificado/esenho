@@ -529,6 +529,39 @@ static int32_t dirty_x0 = 0;
 static int32_t dirty_y0 = 0;
 static int32_t dirty_x1 = -1;
 static int32_t dirty_y1 = -1;
+static int32_t stroke_dirty_x0 = 0;
+static int32_t stroke_dirty_y0 = 0;
+static int32_t stroke_dirty_x1 = -1;
+static int32_t stroke_dirty_y1 = -1;
+static void record_stroke_dirty(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+
+W_EXPORT void w_stroke_dirty_reset(void) {
+    stroke_dirty_x0 = stroke_dirty_y0 = 0;
+    stroke_dirty_x1 = stroke_dirty_y1 = -1;
+}
+
+W_EXPORT void w_stroke_dirty_get(int32_t *rect) {
+    if (!rect) return;
+    rect[0] = stroke_dirty_x0; rect[1] = stroke_dirty_y0;
+    rect[2] = stroke_dirty_x1; rect[3] = stroke_dirty_y1;
+}
+
+W_EXPORT void w_stroke_dirty_add(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    record_stroke_dirty(x0, y0, x1, y1);
+}
+
+static void record_stroke_dirty(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    if (x1 < x0 || y1 < y0) return;
+    if (stroke_dirty_x1 < stroke_dirty_x0 || stroke_dirty_y1 < stroke_dirty_y0) {
+        stroke_dirty_x0 = x0; stroke_dirty_y0 = y0;
+        stroke_dirty_x1 = x1; stroke_dirty_y1 = y1;
+    } else {
+        if (x0 < stroke_dirty_x0) stroke_dirty_x0 = x0;
+        if (y0 < stroke_dirty_y0) stroke_dirty_y0 = y0;
+        if (x1 > stroke_dirty_x1) stroke_dirty_x1 = x1;
+        if (y1 > stroke_dirty_y1) stroke_dirty_y1 = y1;
+    }
+}
 
 /* Layer content epoch: incremented on every pixel-changing write path
  * (mark_dirty_rect / composite_region / explicit w_invalidate_layers).
@@ -2586,6 +2619,7 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
     wframebuffer_t target = brush_image(active_layer);
     int w = target.width, h = target.height;
     if (!render || !target.pixels || w <= 0 || h <= 0 || phase < 0 || phase > 2) return;
+    if (!phase) w_stroke_dirty_reset();
     if (phase && render != active && !w_brush_is_fill()) return;
     uint32_t count = (uint32_t)w * h;
     ensure_stroke_buffers(count);
@@ -2672,6 +2706,7 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
                 c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
         }
         mark_dirty_rect(c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
+        record_stroke_dirty(c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
     }
     if (phase == 2) active = 0;
 }

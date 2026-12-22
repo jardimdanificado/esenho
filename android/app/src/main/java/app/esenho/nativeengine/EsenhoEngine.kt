@@ -3744,9 +3744,14 @@ class EsenhoEngine(
     // ── Animation Frame-by-Frame (Raster Animator) ──
 
     fun captureCurrentFrame(layerId: Int = activeLayerIndex) {
+        captureCurrentFrame(layerId, null)
+    }
+
+    private fun captureCurrentFrame(layerId: Int, dirtyRect: IntArray?) {
         val track = animationTracks[layerId] ?: return
         if (track.activeCelIndex in track.frames.indices) {
             val cel = track.frames[track.activeCelIndex]
+            var requiresFullRefresh = false
             if (cel.bitmap.isRecycled || cel.bitmap.width != width || cel.bitmap.height != height) {
                 val replacement =
                     if (cel.bitmap.isRecycled)
@@ -3754,10 +3759,20 @@ class EsenhoEngine(
                     else resizeBitmapToCanvas(cel.bitmap, width, height, true)
                 if (!cel.bitmap.isRecycled) cel.bitmap.recycle()
                 cel.bitmap = replacement
-            } else {
+                requiresFullRefresh = true
+            } else if (dirtyRect == null) {
                 cel.bitmap.eraseColor(Color.TRANSPARENT)
             }
-            EsenhoNativeBridge.nativeLayerGetBitmap(track.layerId, cel.bitmap)
+            val partial = dirtyRect?.takeIf { !requiresFullRefresh &&
+                it.size >= 4 && it[0] >= 0 && it[1] >= 0 && it[2] >= it[0] && it[3] >= it[1] &&
+                    it[2] < width && it[3] < height
+            }
+            if (partial == null || !EsenhoNativeBridge.nativeLayerGetBitmapRegion(
+                    track.layerId, cel.bitmap, partial[0], partial[1], partial[2], partial[3]
+                )) {
+                cel.bitmap.eraseColor(Color.TRANSPARENT)
+                EsenhoNativeBridge.nativeLayerGetBitmap(track.layerId, cel.bitmap)
+            }
         }
     }
 
@@ -4139,9 +4154,18 @@ class EsenhoEngine(
             (x == strokeStartX || y == strokeStartY)) strokeUsageHistory.cancel()
         commitStrokeHistory()
 
+        val brushStroke = currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND)
+        val strokeDirtyRect = if (brushStroke) EsenhoNativeBridge.nativeStrokeDirtyRect() else null
+        if (brushStroke && activeStrokeUndoToken != 0L && strokeDirtyRect?.size == 4 &&
+            strokeDirtyRect[2] >= strokeDirtyRect[0] && strokeDirtyRect[3] >= strokeDirtyRect[1]) {
+            EsenhoNativeBridge.nativeCompactUndoToRect(
+                activeStrokeUndoToken, strokeDirtyRect[0], strokeDirtyRect[1], strokeDirtyRect[2], strokeDirtyRect[3]
+            )
+        }
+
         // Keep the active cel and its timeline thumbnail in sync with edits as
         // soon as a stroke or raster shape is committed.
-        captureCurrentFrame()
+        if (brushStroke) captureCurrentFrame(activeLayerIndex, strokeDirtyRect) else captureCurrentFrame()
         endCurveStroke()
         activeStrokeUndoToken = 0L
     }
