@@ -81,6 +81,9 @@ test-brush-dyn: bin/test_brush_dynamics
 
 # The Android app compiles its C core and brush/filter plugins through CMake.
 # Generate its native registry and metadata before building the APK.
+# Rebuild the full Kotlin module index when release sources change.
+APK_GRADLE_ARGS := --no-daemon -Pkotlin.incremental=false
+
 apk:
 	node scripts/generate-native-plugins.js
 	@TOOLS_DIR="$$HOME/.local/share/esenho-android-tools"; \
@@ -93,7 +96,7 @@ apk:
 		export ANDROID_KEY_PASSWORD="esenho123"; \
 	fi; \
 	export PATH="$$JAVA_HOME/bin:$$PATH"; \
-	./android/gradlew -p android assembleRelease --no-daemon && \
+	./android/gradlew -p android assembleRelease $(APK_GRADLE_ARGS) && \
 	VERSION=$$(node -p "require('./package.json').version") && \
 	cp android/app/build/outputs/apk/release/app-release.apk "esenho-v$${VERSION}.apk" && \
 	echo "Built signed APK: esenho-v$${VERSION}.apk"
@@ -119,7 +122,7 @@ apk-bare:
 		export ANDROID_KEY_PASSWORD="esenho123"; \
 	fi; \
 	export PATH="$$JAVA_HOME/bin:$$PATH"; \
-	./android/gradlew -p android assembleRelease -PesenhoBuiltinPlugins=false -PesenhoWasm3=true --no-daemon
+	./android/gradlew -p android assembleRelease -PesenhoBuiltinPlugins=false -PesenhoWasm3=true $(APK_GRADLE_ARGS)
 
 clean:
 	rm -rf bin android/.gradle android/build android/app/build android/app/src/main/assets
