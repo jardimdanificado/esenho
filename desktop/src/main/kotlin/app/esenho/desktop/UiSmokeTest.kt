@@ -616,10 +616,7 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     }
     checkNodes("first", first)
     val midX = (second.nodes.first().x + second.nodes.last().x) / 2f
-    val halfW = (second.appearance!!.params[1] * 0.5f)
-    val edgeY = second.nodes.first().y - halfW + 4f
-    check(second.nodes.first().y - edgeY > 18f)
-    val edge = screen(midX, edgeY)
+    val edge = screen(midX, second.nodes.first().y)
     val before = engine.vectorGuides.map { it.toJson().toString() }
     val token = EsenhoNativeBridge.nativePeekUndoToken()
     clickEditor(window, edge.first, edge.second)
@@ -637,12 +634,14 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
         guideControl(window, "Mostrar linhas e nós") == null) { "Guide actions menu did not dismiss" }
     val firstCenter = screen((first.nodes.first().x + first.nodes.last().x) / 2f, first.nodes.first().y)
     clickEditor(window, firstCenter.first, firstCenter.second)
-    check(engine.selectedVectorGuideId == first.id && ctrl.selectedNodeIndices.isEmpty()) {
-        "Hidden-auxiliary picking ($name): selected=${engine.selectedVectorGuideId}, expected=${first.id}, " +
+    check(engine.selectedVectorGuideId == null && ctrl.selectedNodeIndices.isEmpty()) {
+        "Hidden-auxiliary picking ($name): selected=${engine.selectedVectorGuideId}, expected=null, " +
             "nodes=${ctrl.selectedNodeIndices}, tool=${ctrl.tool}, target=$firstCenter, bounds=${view.editorBounds}"
     }
     checkNodes("hidden", null)
     check(engine.vectorGuides.map { it.toJson().toString() } == before && EsenhoNativeBridge.nativePeekUndoToken() == token)
+    clickGuideControl(window, "Mais ações da guia")
+    clickGuideControl(window, "Mostrar linhas e nós")
     clickGuideControl(window, "Guia: Mover/Escalar/Rotacionar")
     check(ctrl.tool == VectorGuideTool.TRANSFORM)
     val target = children(window).filterIsInstance<SkiaLayer>().first().canvas
@@ -672,7 +671,7 @@ internal suspend fun exerciseGuidePicking(window: java.awt.Window, name: String)
     view.updateInverseMatrix()
     checkNotNull(desktopUiTestCommand)("guideBrush")
     delay(200)
-    println("Desktop picking UI ($name): painted edges, selected nodes, hidden auxiliaries, move, undo and blank selection passed")
+    println("Desktop picking UI ($name): wireframes, selected nodes, hidden auxiliaries, move, undo and blank selection passed")
 }
 
 internal suspend fun exerciseGuideRefinement(window: java.awt.Window, name: String) {

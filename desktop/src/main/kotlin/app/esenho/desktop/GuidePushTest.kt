@@ -72,7 +72,6 @@ internal fun guidePushTest(engine: EsenhoEngine) {
         close(b.outX - b.x, a.outX - a.x); close(b.outY - b.y, a.outY - a.y)
         if (i !in 6..10) check(a == b) { "Push changed a distant segment: $i" }
     }
-    check(preview.cachedPreviewRibbon == null) { "Push regenerated preview ribbon unexpectedly" }
     check(pixels().contentEquals(original)) { "Push preview leaked into export" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(160f, 108f, 1f); check(ctrl.displayGuide(g).nodes == preview.nodes) }

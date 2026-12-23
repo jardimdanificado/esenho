@@ -294,7 +294,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     for (pattern in BrushFillPattern.entries) {
         if (pattern == BrushFillPattern.CUSTOM_WASM) continue
         val sample = current().copy(fillConfig = hatch.copy(pattern = pattern))
-        check(!sample.previewFillPath().isEmpty) { "Missing vector fill preview path for $pattern" }
+        check(sample.previewFillLines().any { it.isNotEmpty() }) { "Missing fill geometry for $pattern" }
         check(sample.applyAppearanceToLayer(engine)) { "Missing hatch apply for $pattern" }
         EsenhoNativeBridge.nativeLayerClear(engine.activeLayerIndex)
     }
@@ -304,9 +304,9 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(emptyWasm.previewFillLines().isEmpty() && !emptyWasm.applyAppearanceToLayer(engine))
     for (dotPattern in listOf(BrushFillPattern.DOT_GRID, BrushFillPattern.STIPPLING)) {
         val dotGuide = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
-        check(!dotGuide.previewFillPath().isEmpty) { "Missing dot preview path for $dotPattern" }
+        check(dotGuide.previewFillLines().any { it.isNotEmpty() }) { "Missing dots for $dotPattern" }
     }
-    println("Guide fills: holes, clipping, seed, spacing, duplicate, reload, vector preview paths and raster application passed")
+    println("Guide fills: holes, clipping, seed, spacing, duplicate, reload, fill geometry and raster application passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
     engine.guideSnapConfig.snapEnabled = false

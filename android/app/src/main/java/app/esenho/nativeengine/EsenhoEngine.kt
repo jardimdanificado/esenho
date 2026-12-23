@@ -389,8 +389,6 @@ class EsenhoEngine(
     var vectorGuidesRevision: Int = 0
         private set
     var vectorGuideSnapEnabled: Boolean = false
-    var guidePreviewEnabled: Boolean = true
-    var guidePreviewOpacity: Float = 1.0f
     var guideToolSyncEnabled: Boolean = true
     private var guideToolSyncDepth: Int = 0
     private var lastGuidePatchUndoToken: Long = 0L

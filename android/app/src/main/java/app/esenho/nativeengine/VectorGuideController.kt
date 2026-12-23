@@ -1065,7 +1065,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                             // Defer replacing selection until drag starts or tap finishes so long-press can add.
                             pendingSelectGuideId = hit.id
                         }
-                    } else if (selectionBounds != null &&
+                    } else if (showAuxiliaries && selectionBounds != null &&
                         (editableSelected.size >= 2 || selectedNodeIndices.size >= 2) &&
                         selectionBounds.contains(x, y)
                     ) {
@@ -1697,7 +1697,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     private fun guidesInMarquee(box: RectF): List<VectorGuideObject> {
-        if (!showAuxiliaries && !engine.guidePreviewEnabled) return emptyList()
+        if (!showAuxiliaries) return emptyList()
         return engine.vectorGuides.filter { g ->
             if (!engine.isVectorGuideVisible(g.id) || g.locked || g.nodes.isEmpty()) return@filter false
             val b = g.bounds()
@@ -1724,44 +1724,24 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     private fun hitTestGuide(x: Float, y: Float, hitR: Float): VectorGuideObject? {
-        val guides = engine.vectorGuides.asReversed().filter { engine.isVectorGuideVisible(it.id) && !it.locked }
-        val previewOn = engine.guidePreviewEnabled
-        if (!showAuxiliaries && !previewOn) return null
-        for (g in guides) {
-            val style = g.appearance
-            val hasStroke = previewOn && g.applyMode == VectorGuideApplyMode.STROKE && style?.hasBrush == true
-            val extraStroke = if (hasStroke) (style!!.params.getOrNull(1) ?: 0) * 0.5f else 0f
-            val ribbon = if (hasStroke) g.previewRibbon(engine.width, engine.height, style) else null
+        if (!showAuxiliaries) return null
+        for (g in engine.vectorGuides.asReversed()) {
+            if (g.locked || !engine.isVectorGuideVisible(g.id)) continue
             val b = g.bounds()
-            val pad = max(hitR, ribbon?.maxHalfWidth ?: extraStroke)
-            val expanded = RectF(b.left - pad, b.top - pad, b.right + pad, b.bottom + pad)
-            if (!expanded.contains(x, y)) continue
-            var samples: List<List<Triple<Float, Float, Float>>>? = null
-            fun getSamples() = samples ?: g.sampleContours(min(4f, hitR * .5f), includePressure = false).also { samples = it }
-            if (ribbon != null) {
-                if (ribbon.hitsPoint(x, y, hitR)) return g
-            } else if (hasStroke || showAuxiliaries) {
-                val strokeHitR = if (hasStroke) max(hitR, extraStroke) else hitR
-                for (poly in getSamples()) {
-                    if (poly.size == 1 && hypot(poly[0].first - x, poly[0].second - y) <= strokeHitR) return g
-                    for (i in 1..poly.lastIndex) {
-                        val a = poly[i - 1]; val bPt = poly[i]
-                        val dx = bPt.first - a.first; val dy = bPt.second - a.second
-                        val t = (((x - a.first) * dx + (y - a.second) * dy) / (dx * dx + dy * dy).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
-                        if (hypot(a.first + dx * t - x, a.second + dy * t - y) <= strokeHitR) return g
-                    }
+            if (x < b.left - hitR || x > b.right + hitR || y < b.top - hitR || y > b.bottom + hitR) continue
+            val samples = g.sampleContours(min(4f, hitR * .5f), includePressure = false)
+            for (poly in samples) {
+                if (poly.size == 1 && hypot(poly[0].first - x, poly[0].second - y) <= hitR) return g
+                for (i in 1..poly.lastIndex) {
+                    val a = poly[i - 1]; val bPt = poly[i]
+                    val dx = bPt.first - a.first; val dy = bPt.second - a.second
+                    val t = (((x - a.first) * dx + (y - a.second) * dy) / (dx * dx + dy * dy).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
+                    if (hypot(a.first + dx * t - x, a.second + dy * t - y) <= hitR) return g
                 }
             }
-            val hitInterior = g.closed && b.contains(x, y) && (
-                (previewOn && g.applyMode in listOf(
-                    VectorGuideApplyMode.SOLID_FILL,
-                    VectorGuideApplyMode.BRUSH_FILL,
-                    VectorGuideApplyMode.LENS_FILTER,
-                )) || showAuxiliaries
-            )
-            if (hitInterior) {
+            if (g.closed && b.contains(x, y)) {
                 var winding = 0
-                for (poly in getSamples()) for (i in 1..poly.lastIndex) {
+                for (poly in samples) for (i in 1..poly.lastIndex) {
                     val a = poly[i - 1]; val bPt = poly[i]
                     val side = (bPt.first - a.first) * (y - a.second) - (x - a.first) * (bPt.second - a.second)
                     if (a.second <= y && bPt.second > y && side > 0f) winding++

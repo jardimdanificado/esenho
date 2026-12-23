@@ -29,6 +29,10 @@ import org.jetbrains.skiko.SkiaLayer
 internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
     val command = checkNotNull(desktopUiTestCommand)
+    val canvas = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
+    // Leave the strip between clicks so hover tooltips don't intercept the next press.
+    fun leaveTools() = canvas.dispatchEvent(MouseEvent(canvas, MouseEvent.MOUSE_MOVED,
+        System.currentTimeMillis(), 0, 2, 45, 0, false, MouseEvent.NOBUTTON))
     engine.createDocument(320, 240)
     command("compact")
     delay(300)
@@ -54,7 +58,11 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     }
     clickBarControl(window, "Gerenciador de camadas")
     command("compact")
-    val first = engine.addVectorGuide(VectorGuideObject.rectangle(20f, 20f, 80f, 60f).apply { this.name = "Guia teste A" })
+    val first = engine.addVectorGuide(VectorGuideObject.rectangle(60f, 60f, 80f, 60f).apply {
+        this.name = "Guia teste A"
+        applyMode = VectorGuideApplyMode.SOLID_FILL
+        appearance = GuideAppearance.solid(engine).copy(color = 0xff185399.toInt())
+    })
     engine.addVectorGuide(VectorGuideObject.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Guia teste B" })
     command("compact")
     val bar = "Barra de propriedades da guia"
@@ -66,7 +74,29 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     check(engine.selectedVectorGuideId == first.id)
     assertBarVisible(window, "1/2")
     captureEditor(window, File("desktop/build/ui-guide-bar-$name.png"))
-    assertUniformBar(window, bar, listOf("Abrir grade de guias", "Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia"))
+    assertUniformBar(window, bar, listOf(
+        "Abrir grade de guias", "Parâmetros da guia", "Aplicar na camada ativa", "Duplicar guia",
+        "Ocultar guia", "Excluir guia", "Mais ações da guia",
+    ))
+    check(barControl(window) { it.contains("alternar visualização") } == null)
+    val before = engine.rasterBitmap()!!.getPixel(60, 60)
+    clickBarControl(window, "Aplicar na camada ativa")
+    check(engine.rasterBitmap()!!.getPixel(60, 60) != before && engine.selectedVectorGuideId == first.id)
+    clickBarControl(window, "Ocultar guia")
+    check(!first.visible)
+    leaveTools()
+    clickBarControl(window, "Mostrar guia")
+    check(first.visible)
+    leaveTools()
+    clickBarControl(window, "Duplicar guia")
+    val copy = checkNotNull(engine.selectedVectorGuide())
+    check(copy.id != first.id && engine.vectorGuides.size == 3)
+    leaveTools()
+    clickBarControl(window, "Excluir guia")
+    check(engine.vectorGuides.size == 2 && engine.vectorGuides.none { it.id == copy.id })
+    clickBarControl(window, "Abrir grade de guias")
+    clickBarControl(window, "1")
+    check(engine.selectedVectorGuideId == first.id)
     clickBarControl(window, "Parâmetros da guia")
     assertBarVisible(window, "Modo de aplicação")
     clickEditor(window, 2, 45)
@@ -79,17 +109,14 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     assertBarVisible(window, "Multi")
     clickEditor(window, 2, 45)
     clickBarControl(window, "Mais ações da guia")
-    val menu = assertBarVisible(window, "Ocultar guia")
-    val anchor = checkNotNull(compactBarLabelBounds(window, "Ocultar guia"))
+    val menu = assertBarVisible(window, "Ocultar todas as guias")
+    val anchor = checkNotNull(compactBarLabelBounds(window, "Ocultar todas as guias"))
     val target = barChildren(menu.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
     target.dispatchEvent(MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
         anchor.centerX.toInt(), anchor.centerY.toInt(), 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 20))
     delay(300)
     clickBarControl(window, "Fechar barra de guias")
     check(engine.selectedVectorGuideId == null && barControl(window) { it == bar } == null)
-    // Leave the tool strip between clicks so hover tooltips don't intercept the next press.
-    fun leaveTools() = target.dispatchEvent(MouseEvent(target, MouseEvent.MOUSE_MOVED,
-        System.currentTimeMillis(), 0, 2, 45, 0, false, MouseEvent.NOBUTTON))
     leaveTools()
     clickBarControl(window, "Guia: Traço Vetorial")
     leaveTools()
@@ -393,8 +420,8 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     check(barControl(window) { it == "Snap nas guias" } == null) { "Snap nas guias must live inside Grid & Snap popup" }
     check(barControl(window) { it == "Somar nós" } == null) { "Multi-node toggle must live inside Opções dos nós" }
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
-    check(barControl(window) { it == "Duplicar guia" } == null)
-    check(barControl(window) { it == "Excluir guia" } == null)
+    awaitBarControl(window, "Duplicar guia")
+    awaitBarControl(window, "Excluir guia")
     assertUniformBar(window, "Barra de propriedades da guia", listOf(
         "Abrir grade de guias",
         "Continuar desenhando path a partir do último nó",
@@ -463,7 +490,7 @@ private suspend fun exerciseGuideContextBar(window: Window, name: String) {
     }
     captureEditor(window, File("desktop/build/ui-compact-guide-join-$name.png"))
     clickBarControl(window, "Mais ações da guia")
-    for (item in listOf("Ocultar linhas e nós", "Duplicar guia", "Excluir guia")) {
+    for (item in listOf("Ocultar linhas e nós", "Combinar em 1 guia", "Excluir (2) guias")) {
         assertBarVisible(window, item)
     }
     clickEditor(window, 2, 45)
@@ -652,12 +679,12 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     assertBarVisible(window, "Multi")
     clickEditor(window, 2, 45)
     clickBarControl(window, "Mais ações da guia")
-    for (item in listOf("Ocultar todas as guias", "Ocultar guia", "Renomear guia")) {
+    for (item in listOf("Ocultar todas as guias", "Ocultar linhas e nós", "Renomear guia")) {
         assertBarVisible(window, item)
     }
     clickEditor(window, 2, 45)
     clickBarControl(window, "Mais ações da guia")
-    for (item in listOf("Ocultar todas as guias", "Ocultar guia", "Renomear guia")) {
+    for (item in listOf("Ocultar todas as guias", "Ocultar linhas e nós", "Renomear guia")) {
         assertBarVisible(window, item)
     }
     command("compact")
@@ -736,7 +763,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(!engine.selectionActive)
     command("guideBrush")
     delay(250)
-    // Apply mode, hatch pattern and filter live inside Parâmetros da guia; preview, apply, selection remain on bar.
+    // Apply mode, hatch pattern and filter live inside Parâmetros da guia; apply and selection remain on bar.
     check(barControl(window) { it == "Modo de aplicação" } == null) { "Apply mode must live inside Parâmetros da guia" }
     scrollBarToControl(
         window,

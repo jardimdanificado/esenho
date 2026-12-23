@@ -3,7 +3,7 @@ package app.esenho.desktop
 import app.esenho.desktop.graphics.*
 import app.esenho.nativeengine.*
 
-/** Width-aware geometric picking (ribbon/stroke radius + filled interiors) with zero raster preview bitmaps. */
+/** Wireframe picking uses guide geometry, independent of the brush used for application. */
 internal fun guidePickingTest(engine: EsenhoEngine) {
     engine.createDocument(400, 300, Color.TRANSPARENT)
     engine.selectVectorGuide(null)
@@ -12,10 +12,9 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
     engine.brushOpacity = 1f
     engine.currentColor = 0xff19568b.toInt()
     engine.guideSnapConfig.snapEnabled = false
-    engine.guidePreviewEnabled = true
     val style = checkNotNull(GuideAppearance.capture(engine))
     val ctrl = engine.vectorGuideController
-    ctrl.showAuxiliaries = false
+    ctrl.showAuxiliaries = true
     ctrl.nodeAdditiveSelect = false
     ctrl.guideAdditiveSelect = false
 
@@ -41,7 +40,7 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
         }
     }
 
-    // Thick stroke is pickable across its full visual radius (50 px) even with auxiliaries hidden.
+    // A thick brush must not expand the visible guide's hit radius.
     val thick = line()
     scene(thick)
     val edgeY = 140f - 48f
@@ -51,10 +50,8 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
     val token = EsenhoNativeBridge.nativePeekUndoToken()
     for (tool in listOf(VectorGuideTool.NODES, VectorGuideTool.TRANSFORM)) {
         ctrl.tool = tool
-        pick(200f, edgeY, thick)
-        ctrl.onDown(200f, edgeY, 1f, 1f)
-        ctrl.onMove(201f, edgeY + 1f, 1f)
-        ctrl.onUp(201f, edgeY + 1f)
+        pick(200f, edgeY, null)
+        pick(200f, 140f, thick)
     }
     check(thick.toJson().toString() == before && EsenhoNativeBridge.nativePeekUndoToken() == token)
     check(raster.contentEquals(engine.rasterBitmap()!!.toImage().getRGB(0, 0, 400, 300, null, 0, 400)))
@@ -74,7 +71,7 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
     scene(lower, ring)
     pick(200f, 150f, lower)
     pick(150f, 150f, ring)
-    pick(162f, 150f, lower)
+    pick(162f, 150f, ring) // Close to the visible inner contour.
 
     // Locked, hidden, or hidden-group upper guides pass picking through.
     val upper = line(150f)
@@ -93,7 +90,7 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
     group.visible = true
     engine.moveVectorGuideToRasterGroup(upper.id, null)
 
-    // Variable-width ribbon hit-testing honors tapered ends.
+    // Tapering the applied stroke does not change picking along the wireframe.
     val tapered = VectorGuideObject(
         closed = false,
         appearance = style.copy(params = style.params.toMutableList().apply { set(1, 80) }),
@@ -104,10 +101,12 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
         nodes = mutableListOf(VectorGuideNode(80f, 150f), VectorGuideNode(320f, 150f)),
     )
     scene(tapered)
-    pick(200f, 150f - 36f, tapered) // Thick center hits.
-    pick(84f, 150f - 36f, null) // Tapered tip misses outside narrow tip width.
+    pick(200f, 150f - 36f, null)
+    pick(84f, 150f - 36f, null)
+    pick(200f, 150f, tapered)
 
     // Hidden auxiliaries ignore handle drags until shown.
+    ctrl.showAuxiliaries = false
     val handled = line().copy(appearance = lower.appearance).apply { nodes.first().outX = 130f; nodes.first().outY = 80f }
     scene(handled)
     engine.selectVectorGuide(handled.id)
@@ -124,24 +123,21 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
     ctrl.onUp(90f, 150f)
     check(handled.nodes.first().x == 90f && handled.nodes.first().y == 150f)
     check(engine.undo())
-    ctrl.showAuxiliaries = false
 
-    // Transform drags across the stroke edge in one undo step.
+    // Transform drags along the visible path in one undo step.
     scene(thick)
     ctrl.tool = VectorGuideTool.TRANSFORM
     val originalNodes = thick.nodes.map { it.copy() }
-    ctrl.onDown(200f, edgeY, 1f, 1f)
-    ctrl.onMove(215f, edgeY + 10f, 1f)
-    ctrl.onUp(230f, edgeY + 20f)
+    ctrl.onDown(200f, 140f, 1f, 1f)
+    ctrl.onMove(215f, 150f, 1f)
+    ctrl.onUp(230f, 160f)
     check(thick.nodes == originalNodes.map { it.copy().apply { move(30f, 20f) } })
     check(engine.undo() && engine.vectorGuides.single().nodes == originalNodes)
     check(engine.redo())
 
-    // Disabling both preview and auxiliaries disables picking cleanly.
-    engine.guidePreviewEnabled = false
+    // Hidden guides are not pickable even on their exact centerline.
     ctrl.showAuxiliaries = false
-    pick(200f, 140f, null)
-    engine.guidePreviewEnabled = true
+    pick(200f, 160f, null)
 
     // Auxiliary-only shapes retain accurate interior/segment selection, including holes.
     val technical = ring.copy(appearance = null)
@@ -172,5 +168,5 @@ internal fun guidePickingTest(engine: EsenhoEngine) {
         check(engine.vectorGuides.first { it.id == far.id }.nodes.last().x == 320f)
         check(engine.undo())
     }
-    println("Desktop guide picking: width-aware stroke/ribbon, holes, locks, groups, zoom and draw endpoint behavior passed")
+    println("Desktop guide picking: wireframes, holes, locks, groups, zoom and draw endpoint behavior passed")
 }

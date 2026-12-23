@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -1279,25 +1278,6 @@ fun GridSnapButton(
                     onChanged()
                 }
                 HorizontalDivider()
-                GuideOption("Preview vetorial das guias", engine.guidePreviewEnabled, true) {
-                    engine.guidePreviewEnabled = it
-                    engine.notifyVectorGuidesChanged()
-                    onChanged()
-                }
-                if (engine.guidePreviewEnabled) {
-                    LabeledWorkspaceSlider(
-                        label = "Opacidade do preview",
-                        valueText = "${(engine.guidePreviewOpacity * 100).roundToInt()}%",
-                        value = engine.guidePreviewOpacity,
-                        valueRange = 0f..1f,
-                        onValueChange = {
-                            engine.guidePreviewOpacity = it
-                            engine.notifyVectorGuidesChanged()
-                            onChanged()
-                        },
-                    )
-                }
-                HorizontalDivider()
                 GuideOption("Mostrar Grid", cfg.showGrid, true) {
                     cfg.showGrid = it; engine.notifyGuideOverlayChanged(); onChanged()
                 }
@@ -1629,59 +1609,31 @@ fun VectorGuideCompactBar(
         }
 
         if (guide != null) {
-            val auxVisible = ctrl.showAuxiliaries
-            val previewVisible = engine.guidePreviewEnabled
-            val (visIcon, visDesc, visTint) = when {
-                auxVisible && previewVisible -> Triple(
-                    Icons.Default.Visibility,
-                    "Guia e preview visíveis (alternar visualização)",
-                    MaterialTheme.colorScheme.primary,
-                )
-                auxVisible -> Triple(
-                    Icons.Outlined.Visibility,
-                    "Somente guia visível (alternar visualização)",
-                    MaterialTheme.colorScheme.onSurface,
-                )
-                previewVisible -> Triple(
-                    Icons.Default.Visibility,
-                    "Somente preview visível (alternar visualização)",
-                    MaterialTheme.colorScheme.secondary,
-                )
-                else -> Triple(
-                    Icons.Default.VisibilityOff,
-                    "Guia e preview ocultos (alternar visualização)",
-                    MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            BarIconButton(visIcon, visDesc, tint = visTint) {
-                when {
-                    auxVisible && !previewVisible -> {
-                        ctrl.showAuxiliaries = true
-                        engine.guidePreviewEnabled = true
-                    }
-                    auxVisible && previewVisible -> {
-                        ctrl.showAuxiliaries = false
-                        engine.guidePreviewEnabled = false
-                    }
-                    else -> {
-                        ctrl.showAuxiliaries = true
-                        engine.guidePreviewEnabled = false
-                    }
-                }
-                engine.notifyVectorGuidesChanged()
-                onChanged()
-            }
-
             BarIconButton(
                 ApplyGuideIcon,
                 "Aplicar na camada ativa",
+                enabled = selectedGuides.any { !it.locked },
                 tint = MaterialTheme.colorScheme.primary,
             ) {
-                if (engine.selectedVectorGuides().size > 1) {
-                    engine.applySelectedVectorGuides(keepGuide = true)
-                } else {
-                    engine.applyVectorGuide(guide.id, keepGuide = true)
-                }
+                engine.applySelectedVectorGuides(keepGuide = true)
+                onChanged()
+            }
+            BarIconButton(Icons.Default.ContentCopy, "Duplicar guia") {
+                engine.duplicateVectorGuide(guide.id)
+                onChanged()
+            }
+            BarIconButton(
+                if (guide.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                if (guide.visible) "Ocultar guia" else "Mostrar guia",
+            ) {
+                engine.toggleVectorGuideVisible(guide.id)
+                onChanged()
+            }
+            BarIconButton(Icons.Default.DeleteOutline, "Excluir guia", tint = MaterialTheme.colorScheme.error) {
+                if (ctrl.penGuideId == guide.id) ctrl.finishPen()
+                ctrl.cancelPendingEdit()
+                ctrl.clearNodeSelection()
+                engine.removeVectorGuide(guide.id)
                 onChanged()
             }
 
@@ -1719,13 +1671,6 @@ fun VectorGuideCompactBar(
             moreMenu = false
             onChanged()
         }
-        if (guide != null) {
-            DropdownMenuItem(
-                text = { Text(if (guide.visible) "Ocultar guia" else "Mostrar guia") },
-                leadingIcon = { Icon(if (guide.visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
-                onClick = { engine.toggleVectorGuideVisible(guide.id); changed() },
-            )
-        }
         if (guides.isNotEmpty()) {
             val anyVisible = guides.any { it.visible }
             DropdownMenuItem(
@@ -1742,10 +1687,6 @@ fun VectorGuideCompactBar(
         if (multiple) {
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text("Aplicar (${selectedGuides.size}) na camada") },
-                onClick = { engine.applySelectedVectorGuides(keepGuide = true); changed() },
-            )
-            DropdownMenuItem(
                 text = { Text("Combinar em 1 guia") },
                 onClick = { engine.combineSelectedGuidesCompound(); changed() },
             )
@@ -1760,19 +1701,9 @@ fun VectorGuideCompactBar(
         if (guide != null) {
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text("Duplicar guia") },
-                leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                onClick = { engine.duplicateVectorGuide(guide.id); changed() },
-            )
-            DropdownMenuItem(
                 text = { Text("Renomear guia") },
                 leadingIcon = { Icon(Icons.Default.Edit, null) },
                 onClick = { moreMenu = false; renamingGuideId = guide.id },
-            )
-            DropdownMenuItem(
-                text = { Text("Excluir guia") },
-                leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
-                onClick = { engine.removeVectorGuide(guide.id); changed() },
             )
             HorizontalDivider()
         }
@@ -1872,33 +1803,22 @@ fun VectorGuideInspector(
         when (guide.applyMode) {
             VectorGuideApplyMode.STROKE, VectorGuideApplyMode.SOLID_FILL -> GuideAppearanceControls(engine, guide, onChanged)
             VectorGuideApplyMode.BRUSH_FILL -> {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        WorkspaceBarSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") {
-                            if (!guide.locked) patternMenu = true
-                        }
-                        DropdownMenu(expanded = patternMenu, onDismissRequest = { patternMenu = false }) {
-                            BrushFillPattern.entries.forEach { pat ->
-                                DropdownMenuItem(
-                                    text = { Text(pat.label) },
-                                    onClick = {
-                                        patternMenu = false
-                                        engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
-                                        onChanged()
-                                    },
-                                )
-                            }
+                Box {
+                    WorkspaceBarSelector(guide.fillConfig.pattern.label, "Padrão de preenchimento") {
+                        if (!guide.locked) patternMenu = true
+                    }
+                    DropdownMenu(expanded = patternMenu, onDismissRequest = { patternMenu = false }) {
+                        BrushFillPattern.entries.forEach { pat ->
+                            DropdownMenuItem(
+                                text = { Text(pat.label) },
+                                onClick = {
+                                    patternMenu = false
+                                    engine.setGuidePaint(guide, fill = guide.fillConfig.copy(pattern = pat))
+                                    onChanged()
+                                },
+                            )
                         }
                     }
-                    WorkspaceChoiceChip(
-                        selected = engine.guidePreviewEnabled,
-                        onClick = {
-                            engine.guidePreviewEnabled = !engine.guidePreviewEnabled
-                            engine.notifyVectorGuidesChanged()
-                            onChanged()
-                        },
-                        label = { Text("Preview", style = MaterialTheme.typography.labelSmall) },
-                    )
                 }
                 GuideHatchControls(engine, guide, onChanged)
                 GuideAppearanceControls(engine, guide, onChanged)
