@@ -220,7 +220,7 @@ fun EsenhoNativeTheme(
     }
 }
 
-private enum class WorkspacePopup { COLOR, LAYERS, GUIDES, GRID, EFFECTS }
+private enum class WorkspacePopup { COLOR, LAYERS, GRID, EFFECTS }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -260,7 +260,15 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
     // Default to the compact layout: the canvas keeps the space, the bars open on demand.
     var selectionBarVisible by remember { mutableStateOf(false) }
+    var guidesBarVisible by remember {
+        mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
+    }
     var guideOptionsRequest by remember { mutableIntStateOf(0) }
+    fun showGuidesBar(visible: Boolean, persist: Boolean = false) {
+        guidesBarVisible = visible
+        if (!visible) guideOptionsRequest = 0
+        if (persist) workspacePreferences.edit().putBoolean("guides_bar_visible", visible).apply()
+    }
     var brushSectionRequest by remember { mutableStateOf<BrushSection?>(null) }
     // Keep the legacy shelf preference as the default for the color strip.
     var swatchesBarVisible by remember {
@@ -723,33 +731,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
 
     @Composable
-    fun GuidesPopupAnchor(expanded: Boolean) {
-        AnchoredWorkspacePopup(
-            expanded = expanded,
-            onDismiss = { activePopup = null },
-            modifier = Modifier.width(360.dp).heightIn(max = 480.dp),
-            scrollContent = false,
-            contentPadding = PaddingValues(6.dp),
-        ) {
-            VectorGuideMenu(
-                engine = engine,
-                guide = engine.selectedVectorGuide(),
-                onChanged = { refreshState(false) },
-                onClose = { activePopup = null },
-                onConvertedToSelection = {
-                    engine.vectorGuideController.tool = VectorGuideTool.NONE
-                    engine.selectVectorGuide(null)
-                    activePopup = null
-                    selectionBarVisible = true
-                    refreshState(false)
-                },
-                revision = engineRevision,
-                optionsRequest = guideOptionsRequest,
-            )
-        }
-    }
-
-    @Composable
     fun EffectsPopupAnchor(expanded: Boolean) {
         AnchoredWorkspacePopup(
             expanded = expanded,
@@ -785,7 +766,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         val activeGuideTool = engine.vectorGuideController.tool
         when {
             activeGuideTool != VectorGuideTool.NONE -> {
-                activePopup = WorkspacePopup.GUIDES
+                activePopup = null
+                showGuidesBar(true, persist = true)
                 guideOptionsRequest++
             }
             isTransformActive || currentTool == ToolMode.TRANSFORM -> {
@@ -1007,6 +989,33 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onClose = { selectionBarVisible = false },
                         )
                     }
+                    val guideTool = engine.vectorGuideController.tool
+                    val selectedGuide = engine.selectedVectorGuide()
+                    LaunchedEffect(guideTool, selectedGuide?.id) {
+                        if (guideTool != VectorGuideTool.NONE || selectedGuide != null) showGuidesBar(true)
+                    }
+                    if (guidesBarVisible) {
+                        VectorGuideCompactBar(
+                            engine = engine,
+                            guide = selectedGuide,
+                            onChanged = { refreshState(false) },
+                            onClose = {
+                                engine.exitGuideMode()
+                                showGuidesBar(false, persist = true)
+                                refreshState(false)
+                            },
+                            onConvertedToSelection = {
+                                engine.vectorGuideController.tool = VectorGuideTool.NONE
+                                engine.selectVectorGuide(null)
+                                activePopup = null
+                                showGuidesBar(false)
+                                selectionBarVisible = true
+                                refreshState(false)
+                            },
+                            revision = engineRevision,
+                            optionsRequest = guideOptionsRequest,
+                        )
+                    }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
                         engine = engine,
                         settings = sideSliderSettings,
@@ -1065,12 +1074,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         quickSlidersCurveParamId = quickSlidersCurveParamId,
                         trailingActions = {
                             Box {
-                                IconButton(onClick = { togglePopup(WorkspacePopup.GUIDES) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                                    Icon(VectorGuidesIcon, "Gerenciador de guias", Modifier.size(WorkspaceStyle.BarIconSize))
-                                }
-                                GuidesPopupAnchor(activePopup == WorkspacePopup.GUIDES)
-                            }
-                            Box {
                                 IconButton(onClick = { togglePopup(WorkspacePopup.LAYERS) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                                     Icon(Icons.Default.Layers, "Gerenciador de camadas", Modifier.size(WorkspaceStyle.BarIconSize))
                                 }
@@ -1095,6 +1098,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
                                     selectionBarVisible = selectionBarVisible,
                                     onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
+                                    guidesBarVisible = guidesBarVisible,
+                                    onToggleGuidesBar = { showGuidesBar(!guidesBarVisible, persist = true) },
                                     virtualMouseEnabled = virtualMouseEnabled,
                                     onToggleVirtualMouse = { virtualMouseEnabled = !virtualMouseEnabled; canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled },
                                     largeHandles = largeHandles,
@@ -1116,6 +1121,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engine,
                         engineRevision,
                         onTool = { chooseTool(it) },
+                        onGuideToolActivated = { showGuidesBar(true) },
                         onActiveToolClick = ::openActiveToolOptions,
                     ) { refreshState(false) }
                     if (swatchesBarVisible) WorkspaceQuickShelf(

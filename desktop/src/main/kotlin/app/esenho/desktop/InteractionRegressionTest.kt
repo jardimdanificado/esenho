@@ -299,8 +299,8 @@ private fun folderGroupingRegression(context: Context) {
     check(rows.any { it.group?.id == root.id && it.depth == 0 })
     check(rows.any { it.group?.id == child.id && it.depth == 1 })
     check(rows.any { it.layer?.id == layerId && it.depth == 1 })
-    check(rows.any { it.guide?.id == insideGuide.id && it.depth == 2 })
-    check(rows.any { it.guide?.id == otherGuide.id && it.depth == 0 })
+    check(rows.all { it.group != null || it.layer != null }) { "Guide rows belong in the guide manager" }
+    check(engine.rasterLayerGroups.values.none { otherGuide.id in it.vectorGuideIds })
 
     engine.editRasterGroups { engine.moveVectorGuideToRasterGroup(insideGuide.id, root.id) }
     check(insideGuide.id in engine.rasterLayerGroups[root.id]!!.vectorGuideIds)
@@ -331,17 +331,17 @@ private fun folderGroupingRegression(context: Context) {
     check(insideGuide.id !in engine.rasterLayerGroups[child.id]!!.vectorGuideIds)
     check(engine.undo())
 
-    engine.rasterLayerGroups[child.id]!!.collapsed = true
+    engine.rasterLayerGroups[root.id]!!.collapsed = true
     val collapsedRows = layerTree(engine, engine.layers.toList().reversed())
-    check(collapsedRows.none { it.guide?.id == insideGuide.id }) { "Collapsed folder still emitted its guide" }
-    engine.rasterLayerGroups[child.id]!!.collapsed = false
+    check(collapsedRows.none { it.group?.id == child.id || it.layer?.id == layerId }) { "Collapsed folder still emitted its contents" }
+    engine.rasterLayerGroups[root.id]!!.collapsed = false
 
     val archive = java.io.ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, archive.inputStream())
     check(engine.rasterLayerGroups[root.id]?.layerIds?.contains(layerId) == true)
     check(engine.rasterLayerGroups[child.id]?.vectorGuideIds?.contains(insideGuide.id) == true)
     check(engine.isVectorGuideVisible(insideGuide.id))
-    check(layerTree(engine, engine.layers.toList().reversed()).any { it.guide?.id == insideGuide.id && it.depth == 2 })
+    check(layerTree(engine, engine.layers.toList().reversed()).any { it.group?.id == child.id && it.depth == 1 })
     println("Folder regression test: layers, guides, nesting, visibility, history and project round trip OK")
 }
 

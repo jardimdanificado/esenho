@@ -25,7 +25,7 @@ import javax.accessibility.AccessibleContext
 import kotlinx.coroutines.delay
 import org.jetbrains.skiko.SkiaLayer
 
-/** Focused regression for separate layer and guide managers. */
+/** Focused regression for the guide bar and the quick parameter strip. */
 internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
     val command = checkNotNull(desktopUiTestCommand)
@@ -39,11 +39,13 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
         check(bounds.maxX <= undo.x) { "$label must precede undo/redo: $bounds, $undo" }
     }
     check(undo.maxX <= redo.x) { "Redo must be the rightmost control" }
-    val guides = checkNotNull(compactBarLabelBounds(window, "Gerenciador de guias"))
+    check(barControl(window) { it == "Gerenciador de guias" } == null) {
+        "Quick parameters must not include the guide menu button"
+    }
     val layers = checkNotNull(compactBarLabelBounds(window, "Gerenciador de camadas"))
     val moreButton = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
-    check(guides.maxX <= layers.x && layers.maxX <= moreButton.x && guides.y > undo.maxY) {
-        "Guide and layer managers must remain separate before overflow"
+    check(layers.maxX <= moreButton.x && layers.y > undo.maxY) {
+        "Layer manager must precede overflow in the quick parameter strip"
     }
     clickBarControl(window, "Gerenciador de camadas")
     assertBarVisible(window, "Adicionar camada")
@@ -55,23 +57,52 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
     val first = engine.addVectorGuide(VectorGuideObject.rectangle(20f, 20f, 80f, 60f).apply { this.name = "Guia teste A" })
     engine.addVectorGuide(VectorGuideObject.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Guia teste B" })
     command("compact")
-    delay(250)
-    clickBarControl(window, "Gerenciador de guias")
+    val bar = "Barra de propriedades da guia"
+    assertBarVisible(window, bar)
+    check(barControl(window) { it == "Gerenciador de guias" } == null)
+    clickBarControl(window, "Abrir grade de guias")
     assertBarVisible(window, "Guias (2)")
-    val a = checkNotNull(compactBarLabelBounds(window, "Guia teste A"))
-    val b = checkNotNull(compactBarLabelBounds(window, "Guia teste B"))
-    check(b.y > a.y) { "Guide entries must form a vertical list in guide manager" }
-    clickBarControl(window, "Guia teste A")
+    clickBarControl(window, "1")
     check(engine.selectedVectorGuideId == first.id)
-    assertBarVisible(window, "Parâmetros da guia")
-    assertBarVisible(window, "Aplicar na camada ativa")
-    captureEditor(window, File("desktop/build/ui-guide-menu-$name.png"))
+    assertBarVisible(window, "1/2")
+    captureEditor(window, File("desktop/build/ui-guide-bar-$name.png"))
+    assertUniformBar(window, bar, listOf("Abrir grade de guias", "Parâmetros da guia", "Aplicar na camada ativa", "Mais ações da guia"))
     clickBarControl(window, "Parâmetros da guia")
     assertBarVisible(window, "Modo de aplicação")
-    command("compact")
-    delay(250)
+    clickEditor(window, 2, 45)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Ocultar barra de guias")
+    check(barControl(window) { it == bar } == null)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Mostrar barra de guias")
+    clickBarControl(window, "Abrir grade de guias")
+    assertBarVisible(window, "Multi")
+    clickEditor(window, 2, 45)
+    clickBarControl(window, "Mais ações da guia")
+    val menu = assertBarVisible(window, "Ocultar guia")
+    val anchor = checkNotNull(compactBarLabelBounds(window, "Ocultar guia"))
+    val target = barChildren(menu.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
+    target.dispatchEvent(MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
+        anchor.centerX.toInt(), anchor.centerY.toInt(), 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 20))
+    delay(300)
+    clickBarControl(window, "Fechar barra de guias")
+    check(engine.selectedVectorGuideId == null && barControl(window) { it == bar } == null)
+    // Leave the tool strip between clicks so hover tooltips don't intercept the next press.
+    fun leaveTools() = target.dispatchEvent(MouseEvent(target, MouseEvent.MOUSE_MOVED,
+        System.currentTimeMillis(), 0, 2, 45, 0, false, MouseEvent.NOBUTTON))
+    leaveTools()
+    clickBarControl(window, "Guia: Traço Vetorial")
+    leaveTools()
+    check(engine.vectorGuideController.tool == VectorGuideTool.DRAW) { "Vector stroke tool did not activate" }
+    assertBarVisible(window, bar)
     check(barControl(window) { it == "Menu de guias" } == null)
-    println("Separate managers ($name): guide bar, layer bar, selection and guide parameters passed")
+    clickBarControl(window, "Guia: Traço Vetorial")
+    assertBarVisible(window, "Pincel vetorial")
+    clickEditor(window, 2, 45)
+    exerciseGuideContextBar(window, name)
+    engine.exitGuideMode()
+    command("compact")
+    println("Guide controls ($name): quick parameters, guide grid, visibility, nodes and refinement passed")
 }
 
 private data class BarControl(val owner: Window, val context: AccessibleContext)
