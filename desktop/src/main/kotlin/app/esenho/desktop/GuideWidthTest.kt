@@ -64,7 +64,6 @@ internal fun guideWidthTest(engine: EsenhoEngine) {
     check(preview !== guide && preview.nodes == nodes && preview.stroke === stroke)
     close(preview.widthProfile!!.at(.5f), 2f)
     close(preview.widthProfile!!.at(.1f), 1f)
-    check(preview.cachedPreviewRibbon == null) { "Width regenerated preview ribbon unexpectedly" }
     check(pixels().contentEquals(original) && guide.toJson().toString() == before)
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(160f, 120f, 1f) }

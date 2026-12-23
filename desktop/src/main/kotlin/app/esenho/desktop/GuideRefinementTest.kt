@@ -55,7 +55,6 @@ internal fun guideRefinementTest(engine: EsenhoEngine) {
     val preview = ctrl.displayGuide(g)
     check(preview.nodes[5].y < g.nodes[5].y) { "Smoothing did not lower the bump" }
     check(g.toJson().toString() == before && neighbor.toJson().toString() == neighborBefore)
-    check(preview.cachedPreviewRibbon == null) { "Refinement regenerated preview ribbon unexpectedly" }
     check(pixels(false).contentEquals(exported)) { "Preview leaked into export" }
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     repeat(20) { ctrl.onMove(120f, 102f, 1f) }

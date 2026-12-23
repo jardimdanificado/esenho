@@ -85,8 +85,8 @@ internal fun guideDynamicsTest(engine: EsenhoEngine) {
     edit.update(edit.initial.copy(dynamics = dynamics))
     check(edit.preview.nodes == nodes)
     ctrl.finishAdjustment(true)
-    val ribbon = checkNotNull(current().previewRibbon(300, 200)) { "Variable guide did not build a vector preview ribbon" }
-    check(ribbon.halfWidths.first().let { it.first() < it[it.size / 2] && it.last() < it[it.size / 2] })
+    val savedDynamics = current().stroke!!.settings.dynamics
+    check(savedDynamics.widthAt(0f) < savedDynamics.widthAt(.5f) && savedDynamics.widthAt(1f) < savedDynamics.widthAt(.5f))
     val appliedBeforeSave = appliedPixels(current().deepCopy())
     check(current().nodes == nodes && engine.undo() && engine.redo())
     val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
@@ -100,7 +100,6 @@ internal fun guideDynamicsTest(engine: EsenhoEngine) {
         nodes = mutableListOf(VectorGuideNode(50f, 80f), VectorGuideNode(200f, 80f)),
         stroke = GuideStroke(original, settings.copy(dynamics = GuideDynamics(profile = GuideProfile.UNIFORM))),
     )
-    check(line.previewRibbon(300, 200) == null) { "Uniform width built unnecessary variable ribbon" }
     val uniformPixels = appliedPixels(line)
     fun rasterThickness(pixels: IntArray, x: Int) = (0 until 200).count { y -> pixels[y * 300 + x] ushr 24 > 8 }
     check(abs(rasterThickness(uniformPixels, 70) - rasterThickness(uniformPixels, 150)) <= 2) {
@@ -162,5 +161,5 @@ internal fun guideDynamicsTest(engine: EsenhoEngine) {
         ctrl.continueStroke = true
     }
     check(engine.getPresetParam(39) == 1) { "Uniform width leaked into the next brush stroke" }
-    println("Guide dynamics: pressure, profiles, vector ribbon preview, release, edit, reload, apply and endpoint modes passed")
+    println("Guide dynamics: pressure, profiles, release, edit, reload, apply and endpoint modes passed")
 }

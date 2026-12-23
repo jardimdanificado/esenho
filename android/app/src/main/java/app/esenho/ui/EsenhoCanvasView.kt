@@ -16,8 +16,6 @@ import app.esenho.nativeengine.TransformState
 import app.esenho.nativeengine.VectorGuideSnapSolver
 import app.esenho.nativeengine.VectorGuideController
 import app.esenho.nativeengine.VectorGuideTool
-import app.esenho.nativeengine.previewFillPath
-import app.esenho.nativeengine.previewRibbon
 import kotlin.math.*
 
 class EsenhoCanvasView @JvmOverloads constructor(
@@ -798,145 +796,13 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(0.1f)
     }
 
-    private val guidePreviewFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val guidePreviewStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val guidePreviewOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-
-    private fun drawSingleGuidePreview(
-        canvas: Canvas,
-        eng: EsenhoEngine,
-        guide: app.esenho.nativeengine.VectorGuideObject,
-        dp: Float,
-        invScale: Float,
-    ) {
-        val globalOpacity = eng.guidePreviewOpacity.coerceIn(0f, 1f)
-        if (globalOpacity <= 0f) return
-        val style = guide.appearance
-        val dash = DashPathEffect(floatArrayOf(6f * dp * invScale, 4f * dp * invScale), 0f)
-        val dots = DashPathEffect(floatArrayOf(2f * dp * invScale, 4f * dp * invScale), 0f)
-        when (guide.applyMode) {
-            app.esenho.nativeengine.VectorGuideApplyMode.LENS_FILTER -> {
-                guidePreviewFillPaint.color = Color.argb((48f * globalOpacity).roundToInt().coerceIn(0, 255), 88, 136, 170)
-                canvas.drawPath(guide.toPath(), guidePreviewFillPaint)
-                guidePreviewOutlinePaint.color = Color.argb((190f * globalOpacity).roundToInt().coerceIn(0, 255), 70, 120, 160)
-                guidePreviewOutlinePaint.strokeWidth = 1.6f * dp * invScale
-                guidePreviewOutlinePaint.pathEffect = dash
-                canvas.drawPath(guide.toPath(), guidePreviewOutlinePaint)
-                guidePreviewOutlinePaint.pathEffect = null
-            }
-            app.esenho.nativeengine.VectorGuideApplyMode.SOLID_FILL -> {
-                val baseColor = style?.color ?: eng.currentColor
-                val op = style?.params?.getOrElse(2) { 100 } ?: 100
-                val a = ((Color.alpha(baseColor) * op.coerceIn(0, 100) / 100f) * globalOpacity).roundToInt().coerceIn(0, 255)
-                if (a > 0) {
-                    guidePreviewFillPaint.color = (baseColor and 0x00FFFFFF) or (a shl 24)
-                    canvas.drawPath(guide.toPath(), guidePreviewFillPaint)
-                }
-            }
-            app.esenho.nativeengine.VectorGuideApplyMode.BRUSH_FILL -> {
-                val baseColor = style?.color ?: eng.currentColor
-                val op = style?.params?.getOrElse(2) { 100 } ?: 100
-                val size = (style?.params?.getOrNull(1) ?: 14).coerceIn(1, 100).toFloat()
-                val toolMode = style?.toolMode ?: app.esenho.nativeengine.ToolMode.BRUSH
-                val a = ((Color.alpha(baseColor) * op.coerceIn(0, 100) / 100f) * globalOpacity).roundToInt().coerceIn(0, 255)
-                val (drawColor, effect) = when (toolMode) {
-                    app.esenho.nativeengine.ToolMode.ERASER -> Color.argb((a * 0.7f).roundToInt().coerceIn(0, 255), 210, 80, 120) to dash
-                    app.esenho.nativeengine.ToolMode.SMUDGE, app.esenho.nativeengine.ToolMode.BLEND ->
-                        Color.argb((a * 0.7f).roundToInt().coerceIn(0, 255), 70, 150, 200) to dots
-                    else -> ((baseColor and 0x00FFFFFF) or (a shl 24)) to null
-                }
-                if (Color.alpha(drawColor) > 0) {
-                    guidePreviewStrokePaint.color = drawColor
-                    guidePreviewStrokePaint.strokeWidth = size.coerceAtLeast(0.5f)
-                    guidePreviewStrokePaint.pathEffect = effect
-                    val fillPath = guide.previewFillPath()
-                    canvas.save()
-                    if (guide.fillConfig.autoClip) {
-                        canvas.clipPath(guide.toPath())
-                    }
-                    canvas.drawPath(fillPath, guidePreviewStrokePaint)
-                    canvas.restore()
-                    guidePreviewStrokePaint.pathEffect = null
-                }
-            }
-            app.esenho.nativeengine.VectorGuideApplyMode.STROKE -> {
-                val baseColor = style?.color ?: eng.currentColor
-                val op = style?.params?.getOrElse(2) { 100 } ?: 100
-                val size = (style?.params?.getOrNull(1) ?: 14).coerceIn(1, 100).toFloat()
-                val toolMode = style?.toolMode ?: app.esenho.nativeengine.ToolMode.BRUSH
-                val a = ((Color.alpha(baseColor) * op.coerceIn(0, 100) / 100f) * globalOpacity).roundToInt().coerceIn(0, 255)
-                val effect = when (toolMode) {
-                    app.esenho.nativeengine.ToolMode.ERASER -> dash
-                    app.esenho.nativeengine.ToolMode.SMUDGE, app.esenho.nativeengine.ToolMode.BLEND -> dots
-                    else -> null
-                }
-                val tint = when (toolMode) {
-                    app.esenho.nativeengine.ToolMode.ERASER -> Color.argb((a * 0.35f).roundToInt().coerceIn(0, 255), 210, 80, 120)
-                    app.esenho.nativeengine.ToolMode.SMUDGE, app.esenho.nativeengine.ToolMode.BLEND ->
-                        Color.argb((a * 0.35f).roundToInt().coerceIn(0, 255), 70, 150, 200)
-                    else -> (baseColor and 0x00FFFFFF) or (a shl 24)
-                }
-                val outlineColor = when (toolMode) {
-                    app.esenho.nativeengine.ToolMode.ERASER -> Color.argb((210f * globalOpacity).roundToInt().coerceIn(0, 255), 195, 55, 105)
-                    app.esenho.nativeengine.ToolMode.SMUDGE, app.esenho.nativeengine.ToolMode.BLEND ->
-                        Color.argb((210f * globalOpacity).roundToInt().coerceIn(0, 255), 45, 130, 190)
-                    else -> 0
-                }
-                val ribbon = if (style?.hasBrush == true) guide.previewRibbon(eng.width, eng.height, style) else null
-                if (ribbon != null) {
-                    if (Color.alpha(tint) > 0) {
-                        guidePreviewFillPaint.color = tint
-                        canvas.drawPath(ribbon.path, guidePreviewFillPaint)
-                    }
-                    if (effect != null && outlineColor != 0) {
-                        guidePreviewOutlinePaint.color = outlineColor
-                        guidePreviewOutlinePaint.strokeWidth = 1.5f * dp * invScale
-                        guidePreviewOutlinePaint.pathEffect = effect
-                        canvas.drawPath(ribbon.path, guidePreviewOutlinePaint)
-                        guidePreviewOutlinePaint.pathEffect = null
-                    }
-                } else {
-                    if (effect != null) {
-                        if (Color.alpha(tint) > 0) {
-                            guidePreviewStrokePaint.color = tint
-                            guidePreviewStrokePaint.strokeWidth = size.coerceAtLeast(0.5f)
-                            guidePreviewStrokePaint.pathEffect = null
-                            canvas.drawPath(guide.toPath(), guidePreviewStrokePaint)
-                        }
-                        guidePreviewOutlinePaint.color = outlineColor
-                        guidePreviewOutlinePaint.strokeWidth = 1.6f * dp * invScale
-                        guidePreviewOutlinePaint.pathEffect = effect
-                        canvas.drawPath(guide.toPath(), guidePreviewOutlinePaint)
-                        guidePreviewOutlinePaint.pathEffect = null
-                    } else if (Color.alpha(tint) > 0) {
-                        guidePreviewStrokePaint.color = tint
-                        guidePreviewStrokePaint.strokeWidth = size.coerceAtLeast(0.5f)
-                        guidePreviewStrokePaint.pathEffect = null
-                        canvas.drawPath(guide.toPath(), guidePreviewStrokePaint)
-                    }
-                }
-            }
-        }
-    }
-
     private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine) {
         val ctrl = eng.vectorGuideController
         val draft = ctrl.draftGuide
         val redrawOriginal = ctrl.redrawOriginal()
         val redrawSketch = ctrl.redrawSketch()
         val hideAuxNow = !ctrl.showAuxiliaries || (ctrl.tool == VectorGuideTool.DRAW && draft != null && ctrl.hideWhileDrawing)
-        val interactiveTransform = ctrl.isGuideTransformDragging()
-        val drawPreviews = eng.guidePreviewEnabled && eng.guidePreviewOpacity > 0f &&
-            !(ctrl.tool == VectorGuideTool.DRAW && draft != null && ctrl.hideWhileDrawing)
-        if (hideAuxNow && !drawPreviews && draft == null && ctrl.candidate == null && ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
+        if (hideAuxNow && draft == null && ctrl.candidate == null && ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / currentViewScale()
@@ -948,21 +814,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         vectorGuidePreviewPaint.strokeWidth = 1.6f * dp * invScale
         vectorGuideHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
-        // Pass 1: lightweight pure-vector previews of shape, width, color, mode and hatch patterns.
-        if (drawPreviews) {
-            for (stored in eng.vectorGuides) for (guide in ctrl.displayGuides(stored)) {
-                if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) continue
-                // Moving geometry invalidates expensive ribbon and hatch caches. Keep
-                // previews for stationary guides and draw moving guides as wireframe.
-                if (interactiveTransform && ctrl.isGuideTransformTarget(stored.id)) continue
-                drawSingleGuidePreview(canvas, eng, guide, dp, invScale)
-            }
-        }
-        if (draft != null && eng.guidePreviewEnabled && eng.guidePreviewOpacity > 0f) {
-            drawSingleGuidePreview(canvas, eng, draft, dp, invScale)
-        }
-
-        // Pass 2: wireframe overlays, nodes, handles and transform controls on top of previews.
+        // Wireframe overlays, nodes, handles and transform controls.
         if (!hideAuxNow) for (stored in eng.vectorGuides) for (guide in ctrl.displayGuides(stored)) {
             if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) continue
             val isSelected = eng.isVectorGuideSelected(stored.id)
@@ -1058,7 +910,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideNodePaint); canvas.drawCircle(b.left, b.bottom, nodeR, vectorGuideSelectedPaint)
             }
         }
-        if (draft != null && !hideAuxNow) {
+        if (draft != null) {
             canvas.drawPath(draft.toPath(), vectorGuideSelectedPaint)
         }
         redrawOriginal?.let { canvas.drawPath(it.toPath(), vectorGuidePreviewPaint) }

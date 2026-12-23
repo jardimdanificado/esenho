@@ -112,10 +112,10 @@ internal fun guideDailyActionsTest(engine: EsenhoEngine) {
     engine.toggleVectorGuideGeometryLocked(target.id)
     engine.selectVectorGuide(target.id)
     ctrl.tool = VectorGuideTool.TRANSFORM
-    ctrl.showAuxiliaries = false
+    ctrl.showAuxiliaries = true
     ctrl.onDown(120f, 140f, 1f, 1f)
     ctrl.onMove(145f, 160f, 1f)
-    check(current().nodes != nodes)
+    check(ctrl.guideTransformOffsetX(target.id) == 25f && ctrl.guideTransformOffsetY(target.id) == 20f)
     engine.toggleVectorGuideGeometryLocked(target.id)
     check(current().geometryLocked && current().nodes == nodes)
     check(engine.undo() && !current().geometryLocked && current().nodes == nodes)

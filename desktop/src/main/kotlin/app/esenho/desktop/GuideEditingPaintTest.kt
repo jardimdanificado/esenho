@@ -3,7 +3,7 @@ package app.esenho.desktop
 import app.esenho.desktop.graphics.*
 import app.esenho.nativeengine.*
 
-/** Editing geometry invalidates only the edited guide's lightweight vector preview cache. */
+/** Editing geometry invalidates only the edited guide's wireframe path. */
 internal fun guideEditingPaintTest(engine: EsenhoEngine) {
     engine.createDocument(320, 240, Color.TRANSPARENT)
     engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject()
@@ -48,15 +48,15 @@ internal fun guideEditingPaintTest(engine: EsenhoEngine) {
             outX = x + 20f
             outY = y - 20f
         }
-        val neighborRibbon = checkNotNull(neighbor.previewRibbon(320, 240))
-        checkNotNull(target.previewRibbon(320, 240))
+        val neighborPath = neighbor.toPath()
+        val targetPath = target.toPath()
         val before = target.toJson().toString()
         val token = EsenhoNativeBridge.nativePeekUndoToken()
         val start = target.nodes[2].let { if (handle) it.outX to it.outY else it.x to it.y }
         ctrl.onDown(start.first, start.second, 1f, 1f)
         ctrl.onMove(start.first + 12f, start.second + 10f, 1f)
-        check(target.toJson().toString() != before && target.cachedPreviewRibbon == null)
-        check(neighbor.previewRibbon(320, 240) === neighborRibbon) { "Editing invalidated neighbor vector cache" }
+        check(target.toJson().toString() != before && target.toPath() !== targetPath)
+        check(neighbor.toPath() === neighborPath) { "Editing invalidated neighbor vector cache" }
         if (cancel) {
             ctrl.onCancel()
             check(engine.vectorGuides.first().toJson().toString() == before)
@@ -64,7 +64,7 @@ internal fun guideEditingPaintTest(engine: EsenhoEngine) {
         } else {
             ctrl.onUp(start.first + 12f, start.second + 10f)
             val after = target.toJson().toString()
-            check(target.previewRibbon(320, 240) != null)
+            check(!target.toPath().isEmpty)
             check(engine.undo() && engine.vectorGuides.first().toJson().toString() == before)
             check(EsenhoNativeBridge.nativePeekUndoToken() == token)
             check(engine.redo() && engine.vectorGuides.first().toJson().toString() == after)
@@ -73,11 +73,11 @@ internal fun guideEditingPaintTest(engine: EsenhoEngine) {
 
     for (mode in GuideRefineMode.entries) for (cancel in listOf(false, true)) {
         val (target, neighbor) = scene(VectorGuideTool.REFINE, mode)
-        val neighborRibbon = checkNotNull(neighbor.previewRibbon(320, 240))
+        val neighborPath = neighbor.toPath()
         val before = target.toJson().toString()
         ctrl.onDown(140f, 100f, 1f, 1f)
         ctrl.onMove(150f, 92f, 1f)
-        check(neighbor.previewRibbon(320, 240) === neighborRibbon)
+        check(neighbor.toPath() === neighborPath)
         check(target.toJson().toString() == before) { "$mode committed before release" }
         if (cancel) ctrl.onCancel() else ctrl.onUp(150f, 92f, 1f)
         if (cancel) check(target.toJson().toString() == before)

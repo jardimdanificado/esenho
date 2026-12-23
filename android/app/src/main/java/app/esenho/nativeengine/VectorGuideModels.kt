@@ -278,12 +278,6 @@ data class VectorGuideObject(
     val usesBrushAppearance get() = applyMode == VectorGuideApplyMode.STROKE || applyMode == VectorGuideApplyMode.BRUSH_FILL
     val supportsAppearance get() = usesBrushAppearance || applyMode == VectorGuideApplyMode.SOLID_FILL
     @Transient internal var pendingLegacyToolMode: ToolMode? = null
-    @Transient internal var cachedPreviewRibbon: GuidePreviewRibbon? = null
-    @Transient internal var cachedPreviewRibbonKey: GuidePreviewRibbonKey? = null
-    @Transient internal var cachedFillPreviewPath: Path? = null
-    @Transient internal var cachedFillPreviewConfig: VectorGuideFillConfig? = null
-    @Transient internal var cachedFillPreviewEvenOdd: Boolean = false
-    @Transient internal var cachedFillPreviewVersion: Long = -1L
     @Transient internal var geometryVersion: Long = 0L
     @Transient private var cachedPath: Path? = null
     @Transient private var cachedDragPath: Path? = null
@@ -350,11 +344,6 @@ data class VectorGuideObject(
     fun invalidateGeometry(edited: Boolean = true) {
         if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
         geometryVersion++
-        cachedPreviewRibbon = null
-        cachedPreviewRibbonKey = null
-        cachedFillPreviewPath = null
-        cachedFillPreviewConfig = null
-        cachedFillPreviewVersion = -1L
         cachedPath = null
         cachedDragPath = null
         cachedDragPathVersion = -1L
@@ -380,11 +369,6 @@ data class VectorGuideObject(
         }
         cachedDragPath = null
         cachedDragPathVersion = -1L
-        cachedPreviewRibbon = null
-        cachedPreviewRibbonKey = null
-        cachedFillPreviewPath = null
-        cachedFillPreviewConfig = null
-        cachedFillPreviewVersion = -1L
         cachedFillLines = null
         cachedFillConfig = null
         cachedSnapContours = null
