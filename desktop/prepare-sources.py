@@ -43,12 +43,14 @@ for src in base.rglob('*'):
             "layers" -> openPopup(WorkspacePopup.LAYERS)
             "guideBrush" -> {
                 engine.vectorGuideController.tool = VectorGuideTool.DRAW
-                activePopup = WorkspacePopup.GUIDES
+                activePopup = null
+                showGuidesBar(true)
                 refreshState(false)
             }
             "guideRefine" -> {
                 engine.vectorGuideController.tool = VectorGuideTool.REFINE
-                activePopup = WorkspacePopup.GUIDES
+                activePopup = null
+                showGuidesBar(true)
                 refreshState(false)
             }
             "layersBar" -> {
@@ -56,7 +58,8 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "managersBar" -> {
-                openPopup(WorkspacePopup.GUIDES)
+                activePopup = null
+                showGuidesBar(true)
                 quickSlidersOpen = false
                 refreshState(false)
             }
@@ -118,7 +121,7 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "compact" -> { activePopup = null; quickSlidersOpen = false; refreshState(false) }
+            "compact" -> { activePopup = null; showGuidesBar(false); quickSlidersOpen = false; refreshState(false) }
             "quickParams" -> { activePopup = null; quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {

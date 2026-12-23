@@ -229,45 +229,6 @@ internal fun GuideShapePickerButton(
     }
 }
 
-/** Direct selection list for the top-bar guide menu. */
-@Composable
-internal fun GuideManagerList(
-    engine: EsenhoEngine,
-    guides: List<VectorGuideObject>,
-    onChanged: () -> Unit,
-) {
-    val multi = engine.vectorGuideController.guideAdditiveSelect
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Seleção múltipla", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        Switch(checked = multi, onCheckedChange = {
-            engine.vectorGuideController.guideAdditiveSelect = it
-            onChanged()
-        })
-    }
-    if (guides.isEmpty()) {
-        Text("Nenhuma guia criada", Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
-    }
-    Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
-        guides.forEach { guide ->
-            val selected = engine.isVectorGuideSelected(guide.id)
-            DropdownMenuItem(
-                text = { Text(guide.name, maxLines = 1, style = MaterialTheme.typography.bodySmall) },
-                leadingIcon = {
-                    GuideShapeThumbnail(guide, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(22.dp))
-                },
-                trailingIcon = {
-                    if (selected) Icon(Icons.Default.Check, "Guia selecionada", Modifier.size(18.dp))
-                },
-                onClick = {
-                    engine.selectVectorGuide(if (selected && !multi) null else guide.id, additive = multi)
-                    onChanged()
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp),
-            )
-        }
-    }
-}
-
 private class ThumbnailPathCache {
     var width = -1f
     var height = -1f

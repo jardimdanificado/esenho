@@ -104,27 +104,6 @@ internal val GuideMoveIcon: ImageVector by lazy {
     }.build()
 }
 
-/** Editable vector-curve icon with visible anchor nodes. */
-internal val VectorGuidesIcon: ImageVector by lazy {
-    ImageVector.Builder("VectorGuides", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        addPath(
-            pathData = addPathNodes("M4 17C7 17 7 7 12 7s5 10 8 10"),
-            stroke = stroke,
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-        )
-        listOf(4f to 17f, 12f to 7f, 20f to 17f).forEach { (x, y) ->
-            addPath(
-                pathData = addPathNodes("M${x - 1.7f} ${y}a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0"),
-                fill = stroke,
-                stroke = stroke,
-                strokeLineWidth = 1f,
-            )
-        }
-    }.build()
-}
-
 /** Finger swipe with trailing pigment for the Smudge tool. */
 internal val SmudgeIcon: ImageVector by lazy {
     ImageVector.Builder("Smudge", 24.dp, 24.dp, 24f, 24f).apply {
