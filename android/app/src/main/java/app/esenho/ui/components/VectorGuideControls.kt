@@ -28,8 +28,6 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
@@ -200,6 +198,45 @@ private val GuideNodeIcon: ImageVector by lazy {
                 pathData = addPathNodes(p),
                 stroke = stroke,
                 strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val GuideStrokeSettingsIcon: ImageVector by lazy {
+    ImageVector.Builder("GuideStrokeSettings", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M4 17C7.2 17 8.2 7 12 7C15.8 7 16.8 17 20 17",
+            "M2.5 17a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
+            "M10.7 7a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0",
+            "M18.5 17a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.75f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+}
+
+private val GuidePressureSettingsIcon: ImageVector by lazy {
+    ImageVector.Builder("GuidePressureSettings", 24.dp, 24.dp, 24f, 24f).apply {
+        val stroke = SolidColor(Color.White)
+        listOf(
+            "M4 4V20H20",
+            "M5.5 18.5C9 18.5 10 12 12 9C13.5 6.8 16 5 19 5",
+            "M13.8 7.2a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0",
+        ).forEach { p ->
+            addPath(
+                pathData = addPathNodes(p),
+                stroke = stroke,
+                strokeLineWidth = 1.85f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             )
@@ -1483,7 +1520,7 @@ fun VectorGuideCompactBar(
 
         Box {
             BarIconButton(
-                Icons.Default.Tune,
+                GuideStrokeSettingsIcon,
                 "Parâmetros do traço",
                 tint = if (strokeMenuOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
@@ -1513,7 +1550,7 @@ fun VectorGuideCompactBar(
 
         Box {
             BarIconButton(
-                Icons.Default.Speed,
+                GuidePressureSettingsIcon,
                 "Parâmetros de pressão",
                 tint = if (pressureMenuOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
