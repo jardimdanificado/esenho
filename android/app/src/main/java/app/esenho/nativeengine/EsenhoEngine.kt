@@ -1117,7 +1117,11 @@ class EsenhoEngine(
             VectorGuideApplyMode.LENS_FILTER -> null
             VectorGuideApplyMode.SOLID_FILL -> GuideAppearance.solid(this)
             VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL ->
-                GuideAppearance.capture(this)?.copy(seed = 0)
+                GuideAppearance.capture(this)?.copy(
+                    seed = 0,
+                    reversed = vectorGuideController.applyReversed,
+                    scaleWidth = vectorGuideController.applyScaleWidth,
+                )
         }
 
     fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
@@ -1133,7 +1137,7 @@ class EsenhoEngine(
         val folders = captureVectorGuideFolderMembership()
         val token = pushUndoSnapshot()
         if (token == 0L) return false
-        if (!guide.applyAppearanceToLayer(this, style)) {
+        if (!guide.applyAppearanceToLayer(this, style, vectorGuideController.drawSettings.dynamics)) {
             EsenhoNativeBridge.nativeCancelStroke()
             return false
         }
@@ -1163,7 +1167,7 @@ class EsenhoEngine(
             var anyOk = false
             for (guide in unlocked) {
                 val style = currentGuideAppearance(guide) ?: continue
-                if (!guide.applyAppearanceToLayer(this, style)) continue
+                if (!guide.applyAppearanceToLayer(this, style, vectorGuideController.drawSettings.dynamics)) continue
                 anyOk = true
                 if (!keepGuide) {
                     vectorGuides.remove(guide)

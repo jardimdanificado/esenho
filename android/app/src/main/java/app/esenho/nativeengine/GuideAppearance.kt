@@ -373,7 +373,11 @@ internal fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String, 
     return (mapped * 1000).roundToInt().toFloat()
 }
 
-internal fun VectorGuideObject.applyAppearanceToLayer(engine: EsenhoEngine, styleOverride: GuideAppearance? = null): Boolean {
+internal fun VectorGuideObject.applyAppearanceToLayer(
+    engine: EsenhoEngine,
+    styleOverride: GuideAppearance? = null,
+    dynamicsOverride: GuideDynamics? = null,
+): Boolean {
     val style = styleOverride ?: appearance ?: engine.currentGuideAppearance(this) ?: return false
     fun drawFill(bitmap: Bitmap, x: Int, y: Int, argb: Int) {
         val canvas = Canvas(bitmap)
@@ -398,7 +402,8 @@ internal fun VectorGuideObject.applyAppearanceToLayer(engine: EsenhoEngine, styl
     }
     if (!style.hasBrush || !usesBrushAppearance) return false
     val hatch = applyMode == VectorGuideApplyMode.BRUSH_FILL
-    val paths = if (hatch) previewFillLines() else samplePaintContours()
+    val dynamics = dynamicsOverride ?: stroke?.settings?.dynamics ?: GuideDynamics()
+    val paths = if (hatch) previewFillLines() else samplePaintContours(dynamics)
     val lines = paths.filter { it.isNotEmpty() }.map { if (style.reversed) it.asReversed() else it }
     if (lines.isEmpty()) return false
     val params = style.params.toIntArray()
@@ -454,7 +459,7 @@ internal fun VectorGuideObject.applyAppearanceToLayer(engine: EsenhoEngine, styl
     var pressureExp = if (pressureCurve == "linear" || pressureCurve == "soft" || pressureCurve == "hard" ||
         pressureCurve == "s-curve" || pressureCurve == "sigmoid") 1f else parsePressureExponent(pressureCurve)
     val metrics = GuideMetrics(lines)
-    val width = stroke?.settings?.dynamics?.takeIf { !hatch && !closed && it.shapesWidth }
+    val width = dynamics.takeIf { !hatch && !closed && it.shapesWidth }
     val uniform = width?.profile == GuideProfile.UNIFORM
     val hasWidthAdjust = width != null || (!hatch && widthProfile != null)
     lines.forEachIndexed { lineIndex, line ->

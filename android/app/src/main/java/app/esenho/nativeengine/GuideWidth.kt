@@ -110,8 +110,8 @@ class GuideWidthProfile private constructor(val points: List<GuideWidthPoint>) {
 }
 
 // Keep narrow width corrections between regular geometry samples visible at high zoom.
-internal fun VectorGuideObject.samplePaintContours(): List<List<VectorGuideApplicator.StrokePoint>> =
-    sampleContours().mapIndexed { i, line ->
+internal fun VectorGuideObject.samplePaintContours(dynamicsOverride: GuideDynamics? = null): List<List<VectorGuideApplicator.StrokePoint>> =
+    sampleContours(dynamicsOverride = dynamicsOverride).mapIndexed { i, line ->
         val points = line.map { VectorGuideApplicator.StrokePoint(it.first, it.second, it.third) }
         if (i == 0) widthProfile?.sample(points) ?: points else points
     }

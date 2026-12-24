@@ -473,11 +473,14 @@ data class VectorGuideObject(
     }
 
     /** Samples each contour into dense points (with interpolated pressure) for brush stroking. */
-    fun sampleContours(stepPx: Float = 2f, includePressure: Boolean = true, rawPressure: Boolean = false): List<List<Triple<Float, Float, Float>>> {
+    fun sampleContours(stepPx: Float = 2f, includePressure: Boolean = true, rawPressure: Boolean = false,
+        dynamicsOverride: GuideDynamics? = null): List<List<Triple<Float, Float, Float>>> {
         val step = stepPx.coerceAtLeast(0.5f)
-        val cached = cachedSampledContours
-        if (cached != null && cachedSampleStep == step && cachedSampleIncludePressure == includePressure &&
-            cachedSampleRawPressure == rawPressure && cachedSampleStroke === stroke) return cached
+        if (dynamicsOverride == null) {
+            val cached = cachedSampledContours
+            if (cached != null && cachedSampleStep == step && cachedSampleIncludePressure == includePressure &&
+                cachedSampleRawPressure == rawPressure && cachedSampleStroke === stroke) return cached
+        }
         val result = mutableListOf<List<Triple<Float, Float, Float>>>()
         val contourList = contours()
         for (ci in contourList.indices) {
@@ -492,7 +495,8 @@ data class VectorGuideObject(
                 continue
             }
             val pressure = if (includePressure && pts === nodes) stroke?.source else null
-            val dynamics = if (rawPressure) GuideDynamics() else stroke?.settings?.dynamics ?: GuideDynamics()
+            val dynamics = if (rawPressure) GuideDynamics()
+                else dynamicsOverride ?: stroke?.settings?.dynamics ?: GuideDynamics()
             var closingPressure: Pair<Float, Float>? = null
             for (i in 0 until segCount) {
                 val a = pts[i]
@@ -523,11 +527,13 @@ data class VectorGuideObject(
             if (!contour.closed) pressure?.applyPressure(out, dynamics)
             result.add(out)
         }
-        cachedSampledContours = result
-        cachedSampleStep = step
-        cachedSampleIncludePressure = includePressure
-        cachedSampleRawPressure = rawPressure
-        cachedSampleStroke = stroke
+        if (dynamicsOverride == null) {
+            cachedSampledContours = result
+            cachedSampleStep = step
+            cachedSampleIncludePressure = includePressure
+            cachedSampleRawPressure = rawPressure
+            cachedSampleStroke = stroke
+        }
         return result
     }
 
