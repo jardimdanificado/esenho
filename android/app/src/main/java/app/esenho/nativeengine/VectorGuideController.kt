@@ -118,6 +118,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     // Vector Brush (DRAW) settings
     var guideAdditiveSelect: Boolean = false
+    var applyReversed: Boolean = false
+    var applyScaleWidth: Boolean = false
     var drawSettings = GuideStrokeSettings()
     private var gestureSettings = drawSettings
     var showAuxiliaries: Boolean = true
@@ -1415,7 +1417,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val id = continuingGuideId ?: run {
             val (settings, nodes) = closeIfNeeded(fitted.first(), fitted.last(), fitted.size)
             return draftGuide?.copy(name = "Traço ${engine.vectorGuides.size + 1}",
-                nodes = nodes.toMutableList(), closed = settings.closed, stroke = GuideStroke(source, settings))
+                nodes = nodes.toMutableList(), closed = settings.closed,
+                stroke = GuideStroke(source, settings.copy(dynamics = GuideDynamics())))
         }
         val target = engine.vectorGuides.firstOrNull { it.id == id && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id) } ?: return null
         val nodes = target.nodes.toMutableList()
@@ -1428,7 +1431,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val autoClosed = nodes.size >= 3 && gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size)
         val settings = if (autoClosed) gestureSettings.copy(closed = true) else gestureSettings
         val result = target.copy(nodes = nodes, closed = settings.closed,
-            stroke = target.continuedStroke(source, continuingFromStart, settings))
+            stroke = target.continuedStroke(source, continuingFromStart, settings.copy(dynamics = GuideDynamics())))
         target.widthProfile?.let {
             val oldLength = target.contourLength()
             result.widthProfile = it.extended(oldLength, (result.contourLength() - oldLength).coerceAtLeast(0f), continuingFromStart)
