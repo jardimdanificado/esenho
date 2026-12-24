@@ -1406,8 +1406,17 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val source = GuideSamples(samples.toList())
         val fitted = source.fit(gestureSettings)
         if (fitted.size < 2) return null
-        val id = continuingGuideId ?: return draftGuide?.copy(name = "Traço ${engine.vectorGuides.size + 1}",
-            nodes = fitted, stroke = GuideStroke(source, gestureSettings))
+        fun closeIfNeeded(first: VectorGuideNode, last: VectorGuideNode, count: Int): Pair<GuideStrokeSettings, List<VectorGuideNode>> {
+            if (!gestureSettings.shouldAutoClose(first, last, count)) return gestureSettings to fitted
+            val settings = gestureSettings.copy(closed = true)
+            val closed = source.fit(settings)
+            return if (closed.size >= 3) settings to closed else gestureSettings to fitted
+        }
+        val id = continuingGuideId ?: run {
+            val (settings, nodes) = closeIfNeeded(fitted.first(), fitted.last(), fitted.size)
+            return draftGuide?.copy(name = "Traço ${engine.vectorGuides.size + 1}",
+                nodes = nodes.toMutableList(), closed = settings.closed, stroke = GuideStroke(source, settings))
+        }
         val target = engine.vectorGuides.firstOrNull { it.id == id && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id) } ?: return null
         val nodes = target.nodes.toMutableList()
         if (continuingFromStart) {
@@ -1416,8 +1425,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
             nodes.addAll(0, prefix)
         } else nodes.addAll(fitted.drop(1))
-        val result = target.copy(nodes = nodes, closed = gestureSettings.closed,
-            stroke = target.continuedStroke(source, continuingFromStart, gestureSettings))
+        val autoClosed = nodes.size >= 3 && gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size)
+        val settings = if (autoClosed) gestureSettings.copy(closed = true) else gestureSettings
+        val result = target.copy(nodes = nodes, closed = settings.closed,
+            stroke = target.continuedStroke(source, continuingFromStart, settings))
         target.widthProfile?.let {
             val oldLength = target.contourLength()
             result.widthProfile = it.extended(oldLength, (result.contourLength() - oldLength).coerceAtLeast(0f), continuingFromStart)

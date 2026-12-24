@@ -36,6 +36,20 @@ data class GuideStrokeSettings(
     }
 }
 
+/** Auto-close tolerance grows with simplification intensity; zero simplification disables it. */
+internal fun GuideStrokeSettings.autoCloseDistance(): Float =
+    if (simplification <= 0f) 0f else 24f * simplification.coerceIn(0f, 1f)
+
+internal fun GuideStrokeSettings.shouldAutoClose(
+    first: VectorGuideNode,
+    last: VectorGuideNode,
+    nodeCount: Int,
+): Boolean {
+    val distance = autoCloseDistance()
+    return !closed && distance > 0f && nodeCount >= 3 &&
+        hypot(last.x - first.x, last.y - first.y) <= distance
+}
+
 data class GuideSample(val x: Float, val y: Float, val pressure: Float, val ms: Long,
     val snapX: Float? = null, val snapY: Float? = null) {
     fun stabilized(previous: VectorGuideNode?, amount: Float): VectorGuideNode {
@@ -285,8 +299,15 @@ class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject) {
             preview = guide
             return
         }
-        val stroke = GuideStroke(existing?.original, next, source.takeUnless { it === existing?.original },
+        val autoClosed = next.shouldAutoClose(fitted.first(), fitted.last(), fitted.size)
+        val closedSettings = if (autoClosed) next.copy(closed = true) else next
+        val finalNodes = if (autoClosed) source.fit(closedSettings) else fitted
+        if (finalNodes.size < 2) {
+            preview = guide
+            return
+        }
+        val stroke = GuideStroke(existing?.original, closedSettings, source.takeUnless { it === existing?.original },
             originalSettings = originalSettings)
-        preview = guide.copy(nodes = fitted, closed = next.closed, stroke = stroke)
+        preview = guide.copy(nodes = finalNodes, closed = closedSettings.closed, stroke = stroke)
     }
 }
