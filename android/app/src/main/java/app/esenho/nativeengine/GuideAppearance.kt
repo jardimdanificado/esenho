@@ -374,7 +374,7 @@ internal fun mappedPressure(pressure: Float, min: Int, max: Int, curve: String, 
 }
 
 internal fun VectorGuideObject.applyAppearanceToLayer(engine: EsenhoEngine, styleOverride: GuideAppearance? = null): Boolean {
-    val style = styleOverride ?: appearance ?: return false
+    val style = styleOverride ?: appearance ?: engine.currentGuideAppearance(this) ?: return false
     fun drawFill(bitmap: Bitmap, x: Int, y: Int, argb: Int) {
         val canvas = Canvas(bitmap)
         canvas.concat(Matrix().apply { postTranslate(-x.toFloat(), -y.toFloat()) })

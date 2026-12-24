@@ -13,6 +13,7 @@ import java.awt.event.MouseEvent
 /** Regression checks for shared Android/desktop vector and transform interactions. */
 fun interactionRegressionTest(context: Context) {
     overlappingTransformHandleRegression()
+    guideRepeatedTransformRegression(context)
     val engine = EsenhoEngine(context, 256, 256)
     val guide = engine.addVectorGuide(VectorGuideObject.rectangle(128f, 128f, 160f, 160f, "Selection"))
     val ctrl = engine.vectorGuideController
@@ -166,6 +167,71 @@ fun interactionRegressionTest(context: Context) {
     guideSnapRegression(context)
     guideNodeInsertionTest(context)
     println("Interaction regression test: node selection, multi-node drag, pen reuse and transform history OK")
+}
+
+private fun guideRepeatedTransformRegression(context: Context) {
+    val engine = EsenhoEngine(context, 256, 256)
+    engine.createDocument(256, 256, Color.TRANSPARENT)
+    engine.guideSnapConfig.snapEnabled = false
+    val guide = engine.addVectorGuide(VectorGuideObject(closed = false, nodes = mutableListOf(
+        VectorGuideNode(80f, 120f), VectorGuideNode(180f, 120f),
+    )))
+    val ctrl = engine.vectorGuideController
+    ctrl.tool = VectorGuideTool.TRANSFORM
+    ctrl.showAuxiliaries = true
+    fun drag(x: Float, y: Float, dx: Float, dy: Float) {
+        ctrl.onDown(x, y, 1f, 1f)
+        ctrl.onMove(x + dx * 0.5f, y + dy * 0.5f, 1f)
+        // The overlay asks for bounds every frame while the guide is dragged.
+        repeat(4) { ctrl.transformSelectionBounds() }
+        ctrl.onMove(x + dx, y + dy, 1f)
+        repeat(4) { ctrl.transformSelectionBounds() }
+        ctrl.onUp(x + dx, y + dy)
+    }
+    drag(130f, 120f, 20f, 12f)
+    check(guide.nodes.map { it.x to it.y } == listOf(100f to 132f, 200f to 132f)) {
+        "First drag failed: ${guide.nodes.map { it.x to it.y }}"
+    }
+    drag(150f, 132f, 25f, -10f)
+    check(guide.nodes.map { it.x to it.y } == listOf(125f to 122f, 225f to 122f)) {
+        "Repeated drag failed: ${guide.nodes.map { it.x to it.y }}"
+    }
+    engine.selectVectorGuide(null)
+    ctrl.onDown(175f, 122f, 1f, 1f)
+    ctrl.onUp(175f, 122f)
+    check(engine.selectedVectorGuideId == guide.id) { "Guide not selectable after drag" }
+    drag(175f, 122f, 5f, 8f)
+    check(guide.nodes.map { it.x to it.y } == listOf(130f to 130f, 230f to 130f)) {
+        "Drag after reselect failed: ${guide.nodes.map { it.x to it.y }}"
+    }
+    // A drawn (stroked) guide must remain selectable and draggable too.
+    engine.vectorGuides.clear()
+    val canvasGuide = VectorGuideObject(closed = false, nodes = mutableListOf(
+        VectorGuideNode(80f, 120f), VectorGuideNode(180f, 120f),
+    ))
+    engine.vectorGuides.add(canvasGuide)
+    engine.selectVectorGuide(null)
+    val view = EsenhoCanvasView(context).apply {
+        this.engine = engine
+        setSize(256, 256)
+        onSizeChanged(256, 256, 0, 0)
+        transformMatrix.reset()
+        updateInverseMatrix()
+    }
+    repeat(2) { round ->
+        val x = 130f + round * 30f
+        view.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, x, 120f))
+        view.onTouchEvent(MotionEvent(MotionEvent.ACTION_MOVE, x + 15f, 120f))
+        view.onTouchEvent(MotionEvent(MotionEvent.ACTION_MOVE, x + 30f, 120f))
+        view.onTouchEvent(MotionEvent(MotionEvent.ACTION_UP, x + 30f, 120f))
+    }
+    check(engine.vectorGuides.single().nodes.map { it.x } == listOf(140f, 240f)) {
+        "Canvas repeated drag failed: ${engine.vectorGuides.single().nodes.map { it.x }}"
+    }
+    engine.selectVectorGuide(null)
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_DOWN, 190f, 120f))
+    view.onTouchEvent(MotionEvent(MotionEvent.ACTION_UP, 190f, 120f))
+    check(engine.selectedVectorGuideId == engine.vectorGuides.single().id) { "Canvas pick after drag failed" }
 }
 
 private fun overlappingTransformHandleRegression() {

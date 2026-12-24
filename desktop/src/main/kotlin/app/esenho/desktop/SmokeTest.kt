@@ -184,7 +184,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     ctrl.onMove(94f, 53f, .85f)
     ctrl.onUp(145f, 45f)
     val guide = checkNotNull(engine.selectedVectorGuide())
-    val guideStyle = checkNotNull(guide.appearance)
+    check(guide.appearance == null) { "A new guide must not capture its own brush" }
     val token = EsenhoNativeBridge.nativePeekUndoToken()
     val layer = engine.activeLayerIndex
     fun pixels() = engine.getRenderBitmap()!!.let { bmp ->
@@ -193,6 +193,12 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     val emptyCanvas = pixels()
     check(EsenhoNativeBridge.nativePickColor(42, 45, 0) == 0)
     check(token == EsenhoNativeBridge.nativePeekUndoToken() && engine.activeLayerIndex == layer)
+    val sizeBefore = engine.brushSize
+    val colorBefore = engine.currentColor
+    engine.selectVectorGuide(guide.id)
+    check(engine.brushSize == sizeBefore && engine.currentColor == colorBefore) {
+        "Selecting a guide replaced the editor brush"
+    }
     check(engine.applyVectorGuide(guide.id))
     val applied = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(layer, applied))
@@ -204,6 +210,10 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, raster))
     check(applied.rgbaBuffer == raster.rgbaBuffer) { "Guide apply is not deterministic" }
     check(engine.undo())
+    engine.currentColor = 0xff2f7fff.toInt()
+    check(engine.applyVectorGuide(guide.id))
+    check(!pixels().contentEquals(expected)) { "Guide apply ignored the editor's current color" }
+    check(engine.undo() && pixels().contentEquals(emptyCanvas))
     engine.selectVectorGuide(null)
     check(engine.selectPresetById("pencil"))
     engine.currentColor = 0xff45ff00.toInt()
@@ -212,7 +222,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     engine.updateVectorGuide(guide.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
     val file = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, file.inputStream())
-    check(engine.vectorGuides.single().appearance == guideStyle) { "Guide appearance changed on reload" }
+    check(engine.vectorGuides.single().appearance == null) { "Guide loaded with a stale private brush" }
     val png = ByteArrayOutputStream().also { check(engine.getRenderBitmap()!!.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     val decoded = checkNotNull(BitmapFactory.decodeStream(png.toByteArray().inputStream()))
     val exported = IntArray(200 * 160)
@@ -220,8 +230,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(exported.contentEquals(emptyCanvas)) { "Unapplied guide leaked into PNG export" }
     val movedGuide = engine.vectorGuides.single()
     val duplicate = checkNotNull(engine.duplicateVectorGuide(movedGuide.id))
-    engine.setGuideAppearance(duplicate, duplicate.appearance!!.copy(color = 0xff00ff00.toInt()))
-    check(movedGuide.appearance!!.color != duplicate.appearance!!.color)
+    check(duplicate.appearance == null)
     engine.removeVectorGuide(duplicate.id)
     EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 1)
     check(!engine.applyVectorGuide(movedGuide.id))
@@ -231,14 +240,15 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(baked[45 * 200 + 42] == emptyCanvas[45 * 200 + 42] && baked[100 * 200 + 42] != emptyCanvas[100 * 200 + 42])
     check(engine.undo() && pixels().contentEquals(emptyCanvas))
     check(engine.redo() && pixels().contentEquals(baked))
-    println("Guide appearance: isolated apply, edits, project, clean export and undo/redo passed")
+    println("Guide appearance: live brush/color apply, isolated edits, project, clean export and undo/redo passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
+    engine.currentColor = 0x80bd6030.toInt()
+    engine.brushOpacity = .5f
     val ring = VectorGuideObject.rectangle(100f, 80f, 120f, 100f).apply {
         evenOdd = true
         subPaths.add(VectorGuideContour(VectorGuideObject.rectangle(100f, 80f, 40f, 40f).nodes, true))
         applyMode = VectorGuideApplyMode.SOLID_FILL
-        appearance = GuideAppearance.solid(engine).copy(color = 0x80bd6030.toInt(), params = listOf(0, 0, 50))
     }
     engine.addVectorGuide(ring)
     fun current() = engine.vectorGuides.single()
@@ -256,8 +266,12 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(fillApplied.getPixel(50, 40) ushr 24 == 64 && fillApplied.getPixel(100, 80) == 0)
     check(engine.undo())
     val hatch = VectorGuideFillConfig(spacing = 18f, angleDeg = 0f, jitter = .5f, seed = 985, overshoot = 6f)
-    val style = guideStyle.copy(params = guideStyle.params.toMutableList().apply { set(1, 14) })
-    engine.setGuidePaint(current(), VectorGuideApplyMode.BRUSH_FILL, hatch, style)
+    val baseStyle = checkNotNull(GuideAppearance.capture(engine))
+    val style = baseStyle.copy(params = baseStyle.params.toMutableList().apply { set(1, 14) })
+    engine.currentColor = 0xff19568b.toInt()
+    engine.brushOpacity = 1f
+    engine.brushSize = 14f
+    engine.setGuidePaint(current(), VectorGuideApplyMode.BRUSH_FILL, hatch)
     val clean = engine.rasterBitmap()!!.let { bmp -> IntArray(200 * 160).also { bmp.getPixels(it, 0, 200, 0, 0, 200, 160) } }
     fun outsideChanged(values: IntArray) = values.indices.any { i ->
         val x = i % 200

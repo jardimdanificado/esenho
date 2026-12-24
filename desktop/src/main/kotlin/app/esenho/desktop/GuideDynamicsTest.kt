@@ -45,13 +45,11 @@ internal fun guideDynamicsTest(engine: EsenhoEngine) {
     ctrl.onMove(150f, 80f, .9f, eventTime = 1110)
     ctrl.onMove(200f, 80f, .3f, eventTime = 1120)
     val draft = ctrl.draftGuide!!
-    check(draft.appearance != null && draft.nodes.isNotEmpty())
+    check(draft.appearance == null && draft.nodes.isNotEmpty())
     check(EsenhoNativeBridge.nativePeekUndoToken() == token)
     ctrl.onUp(200f, 80f, .3f, 1120)
     fun current() = engine.vectorGuides.single()
-    check(current().appearance!!.seed == draft.appearance!!.seed) {
-        "Release changed the brush seed"
-    }
+    check(current().appearance == null) { "Drawn guide captured its own brush" }
     val original = current().stroke!!.original!!
     val raw = current().sampleContours().single().map { it.third }
     for (profile in GuideProfile.entries) {
