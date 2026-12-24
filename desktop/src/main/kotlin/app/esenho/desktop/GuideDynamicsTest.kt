@@ -98,11 +98,13 @@ internal fun guideDynamicsTest(engine: EsenhoEngine) {
         nodes = mutableListOf(VectorGuideNode(50f, 80f), VectorGuideNode(200f, 80f)),
         stroke = GuideStroke(original, settings.copy(dynamics = GuideDynamics(profile = GuideProfile.UNIFORM))),
     )
+    ctrl.drawSettings = ctrl.drawSettings.copy(dynamics = GuideDynamics(profile = GuideProfile.UNIFORM))
     val uniformPixels = appliedPixels(line)
     fun rasterThickness(pixels: IntArray, x: Int) = (0 until 200).count { y -> pixels[y * 300 + x] ushr 24 > 8 }
     check(abs(rasterThickness(uniformPixels, 70) - rasterThickness(uniformPixels, 150)) <= 2) {
         "Uniform width still follows pressure"
     }
+    ctrl.drawSettings = ctrl.drawSettings.copy(dynamics = GuideDynamics(profile = GuideProfile.NATURAL))
     val naturalLine = line.copy(stroke = line.stroke!!.copy(settings = settings))
     val naturalPixels = appliedPixels(naturalLine)
     check(rasterThickness(naturalPixels, 150) > rasterThickness(naturalPixels, 70) + 2) {
@@ -111,6 +113,7 @@ internal fun guideDynamicsTest(engine: EsenhoEngine) {
     val closed = line.copy(closed = true)
     val naturalClosed = closed.copy(stroke = closed.stroke!!.copy(settings = settings))
     check(appliedPixels(closed).contentEquals(appliedPixels(naturalClosed)))
+    ctrl.drawSettings = ctrl.drawSettings.copy(dynamics = GuideDynamics(profile = GuideProfile.TIPS))
     val short = line.copy(
         nodes = mutableListOf(VectorGuideNode(50f, 80f), VectorGuideNode(51f, 80f)),
         stroke = line.stroke!!.copy(settings = settings.copy(dynamics = GuideDynamics(profile = GuideProfile.TIPS))),

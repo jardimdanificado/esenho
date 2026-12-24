@@ -76,7 +76,8 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
             for (i in 1..10) ctrl.onMove(55f + i * 25f, 180f + i % 2 * 8f, .2f + i * .06f, eventTime = 1000L + i * 20)
             ctrl.onUp(330f, 180f, pressure = .8f, eventTime = 1300L)
             val stroke = engine.vectorGuides.last()
-            check(stroke.stroke!!.settings == builtin.settings && stroke.closed == builtin.settings.closed && stroke.nodes.size >= 2)
+            check(stroke.stroke!!.settings == builtin.settings.copy(dynamics = GuideDynamics()) &&
+                stroke.closed == builtin.settings.closed && stroke.nodes.size >= 2)
             check(stroke.appearance == null) { "Vector stroke captured a private brush" }
             check(engine.undo() && engine.vectorGuides.map { it.toJson().toString() } == oldDocument)
         }
@@ -109,7 +110,7 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
         for (i in 1..10) ctrl.onMove(55f + i * 25f, 180f + i % 2 * 8f, .2f + i * .06f, eventTime = 1000L + i * 20)
         ctrl.onUp(330f, 180f, pressure = .8f, eventTime = 1300L)
         val drawn = engine.vectorGuides.last()
-        check(drawn.stroke!!.settings == settings && drawn.appearance == null)
+        check(drawn.stroke!!.settings == settings.copy(dynamics = GuideDynamics()) && drawn.appearance == null)
         val drawnJson = drawn.toJson().toString()
         val drawnToken = EsenhoNativeBridge.nativePeekUndoToken()
         ctrl.drawSettings = settings.copy(smoothing = .8f)
