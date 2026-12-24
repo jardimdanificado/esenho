@@ -1560,7 +1560,6 @@ object EsenhoScriptEngine {
             if (hasValue(args, "mode")) guide.applyMode = parseGuideMode(args.getString("mode"))
             if (hasValue(args, "fill")) guide.fillConfig = VectorGuideFillConfig.fromJson(args.getJSONObject("fill"))
             if (hasValue(args, "appearance")) guide.appearance = GuideAppearance.fromJson(args.getJSONObject("appearance"))
-            if (guide.appearance == null) guide.appearance = GuideAppearance.capture(engine)
             if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL && guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS &&
                 guide.fillConfig.customScript.isBlank()) {
                 guide.fillConfig = guide.fillConfig.copy(customScript = DEFAULT_CUSTOM_PATTERN_JS)

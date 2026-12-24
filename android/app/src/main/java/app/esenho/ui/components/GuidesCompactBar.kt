@@ -202,7 +202,7 @@ internal fun GuideShapePickerButton(
                                     ) {
                                         GuideShapeThumbnail(
                                             guide,
-                                            guide.appearance?.color?.let { Color(it) } ?: cellTint,
+                                            Color(engine.currentColor),
                                             Modifier.size(20.dp),
                                         )
                                         Spacer(Modifier.width(3.dp))

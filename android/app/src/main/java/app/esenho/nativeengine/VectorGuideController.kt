@@ -643,7 +643,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun transformTargetBounds(g: VectorGuideObject): RectF {
         val targets = transformTargetNodes(g)
-        if (targets.size == g.allNodes().size) return g.bounds()
+        if (targets.size == g.allNodes().size) return RectF(g.bounds())
         val minX = targets.minOf { it.x }
         val maxX = targets.maxOf { it.x }
         val minY = targets.minOf { it.y }
@@ -857,7 +857,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                         name = "Caneta ${engine.vectorGuides.size + 1}",
                         closed = false,
                         nodes = mutableListOf(),
-                        appearance = GuideAppearance.capture(engine),
                     )
                     engine.vectorGuides.add(guide)
                     engine.selectVectorGuide(guide.id)
@@ -1102,10 +1101,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 samples.add(first)
                 val node = first.stabilized(null, 0f)
                 stabilized = node
-                val style = if (ep != null) ep.first.appearance.takeIf { ep.first.applyMode == VectorGuideApplyMode.STROKE }
-                    else GuideAppearance.capture(engine)
                 draftGuide = VectorGuideObject(name = "Traço", closed = gestureSettings.closed,
-                    nodes = mutableListOf(node), appearance = style)
+                    nodes = mutableListOf(node))
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -1596,6 +1593,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val before = gestureBefore
         if (before != null && gestureMutated) {
             engine.recordVectorGuideEdit(before)
+            engine.notifyVectorGuidesChanged()
         }
         gestureBefore = null
         gestureMutated = false
@@ -1670,7 +1668,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             VectorGuideTool.POLYGON -> VectorGuideObject.polygon(startX, startY, max(4f, r), 6, "Polígono $idx")
             VectorGuideTool.STAR -> VectorGuideObject.star(startX, startY, max(6f, r), max(3f, r * 0.45f), 5, "Estrela $idx")
             else -> null
-        }?.also { it.appearance = GuideAppearance.capture(engine) }
+        }
     }
 
     private fun segmentIntersectsRect(x0: Float, y0: Float, x1: Float, y1: Float, r: RectF): Boolean {

@@ -153,17 +153,17 @@ object VectorGuideSvgExporter {
 
     private fun prepareGuide(engine: EsenhoEngine, guide: VectorGuideObject, groupName: String?): PreparedGuide? {
         if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) return null
-        val style = guide.appearance
-        if (guide.usesBrushAppearance && style != null &&
+        val style = engine.currentGuideAppearance(guide) ?: return null
+        if (guide.usesBrushAppearance &&
             (style.isEraser || style.toolMode == ToolMode.SMUDGE || style.toolMode == ToolMode.BLEND)
         ) {
             return null
         }
-        val baseColor = style?.color ?: engine.currentColor
-        val opacityPercent = (style?.params?.getOrElse(2) { 100 } ?: 100).coerceIn(0, 100)
+        val baseColor = style.color
+        val opacityPercent = style.params.getOrElse(2) { 100 }.coerceIn(0, 100)
         val opacity = (((baseColor ushr 24) and 0xFF) / 255f) * (opacityPercent / 100f)
         if (!opacity.isFinite() || opacity <= 0f) return null
-        val strokeWidth = (style?.params?.getOrNull(1) ?: 14).coerceIn(1, 100).toFloat()
+        val strokeWidth = style.params.getOrNull(1)?.coerceIn(1, 100)?.toFloat() ?: 14f
 
         return when (guide.applyMode) {
             VectorGuideApplyMode.SOLID_FILL -> {

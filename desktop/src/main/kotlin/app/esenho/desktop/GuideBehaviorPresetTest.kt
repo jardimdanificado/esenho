@@ -77,7 +77,7 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
             ctrl.onUp(330f, 180f, pressure = .8f, eventTime = 1300L)
             val stroke = engine.vectorGuides.last()
             check(stroke.stroke!!.settings == builtin.settings && stroke.closed == builtin.settings.closed && stroke.nodes.size >= 2)
-            check(stroke.appearance!!.color == brush.color && stroke.appearance!!.params[1] == brush.params[1])
+            check(stroke.appearance == null) { "Vector stroke captured a private brush" }
             check(engine.undo() && engine.vectorGuides.map { it.toJson().toString() } == oldDocument)
         }
         val uniform = defaults.single { it.id == "guide:builtin:uniform" }.settings.dynamics
@@ -101,9 +101,6 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
         check(ctrl.behaviorPresets.any { it == preset } && ctrl.applyBehaviorPreset(preset.id))
         EsenhoProjectIO.load(engine, bytes.inputStream())
         check(engine.vectorGuides.single().toJson().toString() == document)
-        // Project load auto-selects the last guide, which syncs its brush into the editor.
-        val loadedBrush = checkNotNull(GuideAppearance.capture(engine))
-        check(loadedBrush.color == guide.appearance!!.color && loadedBrush.params[1] == guide.appearance!!.params[1])
 
         ctrl.tool = VectorGuideTool.DRAW
         ctrl.showAuxiliaries = true
@@ -112,7 +109,7 @@ internal fun guideBehaviorPresetTest(engine: EsenhoEngine) {
         for (i in 1..10) ctrl.onMove(55f + i * 25f, 180f + i % 2 * 8f, .2f + i * .06f, eventTime = 1000L + i * 20)
         ctrl.onUp(330f, 180f, pressure = .8f, eventTime = 1300L)
         val drawn = engine.vectorGuides.last()
-        check(drawn.stroke!!.settings == settings && drawn.appearance!!.color == loadedBrush.color && drawn.appearance!!.params[1] == loadedBrush.params[1])
+        check(drawn.stroke!!.settings == settings && drawn.appearance == null)
         val drawnJson = drawn.toJson().toString()
         val drawnToken = EsenhoNativeBridge.nativePeekUndoToken()
         ctrl.drawSettings = settings.copy(smoothing = .8f)

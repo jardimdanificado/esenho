@@ -430,86 +430,11 @@ class EsenhoEngine(
     }
 
     private fun syncEditorFromGuide(guide: VectorGuideObject) {
-        if (!guideToolSyncEnabled || guideToolSyncDepth > 0) return
-        val style = guide.appearance ?: return
-        when {
-            guide.applyMode == VectorGuideApplyMode.SOLID_FILL -> withoutGuideToolSync {
-                currentColor = style.color
-                brushOpacity = style.params.getOrElse(2) { 100 }.coerceIn(0, 100) / 100f
-            }
-            guide.usesBrushAppearance && style.hasBrush -> {
-                style.restoreBrush(this, guideId = guide.id)
-            }
-        }
+        // Guides render with the editor's live brush; selecting one never replaces the user's tool.
     }
 
     internal fun onRasterToolChanged(patch: GuideToolPatch) {
-        if (!guideToolSyncEnabled || guideToolSyncDepth > 0) return
-        val selected = selectedVectorGuides()
-        if (selected.isEmpty()) return
-        val isSingle = selected.size == 1
-        val effectivePatch = if (patch is GuideToolPatch.FullBrush) {
-            patch.copy(applyColor = isSingle && patch.applyColor)
-        } else patch
-        val updates = ArrayList<Pair<VectorGuideObject, GuideAppearance>>(selected.size)
-        for (guide in selected) {
-            if (guide.locked || !guide.supportsAppearance) continue
-            val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
-            val base = guide.appearance ?: run {
-                if (effectivePatch is GuideToolPatch.FullBrush) {
-                    if (solid) null else effectivePatch.snapshot
-                } else if (solid) {
-                    GuideAppearance.solid(this)
-                } else {
-                    GuideAppearance.capture(this)?.let { captured ->
-                        guide.pendingLegacyToolMode?.let { captured.withToolMode(it) } ?: captured
-                    }
-                }
-            } ?: continue
-            val next = base.applyPatch(effectivePatch, solid) ?: continue
-            if (guide.appearance == next) continue
-            updates.add(guide to next)
-        }
-        if (updates.isEmpty()) return
-        val now = System.nanoTime() / 1_000_000L
-        val key = effectivePatch.coalesceKey?.let { pk ->
-            selected.map { it.id }.sorted().joinToString(",") + "|" + pk
-        }
-        val canCoalesce = key != null &&
-            key == lastGuidePatchKey &&
-            lastGuidePatchUndoToken != 0L &&
-            EsenhoNativeBridge.nativePeekUndoToken() == lastGuidePatchUndoToken &&
-            (now - lastGuidePatchTimeMs) <= guidePatchCoalesceWindowMs &&
-            vectorGuideHistory.containsKey(lastGuidePatchUndoToken)
-        if (canCoalesce) {
-            updates.forEach { (guide, style) ->
-                guide.appearance = style
-                guide.pendingLegacyToolMode = null
-                rememberGuideBrush(guide)
-            }
-            vectorGuideHistory[lastGuidePatchUndoToken]?.let { edit ->
-                edit.after = captureVectorGuideState(previous = edit.before).guides
-            }
-            lastGuidePatchTimeMs = now
-        } else {
-            val before = captureVectorGuideState()
-            val selectedBefore = selected.map { it.id }
-            updates.forEach { (guide, style) ->
-                guide.appearance = style
-                guide.pendingLegacyToolMode = null
-                rememberGuideBrush(guide)
-            }
-            val token = pushUndoSnapshot()
-            recordVectorGuideEdit(before, token = token, beforeSelectedIds = selectedBefore)
-            if (key != null && token != 0L) {
-                lastGuidePatchUndoToken = token
-                lastGuidePatchKey = key
-                lastGuidePatchTimeMs = now
-            } else {
-                endGuideToolGesture()
-            }
-        }
-        notifyVectorGuidesChanged()
+        // Kept for call-site compatibility. Guides no longer store or follow a per-guide brush.
     }
 
     fun notifyGuideOverlayChanged() {
@@ -771,7 +696,6 @@ class EsenhoEngine(
             nodes = contours.first().nodes,
             subPaths = contours.drop(1).toMutableList(),
             applyMode = VectorGuideApplyMode.SOLID_FILL,
-            appearance = GuideAppearance.solid(this),
         )
         return addVectorGuide(guide)
     }
@@ -872,7 +796,7 @@ class EsenhoEngine(
         if (selectedVectorGuideIds.size == 1) {
             selectedVectorGuide()?.let { restored ->
                 if (restored.id != previousSelectedId || restored.appearance != previousSelectedAppearance) {
-                    syncEditorFromGuide(restored)
+                    // Selection never writes into the editor brush.
                 }
             }
         }
@@ -919,9 +843,6 @@ class EsenhoEngine(
             vectorGuideController.selectedNodeIndices.clear()
             vectorGuideController.selectedNodeIndex = -1
         }
-        if (selectedVectorGuideIds.size == 1) {
-            selectedVectorGuide()?.let { syncEditorFromGuide(it) }
-        }
         vectorGuidesRevision++
     }
 
@@ -941,9 +862,6 @@ class EsenhoEngine(
         selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
         vectorGuideController.selectedNodeIndices.clear()
         vectorGuideController.selectedNodeIndex = -1
-        if (selectedVectorGuideIds.size == 1) {
-            selectedVectorGuide()?.let { syncEditorFromGuide(it) }
-        }
         vectorGuidesRevision++
     }
 
@@ -1136,9 +1054,6 @@ class EsenhoEngine(
             combined.applyMode = source.applyMode
             combined.fillConfig = source.fillConfig
             combined.lensConfig = source.lensConfig
-            combined.appearance = source.appearance ?: GuideAppearance.capture(this)
-        } else {
-            combined.appearance = GuideAppearance.capture(this)
         }
         return addVectorGuide(combined)
     }
@@ -1147,45 +1062,18 @@ class EsenhoEngine(
         guide: VectorGuideObject,
         mode: VectorGuideApplyMode = guide.applyMode,
         fill: VectorGuideFillConfig = guide.fillConfig,
-        style: GuideAppearance? = guide.appearance,
+        style: GuideAppearance? = null,
     ) {
         if (guide.locked || vectorGuides.none { it === guide }) return
-        val resolvedStyle = if (style == null || (mode != guide.applyMode && mode != VectorGuideApplyMode.LENS_FILTER)) {
-            when (mode) {
-                VectorGuideApplyMode.SOLID_FILL -> {
-                    if (style != null && !style.hasBrush) style
-                    else GuideAppearance.solid(this).let { solid ->
-                        if (style != null) solid.copy(
-                            color = style.color,
-                            params = listOf(0, 0, style.params.getOrElse(2) { 100 }.coerceIn(0, 100)),
-                        ) else solid
-                    }
-                }
-                VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL -> {
-                    if (style != null && style.hasBrush) style
-                    else GuideAppearance.capture(this)?.let { captured ->
-                        if (style != null) captured.copy(
-                            color = style.color,
-                            params = captured.params.toMutableList().apply {
-                                set(2, style.params.getOrElse(2) { 100 }.coerceIn(0, 100))
-                            },
-                        ) else captured
-                    }
-                }
-                VectorGuideApplyMode.LENS_FILTER -> style
-            }
-        } else style
-        if (guide.applyMode == mode && guide.fillConfig == fill && guide.appearance == resolvedStyle) return
+        if (guide.applyMode == mode && guide.fillConfig == fill &&
+            (style == null || guide.appearance == style)) return
         val before = captureVectorGuideState()
         guide.applyMode = mode
         guide.fillConfig = fill
-        guide.appearance = resolvedStyle
+        if (style != null) guide.appearance = style
         guide.pendingLegacyToolMode = null
         rememberGuideBrush(guide)
         recordVectorGuideEdit(before)
-        if (selectedVectorGuideIds.size == 1 && selectedVectorGuideId == guide.id) {
-            syncEditorFromGuide(guide)
-        }
         vectorGuidesRevision++
     }
 
@@ -1224,18 +1112,13 @@ class EsenhoEngine(
         } ?: if (texture) -1 else 0
     }
 
-    private fun resolveApplyAppearance(guide: VectorGuideObject): GuideAppearance? {
-        guide.appearance?.let { style ->
-            if (guide.applyMode == VectorGuideApplyMode.SOLID_FILL || style.hasBrush) return style
+    internal fun currentGuideAppearance(guide: VectorGuideObject): GuideAppearance? =
+        when (guide.applyMode) {
+            VectorGuideApplyMode.LENS_FILTER -> null
+            VectorGuideApplyMode.SOLID_FILL -> GuideAppearance.solid(this)
+            VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL ->
+                GuideAppearance.capture(this)?.copy(seed = 0)
         }
-        return if (guide.applyMode == VectorGuideApplyMode.SOLID_FILL) {
-            GuideAppearance.solid(this)
-        } else {
-            GuideAppearance.capture(this)?.let { captured ->
-                guide.pendingLegacyToolMode?.let { captured.withToolMode(it) } ?: captured
-            }
-        }
-    }
 
     fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
         val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
@@ -1245,7 +1128,7 @@ class EsenhoEngine(
             return ok
         }
         if (guide.locked || layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
-        val style = resolveApplyAppearance(guide) ?: return false
+        val style = currentGuideAppearance(guide) ?: return false
         val before = captureVectorGuideState()
         val folders = captureVectorGuideFolderMembership()
         val token = pushUndoSnapshot()
@@ -1279,7 +1162,7 @@ class EsenhoEngine(
             if (token == 0L) return false
             var anyOk = false
             for (guide in unlocked) {
-                val style = resolveApplyAppearance(guide) ?: continue
+                val style = currentGuideAppearance(guide) ?: continue
                 if (!guide.applyAppearanceToLayer(this, style)) continue
                 anyOk = true
                 if (!keepGuide) {
@@ -1327,7 +1210,6 @@ class EsenhoEngine(
             closed = first.closed,
             subPaths = parts.drop(1).toMutableList(),
             applyMode = targets.first().applyMode,
-            appearance = targets.first().appearance ?: GuideAppearance.capture(this),
         )
         return addVectorGuide(combined)
     }

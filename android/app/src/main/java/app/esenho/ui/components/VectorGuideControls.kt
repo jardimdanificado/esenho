@@ -423,15 +423,6 @@ private fun GuideHatchControls(engine: EsenhoEngine, guide: VectorGuideObject, o
 internal fun GuideQuickActionItems(engine: EsenhoEngine, guide: VectorGuideObject, close: () -> Unit, onChanged: () -> Unit) {
     val ctrl = engine.vectorGuideController
     fun act(action: () -> Unit) { close(); action(); onChanged() }
-    DropdownMenuItem(text = { Text("Copiar aparência") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-        enabled = guide.appearance != null && guide.applyMode in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL, VectorGuideApplyMode.SOLID_FILL),
-        onClick = { act { engine.copyGuideAppearance(guide.id) } })
-    DropdownMenuItem(text = { Text("Colar aparência") }, leadingIcon = { Icon(Icons.Default.ContentPaste, null) },
-        enabled = engine.hasCopiedGuideAppearance && !guide.locked,
-        onClick = { act { engine.pasteGuideAppearance(guide.id) } })
-    DropdownMenuItem(text = { Text("Reaplicar último pincel") }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
-        enabled = engine.lastGuideBrush != null && !guide.locked && guide.applyMode in listOf(VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL),
-        onClick = { act { engine.reapplyLastGuideBrush(guide.id) } })
     DropdownMenuItem(text = { Text("Repetir simplificação") }, leadingIcon = { Icon(Icons.Default.Replay, null) },
         enabled = ctrl.canRepeatSimplification, onClick = { act { ctrl.repeatSimplification() } })
     HorizontalDivider()
@@ -445,11 +436,11 @@ internal fun GuideQuickActionItems(engine: EsenhoEngine, guide: VectorGuideObjec
 
 @Composable
 private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObject, onChanged: () -> Unit) {
-    val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
-    val appearance = guide.appearance?.takeIf { solid || it.hasBrush }
-    fun update(style: GuideAppearance?) {
-        if (style != null) engine.setGuideAppearance(guide, style)
-        onChanged()
+    val statusText = when {
+        guide.locked -> "Bloqueada"
+        guide.applyMode == VectorGuideApplyMode.SOLID_FILL ->
+            "Usa a cor e a opacidade atuais do editor ao aplicar."
+        else -> "Usa o pincel, a cor e a ferramenta atuais do editor ao aplicar."
     }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -457,19 +448,10 @@ private fun GuideAppearanceControls(engine: EsenhoEngine, guide: VectorGuideObje
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            Modifier.size(14.dp).background(Color(appearance?.color ?: engine.currentColor), CircleShape),
+            Modifier.size(14.dp).background(Color(engine.currentColor), CircleShape),
         )
-        val statusText = when {
-            guide.locked -> "Bloqueada"
-            solid -> "Vinculada: cor e opacidade"
-            appearance != null -> "Vinculada: ${appearance.name} · ${appearance.toolMode.displayName}"
-            else -> "Vinculada ao editor atual"
-        }
-        Text(statusText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (solid || appearance == null) return
-    GuideOption("Inverter direção", appearance.reversed, !guide.locked) { update(appearance.copy(reversed = it)) }
-    GuideOption("Escalar espessura", appearance.scaleWidth, !guide.locked) { update(appearance.copy(scaleWidth = it)) }
 }
 
 private fun previewRawSamples(closed: Boolean): GuideSamples {
@@ -1520,34 +1502,6 @@ fun VectorGuideCompactBar(
                 val joining = ctrl.refineSettings.mode == GuideRefineMode.JOIN
                 BarIconButton(Icons.Default.Check, if (joining) "Confirmar união" else "Confirmar corte") { ctrl.finishTopology(true); onChanged() }
                 BarIconButton(Icons.Default.Close, if (joining) "Cancelar união" else "Cancelar corte") { ctrl.finishTopology(false); onChanged() }
-                if (joining) {
-                    val sources = ctrl.topologyAppearanceSources
-                    var appearancePopup by remember { mutableStateOf(false) }
-                    Box {
-                        WorkspaceBarSelector(
-                            "Aparência: ${sources[ctrl.topologyAppearanceIndex].name.take(16)}",
-                            "Escolher aparência da união",
-                            modifier = Modifier.semantics {
-                                stateDescription = "Fonte ${ctrl.topologyAppearanceIndex + 1} de ${sources.size}: ${sources[ctrl.topologyAppearanceIndex].name}"
-                            },
-                        ) { appearancePopup = true }
-                        AnchoredWorkspacePopup(appearancePopup, { appearancePopup = false }, modifier = Modifier.width(304.dp)) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text("Aparência da união", style = MaterialTheme.typography.titleSmall)
-                                sources.forEachIndexed { i, source ->
-                                    WorkspaceChoiceChip(ctrl.topologyAppearanceIndex == i, { ctrl.chooseTopologyAppearance(i); onChanged() }, {
-                                        Text("${i + 1}: ${source.name}", style = MaterialTheme.typography.labelMedium)
-                                    })
-                                }
-                                val style = sources[ctrl.topologyAppearanceIndex].appearance
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (style != null) Box(Modifier.size(16.dp).background(Color(style.color), CircleShape))
-                                    Text(style?.name ?: "Sem pintura", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
             } else if (ctrl.hasPendingRedraw) {
                 BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
                 BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }

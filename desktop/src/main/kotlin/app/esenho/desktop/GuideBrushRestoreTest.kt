@@ -58,18 +58,8 @@ internal fun guideBrushRestoreTest(engine: EsenhoEngine) {
     engine.selectVectorGuide(null)
     engine.selectSurface(2)
     engine.selectVectorGuide(g.id)
-    check(engine.drawingSurface == 3)
+    check(engine.drawingSurface == 2) { "Selecting a guide changed the editor brush" }
     check(engine.storageManager.loadBrushCurveLibrary().toJson().toString() == libBefore)
-    val updatedBinding = BrushParameterCurve(BrushCurveTarget(4, "Fluxo", 0f, 100f), "linear", input = "pressure")
-    engine.brushCurves.curves.firstOrNull()?.let { existing ->
-        check(engine.brushCurves.bind(updatedBinding.copy(curveId = existing.id)))
-        check(g.appearance!!.curves.any { it.first.target.id == 4 })
-        check(engine.brushCurves.unbind(4))
-        check(g.appearance!!.curves.none { it.first.target.id == 4 })
-        check(engine.storageManager.loadBrushCurveLibrary().toJson().toString() == libBefore) {
-            "Guide ephemeral curve edit leaked into global library JSON"
-        }
-    }
     engine.selectVectorGuide(null)
     engine.removeVectorGuide(g.id)
 
