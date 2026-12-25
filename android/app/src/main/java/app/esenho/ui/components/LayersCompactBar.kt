@@ -170,7 +170,7 @@ fun LayersCompactBar(
             DropdownMenu(menu, { menu = false }) {
                 if (onOpenDrawer != null) {
                     DropdownMenuItem(
-                        text = { Text("Gerenciar camadas e grupos…") },
+                        text = { Text("Gerenciar camadas…") },
                         leadingIcon = { Icon(Icons.Default.Layers, null) },
                         onClick = { menu = false; onOpenDrawer() },
                     )
