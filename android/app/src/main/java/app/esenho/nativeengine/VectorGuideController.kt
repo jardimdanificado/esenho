@@ -12,6 +12,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         set(value) {
             if (field != value) {
                 candidate = null
+                closeCandidate = null
                 clearNodeInsertion()
                 clearPendingGuideSelection()
                 if (value != VectorGuideTool.TRANSFORM && value != VectorGuideTool.NODES) {
@@ -181,6 +182,8 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     var candidate: VectorGuideNode? = null
+        private set
+    var closeCandidate: VectorGuideNode? = null
         private set
     private var stabilized: VectorGuideNode? = null
     private var continuingGuideId: String? = null
@@ -1086,6 +1089,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 gestureSettings = drawSettings
                 val ep = drawEndpoint(x, y, viewScale)
                 candidate = null
+                closeCandidate = null
                 val first = if (ep != null) {
                     continuingGuideId = ep.first.id
                     continuingFromStart = ep.second
@@ -1105,6 +1109,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 stabilized = node
                 draftGuide = VectorGuideObject(name = "Traço", closed = gestureSettings.closed,
                     nodes = mutableListOf(node))
+                updateCloseCandidate(node)
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -1377,6 +1382,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     draft.nodes.add(node)
                     draft.invalidateGeometry()
                 }
+                updateCloseCandidate(node)
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -1439,10 +1445,37 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return result
     }
 
+    private fun updateCloseCandidate(current: VectorGuideNode?) {
+        val draft = draftGuide
+        if (tool != VectorGuideTool.DRAW || draft == null || current == null) {
+            closeCandidate = null
+            return
+        }
+        val continuingId = continuingGuideId
+        if (continuingId != null) {
+            val target = engine.vectorGuides.firstOrNull {
+                it.id == continuingId && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id)
+            }
+            if (target == null || target.nodes.isEmpty()) {
+                closeCandidate = null
+                return
+            }
+            val fixed = if (continuingFromStart) target.nodes.last() else target.nodes.first()
+            val count = target.nodes.size + draft.nodes.size - 1
+            closeCandidate = if (count >= 3 && (gestureSettings.closed ||
+                gestureSettings.shouldAutoClose(fixed, current, count))) fixed else null
+        } else {
+            val first = draft.nodes.firstOrNull()
+            closeCandidate = if (first != null && draft.nodes.size >= 3 && (gestureSettings.closed ||
+                gestureSettings.shouldAutoClose(first, current, draft.nodes.size))) first else null
+        }
+    }
+
     private fun clearStroke() {
         continuingGuideId = null
         continuingFromStart = false
         candidate = null
+        closeCandidate = null
         samples.clear()
         stabilized = null
         draftGuide = null
