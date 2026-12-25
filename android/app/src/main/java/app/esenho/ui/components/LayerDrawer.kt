@@ -69,23 +69,18 @@ fun LayerDrawer(
         onLayersUpdated()
     }
 
-    var movingLayer by remember { mutableStateOf<Int?>(null) }
     var draggingLayerId by remember { mutableStateOf<Int?>(null) }
-    val treeRows = remember(layersList, guideRevision, revision, localRefresh) { layerTree(engine, layersList) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var layerMenuId by remember { mutableStateOf<Int?>(null) }
     var renamingLayerId by remember { mutableStateOf<Int?>(null) }
     val rowPixels = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     val layerIds = remember(layersList) { layersList.map { it.id } }
     LaunchedEffect(activeLayerId, layerIds, draggingLayerId) {
-        val index = treeRows.indexOfFirst { it.layer?.id == activeLayerId }
+        val index = layersList.indexOfFirst { it.id == activeLayerId }
         if (draggingLayerId == null && index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index })
             listState.animateScrollToItem(index)
     }
 
-    movingLayer?.let { id ->
-        LayerGroupPicker(engine,"Mover camada",onDismiss={movingLayer=null}) { group -> engine.editRasterGroups { engine.moveLayerToRasterGroup(id,group) };refresh() }
-    }
     Column(modifier.fillMaxWidth().heightIn(max = 428.dp)) {
             EditorPanelHeader("Camadas · ${layersList.size}", onDismiss) {
                 IconButton(
@@ -113,26 +108,19 @@ fun LayerDrawer(
                 ) {
                     Icon(Icons.Default.Merge, "Mesclar com a de baixo", Modifier.size(18.dp))
                 }
-                IconButton(onClick = { engine.editRasterGroups { engine.createRasterLayerGroup() }; refresh() }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.CreateNewFolder,"Novo grupo",Modifier.size(18.dp))
-                }
             }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
-                items(treeRows, key = { it.key }) { entry ->
-                    if (entry.group != null) {
-                        LayerGroupRow(engine,entry.group,entry.depth,::refresh)
-                    } else if (entry.layer != null) {
-                    val layer = entry.layer!!
+                items(layersList, key = { it.id }) { layer ->
                     val selected = layer.id == activeLayerId
                     val drag = remember(layer.id) { LayerReorderDrag() }
                     var rowCoordinates by remember(layer.id) { mutableStateOf<LayoutCoordinates?>(null) }
                     var reorderToken by remember(layer.id) { mutableLongStateOf(0L) }
                     Row(
-                        Modifier.fillMaxWidth().padding(start = (entry.depth * 12).dp)
+                        Modifier.fillMaxWidth()
                             .height(40.dp)
                             .clip(RoundedCornerShape(3.dp))
                             .background(
@@ -261,10 +249,6 @@ fun LayerDrawer(
                                 onDismissRequest = { layerMenuId = null },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Mover para grupo…") },
-                                    onClick = { layerMenuId = null; movingLayer = layer.id },
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Renomear") },
                                     onClick = {
                                         layerMenuId = null
@@ -376,7 +360,6 @@ fun LayerDrawer(
                             }
                         }
                         }
-                    }
                     }
             }
             if (activeLayer != null) {
