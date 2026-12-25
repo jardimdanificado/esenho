@@ -1,11 +1,8 @@
 package app.esenho.ui.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -137,6 +135,8 @@ fun WorkspaceSlider(
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     var width by remember { mutableFloatStateOf(1f) }
+    val currentOnValueChange = rememberUpdatedState(onValueChange)
+    val currentOnValueChangeFinished = rememberUpdatedState(onValueChangeFinished)
     val activeColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val thumbColor =
@@ -151,29 +151,30 @@ fun WorkspaceSlider(
                 if (!enabled) Modifier
                 else
                     Modifier
-                        // A tap anywhere on the track sets the value, but a drag only owns the
-                        // gesture after horizontal touch slop. Vertical drags stay with the parent
-                        // scroll container, so lists with sliders stay scrollable.
+                        // A tap anywhere on the track sets the value.
                         .pointerInput(valueRange.start, valueRange.endInclusive) {
                             detectTapGestures { position ->
-                                onValueChange(valueAt(position.x))
-                                onValueChangeFinished?.invoke()
+                                currentOnValueChange.value(valueAt(position.x))
+                                currentOnValueChangeFinished.value?.invoke()
                             }
                         }
+                        // A horizontal drag only owns the gesture after horizontal touch slop.
+                        // The detector consumes the change that crosses slop, which cancels the
+                        // parent scroll container and keeps the pointer captured until release,
+                        // even if the finger drifts vertically or leaves this compact 22dp strip.
+                        // Clearly vertical drags stay with the parent scroll container instead.
                         .pointerInput(valueRange.start, valueRange.endInclusive) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val slop =
-                                    awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
-                                        onValueChange(valueAt(change.position.x))
-                                    } ?: return@awaitEachGesture
-                                onValueChange(valueAt(slop.position.x))
-                                horizontalDrag(slop.id) { change ->
-                                    onValueChange(valueAt(change.position.x))
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    currentOnValueChange.value(valueAt(offset.x))
+                                },
+                                onDragEnd = { currentOnValueChangeFinished.value?.invoke() },
+                                onDragCancel = { currentOnValueChangeFinished.value?.invoke() },
+                                onHorizontalDrag = { change, _ ->
                                     change.consume()
-                                }
-                                onValueChangeFinished?.invoke()
-                            }
+                                    currentOnValueChange.value(valueAt(change.position.x))
+                                },
+                            )
                         }
             )
             .semantics {

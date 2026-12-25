@@ -1436,7 +1436,16 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         } else nodes.addAll(fitted.drop(1))
         val autoClosed = nodes.size >= 3 && gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size)
         val settings = if (autoClosed) gestureSettings.copy(closed = true) else gestureSettings
-        val result = target.copy(nodes = nodes, closed = settings.closed,
+        val finalNodes = if (autoClosed) {
+            val cleaned = nodes.mapTo(mutableListOf()) { it.copy() }
+            if (continuingFromStart) reverseGuideNodes(cleaned)
+            mergeClosedSeam(cleaned, gestureSettings.autoCloseDistance(),
+                max(3, target.nodes.size))
+            if (continuingFromStart) reverseGuideNodes(cleaned)
+            refreshClosedJointHandles(cleaned, gestureSettings.tension)
+            cleaned
+        } else nodes
+        val result = target.copy(nodes = finalNodes, closed = settings.closed,
             stroke = target.continuedStroke(source, continuingFromStart, settings.copy(dynamics = GuideDynamics())))
         target.widthProfile?.let {
             val oldLength = target.contourLength()

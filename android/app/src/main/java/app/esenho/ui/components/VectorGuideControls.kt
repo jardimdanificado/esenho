@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.filled.LineWeight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
@@ -205,44 +207,11 @@ private val GuideNodeIcon: ImageVector by lazy {
     }.build()
 }
 
-private val GuideStrokeSettingsIcon: ImageVector by lazy {
-    ImageVector.Builder("GuideStrokeSettings", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        listOf(
-            "M4 17C7.2 17 8.2 7 12 7C15.8 7 16.8 17 20 17",
-            "M2.5 17a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
-            "M10.7 7a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0",
-            "M18.5 17a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0",
-        ).forEach { p ->
-            addPath(
-                pathData = addPathNodes(p),
-                stroke = stroke,
-                strokeLineWidth = 1.75f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
+/** Established Material line-weight icon for the stroke-settings popup. */
+private val GuideStrokeSettingsIcon: ImageVector = Icons.Default.LineWeight
 
-private val GuidePressureSettingsIcon: ImageVector by lazy {
-    ImageVector.Builder("GuidePressureSettings", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        listOf(
-            "M4 4V20H20",
-            "M5.5 18.5C9 18.5 10 12 12 9C13.5 6.8 16 5 19 5",
-            "M13.8 7.2a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0",
-        ).forEach { p ->
-            addPath(
-                pathData = addPathNodes(p),
-                stroke = stroke,
-                strokeLineWidth = 1.85f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
+/** Established Material chart icon for the pressure-settings popup. */
+private val GuidePressureSettingsIcon: ImageVector = Icons.AutoMirrored.Filled.ShowChart
 
 @Composable
 private fun LabeledWorkspaceSlider(
@@ -1705,12 +1674,17 @@ fun VectorGuideCompactBar(
             GuideShapePickerButton(engine, guides, selectedGuides, guide, onChanged)
             if (guide != null && !multiple) {
                 Box {
-                    CompactPillSelector(guide.applyMode.label, "Modo de aplicação") { modeMenu = true }
+                    WorkspaceBarSelector(
+                        label = "",
+                        description = "Modo de aplicação: ${guide.applyMode.label}",
+                        icon = vectorGuideApplyModeIcon(guide.applyMode),
+                    ) { modeMenu = true }
                     DropdownMenu(modeMenu, { modeMenu = false }) {
                         VectorGuideApplyMode.entries.forEach { mode ->
                             DropdownMenuItem(
                                 enabled = !guide.locked,
                                 text = { Text(mode.label) },
+                                leadingIcon = { Icon(vectorGuideApplyModeIcon(mode), null) },
                                 trailingIcon = if (guide.applyMode == mode) {
                                     { Icon(Icons.Default.Check, null) }
                                 } else null,
@@ -1777,7 +1751,19 @@ fun VectorGuideInspector(
                     selected = guide.applyMode == mode,
                     enabled = !guide.locked,
                     onClick = { engine.setGuidePaint(guide, mode = mode); onChanged() },
-                    label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                vectorGuideApplyModeIcon(mode),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(mode.label, style = MaterialTheme.typography.labelSmall)
+                        }
+                    },
                 )
             }
         }

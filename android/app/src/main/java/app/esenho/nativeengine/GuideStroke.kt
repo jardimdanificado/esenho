@@ -59,6 +59,62 @@ data class GuideSample(val x: Float, val y: Float, val pressure: Float, val ms: 
     }
 }
 
+/**
+ * Folds the end of a closed stroke into its first node: the terminal stretch
+ * that returns to (or overshoots) the start is dropped together with the seam
+ * point itself, instead of leaving a duplicate node at the joint.
+ */
+internal fun mergeClosedSeam(nodes: MutableList<VectorGuideNode>, tolerance: Float, fromIndex: Int = -1): Boolean {
+    if (nodes.size < 4 || tolerance <= 0f) return false
+    val first = nodes.first()
+    val last = nodes.last()
+    if (hypot(last.x - first.x, last.y - first.y) > tolerance) return false
+    val searchStart = if (fromIndex >= 0) max(3, fromIndex) else max(3, nodes.size / 2)
+    var seam = -1
+    var best = tolerance
+    for (i in searchStart until nodes.size) {
+        val d = hypot(nodes[i].x - first.x, nodes[i].y - first.y)
+        if (d <= tolerance && (seam < 0 || d < best)) {
+            best = d
+            seam = i
+        }
+    }
+    if (seam < 0) return false
+    while (nodes.size > seam) nodes.removeAt(nodes.lastIndex)
+    return true
+}
+
+/** Reverses a closed contour in place, swapping incoming/outgoing handles. */
+internal fun reverseGuideNodes(nodes: MutableList<VectorGuideNode>) {
+    for (n in nodes) {
+        val ix = n.inX; val iy = n.inY
+        n.inX = n.outX; n.inY = n.outY
+        n.outX = ix; n.outY = iy
+    }
+    nodes.reverse()
+}
+
+/** Recomputes the two nodes adjacent to a closed seam with wrap-around tangents and length caps. */
+internal fun refreshClosedJointHandles(nodes: MutableList<VectorGuideNode>, tension: Float) {
+    if (nodes.size < 3 || tension <= .01f) return
+    val size = nodes.size
+    for (index in intArrayOf(0, size - 1)) {
+        val n = nodes[index]
+        val flat = hypot(n.inX - n.x, n.inY - n.y) < .01f &&
+            hypot(n.outX - n.x, n.outY - n.y) < .01f
+        if (flat) continue
+        val a = nodes[(index - 1 + size) % size]
+        val b = nodes[(index + 1) % size]
+        val dx = (b.x - a.x) * tension
+        val dy = (b.y - a.y) * tension
+        val len = hypot(dx, dy).coerceAtLeast(.001f)
+        val before = min(1f, .5f * hypot(n.x - a.x, n.y - a.y) / len)
+        val after = min(1f, .5f * hypot(n.x - b.x, n.y - b.y) / len)
+        n.inX = n.x - dx * before; n.inY = n.y - dy * before
+        n.outX = n.x + dx * after; n.outY = n.y + dy * after
+    }
+}
+
 /** Immutable samples are shared by successive guide history snapshots. */
 class GuideSamples(val points: List<GuideSample>) {
     init { require(points.size >= 2) }
@@ -125,68 +181,174 @@ class GuideSamples(val points: List<GuideSample>) {
             else if (last && hypot(node.x - anchor.x, node.y - anchor.y) > .01f) path.add(node)
         }
         if (path.size < 2) return path
+        if (settings.closed && path.size >= 3) {
+            mergeClosedSeam(path, max(settings.autoCloseDistance(), 2f))
+        }
+        val ring = settings.closed && path.size >= 3
         val corners = BooleanArray(path.size)
-        for (i in 1 until path.lastIndex) {
-            val a = path[i - 1]; val p = path[i]; val b = path[i + 1]
-            val dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)
-            val norm = hypot(p.x - a.x, p.y - a.y) * hypot(b.x - p.x, b.y - p.y)
-            corners[i] = settings.preserveCorners && dot < .6f * norm
+        if (ring) {
+            val size = path.size
+            for (i in 0 until size) {
+                val a = path[if (i == 0) size - 1 else i - 1]
+                val p = path[i]
+                val b = path[if (i == size - 1) 0 else i + 1]
+                val dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)
+                val norm = hypot(p.x - a.x, p.y - a.y) * hypot(b.x - p.x, b.y - p.y)
+                corners[i] = settings.preserveCorners && dot < .6f * norm
+            }
+        } else {
+            for (i in 1 until path.lastIndex) {
+                val a = path[i - 1]; val p = path[i]; val b = path[i + 1]
+                val dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)
+                val norm = hypot(p.x - a.x, p.y - a.y) * hypot(b.x - p.x, b.y - p.y)
+                corners[i] = settings.preserveCorners && dot < .6f * norm
+            }
         }
         if (settings.smoothing > 0f) repeat(3) {
             val src = path.toList()
-            for (i in 1 until path.lastIndex) if (!corners[i]) {
-                val a = src[i - 1]; val p = src[i]; val b = src[i + 1]
-                path[i] = VectorGuideNode(p.x + ((a.x + b.x) * .5f - p.x) * settings.smoothing * .5f,
-                    p.y + ((a.y + b.y) * .5f - p.y) * settings.smoothing * .5f, p.pressure)
+            if (ring) {
+                val size = path.size
+                for (i in 0 until size) if (!corners[i]) {
+                    val a = src[if (i == 0) size - 1 else i - 1]
+                    val p = src[i]
+                    val b = src[if (i == size - 1) 0 else i + 1]
+                    path[i] = VectorGuideNode(p.x + ((a.x + b.x) * .5f - p.x) * settings.smoothing * .5f,
+                        p.y + ((a.y + b.y) * .5f - p.y) * settings.smoothing * .5f, p.pressure)
+                }
+            } else {
+                for (i in 1 until path.lastIndex) if (!corners[i]) {
+                    val a = src[i - 1]; val p = src[i]; val b = src[i + 1]
+                    path[i] = VectorGuideNode(p.x + ((a.x + b.x) * .5f - p.x) * settings.smoothing * .5f,
+                        p.y + ((a.y + b.y) * .5f - p.y) * settings.smoothing * .5f, p.pressure)
+                }
             }
         }
         val spacing = if (settings.manualSpacing) settings.spacing else 8f
         val keep = corners.copyOf()
-        keep[0] = true
-        keep[path.lastIndex] = true
+        if (ring) {
+            val size = path.size
+            val anchors = ArrayList<Int>()
+            for (i in 0 until size) if (keep[i]) anchors.add(i)
+            if (!keep[0]) { keep[0] = true; anchors.add(0) }
+            while (anchors.size < min(3, size)) {
+                var next = -1
+                var nextScore = -1f
+                for (i in 0 until size) if (!keep[i]) {
+                    var nearest = Float.MAX_VALUE
+                    for (a in anchors) {
+                        val d = hypot(path[i].x - path[a].x, path[i].y - path[a].y)
+                        if (d < nearest) nearest = d
+                    }
+                    if (nearest > nextScore) { nextScore = nearest; next = i }
+                }
+                if (next < 0) break
+                keep[next] = true
+                anchors.add(next)
+            }
+        } else {
+            keep[0] = true
+            keep[path.lastIndex] = true
+        }
+        val forced = keep.copyOf()
         if (!settings.adaptive || settings.manualSpacing) {
-            var last = path.first()
-            for (i in 1 until path.lastIndex) {
-                val p = path[i]
-                if (keep[i] || hypot(p.x - last.x, p.y - last.y) >= spacing) {
-                    keep[i] = true
-                    last = p
+            if (ring) {
+                var lastIndex = 0
+                for (i in 1 until path.size) {
+                    val p = path[i]
+                    val lastPoint = path[lastIndex]
+                    if (keep[i] || hypot(p.x - lastPoint.x, p.y - lastPoint.y) >= spacing) {
+                        keep[i] = true
+                        lastIndex = i
+                    }
+                }
+                if (lastIndex > 0 && keep[lastIndex] && !forced[lastIndex] &&
+                    hypot(path[lastIndex].x - path[0].x, path[lastIndex].y - path[0].y) < spacing) {
+                    keep[lastIndex] = false
+                }
+            } else {
+                var last = path.first()
+                for (i in 1 until path.lastIndex) {
+                    val p = path[i]
+                    if (keep[i] || hypot(p.x - last.x, p.y - last.y) >= spacing) {
+                        keep[i] = true
+                        last = p
+                    }
                 }
             }
         }
-        if (settings.adaptive || settings.simplification > 0f || settings.closed) {
+        if (settings.adaptive || settings.simplification > 0f) {
             // Subdivide at the largest perpendicular error between protected anchors.
             val tolerance = if (settings.adaptive) .8f + 12f * settings.simplification else 12f * settings.simplification
-            val pending = java.util.ArrayDeque<IntRange>()
-            var start = 0
-            for (i in 1..path.lastIndex) {
-                if (i == path.lastIndex || corners[i] || (settings.adaptive && keep[i])) {
-                    pending.add(start..i)
-                    start = i
-                }
-            }
-            while (pending.isNotEmpty()) {
-                val range = pending.removeLast()
-                val a = path[range.first]; val b = path[range.last]
-                val dx = b.x - a.x; val dy = b.y - a.y
-                val length2 = (dx * dx + dy * dy).coerceAtLeast(.0001f)
-                var best = if (settings.closed && range.first == 0 && range.last == path.lastIndex) -1f else tolerance
-                var split = -1
-                for (i in range.first + 1 until range.last) {
-                    if (!settings.adaptive && !keep[i] && !settings.closed) continue
-                    val x = path[i].x - a.x; val y = path[i].y - a.y
-                    val t = ((x * dx + y * dy) / length2).coerceIn(0f, 1f)
-                    val error = hypot(x - dx * t, y - dy * t)
-                    if (error > best) { best = error; split = i }
-                }
-                if (split >= 0) {
-                    keep[split] = true
-                    if (settings.adaptive || settings.simplification > 0f) {
-                        pending.add(range.first..split)
-                        pending.add(split..range.last)
+            if (ring) {
+                val size = path.size
+                // The ring is split into arcs between well-separated anchors; the arc crossing the
+                // seam uses the real chord between its two anchors instead of the former tiny seam edge.
+                val splitAnchors = if (settings.adaptive) keep else forced
+                val anchors = (0 until size).filter { splitAnchors[it] }
+                for (index in anchors.indices) {
+                    val from = anchors[index]
+                    val to = if (index + 1 < anchors.size) anchors[index + 1] else anchors[0] + size
+                    if (to - from <= 1) continue
+                    val sequence = ArrayList<Int>(to - from + 1)
+                    for (k in from..to) sequence.add(k % size)
+                    val pending = java.util.ArrayDeque<IntRange>()
+                    pending.add(0..sequence.lastIndex)
+                    while (pending.isNotEmpty()) {
+                        val range = pending.removeLast()
+                        val a = path[sequence[range.first]]; val b = path[sequence[range.last]]
+                        val dx = b.x - a.x; val dy = b.y - a.y
+                        val length2 = (dx * dx + dy * dy).coerceAtLeast(.0001f)
+                        var best = tolerance
+                        var split = -1
+                        for (pos in range.first + 1 until range.last) {
+                            val idx = sequence[pos]
+                            if (!settings.adaptive && !keep[idx]) continue
+                            val x = path[idx].x - a.x; val y = path[idx].y - a.y
+                            val t = ((x * dx + y * dy) / length2).coerceIn(0f, 1f)
+                            val error = hypot(x - dx * t, y - dy * t)
+                            if (error > best) { best = error; split = pos }
+                        }
+                        if (split >= 0) {
+                            keep[sequence[split]] = true
+                            pending.add(range.first..split)
+                            pending.add(split..range.last)
+                        } else if (settings.simplification > 0f) {
+                            for (pos in range.first + 1 until range.last) keep[sequence[pos]] = false
+                        }
                     }
-                } else if (settings.simplification > 0f) {
-                    for (i in range.first + 1 until range.last) keep[i] = false
+                }
+            } else {
+                val pending = java.util.ArrayDeque<IntRange>()
+                var start = 0
+                for (i in 1..path.lastIndex) {
+                    if (i == path.lastIndex || corners[i] || (settings.adaptive && keep[i])) {
+                        pending.add(start..i)
+                        start = i
+                    }
+                }
+                while (pending.isNotEmpty()) {
+                    val range = pending.removeLast()
+                    val a = path[range.first]; val b = path[range.last]
+                    val dx = b.x - a.x; val dy = b.y - a.y
+                    val length2 = (dx * dx + dy * dy).coerceAtLeast(.0001f)
+                    var best = tolerance
+                    var split = -1
+                    for (i in range.first + 1 until range.last) {
+                        if (!settings.adaptive && !keep[i]) continue
+                        val x = path[i].x - a.x; val y = path[i].y - a.y
+                        val t = ((x * dx + y * dy) / length2).coerceIn(0f, 1f)
+                        val error = hypot(x - dx * t, y - dy * t)
+                        if (error > best) { best = error; split = i }
+                    }
+                    if (split >= 0) {
+                        keep[split] = true
+                        if (settings.adaptive || settings.simplification > 0f) {
+                            pending.add(range.first..split)
+                            pending.add(split..range.last)
+                        }
+                    } else if (settings.simplification > 0f) {
+                        for (i in range.first + 1 until range.last) keep[i] = false
+                    }
                 }
             }
         }
@@ -194,14 +356,17 @@ class GuideSamples(val points: List<GuideSample>) {
         val nodes = indices.mapTo(mutableListOf()) { path[it] }
         nodes.forEachIndexed { i, n ->
             if (settings.tension <= .01f || corners[indices[i]]) return@forEachIndexed
-            val loop = settings.closed && nodes.size >= 3
+            val loop = ring && nodes.size >= 3
             val a = nodes.getOrNull(i - 1) ?: if (loop) nodes.last() else n
             val b = nodes.getOrNull(i + 1) ?: if (loop) nodes.first() else n
             val dx = (b.x - a.x) * settings.tension; val dy = (b.y - a.y) * settings.tension
             val len = hypot(dx, dy).coerceAtLeast(.001f)
-            fun limit(neighbor: VectorGuideNode) = if (settings.correctEnds && !loop &&
-                (neighbor === nodes.first() || neighbor === nodes.last() || n === nodes.first() || n === nodes.last()))
-                min(1f, .5f * hypot(n.x - neighbor.x, n.y - neighbor.y) / len) else 1f
+            fun limit(neighbor: VectorGuideNode) = if (loop) {
+                min(1f, .5f * hypot(n.x - neighbor.x, n.y - neighbor.y) / len)
+            } else if (settings.correctEnds &&
+                (neighbor === nodes.first() || neighbor === nodes.last() || n === nodes.first() || n === nodes.last())) {
+                min(1f, .5f * hypot(n.x - neighbor.x, n.y - neighbor.y) / len)
+            } else 1f
             val before = limit(a); val after = limit(b)
             n.inX = n.x - dx * before; n.inY = n.y - dy * before
             n.outX = n.x + dx * after; n.outY = n.y + dy * after
