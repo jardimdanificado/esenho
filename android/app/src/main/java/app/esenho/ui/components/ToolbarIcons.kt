@@ -1,5 +1,11 @@
 package app.esenho.ui.components
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Polyline
+import androidx.compose.material.icons.filled.Square
+import androidx.compose.material.icons.filled.Swipe
+import androidx.compose.material.icons.filled.Texture
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -7,6 +13,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
+import app.esenho.nativeengine.VectorGuideApplyMode
 
 private fun toolbarIcon(name: String, vararg paths: String): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
@@ -91,6 +98,15 @@ internal val LassoFillIcon =
         "M21 18c1 1.5 1.6 2.4 1.6 3.2a1.6 1.6 0 0 1-3.2 0c0-.8.6-1.7 1.6-3.2z",
     )
 
+/** Established Material icons for each guide apply mode. */
+internal fun vectorGuideApplyModeIcon(mode: VectorGuideApplyMode): ImageVector =
+    when (mode) {
+        VectorGuideApplyMode.STROKE -> Icons.Default.Polyline
+        VectorGuideApplyMode.BRUSH_FILL -> Icons.Default.Texture
+        VectorGuideApplyMode.SOLID_FILL -> Icons.Default.Square
+        VectorGuideApplyMode.LENS_FILTER -> Icons.Default.CenterFocusStrong
+    }
+
 /** Solid pointer cursor icon for moving/transforming vector guides. */
 internal val GuideMoveIcon: ImageVector by lazy {
     ImageVector.Builder("GuideMove", 24.dp, 24.dp, 24f, 24f).apply {
@@ -104,28 +120,8 @@ internal val GuideMoveIcon: ImageVector by lazy {
     }.build()
 }
 
-/** Finger swipe with trailing pigment for the Smudge tool. */
-internal val SmudgeIcon: ImageVector by lazy {
-    ImageVector.Builder("Smudge", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        listOf(
-            "M10 18v-6.5a2 2 0 0 1 4 0V14",
-            "M14 14v-1a1.8 1.8 0 0 1 3.6 0v1.5",
-            "M17.6 14.5a1.8 1.8 0 0 1 3.4.8v2.2c0 2.5-1.8 4.5-4.5 4.5h-4.2c-1.6 0-2.9-.8-3.8-2.1L5 14.2a1.8 1.8 0 0 1 2.8-2.3L10 14",
-            "M2.5 7.5h4",
-            "M4 4.5l3 1.2",
-            "M4 10.5l3-1.2",
-        ).forEach { pathData ->
-            addPath(
-                pathData = addPathNodes(pathData),
-                stroke = stroke,
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
+/** Established Material swipe icon for the Smudge tool. */
+internal val SmudgeIcon: ImageVector = Icons.Default.Swipe
 
 internal val BlendIcon =
     toolbarIcon(
