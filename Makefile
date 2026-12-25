@@ -80,12 +80,12 @@ test-brush-dyn: bin/test_brush_dynamics
 	./bin/test_brush_dynamics
 
 # The Android app compiles its C core and brush/filter plugins through CMake.
-# Generate its native registry and metadata before building the APK.
-# Rebuild the full Kotlin module index when release sources change.
-APK_GRADLE_ARGS := --no-daemon -Pkotlin.incremental=false
+# Gradle's preBuild already generates the native registry and metadata.
+# Keep the daemon and Kotlin incremental compilation on for fast rebuilds;
+# override APK_GRADLE_ARGS if a clean one-shot build is ever needed.
+APK_GRADLE_ARGS :=
 
 apk:
-	node scripts/generate-native-plugins.js
 	@TOOLS_DIR="$$HOME/.local/share/esenho-android-tools"; \
 	if [ -d "$$TOOLS_DIR/jdk17" ]; then export JAVA_HOME="$$TOOLS_DIR/jdk17"; fi; \
 	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
@@ -101,6 +101,18 @@ apk:
 	cp android/app/build/outputs/apk/release/app-release.apk "esenho-v$${VERSION}.apk" && \
 	echo "Built signed APK: esenho-v$${VERSION}.apk"
 
+# Fast iteration build: debug (no R8) and arm64-v8a only.
+# Use `make apk` for the full release with all ABIs.
+apk-dev:
+	@TOOLS_DIR="$$HOME/.local/share/esenho-android-tools"; \
+	if [ -d "$$TOOLS_DIR/jdk17" ]; then export JAVA_HOME="$$TOOLS_DIR/jdk17"; fi; \
+	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
+	export PATH="$$JAVA_HOME/bin:$$PATH"; \
+	./android/gradlew -p android assembleDebug -PesenhoAbis=arm64-v8a $(APK_GRADLE_ARGS) && \
+	VERSION=$$(node -p "require('./package.json').version") && \
+	cp android/app/build/outputs/apk/debug/app-debug.apk "esenho-v$${VERSION}-debug.apk" && \
+	echo "Built debug APK: esenho-v$${VERSION}-debug.apk"
+
 wasm-plugins:
 	node scripts/build-wasm-plugins.js
 
@@ -111,7 +123,6 @@ linux-bare:
 	ESENHO_BUILTIN_PLUGINS=OFF ESENHO_WASM3=ON ./desktop/package.sh
 
 apk-bare:
-	node scripts/generate-native-plugins.js
 	@TOOLS_DIR="$$HOME/.local/share/esenho-android-tools"; \
 	if [ -d "$$TOOLS_DIR/jdk17" ]; then export JAVA_HOME="$$TOOLS_DIR/jdk17"; fi; \
 	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
@@ -127,7 +138,7 @@ apk-bare:
 clean:
 	rm -rf bin android/.gradle android/build android/app/build android/app/src/main/assets
 
-.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk apk-bare linux linux-bare wasm-plugins
+.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk apk-dev apk-bare linux linux-bare wasm-plugins
 
 bin/test_viewport_filter: tests/test_viewport_filter.c src/include/quadro_viewport_filter.h
 	mkdir -p bin
