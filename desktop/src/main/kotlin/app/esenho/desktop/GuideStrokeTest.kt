@@ -115,5 +115,54 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     ctrl.finishPen()
     current().locked = true
     check(ctrl.beginAdjustment() == null)
+
+    // Closing indicator highlights the node that will close the shape.
+    engine.guideSnapConfig.snapEnabled = false
+    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.continueStroke = false
+    ctrl.drawSettings = GuideStrokeSettings(stabilization = 0f, simplification = 1f)
+    val guidesBefore = engine.vectorGuides.size
+    ctrl.onDown(30f, 30f, 1f, 1f, eventTime = 5000L)
+    ctrl.onMove(80f, 30f, 1f, eventTime = 5010L)
+    ctrl.onMove(80f, 80f, 1f, eventTime = 5020L)
+    val firstDraft = ctrl.draftGuide!!.nodes.first()
+    check(ctrl.closeCandidate == null)
+    ctrl.onMove(35f, 35f, 1f, eventTime = 5030L)
+    check(ctrl.closeCandidate === firstDraft) { "Auto-close target was not highlighted" }
+    ctrl.onMove(50f, 50f, 1f, eventTime = 5040L)
+    check(ctrl.closeCandidate == null) { "Auto-close highlight stayed outside the closing radius" }
+    ctrl.onMove(35f, 35f, 1f, eventTime = 5050L)
+    check(ctrl.closeCandidate === firstDraft)
+    ctrl.onUp(35f, 35f, 1f, 5060L)
+    check(ctrl.closeCandidate == null && engine.vectorGuides.size == guidesBefore + 1)
+    check(engine.vectorGuides.last().closed) { "Stroke near its start did not auto-close" }
+
+    val target = VectorGuideObject(
+        name = "Close target",
+        closed = false,
+        nodes = mutableListOf(
+            VectorGuideNode(20f, 120f), VectorGuideNode(60f, 120f),
+            VectorGuideNode(100f, 120f), VectorGuideNode(140f, 120f),
+        ),
+    )
+    engine.addVectorGuide(target)
+    val otherGuideCount = engine.vectorGuides.size
+    ctrl.continueStroke = true
+    ctrl.joinRadius = 18f
+    ctrl.drawSettings = GuideStrokeSettings(stabilization = 0f, closed = true)
+    val end = target.nodes.last()
+    ctrl.onDown(end.x, end.y, 1f, 1f, eventTime = 5100L)
+    check(ctrl.candidate === end)
+    check(ctrl.closeCandidate === target.nodes.first()) { "Closed continuation missed the closing node" }
+    ctrl.onMove(end.x + 8f, end.y + 8f, 1f, eventTime = 5110L)
+    check(ctrl.closeCandidate === target.nodes.first())
+    ctrl.onCancel()
+    check(ctrl.closeCandidate == null)
+    val start = target.nodes.first()
+    ctrl.onDown(start.x, start.y, 1f, 1f, eventTime = 5200L)
+    check(ctrl.candidate === start)
+    check(ctrl.closeCandidate === target.nodes.last()) { "Prepend continuation missed the closing node" }
+    ctrl.onCancel()
+    check(engine.vectorGuides.size == otherGuideCount)
     println("Guide brush: original input, pressure, simplification, preview, node edits, restoration and reload passed")
 }

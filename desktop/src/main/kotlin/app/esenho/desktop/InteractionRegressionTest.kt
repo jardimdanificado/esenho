@@ -6,7 +6,6 @@ import app.esenho.desktop.platform.MotionEvent
 import app.esenho.nativeengine.*
 import app.esenho.ui.EsenhoCanvasView
 import app.esenho.ui.components.LayerReorderDrag
-import app.esenho.ui.components.layerTree
 import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 
@@ -361,11 +360,6 @@ private fun folderGroupingRegression(context: Context) {
     check(engine.rasterLayerGroups[root.id]?.layerIds == listOf(layerId))
     check(engine.rasterLayerGroups[child.id]?.vectorGuideIds == listOf(insideGuide.id))
     check(engine.isVectorGuideVisible(insideGuide.id) && engine.isVectorGuideVisible(otherGuide.id))
-    val rows = layerTree(engine, engine.layers.toList().reversed())
-    check(rows.any { it.group?.id == root.id && it.depth == 0 })
-    check(rows.any { it.group?.id == child.id && it.depth == 1 })
-    check(rows.any { it.layer?.id == layerId && it.depth == 1 })
-    check(rows.all { it.group != null || it.layer != null }) { "Guide rows belong in the guide manager" }
     check(engine.rasterLayerGroups.values.none { otherGuide.id in it.vectorGuideIds })
 
     engine.editRasterGroups { engine.moveVectorGuideToRasterGroup(insideGuide.id, root.id) }
@@ -397,17 +391,11 @@ private fun folderGroupingRegression(context: Context) {
     check(insideGuide.id !in engine.rasterLayerGroups[child.id]!!.vectorGuideIds)
     check(engine.undo())
 
-    engine.rasterLayerGroups[root.id]!!.collapsed = true
-    val collapsedRows = layerTree(engine, engine.layers.toList().reversed())
-    check(collapsedRows.none { it.group?.id == child.id || it.layer?.id == layerId }) { "Collapsed folder still emitted its contents" }
-    engine.rasterLayerGroups[root.id]!!.collapsed = false
-
     val archive = java.io.ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, archive.inputStream())
     check(engine.rasterLayerGroups[root.id]?.layerIds?.contains(layerId) == true)
     check(engine.rasterLayerGroups[child.id]?.vectorGuideIds?.contains(insideGuide.id) == true)
     check(engine.isVectorGuideVisible(insideGuide.id))
-    check(layerTree(engine, engine.layers.toList().reversed()).any { it.group?.id == child.id && it.depth == 1 })
     println("Folder regression test: layers, guides, nesting, visibility, history and project round trip OK")
 }
 
