@@ -11,6 +11,15 @@ const rootDir = path.resolve(__dirname, '..');
 const realismParameters = require('../src/brush_realism_params.json');
 const cppGenDir = path.resolve(rootDir, 'android/app/src/main/cpp/gen');
 
+// Only touch a generated file when its content actually changes, so
+// CMake/Gradle don't recompile the native code on every build.
+function writeIfChanged(file, content) {
+  try {
+    if (fs.readFileSync(file, 'utf8') === content) return;
+  } catch (e) {}
+  fs.writeFileSync(file, content);
+}
+
 fs.mkdirSync(path.join(cppGenDir, 'brushes'), { recursive: true });
 fs.mkdirSync(path.join(cppGenDir, 'filters'), { recursive: true });
 
@@ -75,11 +84,11 @@ W_EXPORT const char *w_brush_get_info(void) {
 ${implementation}
 `;
 
-  fs.writeFileSync(path.join(cppGenDir, 'brushes', `brush_${name}.c`), wrapperContent);
+  writeIfChanged(path.join(cppGenDir, 'brushes', `brush_${name}.c`), wrapperContent);
   // Guides replay in private kernel instances, including legacy static state.
   const guideWrapper = wrapperContent.replace(/\bbrush_/g, 'guide_brush_') +
     `\n#include "quadro_brush_plugin.h"\nvoid guide_brush_${name}_seed(uint32_t seed) { w_brush_srand(seed); }\n`;
-  fs.writeFileSync(path.join(cppGenDir, 'brushes', `guide_${name}.c`), guideWrapper);
+  writeIfChanged(path.join(cppGenDir, 'brushes', `guide_${name}.c`), guideWrapper);
 
   const params = (info.params || []).map(p => ({ ...p, id: p.id || p.name || p.label }));
   if (new Set(params.map(p => p.id)).size !== params.length) throw Error(`Duplicate parameter ID: ${name}`);
@@ -141,7 +150,7 @@ for (const ffile of filterFiles) {
 #include "${ffile}"
 `;
 
-  fs.writeFileSync(path.join(cppGenDir, 'filters', `filter_${name}.c`), wrapperContent);
+  writeIfChanged(path.join(cppGenDir, 'filters', `filter_${name}.c`), wrapperContent);
 
   filterEntries.push({
     id: name,
@@ -362,7 +371,7 @@ const native_filter_t *native_find_filter(const char *id);
 #endif
 `;
 
-fs.writeFileSync(path.join(cppGenDir, 'esenho_plugins_registry.h'), headerContent);
+writeIfChanged(path.join(cppGenDir, 'esenho_plugins_registry.h'), headerContent);
 
 // Registry C
 let regC = `/* Auto-generated Plugin Registry Implementation */
@@ -463,7 +472,7 @@ const native_brush_t *native_find_guide_brush(const char *id) {
         if (!strcmp(s_guide_brushes[i].id, id)) return &s_guide_brushes[i];
     return 0;
 }\n`;
-fs.writeFileSync(path.join(cppGenDir, 'esenho_plugins_registry.c'), regC);
+writeIfChanged(path.join(cppGenDir, 'esenho_plugins_registry.c'), regC);
 
 // Save JSON metadata for Kotlin to load
 const metadata = {
@@ -481,7 +490,7 @@ const rawDir = path.join(rootDir, 'android/app/src/main/res/raw');
 if (!fs.existsSync(rawDir)) {
   fs.mkdirSync(rawDir, { recursive: true });
 }
-fs.writeFileSync(
+writeIfChanged(
   path.join(rawDir, 'esenho_native_metadata.json'),
   metaJson
 );
