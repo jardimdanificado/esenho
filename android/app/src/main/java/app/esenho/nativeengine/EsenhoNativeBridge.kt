@@ -112,7 +112,8 @@ object EsenhoNativeBridge {
 
     // Shapes & Buffers
     external fun nativeRenderToBitmap(bitmap: Bitmap): Boolean
-    external fun nativeRenderDisplayBitmap(bitmap: Bitmap): Boolean
+    external fun nativeDisplayVersion(): Long
+    external fun nativeRenderDisplayBitmap(bitmap: Bitmap, previousVersion: Long): Boolean
     external fun nativeLayerGetBitmap(layerIdx: Int, bitmap: Bitmap): Boolean
     external fun nativeLayerGetBitmapRegion(layerIdx: Int, bitmap: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Boolean
     external fun nativeDrawLine(x0: Int, y0: Int, x1: Int, y1: Int, color: Int)

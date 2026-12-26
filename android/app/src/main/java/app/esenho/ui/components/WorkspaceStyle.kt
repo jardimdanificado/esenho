@@ -83,7 +83,8 @@ object WorkspaceStyle {
     val PanelRadius = 6.dp
     /** Radius for dialogs and sheets. */
     val DialogRadius = 8.dp
-    /** Width of one quick-parameter cell. Keeps the bar compact instead of stretching. */
+    /** Quick parameters share the row down to the minimum before paging. */
+    val MinParameterWidth get() = (70f * barScale).dp
     val ParameterWidth get() = (104f * barScale).dp
 }
 

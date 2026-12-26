@@ -31,8 +31,6 @@ extern void w_brush_set_type(int32_t type);
 extern void w_brush_set_shape(int32_t shape);
 extern void w_brush_reset(void);
 extern uint32_t* w_render(void);
-extern void force_composite(void);
-extern void w_invalidate_layers(void);
 extern int32_t get_width(void);
 extern int32_t get_height(void);
 extern uint32_t* w_layer_get_pixels(int32_t layer_idx);
@@ -42,7 +40,6 @@ extern int32_t w_texture_create(int32_t width, int32_t height);
 extern uint32_t* w_texture_get_pixels(int32_t tex_id);
 extern uint8_t w_layer_get_visible(int32_t layer_idx);
 extern uint8_t w_layer_get_opacity(int32_t layer_idx);
-extern uint32_t w_get_layer_epoch(void);
 
 static int g_pressure_min = 0, g_pressure_max = 100;
 static int g_pressure_curve = 0;
@@ -62,6 +59,7 @@ static int g_brush_accept_speed = 1;
 static int g_brush_uses_height;
 static int g_brush_uses_surface;
 static int g_brush_preview_ink;
+static int g_brush_revisits_stroke;
 
 JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSetSurface(JNIEnv *env, jobject thiz, jint surface) {
     esenho_surface = surface >= ORIGINAL && surface <= WOOD ? surface : ORIGINAL;
@@ -217,6 +215,8 @@ static void refresh_procedural_inputs(void) {
     g_brush_uses_height = g_current_brush && g_current_brush->set_context && procedural_accepts("heightMap");
     g_brush_uses_surface = g_current_brush && g_current_brush->set_context && procedural_accepts("surface");
     g_brush_preview_ink = brush_flag_true(g_current_brush, "previewInk");
+    // Hyphae keep growing from previous dabs after the pointer moves away.
+    g_brush_revisits_stroke = g_current_brush && !strcmp(g_current_brush->id, "mycelium_hyphae");
 }
 
 static void render_procedural_tool_dab(uint32_t *pixels, int cw, int ch,
@@ -344,10 +344,6 @@ extern int32_t w_get_dirty_y0(void);
 extern int32_t w_get_dirty_x1(void);
 extern int32_t w_get_dirty_y1(void);
 extern void w_clear_dirty_bounds(void);
-extern void w_mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
-extern void w_stroke_dirty_get(int32_t *rect);
-extern void w_stroke_dirty_reset(void);
-extern void w_stroke_dirty_add(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 
 extern void w_select_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t op_mode);
 extern void w_select_ellipse(int32_t x, int32_t y, int32_t w, int32_t h, int32_t op_mode);
@@ -745,9 +741,19 @@ static int restore_snapshot_region(layer_snapshot_t *snap) {
     uint32_t *dst = w_layer_get_pixels(snap->layer_idx);
     if (!dst || layer_w <= 0 || layer_h <= 0 || snap->x < 0 || snap->y < 0 ||
         snap->x + snap->width > layer_w || snap->y + snap->height > layer_h) return 0;
-    for (int row = 0; row < snap->height; ++row)
-        memcpy(dst + (size_t)(snap->y + row) * layer_w + snap->x,
-            snap->pixels + (size_t)row * snap->width, (size_t)snap->width * 4);
+    // Guide-only edits use the same undo stack and often restore identical pixels.
+    int first = snap->height, last = -1;
+    size_t bytes = (size_t)snap->width * sizeof(uint32_t);
+    for (int row = 0; row < snap->height; ++row) {
+        uint32_t *to = dst + (size_t)(snap->y + row) * layer_w + snap->x;
+        const uint32_t *from = snap->pixels + (size_t)row * snap->width;
+        if (memcmp(to, from, bytes) == 0) continue;
+        memcpy(to, from, bytes);
+        if (row < first) first = row;
+        last = row;
+    }
+    if (last >= first)
+        w_mark_layer_dirty_rect(snap->layer_idx, snap->x, snap->y + first, snap->x + snap->width - 1, snap->y + last);
     return 1;
 }
 
@@ -818,14 +824,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
         free_snapshot(snap);
         return 0;
     }
-    uint32_t *dst_pix = w_layer_get_pixels(snap->layer_idx);
-    w = w_layer_get_width(snap->layer_idx);
-    h = w_layer_get_height(snap->layer_idx);
-
-    if (dst_pix && restore_snapshot_region(snap)) {
+    if (restore_snapshot_region(snap)) {
         free_snapshot(snap);
-        w_invalidate_layers();
-        force_composite();
         return (jlong)token;
     }
 
@@ -856,14 +856,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
         free_snapshot(snap);
         return 0;
     }
-    uint32_t *dst_pix = w_layer_get_pixels(snap->layer_idx);
-    w = w_layer_get_width(snap->layer_idx);
-    h = w_layer_get_height(snap->layer_idx);
-
-    if (dst_pix && restore_snapshot_region(snap)) {
+    if (restore_snapshot_region(snap)) {
         free_snapshot(snap);
-        w_invalidate_layers();
-        force_composite();
         return (jlong)token;
     }
 
@@ -890,19 +884,12 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCancelStroke(
         layer_snapshot_t *snap = &s_undo_stack[s_undo_count - 1];
         int w = w_layer_get_width(snap->layer_idx);
         int h = w_layer_get_height(snap->layer_idx);
-        if ((w != snap->width || h != snap->height) && w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
+        if (snap->full && (w != snap->width || h != snap->height) && w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
             s_undo_count--;
             free_snapshot(snap);
             return;
         }
-        uint32_t *dst_pix = w_layer_get_pixels(snap->layer_idx);
-        w = w_layer_get_width(snap->layer_idx);
-        h = w_layer_get_height(snap->layer_idx);
-        if (dst_pix && w == snap->width && h == snap->height) {
-            memcpy(dst_pix, snap->pixels, (size_t)w * (size_t)h * sizeof(uint32_t));
-            w_invalidate_layers();
-            force_composite();
-        }
+        restore_snapshot_region(snap);
         s_undo_count--;
         free_snapshot(snap);
     }
@@ -1038,23 +1025,20 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
         /* Capture only the region this segment can touch. Whole-layer copies
          * cost ~8 MB per move event on a phone screen at partial opacity. */
         int box_x0 = 0, box_y0 = 0, box_x1 = -1, box_y1 = -1;
-        int dirty_x0 = 0, dirty_y0 = 0, dirty_x1 = -1, dirty_y1 = -1;
         /* Cover both fixed-size trail kernels (about radius + 150 px) and the
          * widest scatter kernels (about 3x radius). The old 1.5x + 256 box was
          * up to twice as large as needed for small and medium brushes. */
         float reach = radius * 2.0f + 160.0f;
         float scatter_reach = radius * 3.0f + 8.0f;
         if (scatter_reach > reach) reach = scatter_reach;
-        /* Radial symmetry used to mark the whole layer, so keep a wider margin
-         * there; other modes keep the original tight radius+4 dirty box. */
-        float dirty_reach = (g_procedural_symmetry == 4) ? reach : radius + 4.0f;
-        if (g_brush_uses_surface) reach = dirty_reach = radius + 4.0f;
+        if (g_brush_uses_surface) reach = radius + 4.0f;
 
         float spacing = g_procedural_spacing >= 0.0f ? g_procedural_spacing : g_current_brush->default_spacing;
         if (spacing < 0.02f) spacing = 0.05f;
         float step = radius * 2.0f * spacing;
         if (step < 0.25f) step = 0.25f;
 
+        int emitted = 0;
         if (state == 0) { // Touch down / start
             g_procedural_last_pressure = stroke_pressure;
             struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
@@ -1064,9 +1048,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                     g_brush_accept_tilt ? (float)tilt_x : 0.0f, g_brush_accept_tilt ? (float)tilt_y : 0.0f,
                     procedural_color, eraser);
             }
-            procedural_reach_box(x1, y1, x1, y1, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
+            procedural_reach_box(x1, y1, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
             if (capture) {
-                procedural_reach_box(x1, y1, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                 if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
             }
             if (use_tool_mode) {
@@ -1076,19 +1059,17 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
             } else {
                 render_procedural_dab(pixels, cw, ch, x1, y1, radius, g_brush_accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, procedural_color, eraser, tilt_x, tilt_y);
             }
+            emitted = 1;
             g_last_dab_x = x1;
             g_last_dab_y = y1;
-            w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
-            w_invalidate_layers();
         } else if (state == 1) { // Move / drag
             float dx = x1 - g_last_dab_x;
             float dy = y1 - g_last_dab_y;
             float dist = sqrtf(dx * dx + dy * dy);
 
             if (dist >= step) {
-                procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
+                procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                 if (capture) {
-                    procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
                     if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
                 }
                 struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
@@ -1130,27 +1111,29 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                             g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser, tilt_x, tilt_y);
                     }
                 }
+                emitted = 1;
                 g_last_dab_x = x1;
                 g_last_dab_y = y1;
                 g_procedural_last_pressure = stroke_pressure;
                 g_procedural_last_ns = now_ns;
-                w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
             }
         } else if (state == 2) { // Up / end
             if (g_current_brush->stroke_end) {
                 g_current_brush->stroke_end();
             }
-            if (!capture) {
-                w_invalidate_layers();
-                force_composite();
-            }
             g_procedural_last_ns = 0;
         }
-        if (capture && box_x1 >= box_x0 && box_y1 >= box_y0) {
-            procedural_apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage, textured);
+        if (box_x1 >= box_x0 && box_y1 >= box_y0) {
+            if (capture)
+                procedural_apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage, textured);
             w_stroke_dirty_add(box_x0, box_y0, box_x1, box_y1);
-            w_invalidate_layers();
-            if (state == 2) force_composite();
+            if (!g_brush_revisits_stroke)
+                w_mark_layer_dirty_rect(active, box_x0, box_y0, box_x1, box_y1);
+        }
+        if (g_brush_revisits_stroke && emitted) {
+            int32_t rect[4];
+            w_stroke_dirty_get(rect);
+            w_mark_layer_dirty_rect(active, rect[0], rect[1], rect[2], rect[3]);
         }
         return;
     }
@@ -1215,7 +1198,6 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyFilter(
     memcpy(pix, workspace, bytes);
     w_set_layer(pix, w, h);
     w_invalidate_layers();
-    force_composite();
     return JNI_TRUE;
 }
 
@@ -1552,22 +1534,19 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderToBitmap(
     return JNI_TRUE;
 }
 
-// The display bitmap is persistent. Keep its identity weakly so replacing a
-// document or bitmap always triggers a full initial copy without retaining it.
-static jweak g_display_bitmap = NULL;
+JNIEXPORT jlong JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeDisplayVersion(
+    JNIEnv *env, jobject thiz) {
+    return (jlong)w_display_version();
+}
 
 JNIEXPORT jboolean JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderDisplayBitmap(
-    JNIEnv *env, jobject thiz, jobject bitmap) {
+    JNIEnv *env, jobject thiz, jobject bitmap, jlong previous_version) {
     AndroidBitmapInfo info;
     void *pixels = NULL;
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0 ||
         info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return JNI_FALSE;
-    int same = g_display_bitmap && (*env)->IsSameObject(env, g_display_bitmap, bitmap);
-    // Do not composite or lock an unchanged bitmap: desktop unlock invalidates
-    // its cached BufferedImage, and Android would mark unchanged GPU pixels dirty.
-    // Check before w_render() so clean frames skip the compositor entirely.
-    if (same && !w_has_dirty_rect()) return JNI_TRUE;
     uint32_t *src = w_render();
     if (!src) return JNI_FALSE;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) return JNI_FALSE;
@@ -1576,23 +1555,16 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderDisplayBitmap(
         return JNI_FALSE;
     }
     int width = get_width(), height = get_height();
-    int x0 = 0, y0 = 0;
-    int x1 = (int)info.width < width ? (int)info.width - 1 : width - 1;
-    int y1 = (int)info.height < height ? (int)info.height - 1 : height - 1;
-    if (same) {
-        if (!w_has_dirty_rect()) {
-            AndroidBitmap_unlockPixels(env, bitmap);
-            return JNI_TRUE;
-        }
+    int x0 = 0, y0 = 0, x1 = width - 1, y1 = height - 1;
+    // Another size may have consumed some edits since this bitmap's last
+    // copy. In that case refresh it from the already composited surface.
+    if (w_can_copy_dirty((uint64_t)previous_version)) {
         x0 = w_get_dirty_x0(); y0 = w_get_dirty_y0();
-        if (w_get_dirty_x1() < x1) x1 = w_get_dirty_x1();
-        if (w_get_dirty_y1() < y1) y1 = w_get_dirty_y1();
+        x1 = w_get_dirty_x1(); y1 = w_get_dirty_y1();
     }
     if ((int)info.width <= width && (int)info.height <= height &&
         ((int)info.width != width || (int)info.height != height)) {
         // Map dirty source bounds to all reduced pixels whose area overlaps.
-        if (!same) { x0=0; y0=0; x1=width-1; y1=height-1; }
-        else { x1=w_get_dirty_x1(); y1=w_get_dirty_y1(); }
         int dx0=(int)((int64_t)x0*info.width/width);
         int dy0=(int)((int64_t)y0*info.height/height);
         int dx1=(int)(((int64_t)(x1+1)*info.width+width-1)/width)-1;
@@ -1603,22 +1575,22 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderDisplayBitmap(
             for (int x = dx0; x <= dx1; ++x) dst_row[x] = premul_rgba_pixel(dst_row[x]);
         }
         x0=dx0; y0=dy0; x1=dx1; y1=dy1;
-    } else if (x0 <= x1 && y0 <= y1) {
-        for (int y = y0; y <= y1; ++y) {
+    } else {
+        if (x1 >= (int)info.width) x1 = (int)info.width - 1;
+        if (y1 >= (int)info.height) y1 = (int)info.height - 1;
+        // The checkerboard makes the flattened display opaque, so its
+        // straight and premultiplied bytes are identical.
+        for (int y = y0; y <= y1 && x0 <= x1; ++y) {
             uint32_t *dst_row = (uint32_t *)((char *)pixels + (size_t)y * info.stride);
             const uint32_t *src_row = src + (size_t)y * width;
-            for (int x = x0; x <= x1; ++x) dst_row[x] = premul_rgba_pixel(src_row[x]);
+            memcpy(dst_row + x0, src_row + x0, (size_t)(x1 - x0 + 1) * sizeof(uint32_t));
         }
     }
 #ifdef ESENHO_DESKTOP_BITMAP
-    AndroidBitmap_unlockPixelsRect(env, bitmap, x0, y0, x1, y1);
+    if (AndroidBitmap_unlockPixelsRect(env, bitmap, x0, y0, x1, y1) < 0) return JNI_FALSE;
 #else
-    AndroidBitmap_unlockPixels(env, bitmap);
+    if (AndroidBitmap_unlockPixels(env, bitmap) < 0) return JNI_FALSE;
 #endif
-    if (!same) {
-        if (g_display_bitmap) (*env)->DeleteWeakGlobalRef(env, g_display_bitmap);
-        g_display_bitmap = (*env)->NewWeakGlobalRef(env, bitmap);
-    }
     w_clear_dirty_bounds();
     return JNI_TRUE;
 }
@@ -1891,7 +1863,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeClearSelectedPixels(
                     pix[py * lw + px] = 0;
                 }
             }
-            force_composite();
+            w_mark_layer_dirty_rect(active, cx, cy, cx + cw - 1, cy + ch - 1);
         }
     }
 }
@@ -2066,7 +2038,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerDrawBitmap(
                 }
             }
         }
-        force_composite();
+        w_mark_layer_dirty_rect(active, dst_x, dst_y, dst_x + dst_w - 1, dst_y + dst_h - 1);
     }
     AndroidBitmap_unlockPixels(env, bitmap);
 }
@@ -2083,7 +2055,6 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStepWaterDiffusion(
     JNIEnv *env, jobject thiz, jint steps) {
     (void)env; (void)thiz;
     w_step_water_diffusion(steps);
-    force_composite();
 }
 
 void esenho_wasm_get_host(esenho_wasm_host_t *out) {
