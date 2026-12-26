@@ -69,6 +69,39 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private data class PendingCanvasDown(val x: Float, val y: Float, val pressure: Float, val tilt: Int)
     private var pendingCanvasDown: PendingCanvasDown? = null
 
+    private val cameraMotion = CameraMotion()
+    private val settleCamera = object : Runnable {
+        override fun run() {
+            val remaining = cameraMotion.remainingMs(SystemClock.uptimeMillis())
+            if (remaining > 0L) postDelayed(this, remaining) else finishCameraMotion()
+        }
+    }
+
+    private fun cameraMoved() {
+        updateInverseMatrix()
+        // Keep only one pending wake-up, even with unbuffered touch input.
+        if (!cameraMotion.active) postDelayed(settleCamera, CameraMotion.SETTLE_MS)
+        cameraMotion.moved(SystemClock.uptimeMillis())
+        invalidate()
+    }
+
+    private fun finishCameraMotion() {
+        if (!cameraMotion.active) return
+        removeCallbacks(settleCamera)
+        cameraMotion.finish()
+        invalidate() // Restore filtering and exact preview size over the entire surface.
+    }
+
+    private fun panTo(x: Float, y: Float) {
+        val dx = x - lastSingleTouchX
+        val dy = y - lastSingleTouchY
+        if (dx == 0f && dy == 0f) return
+        lastSingleTouchX = x
+        lastSingleTouchY = y
+        transformMatrix.postTranslate(dx, dy)
+        cameraMoved()
+    }
+
     // Floating Transform Tool gesture state (M4 / R1)
     private var activeTransformHandle: app.esenho.nativeengine.TransformState.Handle = app.esenho.nativeengine.TransformState.Handle.NONE
     private val transformHandlePicker = app.esenho.nativeengine.OverlappingHandlePicker<app.esenho.nativeengine.TransformState.Handle>()
@@ -124,7 +157,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
 
-    private val displayPaint = Paint()
+    // The native display includes the opaque checkerboard. Source replacement
+    // lets the software blitter skip reading the destination under the image.
+    private val displayPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+    private val visibleDocument = RectF()
     private val displayBounds = RectF()
     private val dirtyDocBounds = IntArray(4)
     private val dirtyScreenBounds = RectF()
@@ -137,7 +173,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
      * outside the dirty region could be at a different phase.
      */
     private fun strokeDirtyFrame(eng: EsenhoEngine): Boolean {
-        if (eng.selectionActive || isEyedropperActive || previewBrushSize > 0f || virtualMouseEnabled) return false
+        if (cameraMotion.active || eng.selectionActive || isEyedropperActive || previewBrushSize > 0f || virtualMouseEnabled) return false
         if (isTransforming || draggingGuideIndex >= 0 || draggingRulerGuide != null || creatingGuideType != null) return false
         if (eng.transformState != null || activeTransformHandle != TransformState.Handle.NONE) return false
         if (eng.vectorGuideController.tool != VectorGuideTool.NONE) return false
@@ -709,6 +745,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(settleCamera)
+        cameraMotion.finish()
         removeCallbacks(closeDwellWake)
         closeDwellWakeAt = 0L
         cancelGuideLongPress()
@@ -833,6 +871,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             virtualCursorY = (height * 0.5f).coerceAtLeast(1f)
         }
         virtualMousePressed = pressed
+        if (!pressed) finishCameraMotion()
         val now = SystemClock.uptimeMillis()
         dispatchPointerAction(
             actionMasked = if (pressed) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP,
@@ -1299,6 +1338,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val pointerCount = event.pointerCount
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finishCameraMotion()
+            MotionEvent.ACTION_POINTER_UP -> if (pointerCount == 2) finishCameraMotion()
+        }
 
         if (virtualMouseEnabled && (virtualMousePressed || (pointerCount == 1 && !isTransforming))) {
             if (virtualCursorX < 0f || virtualCursorY < 0f) {
@@ -1543,41 +1586,29 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     while (angleDelta < -180f) angleDelta += 360f
 
                     // Accurate displacement check: if either finger traveled or span changed, it's a zoom/pan gesture, NOT a tap
-                    val pointerMoved = (0 until pointerCount).any { index ->
+                    if (!twoFingerMoved) twoFingerMoved = (0 until pointerCount).any { index ->
                         val initial = initialPointerPositions[event.getPointerId(index)] ?: return@any true
                         hypot(event.getX(index) - initial.first, event.getY(index) - initial.second) > 12f
                     }
-                    if (pointerMoved) twoFingerMoved = true
 
-                    // 1. Pinch Scale around stable previous midpoint
-                    transformMatrix.postScale(scaleDelta, scaleDelta, lastMidX, lastMidY)
-                    // 2. Rotate around stable previous midpoint
-                    if (abs(angleDelta) > 0.05f) {
-                        transformMatrix.postRotate(angleDelta, lastMidX, lastMidY)
-                    }
-                    // 3. Pan Translate to current midpoint
-                    transformMatrix.postTranslate(panDx, panDy)
-
-                    updateInverseMatrix()
+                    // Scale and rotate around the previous midpoint before translating.
+                    val rotate = abs(angleDelta) > 0.05f
+                    val pan = panDx != 0f || panDy != 0f
+                    if (scaleDelta != 1f) transformMatrix.postScale(scaleDelta, scaleDelta, lastMidX, lastMidY)
+                    if (rotate) transformMatrix.postRotate(angleDelta, lastMidX, lastMidY)
+                    if (pan) transformMatrix.postTranslate(panDx, panDy)
+                    if (pan || rotate || scaleDelta != 1f) cameraMoved()
 
                     lastMidX = currMidX
                     lastMidY = currMidY
                     lastSpan = currSpan
                     lastAngle = currAngle
-
-                    invalidate()
                     return true
                 }
 
                 if (!isTransforming && pointerCount == 1) {
                     if (engine?.currentTool == ToolMode.PAN) {
-                        val dx = event.x - lastSingleTouchX
-                        val dy = event.y - lastSingleTouchY
-                        transformMatrix.postTranslate(dx, dy)
-                        updateInverseMatrix()
-                        lastSingleTouchX = event.x
-                        lastSingleTouchY = event.y
-                        invalidate()
+                        panTo(event.x, event.y)
                         return true
                     }
 
@@ -1753,52 +1784,63 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private fun drawEditor(canvas: Canvas) {
         val drawStartNs = System.nanoTime()
-        var renderNs = 0L
-
-        // 1. Dark canvas workspace background
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-
-        val eng = engine ?: return
+        val eng = engine
+        if (eng == null) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+            return
+        }
         if (eng.isStrokeActive && eng.needsCurveTimeTicks) {
             eng.tickCurveStroke()
             postInvalidateOnAnimation()
         }
 
-        canvas.save()
-        canvas.concat(transformMatrix)
-
-        // Drop shadow behind document
-        canvas.drawRect(4f, 4f, eng.width.toFloat() + 8f, eng.height.toFloat() + 8f, shadowPaint)
-
-        // Solid document paper background (white)
-        canvas.drawRect(0f, 0f, eng.width.toFloat(), eng.height.toFloat(), paperPaint)
-
-        // 2. Document flattened composite, including its opaque background.
-        // MSCALE_X alone drops toward zero as the canvas rotates, which made
-        // the grid disappear even though individual pixels were still large.
+        // Basis lengths give the actual zoom even at a quarter turn.
         transformMatrix.getValues(matrixValues)
         val scaleX = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
         val scaleY = hypot(matrixValues[Matrix.MSKEW_X], matrixValues[Matrix.MSCALE_Y])
         val gridScale = min(scaleX, scaleY)
-        displayPaint.isFilterBitmap = gridScale < 1f
+        val rotated = abs(matrixValues[Matrix.MSKEW_Y]) > scaleX * 0.001f
+        val filtered = cameraMotion.filterBitmap(gridScale, rotated)
+        displayPaint.isFilterBitmap = filtered
         val bmpStartNs = System.nanoTime()
-        val bmp = eng.rasterBitmap(gridScale)
-        renderNs = System.nanoTime() - bmpStartNs
+        val bmp = eng.rasterBitmap(gridScale, cameraMotion.active)
+        val renderNs = System.nanoTime() - bmpStartNs
+
+        // Test all four inverse-mapped corners, not the rotated document's
+        // screen AABB. Keep the original underlays near antialiased edges.
+        val docW = eng.width.toFloat()
+        val docH = eng.height.toFloat()
+        visibleDocument.set(-2f, -2f, width + 2f, height + 2f)
+        inverseMatrix.mapRect(visibleDocument)
+        val covered = bmp != null && visibleDocument.left >= 0f && visibleDocument.top >= 0f &&
+            visibleDocument.right <= docW && visibleDocument.bottom <= docH
+        if (!covered) canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+        canvas.save()
+        canvas.concat(transformMatrix)
+        if (!covered) {
+            canvas.drawRect(4f, 4f, docW + 8f, docH + 8f, shadowPaint)
+            canvas.drawRect(0f, 0f, docW, docH, paperPaint)
+        }
+
+        var bitmapNs = 0L
         if (bmp != null) {
-            displayBounds.set(0f, 0f, eng.width.toFloat(), eng.height.toFloat())
+            displayBounds.set(0f, 0f, docW, docH)
+            val startNs = System.nanoTime()
             canvas.drawBitmap(bmp, null, displayBounds, displayPaint)
+            bitmapNs = System.nanoTime() - startNs
+            cameraMotion.recordBitmapDraw(rotated, filtered, bitmapNs)
         }
 
         // 4. Pixel Art Grid Overlay
         if (eng.pixelArtGrid && gridScale >= 4f) {
             val step = eng.pixelArtGridStep.coerceAtLeast(1).toFloat()
-            var gx = 0f
-            while (gx <= eng.width) {
+            var gx = floor(max(0f, visibleDocument.left) / step) * step
+            while (gx <= docW && gx <= visibleDocument.right) {
                 canvas.drawLine(gx, 0f, gx, eng.height.toFloat(), pixelGridPaint)
                 gx += step
             }
-            var gy = 0f
-            while (gy <= eng.height) {
+            var gy = floor(max(0f, visibleDocument.top) / step) * step
+            while (gy <= docH && gy <= visibleDocument.bottom) {
                 canvas.drawLine(0f, gy, eng.width.toFloat(), gy, pixelGridPaint)
                 gy += step
             }
@@ -1987,7 +2029,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
         drawRulers(canvas, eng, overlayScale)
 
-        PerfTrace.draw(System.nanoTime() - drawStartNs, renderNs, 0L)
+        PerfTrace.draw(System.nanoTime() - drawStartNs, renderNs, bitmapNs)
     }
 
     private fun drawVirtualMouseCursor(canvas: Canvas) {
@@ -2215,13 +2257,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
                 if (engine?.currentTool == ToolMode.PAN) {
-                    val dx = x - lastSingleTouchX
-                    val dy = y - lastSingleTouchY
-                    transformMatrix.postTranslate(dx, dy)
-                    updateInverseMatrix()
-                    lastSingleTouchX = x
-                    lastSingleTouchY = y
-                    invalidate()
+                    panTo(x, y)
                     return true
                 }
                 if (engine?.transformState != null) return true

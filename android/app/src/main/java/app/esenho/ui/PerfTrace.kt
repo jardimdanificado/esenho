@@ -14,9 +14,8 @@ import java.util.Locale
  * `adb shell setprop log.tag.EsenhoPerf DEBUG`
  * and prints one line per second while drawing.
  *
- * `draw`/`render` come from the UI thread. `frame` reports what the render
- * thread spent the same frames on, which is where bitmap texture uploads show
- * up when the UI thread looks cheap but the stroke still stutters.
+ * `draw` includes `render` (display cache) and `bitmap` (software drawBitmap).
+ * Window FrameMetrics describe the containing window, not SurfaceView posts.
  */
 object PerfTrace {
     private const val TAG = "EsenhoPerf"
@@ -26,7 +25,7 @@ object PerfTrace {
     private var draws = 0
     private var drawNs = 0L
     private var renderNs = 0L
-    private var uploadNs = 0L
+    private var bitmapNs = 0L
     private var touches = 0
     private var touchNs = 0L
     private var lastTouchNs = 0L
@@ -55,12 +54,12 @@ object PerfTrace {
         }, handler)
     }
 
-    fun draw(totalNs: Long, nativeRenderNs: Long, bitmapUploadNs: Long) {
+    fun draw(totalNs: Long, nativeRenderNs: Long, bitmapDrawNs: Long) {
         if (!enabled) return
         draws++
         drawNs += totalNs
         renderNs += nativeRenderNs
-        uploadNs += bitmapUploadNs
+        bitmapNs += bitmapDrawNs
         flushIfDue()
     }
 
@@ -86,7 +85,7 @@ object PerfTrace {
             TAG,
             String.format(
                 Locale.ROOT,
-                "fps=%d draws=%d draw=%.2fms render=%.2fms upload=%.2fms " +
+                "fps=%d draws=%d draw=%.2fms render=%.2fms bitmap=%.2fms " +
                     "touch=%d touchAvg=%.2fms gapAvg=%.2fms | " +
                     "frames=%d janky=%d total=%.2fms drawThr=%.2fms sync=%.2fms " +
                     "issue=%.2fms swap=%.2fms",
@@ -94,7 +93,7 @@ object PerfTrace {
                 draws,
                 if (draws > 0) drawNs / per / draws else 0f,
                 if (draws > 0) renderNs / per / draws else 0f,
-                if (draws > 0) uploadNs / per / draws else 0f,
+                if (draws > 0) bitmapNs / per / draws else 0f,
                 touches,
                 if (touches > 0) touchNs / per / touches else 0f,
                 if (touches > 1) gapNs / per / (touches - 1) else 0f,
@@ -111,7 +110,7 @@ object PerfTrace {
         draws = 0
         drawNs = 0
         renderNs = 0
-        uploadNs = 0
+        bitmapNs = 0
         touches = 0
         touchNs = 0
         gapNs = 0
