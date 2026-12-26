@@ -3,6 +3,14 @@ project("esenho_core")
 
 set(CMAKE_C_STANDARD 11)
 
+# Optional ccache: speeds up native rebuilds when available, no-op otherwise.
+find_program(ESENHO_CCACHE ccache)
+if(ESENHO_CCACHE AND NOT CMAKE_C_COMPILER_LAUNCHER)
+    set(CMAKE_C_COMPILER_LAUNCHER "${ESENHO_CCACHE}")
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${ESENHO_CCACHE}")
+    message(STATUS "esenho: using ccache at ${ESENHO_CCACHE}")
+endif()
+
 # Independent JS runtime for the native editor. No WebView or browser assets.
 add_library(esenho_script SHARED
     esenho_script_jni.c

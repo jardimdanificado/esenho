@@ -113,6 +113,23 @@ apk-dev:
 	cp android/app/build/outputs/apk/debug/app-debug.apk "esenho-v$${VERSION}-debug.apk" && \
 	echo "Built debug APK: esenho-v$${VERSION}-debug.apk"
 
+# Personal release: signed + R8 like `make apk`, but arm64-v8a only.
+apk-meu:
+	@TOOLS_DIR="$$HOME/.local/share/esenho-android-tools"; \
+	if [ -d "$$TOOLS_DIR/jdk17" ]; then export JAVA_HOME="$$TOOLS_DIR/jdk17"; fi; \
+	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
+	if [ -f "$$TOOLS_DIR/esenho-release.keystore" ] && [ -z "$$ANDROID_KEYSTORE_PATH" ]; then \
+		export ANDROID_KEYSTORE_PATH="$$TOOLS_DIR/esenho-release.keystore"; \
+		export ANDROID_KEYSTORE_PASSWORD="esenho123"; \
+		export ANDROID_KEY_ALIAS="esenho"; \
+		export ANDROID_KEY_PASSWORD="esenho123"; \
+	fi; \
+	export PATH="$$JAVA_HOME/bin:$$PATH"; \
+	./android/gradlew -p android assembleRelease -PesenhoAbis=arm64-v8a $(APK_GRADLE_ARGS) && \
+	VERSION=$$(node -p "require('./package.json').version") && \
+	cp android/app/build/outputs/apk/release/app-release.apk "esenho-v$${VERSION}-arm64.apk" && \
+	echo "Built signed APK (arm64 only): esenho-v$${VERSION}-arm64.apk"
+
 wasm-plugins:
 	node scripts/build-wasm-plugins.js
 
@@ -138,7 +155,7 @@ apk-bare:
 clean:
 	rm -rf bin android/.gradle android/build android/app/build android/app/src/main/assets
 
-.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk apk-dev apk-bare linux linux-bare wasm-plugins
+.PHONY: all clean native test-native test-brush-dyn test-brush-curves test-brush-jni test-parametric apk apk-dev apk-meu apk-bare linux linux-bare wasm-plugins
 
 bin/test_viewport_filter: tests/test_viewport_filter.c src/include/quadro_viewport_filter.h
 	mkdir -p bin
