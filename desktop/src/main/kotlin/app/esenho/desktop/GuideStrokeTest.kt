@@ -14,7 +14,7 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     ctrl.joinRadius = 18f
     ctrl.tool = VectorGuideTool.DRAW
     val fresh = VectorGuideController(engine).drawSettings
-    check(fresh.stabilization == .40f && fresh.smoothing == .50f && fresh.simplification == .35f)
+    check(fresh.stabilization == .40f && fresh.smoothing == .50f && fresh.simplification == .90f)
     check(GuideStrokeSettings.fromJson(org.json.JSONObject()) == fresh)
     val previous = GuideStrokeSettings(stabilization = .25f, smoothing = 0f, simplification = 0f)
     check(GuideStrokeSettings.fromJson(previous.toJson()) == previous)
