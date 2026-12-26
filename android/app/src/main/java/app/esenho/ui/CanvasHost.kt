@@ -3,6 +3,7 @@ package app.esenho.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.Surface
@@ -17,6 +18,10 @@ import android.view.SurfaceView
  * changed one pixel. A SurfaceView keeps the document out of that path, so a
  * stroke only repaints this surface. Content comes from [drawContent] and is
  * painted at most once per display frame, even when touch samples arrive faster.
+ *
+ * Brush strokes that only changed a small document rectangle can also request a
+ * partial frame. The surface lock, clip and compositor damage stay inside the
+ * dirty region instead of posting the whole screen buffer every sample.
  */
 open class CanvasHost @JvmOverloads constructor(
     context: Context,
@@ -31,6 +36,16 @@ open class CanvasHost @JvmOverloads constructor(
     private var frameScheduled = false
     private var detached = false
 
+    // A pending normal invalidate always wins over a partial one so overlay
+    // changes, transform changes and surface resets never miss pixels.
+    private var pendingFull = true
+    private var hasPendingDirty = false
+    private var dirtyLeft = 0
+    private var dirtyTop = 0
+    private var dirtyRight = 0
+    private var dirtyBottom = 0
+    private val lockDirty = Rect()
+
     private val frameCallback = Choreographer.FrameCallback {
         frameScheduled = false
         drawFrame()
@@ -44,18 +59,46 @@ open class CanvasHost @JvmOverloads constructor(
     }
 
     override fun invalidate() {
-        scheduleFrame()
+        requestFull()
     }
 
     override fun postInvalidateOnAnimation() {
+        requestFull()
+    }
+
+    private val scheduleFrameRunnable = Runnable { requestFull() }
+
+    override fun postInvalidateDelayed(delayMillis: Long) {
+        if (delayMillis <= 0L) requestFull()
+        else postDelayed(scheduleFrameRunnable, delayMillis)
+    }
+
+    private fun requestFull() {
+        pendingFull = true
+        hasPendingDirty = false
         scheduleFrame()
     }
 
-    private val scheduleFrameRunnable = Runnable { scheduleFrame() }
-
-    override fun postInvalidateDelayed(delayMillis: Long) {
-        if (delayMillis <= 0L) scheduleFrame()
-        else postDelayed(scheduleFrameRunnable, delayMillis)
+    /** Schedules a frame that only needs to repaint [left]..[right] x [top]..[bottom]. */
+    fun invalidateDirty(left: Int, top: Int, right: Int, bottom: Int) {
+        if (right <= left || bottom <= top) return
+        if (pendingFull) {
+            scheduleFrame()
+            return
+        }
+        if (hasPendingDirty) {
+            if (left < dirtyLeft) dirtyLeft = left
+            if (top < dirtyTop) dirtyTop = top
+            if (right > dirtyRight) dirtyRight = right
+            if (bottom > dirtyBottom) dirtyBottom = bottom
+        } else {
+            dirtyLeft = left
+            dirtyTop = top
+            dirtyRight = right
+            dirtyBottom = bottom
+            hasPendingDirty = true
+        }
+        scheduleFrame()
     }
 
     private fun scheduleFrame() {
@@ -67,18 +110,38 @@ open class CanvasHost @JvmOverloads constructor(
     private fun drawFrame() {
         if (detached || !surfaceReady) return
         val content = drawContent ?: return
+        val full = pendingFull || !hasPendingDirty
+        if (full) {
+            pendingFull = false
+            hasPendingDirty = false
+        } else {
+            lockDirty.set(dirtyLeft, dirtyTop, dirtyRight, dirtyBottom)
+            pendingFull = false
+            hasPendingDirty = false
+        }
         val canvas =
             try {
-                holder.lockCanvas()
+                if (full) holder.lockCanvas() else holder.lockCanvas(lockDirty)
             } catch (_: IllegalArgumentException) {
                 null
             } catch (_: IllegalStateException) {
                 null
             } catch (_: Surface.OutOfResourcesException) {
                 null
-            } ?: return
+            }
+        if (canvas == null) {
+            if (!full) pendingFull = true
+            return
+        }
         try {
-            content(canvas)
+            if (full) {
+                content(canvas)
+            } else {
+                canvas.save()
+                canvas.clipRect(lockDirty)
+                content(canvas)
+                canvas.restore()
+            }
         } finally {
             try {
                 holder.unlockCanvasAndPost(canvas)
@@ -90,12 +153,14 @@ open class CanvasHost @JvmOverloads constructor(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceReady = true
+        pendingFull = true
         scheduleFrame()
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         // A resized surface starts from a fresh buffer, so repaint all of it.
         surfaceReady = width > 0 && height > 0
+        pendingFull = true
         scheduleFrame()
     }
 
@@ -106,6 +171,7 @@ open class CanvasHost @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         detached = false
+        pendingFull = true
     }
 
     override fun onDetachedFromWindow() {

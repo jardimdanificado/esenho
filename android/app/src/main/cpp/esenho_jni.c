@@ -1570,10 +1570,8 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderDisplayBitmap(
         int dx1=(int)(((int64_t)(x1+1)*info.width+width-1)/width)-1;
         int dy1=(int)(((int64_t)(y1+1)*info.height+height-1)/height)-1;
         w_viewport_reduce(src,width,height,pixels,info.width,info.height,info.stride,dx0,dy0,dx1,dy1);
-        for (int y = dy0; y <= dy1; ++y) {
-            uint32_t *dst_row = (uint32_t *)((char *)pixels + (size_t)y * info.stride);
-            for (int x = dx0; x <= dx1; ++x) dst_row[x] = premul_rgba_pixel(dst_row[x]);
-        }
+        // w_render() is the opaque checkerboard composite, so every averaged
+        // pixel has alpha 255 and straight/premultiplied bytes are identical.
         x0=dx0; y0=dy0; x1=dx1; y1=dy1;
     } else {
         if (x1 >= (int)info.width) x1 = (int)info.width - 1;
@@ -1717,6 +1715,18 @@ JNIEXPORT jint JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeHasDirtyRect(
     JNIEnv *env, jobject thiz) {
     return w_has_dirty_rect();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGetDirtyRect(
+    JNIEnv *env, jobject thiz, jintArray out) {
+    if (!out || (*env)->GetArrayLength(env, out) < 4 || !w_has_dirty_rect()) return JNI_FALSE;
+    jint bounds[4] = {
+        w_get_dirty_x0(), w_get_dirty_y0(),
+        w_get_dirty_x1(), w_get_dirty_y1()
+    };
+    (*env)->SetIntArrayRegion(env, out, 0, 4, bounds);
+    return JNI_TRUE;
 }
 
 JNIEXPORT void JNICALL

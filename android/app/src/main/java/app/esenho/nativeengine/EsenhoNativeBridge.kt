@@ -127,6 +127,7 @@ object EsenhoNativeBridge {
     external fun nativeDrawGrid(step: Int, color: Int)
 
     external fun nativeHasDirtyRect(): Int
+    external fun nativeGetDirtyRect(out: IntArray): Boolean
     external fun nativeClearDirtyBounds()
 
     // Selection

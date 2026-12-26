@@ -428,6 +428,17 @@ static inline uint32_t blend_pixel(uint32_t dst, uint32_t src, uint8_t alpha_mod
     return blend_pixel_mode(dst, src, alpha_mod, 0);
 }
 
+/* Normal source-over blend when the destination is already the opaque
+ * checkerboard/flattened surface. The alpha result is exactly 255, matching
+ * blend_pixel_mode(dst, src, sa, 0) for every destination alpha of 255. */
+static inline uint32_t blend_src_over_opaque_dst(uint32_t dst, uint32_t src, uint32_t sa) {
+    uint32_t inv_sa = 255 - sa;
+    uint32_t r = DIV255((src & 0xFFu) * sa + (dst & 0xFFu) * inv_sa);
+    uint32_t g = DIV255(((src >> 8) & 0xFFu) * sa + ((dst >> 8) & 0xFFu) * inv_sa);
+    uint32_t b = DIV255(((src >> 16) & 0xFFu) * sa + ((dst >> 16) & 0xFFu) * inv_sa);
+    return 0xFF000000u | (b << 16) | (g << 8) | r;
+}
+
 /* Flattens one cel onto another the way the display stacks layers.
  * Layer pixels and cel copies share the same channel encoding, so the merged
  * cel must reproduce "destination layer, then source layer" exactly instead of
@@ -640,6 +651,28 @@ W_EXPORT void w_mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1) 
     mark_display_rect(x0, y0, x1, y1);
 }
 
+/* The checkerboard is 16-pixel tiles. Fill full tiles with a branchless
+ * run instead of recomputing the parity and selecting a colour per pixel;
+ * this runs on every dirty and full composite. */
+static void fill_checker_row(uint32_t *row, int x0, int x1, int y) {
+    static const uint32_t shade[2] = {0xFF222222u, 0xFF2A2A2Au};
+    int phase = (y >> 4) & 1;
+    int x = x0;
+    while (x <= x1 && (x & 15) != 0) {
+        row[x] = shade[((x >> 4) + phase) & 1];
+        ++x;
+    }
+    while (x + 15 <= x1) {
+        uint32_t value = shade[((x >> 4) + phase) & 1];
+        for (int k = 0; k < 16; ++k) row[x + k] = value;
+        x += 16;
+    }
+    while (x <= x1) {
+        row[x] = shade[((x >> 4) + phase) & 1];
+        ++x;
+    }
+}
+
 static void ensure_composited(void) {
     init_surface_if_needed();
     if (pending.x1 < pending.x0) return;
@@ -660,11 +693,7 @@ static void ensure_composited(void) {
     // Checkerboard background for dirty region only
     for (int y = ry0; y <= ry1; y++) {
         int row = y * w;
-        int check_y = (y >> 4);
-        for (int x = rx0; x <= rx1; x++) {
-            int check = ((x >> 4) + check_y) & 1;
-            out_pixels[row + x] = check ? 0xFF2A2A2A : 0xFF222222;
-        }
+        fill_checker_row(out_pixels + row, rx0, rx1, y);
     }
 
     int order_cnt = (layer_order_count > 0) ? layer_order_count : layer_count;
@@ -711,42 +740,51 @@ static void ensure_composited(void) {
             int src_row = y * tw;
             int out_row = dy * w;
 
-            if (blend_mode == 0 && op == 255 && !base_pix) {
-                int x = sx0;
+            if (blend_mode == 0 && !base_pix) {
+                // The flattened surface starts from the opaque checkerboard and
+                // source-over keeps alpha at 255, so the common normal path
+                // only needs three channels and no blend-mode dispatch.
+                if (op == 255) {
+                    int x = sx0;
 #if defined(__wasm_simd128__)
-                v128_t v_mask_alpha = wasm_i32x4_splat(0xFF000000);
-                v128_t v_zero = wasm_i32x4_splat(0);
-                for (; x + 3 <= sx1; x += 4) {
-                    v128_t vsrc = wasm_v128_load(src_pix + src_row + x);
-                    v128_t v_src_alpha = wasm_v128_and(vsrc, v_mask_alpha);
-                    if (wasm_i32x4_all_true(wasm_i32x4_eq(v_src_alpha, v_mask_alpha))) {
-                        wasm_v128_store(out_pixels + out_row + lx + x, vsrc);
-                        continue;
-                    }
-                    if (wasm_i32x4_all_true(wasm_i32x4_eq(v_src_alpha, v_zero))) {
-                        continue;
-                    }
-                    for (int k = 0; k < 4; k++) {
-                        int cx = x + k;
-                        uint32_t sp = src_pix[src_row + cx];
-                        uint32_t sa = (sp >> 24) & 0xFF;
-                        if (sa == 0) continue;
-                        if (sa == 255) {
-                            out_pixels[out_row + lx + cx] = sp;
-                        } else {
-                            out_pixels[out_row + lx + cx] = blend_pixel_mode(out_pixels[out_row + lx + cx], sp, 255, 0);
+                    v128_t v_mask_alpha = wasm_i32x4_splat(0xFF000000);
+                    v128_t v_zero = wasm_i32x4_splat(0);
+                    for (; x + 3 <= sx1; x += 4) {
+                        v128_t vsrc = wasm_v128_load(src_pix + src_row + x);
+                        v128_t v_src_alpha = wasm_v128_and(vsrc, v_mask_alpha);
+                        if (wasm_i32x4_all_true(wasm_i32x4_eq(v_src_alpha, v_mask_alpha))) {
+                            wasm_v128_store(out_pixels + out_row + lx + x, vsrc);
+                            continue;
+                        }
+                        if (wasm_i32x4_all_true(wasm_i32x4_eq(v_src_alpha, v_zero))) {
+                            continue;
+                        }
+                        for (int k = 0; k < 4; k++) {
+                            int cx = x + k;
+                            uint32_t sp = src_pix[src_row + cx];
+                            uint32_t sa = (sp >> 24) & 0xFF;
+                            if (sa == 0) continue;
+                            if (sa == 255) {
+                                out_pixels[out_row + lx + cx] = sp;
+                            } else {
+                                out_pixels[out_row + lx + cx] =
+                                    blend_src_over_opaque_dst(out_pixels[out_row + lx + cx], sp, sa);
+                            }
                         }
                     }
-                }
 #endif
-                for (; x <= sx1; x++) {
-                    uint32_t sp = src_pix[src_row + x];
-                    uint32_t sa = (sp >> 24) & 0xFF;
-                    if (sa == 0) continue;
-                    if (sa == 255) {
-                        out_pixels[out_row + lx + x] = sp;
-                    } else {
-                        out_pixels[out_row + lx + x] = blend_pixel_mode(out_pixels[out_row + lx + x], sp, 255, 0);
+                    for (; x <= sx1; x++) {
+                        uint32_t sp = src_pix[src_row + x];
+                        uint32_t sa = sp >> 24;
+                        out_pixels[out_row + lx + x] =
+                            blend_src_over_opaque_dst(out_pixels[out_row + lx + x], sp, sa);
+                    }
+                } else {
+                    for (int x = sx0; x <= sx1; x++) {
+                        uint32_t sp = src_pix[src_row + x];
+                        uint32_t sa = DIV255((sp >> 24) * op);
+                        out_pixels[out_row + lx + x] =
+                            blend_src_over_opaque_dst(out_pixels[out_row + lx + x], sp, sa);
                     }
                 }
                 continue;

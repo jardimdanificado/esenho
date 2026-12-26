@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import app.esenho.nativeengine.EsenhoEngine
+import app.esenho.nativeengine.EsenhoNativeBridge
 import app.esenho.nativeengine.CanvasGuide
 import app.esenho.nativeengine.DrawingGuideType
 import app.esenho.nativeengine.GuidePoint
@@ -125,6 +126,45 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private val displayPaint = Paint()
     private val displayBounds = RectF()
+    private val dirtyDocBounds = IntArray(4)
+    private val dirtyScreenBounds = RectF()
+
+    /**
+     * Requests a partial surface frame when a brush move only changed a
+     * document rectangle and every overlay is static. These tools do not draw
+     * an interactive shape preview, and the guards exclude animated overlays
+     * (selection ants, loupe, transform, guides, vector draft) whose pixels
+     * outside the dirty region could be at a different phase.
+     */
+    private fun strokeDirtyFrame(eng: EsenhoEngine): Boolean {
+        if (eng.selectionActive || isEyedropperActive || previewBrushSize > 0f || virtualMouseEnabled) return false
+        if (isTransforming || draggingGuideIndex >= 0 || draggingRulerGuide != null || creatingGuideType != null) return false
+        if (eng.transformState != null || activeTransformHandle != TransformState.Handle.NONE) return false
+        if (eng.vectorGuideController.tool != VectorGuideTool.NONE) return false
+        if (eng.isStrokeActive && eng.needsCurveTimeTicks) return false
+        if (pendingCanvasDown != null) return false
+        when (eng.currentTool) {
+            ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND -> {}
+            else -> return false
+        }
+        if (!EsenhoNativeBridge.nativeGetDirtyRect(dirtyDocBounds)) return false
+        val x0 = dirtyDocBounds[0]
+        val y0 = dirtyDocBounds[1]
+        val x1 = dirtyDocBounds[2]
+        val y1 = dirtyDocBounds[3]
+        if (x0 > x1 || y0 > y1) return false
+        dirtyScreenBounds.set(x0.toFloat(), y0.toFloat(), (x1 + 1).toFloat(), (y1 + 1).toFloat())
+        transformMatrix.mapRect(dirtyScreenBounds)
+        // Include filtering taps and antialiased overlay edges at the boundary.
+        val pad = 4f
+        val left = floor(dirtyScreenBounds.left - pad).toInt().coerceIn(0, width)
+        val top = floor(dirtyScreenBounds.top - pad).toInt().coerceIn(0, height)
+        val right = ceil(dirtyScreenBounds.right + pad).toInt().coerceIn(0, width)
+        val bottom = ceil(dirtyScreenBounds.bottom + pad).toInt().coerceIn(0, height)
+        if (right <= left || bottom <= top) return false
+        invalidateDirty(left, top, right, bottom)
+        return true
+    }
 
     private val paperPaint = Paint().apply {
         color = Color.WHITE
@@ -1570,7 +1610,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val touchStartNs = System.nanoTime()
                     engine?.onTouchMove(strokePoint[0], strokePoint[1], pressure, tilt, 0)
                     PerfTrace.touch(System.nanoTime() - touchStartNs)
-                    invalidate()
+                    val eng = engine
+                    if (eng == null || !strokeDirtyFrame(eng)) invalidate()
                     return true
                 }
             }
@@ -2204,7 +2245,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val touchStartNs = System.nanoTime()
                 engine?.onTouchMove(strokePoint[0], strokePoint[1], pressure, tilt, 0)
                 PerfTrace.touch(System.nanoTime() - touchStartNs)
-                invalidate()
+                val eng = engine
+                if (eng == null || !strokeDirtyFrame(eng)) invalidate()
                 return true
             }
 

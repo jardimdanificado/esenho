@@ -75,6 +75,29 @@ int main(void) {
             size, 0, 0, size / 4 - 1, size / 4 - 1);
     printf("Area reduction 4096 to 1024: %.3f ms/frame (pixel %08x)\n",
         (now() - start) * 1000 / 3, target[0]);
+    /* Typical phone display preview at half resolution and a dirty patch. */
+    {
+        const int sw = 1080, sh = 1920, dw = 540, dh = 960;
+        unsigned *phone = malloc((size_t)sw * sh * 4);
+        unsigned *preview = malloc((size_t)dw * dh * 4);
+        if (phone && preview) {
+            for (int i = 0; i < sw * sh; ++i) phone[i] = 0xff334455u + (i & 255);
+            start = now();
+            for (int i = 0; i < 3; ++i)
+                w_viewport_reduce(phone, sw, sh, preview, dw, dh,
+                    (size_t)dw * 4, 0, 0, dw - 1, dh - 1);
+            printf("Area reduction 1080x1920 to 540x960: %.3f ms/frame\n",
+                (now() - start) * 1000 / 3);
+            start = now();
+            for (int i = 0; i < 200; ++i)
+                w_viewport_reduce(phone, sw, sh, preview, dw, dh,
+                    (size_t)dw * 4, 100, 200, 131, 231);
+            printf("Area reduction 1080x1920 dirty 32x32: %.3f ms/frame\n",
+                (now() - start) * 1000 / 200);
+        }
+        free(phone);
+        free(preview);
+    }
     free(source);
     free(target);
 

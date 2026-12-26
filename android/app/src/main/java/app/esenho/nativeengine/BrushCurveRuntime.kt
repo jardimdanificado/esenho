@@ -19,6 +19,7 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
     private val bases = linkedMapOf<Int, Pair<BrushCurveTarget, Float>>()
     private val values = mutableMapOf<Int, Float>()
     private val intrinsicFlags = mutableMapOf<Int, Int>()
+    private val changedTargets = mutableListOf<BrushCurveTarget>()
     private var lastPressure = .85f
     private var lastTiltX = 0
     private var lastTiltY = 0
@@ -107,7 +108,8 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         if (!active) return
         inputs.setCanvasAndColor(engine.width.toFloat(), engine.height.toFloat(), engine.currentColor)
         inputs.dab(x, y)
-        val changed = mutableListOf<BrushCurveTarget>()
+        val changed = changedTargets
+        changed.clear()
         prepared.forEach { (binding, curve) ->
             val target = binding.target
             val baseVal = bases[target.id]?.second ?: base(target)
@@ -118,7 +120,10 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
                 changed += target
             }
         }
-        changed.forEach { send(it, values.getValue(it.id)) }
+        for (i in changed.indices) {
+            val target = changed[i]
+            send(target, values.getValue(target.id))
+        }
         if (changed.any { it.id in -2003..-2001 }) sendPressureMap()
     }
     private fun send(target: BrushCurveTarget, value: Float) {

@@ -56,4 +56,52 @@ A separate temporary desktop JVM benchmark used the direct-buffer adapter from `
 
 `make test-native` includes `tests/test_display_cache.c`, dynamic, symmetry and viewport tests. `make test-brush-jni` checks desktop JNI pixel equality for 106 brushes, JS stroke-end writes, dirty previews, history, selection, filters and imports. Both passed. An isolated Kotlin/JVM check exercised the cache method and guide iterator with stand-ins.
 
-The timings exclude the editor view, Android bitmap locks, GPU uploads and device frame time. `CanvasHost.kt:72–84` still locks and posts the software surface on a redraw. Android visuals, full UI workflows, WASM runtime plugins and arbitrary third-party brush parameters were not exercised end to end. Full and dirty compositor timings varied between runs. The largest measured savings came from skipping redundant work.
+The timings exclude the editor view, Android bitmap locks, GPU uploads and device frame time. In the first pass `CanvasHost.kt:72–84` still locked and posted the whole software surface on a redraw; the round 2 pass below adds partial dirty-region surface frames. Android visuals, full UI workflows, WASM runtime plugins and arbitrary third-party brush parameters were not exercised end to end. Full and dirty compositor timings varied between runs. The largest measured savings came from skipping redundant work.
+
+## Heavy frame pass (round 2)
+
+### Audit ranking (evidence first)
+
+1. **Full-surface software redraw and surface post on every brush sample.** `CanvasHost` locked and posted the entire SurfaceView buffer even when the native display cache reported a small dirty rectangle. Native dirty composite for a 64 x 64 patch costs 0.079 ms while a full 1024 x 1024 composite costs 18.15 ms after this pass; a 1080 x 1920 surface has 2.07 M pixels, so each stroke sample was paying screen-sized work. This was the largest remaining per-frame cost and the highest-value device-only change.
+2. **Native full composite inner loops.** The 3-layer 1024 x 1024 composite spent 29.9 ms per frame here. The normal no-clip layer path called the generic blend helper per pixel, recomputing blend mode, alpha modulation and the destination alpha that is always 255 on the opaque checkerboard; the checkerboard also recomputed parity and selected a colour per pixel. After the pass it is 18.15 ms.
+3. **Reduced preview copy.** `nativeRenderDisplayBitmap` reduced dirty preview pixels then ran a per-pixel premultiply pass. `w_render()` is already the opaque checkerboard composite, so every averaged pixel has alpha 255 and premultiply is the identity. Removed.
+4. **Display divisor policy.** Audited, kept unchanged. The current rule (`viewScale * divisor >= 0.5`) keeps a source texel at least half a screen pixel wide at rest, which is 2x linear supersampling and already scales with zoom. Adding a lower interaction divisor needs a second cached bitmap and a full reduction/copy when switching because `w_clear_dirty_bounds()` acknowledges edits for one bitmap only. Measured full reduction costs on this host: 1080 x 1920 to 540 x 960 is 2.7–4.3 ms and 4096 x 4096 to 1024 x 1024 is 11.5–13.6 ms per switch, before the extra bitmap memory. On large documents every pan/stroke-settle would risk a reduction hitch, so interaction density is better spent on the dirty redraw above. Rest visual output is unchanged.
+5. **Compose recomposition during strokes.** Verified: `EsenhoCanvasView` brush moves call `engine.onTouchMove` and `invalidate()` only; `onStateChanged`/`refreshState` runs on gesture end or actual state commands, not per move. Engine fields are plain vars mirrored by local `remember` states, so there is no Compose read per pointer sample. No change.
+6. **Touch pipeline and hot allocations.** Historical samples are already batched, the inverse matrix is cached, and snap checks are allocation-free. `CanvasHost` coalesces invalidates to one Choreographer frame. `BrushCurveRuntime.applyAt` allocated a fresh `mutableListOf<BrushCurveTarget>()` on every sample when a brush curve was active; it now reuses a member list.
+7. **Overlay and guide rendering.** Paths, bounds, sampled contours, dash effects and handle scales are cached from the prior round. Grid and rulers default off; when enabled, rulers still allocate a `String` per major tick each full frame. `TransformState.draw` allocates a `Path` and `arrayOf` handles while transforming. These remain below the main surface/native costs.
+8. **Native blend modes/clipping/tiling.** Normal no-clip layers are now fast; clipping masks, opacity blending with base masks, non-normal blend modes and full-composite row parallelism still use the generic path. Row-parallel/tile compositing is the main next native candidate.
+
+### Changes
+
+* `android/app/src/main/java/app/esenho/ui/CanvasHost.kt:41–170`: pending frame state now distinguishes full invalidates from a unioned dirty rectangle. Normal `invalidate()`/`postInvalidateOnAnimation()`/delayed invalidates force a full frame; `invalidateDirty(l, t, r, b)` calls `holder.lockCanvas(dirty)` and clips the canvas to that rectangle. New/changed/destroyed surfaces reset to a full frame.
+* `android/app/src/main/java/app/esenho/ui/EsenhoCanvasView.kt:126–168,1610–1615,2245–2250`: `strokeDirtyFrame` reads the native dirty rectangle, maps it through the current transform, pads 4 screen pixels for filtering/antialiasing, and requests a partial frame. It is restricted to brush/eraser/smudge/blend moves with no selection, loupe, transform, guide draft, vector tool, shape preview, virtual cursor or pending time ticks, so animated/overlay phases never diverge between dirty and clean regions. All other invalidations stay full.
+* `android/app/src/main/cpp/esenho_jni.c:1719–1731,1572–1575`: added `nativeGetDirtyRect` and removed the redundant reduced-preview premultiply loop (source display is opaque). `EsenhoNativeBridge.kt:130` exposes the dirty rect; `tests/java/BrushJniTest.java` asserts its bounds.
+* `src/quadro.c:426–439,650–704,732–795`: added opaque-destination source-over blend helper, branchless normal layer loops (opaque and modulated opacity), tile-run checkerboard fill, and kept the existing WASM SIMD block. The math is identical to `blend_pixel_mode(..., dst alpha 255)`; new `tests/test_composite_parity.c` compares full and dirty composites against the original reference formula across opacity, blend mode, clipping and non-tile-aligned rectangles.
+* `android/app/src/main/java/app/esenho/nativeengine/BrushCurveRuntime.kt:22,111`: reuse the changed-target list instead of allocating per apply-at.
+* `scripts/benchmark-rendering.c`: added 1080 x 1920 half-resolution and dirty 32 x 32 reduction cases for the divisor audit. `Makefile` adds `test_composite_parity` to `make test-native`.
+
+### Measurements (this machine)
+
+Medians of three alternating runs pinned to one core, original `src/quadro.c` from `HEAD` against the changed tree, same `benchmark-rendering.c` and `-O3` compile.
+
+| Native operation | Before | After | Gain |
+| --- | ---: | ---: | ---: |
+| Forced full composite, 1024 x 1024, 3 layers | 29.914 ms | 18.150 ms | 1.65x (−39%) |
+| Dirty 64 x 64 composite | 0.118 ms | 0.079 ms | 1.49x (−33%) |
+| Reapply layer selection + opacity, dirty 64 x 64 | 0.120 ms | 0.076 ms | 1.58x (−37%) |
+| Cached `w_render` read | 3.66 ns | 3.73 ns | noise |
+| Brush stroke cases (radius 4/16/64, AA on/off) | — | — | unchanged within run variance |
+
+Device-only reasoned gains: partial surface frames reduce the software `Canvas` work, bitmap sampling, locked buffer upload and compositor damage from the full surface (for example 2.07 M pixels at 1080 x 1920) to the moved stroke bounds (typically tens of thousands of pixels for a brush dab) plus 4 px padding. The patch is pixel-identical inside the dirty rectangle because the editor paints background -> opaque document -> overlays in the same order under the clip; the previously clean pixels outside retain the last full frame. No exact device frame time can be claimed here because Android Skia and SurfaceFlinger are not part of the native benchmark. The reduced-preview premultiply removal saves one scalar pass over every reduced preview pixel; its cost is not isolated in the native benchmark, but the operation is provably an identity on the opaque display composite.
+
+### Verification
+
+`make test-native` (includes the new composite parity test) passed. `make test-brush-jni` passed: desktop JNI pixel equality for 106 brushes, display cache, dirty-preview and new dirty-rect bounds assertion. No Gradle/Android build was run in this pass. Kotlin changes were reviewed statically against the Android 34 API (including `SurfaceHolder.lockCanvas(Rect)`).
+
+### Remaining bottlenecks, ranked
+
+1. **Full-frame pan/zoom/rotate** still repaints the whole SurfaceView with software Skia. A GPU/hardware canvas or a cached screen-frame + cached dual-size preview path with independent dirty acknowledgement would be the next big win; it needs device frame-time validation. The partial-dirty `lockCanvas(Rect)` path also needs a hardware visual check across target OEM compositors.
+2. **Native full composite bandwidth and parallel rows.** Normal layers are now fast, but full composites are still single-threaded scalar; row-parallel or tile-based compositing (rows are independent across layers) and explicit NEON/SSE for blend modes/clipping are next.
+3. **Overlay full redraws.** Rulers/grid redraw every frame when enabled; ruler labels allocate per tick and guide edits force full frames. Caching ruler text/path geometry and dirtying old/new hover/guide bounds would help these modes.
+4. **Per-stroke Compose refresh.** `onStateChanged` once per stroke still updates all workspace state; layer thumbnails/history panels could defer or derive less on stroke end.
+5. **Residual Kotlin allocations.** `TransformState.draw` builds a `Path` and handle array per frame while transforming; several `mapToCanvas()` calls return `Pair`s outside the brush path.
