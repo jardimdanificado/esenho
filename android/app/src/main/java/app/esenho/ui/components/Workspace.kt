@@ -73,6 +73,17 @@ fun CompactBarSurface(
 }
 
 @Composable
+internal fun WorkspaceBarOverflowButton(description: String, onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(WorkspaceStyle.ButtonSize),
+        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+    ) {
+        Icon(Icons.Default.MoreVert, description, Modifier.size(WorkspaceStyle.BarIconSize))
+    }
+}
+
+@Composable
 fun WorkspaceHeader(
     dimensions: String,
     canUndo: Boolean,
@@ -395,9 +406,7 @@ fun WorkspaceOverflowMenu(
     var uiScaleDraft by remember(uiScale) { mutableFloatStateOf(uiScale) }
     var barScaleDraft by remember(barScale) { mutableFloatStateOf(barScale) }
     Box {
-    IconButton(onClick = { more = true }, modifier = Modifier.size((36f * WorkspaceStyle.barScale).dp)) {
-        Icon(Icons.Default.MoreHoriz, "Opções da interface", Modifier.size(WorkspaceStyle.ToolIconSize))
-    }
+    WorkspaceBarOverflowButton("Opções da interface") { more = true }
     AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(272.dp)) {
         DropdownMenuItem(
             text = { Text("Opções: $toolName") },

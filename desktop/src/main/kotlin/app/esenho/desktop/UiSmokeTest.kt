@@ -530,7 +530,7 @@ internal suspend fun exerciseGuideDailyActions(window: java.awt.Window, name: St
     ctrl.finishAdjustment(true)
     val samples = GuideSamples((0..24).map { i -> GuideSample(points[0] + (points[2] - points[0]) * i / 24f,
         points[1] + if (i % 2 == 0) 0f else .3f, .6f, i * 10L) })
-    val settings = GuideStrokeSettings(stabilization = 0f, manualSpacing = true, spacing = 4f)
+    val settings = GuideStrokeSettings(stabilization = 0f, simplification = 0f, manualSpacing = true, spacing = 4f)
     val dense = VectorGuideObject(closed = false, appearance = style, nodes = samples.fit(settings), stroke = GuideStroke(samples, settings))
     engine.vectorGuides.add(dense)
     engine.selectVectorGuide(dense.id)

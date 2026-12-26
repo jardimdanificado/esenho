@@ -13,7 +13,13 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     ctrl.continueStroke = true
     ctrl.joinRadius = 18f
     ctrl.tool = VectorGuideTool.DRAW
-    val defaults = GuideStrokeSettings(stabilization = 0f)
+    val fresh = VectorGuideController(engine).drawSettings
+    check(fresh.stabilization == .40f && fresh.smoothing == .50f && fresh.simplification == .35f)
+    check(GuideStrokeSettings.fromJson(org.json.JSONObject()) == fresh)
+    val previous = GuideStrokeSettings(stabilization = .25f, smoothing = 0f, simplification = 0f)
+    check(GuideStrokeSettings.fromJson(previous.toJson()) == previous)
+
+    val defaults = previous.copy(stabilization = 0f)
     ctrl.drawSettings = defaults
     fun current() = engine.vectorGuides.single()
     fun reopen() {
@@ -124,16 +130,16 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     engine.guideSnapConfig.snapEnabled = false
     ctrl.tool = VectorGuideTool.DRAW
     ctrl.continueStroke = false
-    ctrl.drawSettings = GuideStrokeSettings(stabilization = 0f, simplification = 1f)
+    ctrl.drawSettings = defaults.copy(simplification = 1f)
     val guidesBefore = engine.vectorGuides.size
     ctrl.onDown(30f, 30f, 1f, 1f, eventTime = 5000L)
     ctrl.onMove(80f, 30f, 1f, eventTime = 5010L)
     ctrl.onMove(80f, 80f, 1f, eventTime = 5020L)
     val firstDraft = ctrl.draftGuide!!.nodes.first()
     check(ctrl.closeCandidate == null)
-    ctrl.onMove(50f, 50f, 1f, eventTime = 5030L)
+    ctrl.onMove(49f, 49f, 1f, eventTime = 5030L)
     check(ctrl.closeCandidate === firstDraft) { "Auto-close target was not highlighted" }
-    ctrl.onMove(71f, 71f, 1f, eventTime = 5040L)
+    ctrl.onMove(50f, 50f, 1f, eventTime = 5040L)
     check(ctrl.closeCandidate == null) { "Auto-close highlight stayed outside the closing radius" }
     ctrl.onMove(35f, 35f, 1f, eventTime = 5050L)
     check(ctrl.closeCandidate === firstDraft)
@@ -182,37 +188,37 @@ private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject)
         ctrl.onMove(180f, 30f, 1f, eventTime = time + 10)
         check(ctrl.updateCloseDwell(time + 10) == null)
         ctrl.onMove(180f, 150f, 1f, eventTime = time + 20)
-        ctrl.onMove(30f, 62f, 1f, eventTime = time + 30)
+        ctrl.onMove(30f, 46f, 1f, eventTime = time + 30)
     }
 
-    // At 2x zoom the base radius is 28 and the pointer is 32 units from the start.
+    // At 2x zoom the base radius is 14 and the pointer is 16 units from the start.
     drawLoop(6000L)
     val first = ctrl.draftGuide!!.nodes.first()
     check(ctrl.closeTarget === first && ctrl.closeCandidate == null)
-    check(ctrl.updateCloseDwell(6230L) == 50L && ctrl.closeRadius == 28f)
-    check(ctrl.updateCloseDwell(6905L) == 0L && ctrl.closeRadius == 56f)
+    check(ctrl.updateCloseDwell(6230L) == 50L && ctrl.closeRadius == 14f)
+    check(ctrl.updateCloseDwell(6905L) == 0L && ctrl.closeRadius == 21f)
     check(ctrl.closeCandidate === first)
-    ctrl.onMove(31f, 62f, 1f, eventTime = 7000L) // 2 dp jitter
-    check(ctrl.closeRadius > 56f)
-    check(ctrl.updateCloseDwell(7530L) == null && ctrl.closeRadius == 84f)
-    ctrl.onMove(32f, 62f, 1f, eventTime = 7600L) // 4 dp from the original anchor
-    check(ctrl.closeRadius == 28f && ctrl.closeCandidate == null)
-    ctrl.onUp(32f, 62f, 1f, 8475L) // No intervening frame or MOVE.
+    ctrl.onMove(31f, 46f, 1f, eventTime = 7000L) // 2 dp jitter
+    check(ctrl.closeRadius > 21f)
+    check(ctrl.updateCloseDwell(7530L) == null && ctrl.closeRadius == 28f)
+    ctrl.onMove(32f, 46f, 1f, eventTime = 7600L) // 4 dp from the original anchor
+    check(ctrl.closeRadius == 14f && ctrl.closeCandidate == null)
+    ctrl.onUp(32f, 46f, 1f, 8475L) // No intervening frame or MOVE.
     check(engine.vectorGuides.last().closed)
     check(ctrl.closeTarget == null && ctrl.closeRadius == 0f && ctrl.updateCloseDwell(8500L) == null)
 
     drawLoop(9000L)
     ctrl.updateCloseDwell(10530L)
     check(ctrl.closeCandidate != null)
-    ctrl.onUp(35f, 62f, 1f, 10540L)
+    ctrl.onUp(35f, 46f, 1f, 10540L)
     check(!engine.vectorGuides.last().closed) { "Motion on release did not reset dwell" }
 
-    ctrl.drawSettings = GuideStrokeSettings()
+    ctrl.drawSettings = GuideStrokeSettings(simplification = 0f)
     drawLoop(11000L)
-    check(ctrl.updateCloseDwell(13000L) == null && ctrl.closeRadius == 84f && ctrl.closeCandidate != null) {
+    check(ctrl.updateCloseDwell(13000L) == null && ctrl.closeRadius == 28f && ctrl.closeCandidate != null) {
         "Zero simplification did not keep auto-close enabled"
     }
-    ctrl.onUp(30f, 62f, 1f, 13000L)
+    ctrl.onUp(30f, 46f, 1f, 13000L)
     check(engine.vectorGuides.last().closed) { "Zero simplification did not auto-close the stroke" }
 
     ctrl.continueStroke = true
@@ -220,7 +226,7 @@ private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject)
     val start = target.nodes.first()
     val end = target.nodes.last()
     ctrl.onDown(end.x, end.y, 1f, 1f, eventTime = 14000L)
-    ctrl.onMove(start.x, start.y - 60f, 1f, eventTime = 14010L)
+    ctrl.onMove(start.x, start.y - 36f, 1f, eventTime = 14010L)
     check(ctrl.closeTarget === start && ctrl.closeCandidate == null)
     ctrl.updateCloseDwell(14885L)
     check(ctrl.closeCandidate === start)
@@ -228,14 +234,14 @@ private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject)
     check(ctrl.updateCloseDwell(14900L) == null && ctrl.closeTarget == null)
 
     ctrl.onDown(start.x, start.y, 1f, 1f, eventTime = 15000L)
-    ctrl.onMove(end.x, end.y - 60f, 1f, eventTime = 15010L)
+    ctrl.onMove(end.x, end.y - 36f, 1f, eventTime = 15010L)
     check(ctrl.closeTarget === end && ctrl.closeCandidate == null)
     ctrl.updateCloseDwell(15885L)
     check(ctrl.closeCandidate === end)
-    ctrl.onUp(end.x, end.y - 60f, 1f, 15885L)
+    ctrl.onUp(end.x, end.y - 36f, 1f, 15885L)
     check(target.closed)
     checkSimpleSeam(target.nodes)
-    check(target.nodes.first().x == end.x && target.nodes.first().y == end.y - 60f) {
+    check(target.nodes.first().x == end.x && target.nodes.first().y == end.y - 36f) {
         "Dwell closure discarded the release point"
     }
 }
@@ -260,16 +266,16 @@ private fun checkSimpleSeam(nodes: List<VectorGuideNode>) {
 }
 
 private fun guideAutoCloseTest() {
-    val defaults = GuideStrokeSettings(stabilization = 0f)
-    // A 40-unit gap closes at half zoom and stays open at double zoom.
+    val defaults = GuideStrokeSettings(stabilization = 0f, smoothing = 0f, simplification = 0f)
+    // A 24-unit gap closes at half zoom and stays open at double zoom.
     val loop = GuideSamples(listOf(GuideSample(0f, 0f, 1f, 0), GuideSample(100f, 0f, 1f, 1),
-        GuideSample(100f, 100f, 1f, 2), GuideSample(0f, 40f, 1f, 3)))
+        GuideSample(100f, 100f, 1f, 2), GuideSample(0f, 24f, 1f, 3)))
     val snap = defaults.copy(simplification = 1f)
     val open = loop.fit(snap)
     for (amount in listOf(0f, .02f, .5f, 1f)) {
         val settings = defaults.copy(simplification = amount)
-        check(settings.autoCloseDistance() == 56f)
-        check(settings.autoCloseDistance(.5f) == 112f && settings.autoCloseDistance(2f) == 28f)
+        check(settings.autoCloseDistance() == 28f)
+        check(settings.autoCloseDistance(.5f) == 56f && settings.autoCloseDistance(2f) == 14f)
         check(settings.shouldAutoClose(open.first(), open.first(), open.size, .5f))
         check(settings.shouldAutoClose(open.first(), open.last(), open.size, .5f))
         check(!settings.shouldAutoClose(open.first(), open.last(), open.size, 2f))
@@ -282,7 +288,7 @@ private fun guideAutoCloseTest() {
     check(loop.fit(snap.copy(closed = true), 2f).size == 4)
 
     val sharp = snap.copy(tension = .35f, correctEnds = false, adaptive = true)
-    for (offset in listOf(0, 20)) {
+    for (offset in listOf(0, 12)) {
         // Cross the start itself or the first edge between two samples.
         val points = listOf(0 to 0, 170 to 0, 170 to 140, offset to 140, offset to 42,
             offset to -24, (offset + 8) to -16)

@@ -63,7 +63,7 @@ private val STANDARD_SLIDER_PARAMS =
         SliderParamConfig(2, "Opacidade", "Opac", 0f, 100f, "%"),
         SliderParamConfig(4, "Fluxo (Flow)", "Flux", 0f, 100f, "%"),
         SliderParamConfig(3, "Dureza da Borda", "Durez", 0f, 100f, "%"),
-        SliderParamConfig(19, "Suavização (Estabilizador)", "Suav", 0f, 100f, "%"),
+        SliderParamConfig(19, "Estabilização", "Estab", 0f, 100f, "%"),
         SliderParamConfig(5, "Espaçamento", "Esp", 1f, 100f, "%"),
         SliderParamConfig(7, "Arredondamento", "Arred", 1f, 100f, "%"),
         SliderParamConfig(6, "Ângulo de Rotação", "Âng", 0f, 360f, "°"),
