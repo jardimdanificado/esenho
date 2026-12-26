@@ -475,6 +475,7 @@ static void esb_ensure_canvas(esb_context_t *ctx, uint32_t w, uint32_t h) {
     uint32_t *pix = get_layer_pixels(ctx->scratch_layer >= 0 ? ctx->scratch_layer : 3);
     if (pix) {
         memset(pix, 0, (size_t)w * (size_t)h * sizeof(uint32_t));
+        w_mark_dirty_rect(0, 0, (int32_t)w - 1, (int32_t)h - 1);
     }
 }
 

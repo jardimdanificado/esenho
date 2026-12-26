@@ -1,6 +1,6 @@
 all: native
 
-bin/quadro-svg bin/test_native_svg bin/test_dynamic_dirty bin/test_symmetry_dirty bin/libesenho_brush.so bin/test_portable_brush_abi bin/test_brush_context bin/benchmark-rendering: src/plugins/brushes/parametric.c
+bin/quadro-svg bin/test_native_svg bin/test_dynamic_dirty bin/test_display_cache bin/test_symmetry_dirty bin/libesenho_brush.so bin/test_portable_brush_abi bin/test_brush_context bin/benchmark-rendering: src/plugins/brushes/parametric.c
 
 # =========================================================================
 # Native C Standalone Targets (Zero Browser Dependency)
@@ -30,6 +30,10 @@ bin/test_brush_coverage: tests/test_brush_coverage.c src/include/quadro_brush_co
 
 native: bin/quadro-svg bin/test_brush_dynamics bin/test_native_svg
 
+bin/test_display_cache: tests/test_display_cache.c src/quadro.c $(wildcard src/include/*.h)
+	mkdir -p bin
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ $< src/quadro.c -lm
+
 bin/test_dynamic_dirty: tests/test_dynamic_dirty.c src/quadro.c $(wildcard src/include/*.h)
 	mkdir -p bin
 	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ tests/test_dynamic_dirty.c src/quadro.c -lm
@@ -50,10 +54,11 @@ bin/test_brush_context: tests/test_brush_context.c src/quadro.c $(wildcard src/i
 	mkdir -p bin
 	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ $< src/quadro.c -lm
 
-test-native: bin/test_brush_context bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi
+test-native: bin/test_display_cache bin/test_brush_context bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi
 	./bin/test_brush_context
 	./bin/test_viewport_filter
 	./bin/test_tip_footprint
+	./bin/test_display_cache
 	./bin/test_dynamic_dirty
 	./bin/test_symmetry_dirty
 	./bin/test_brush_dynamics

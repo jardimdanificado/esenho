@@ -12,7 +12,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         set(value) {
             if (field != value) {
                 candidate = null
-                closeCandidate = null
+                if (field == VectorGuideTool.DRAW) clearStroke()
                 clearNodeInsertion()
                 clearPendingGuideSelection()
                 if (value != VectorGuideTool.TRANSFORM && value != VectorGuideTool.NODES) {
@@ -183,8 +183,19 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     var candidate: VectorGuideNode? = null
         private set
-    var closeCandidate: VectorGuideNode? = null
+    internal var closeTarget: VectorGuideNode? = null
         private set
+    internal var closeRadius = 0f
+        private set
+    val closeCandidate: VectorGuideNode?
+        get() = closeTarget?.takeIf { target ->
+            // The open fit uses the snapped, unstabilized final sample on release.
+            val tip = samples.last()
+            gestureSettings.closed || (closeRadius > 0f &&
+                hypot((tip.snapX ?: tip.x) - target.x, (tip.snapY ?: tip.y) - target.y) <= closeRadius)
+        }
+
+    private var dwellAnchor: GuideSample? = null
     private var stabilized: VectorGuideNode? = null
     private var continuingGuideId: String? = null
     private var continuingFromStart: Boolean = false
@@ -241,11 +252,27 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         engine.notifyVectorGuidesChanged()
     }
 
-    fun displayGuides(guide: VectorGuideObject): List<VectorGuideObject> {
+    fun displayGuides(guide: VectorGuideObject): List<VectorGuideObject> =
+        topologySession()?.also { it.update() }?.displayParts(guide) ?: listOf(displayGuide(guide))
+
+    // null means one ordinary guide. An empty list means the edit hides it.
+    private fun GuideTopologyEdit.displayParts(guide: VectorGuideObject): List<VectorGuideObject>? {
+        val parts = outputs ?: return null
+        if (guides.none { it === guide }) return null
+        return if (sources.first() === guide) parts else emptyList()
+    }
+
+    // Session validation compares the original nodes. Do it once for the
+    // wireframe pass, and avoid allocating a singleton list for every guide.
+    internal inline fun forEachDisplayGuide(draw: (VectorGuideObject, VectorGuideObject) -> Unit) {
         val edit = topologySession()?.also { it.update() }
-        if (edit?.outputs != null && edit.guides.any { it === guide })
-            return if (edit.sources.first() === guide) edit.outputs!! else emptyList()
-        return listOf(displayGuide(guide))
+        val replacement = redrawSession()?.also { it.update() }
+        for (i in engine.vectorGuides.indices) {
+            val stored = engine.vectorGuides[i]
+            val parts = edit?.displayParts(stored)
+            if (parts == null) draw(stored, displayGuide(stored, replacement))
+            else for (j in parts.indices) draw(stored, parts[j])
+        }
     }
 
     private fun redrawSession(): GuideRedraw? {
@@ -373,7 +400,10 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return GuideStrokeAdjustment(guide, lastViewScale).also { adjustment = it }
     }
 
-    fun displayGuide(guide: VectorGuideObject) = redrawSession()?.takeIf { it.guide === guide }?.let { it.update(); it.preview }
+    fun displayGuide(guide: VectorGuideObject) = displayGuide(guide, redrawSession()?.also { it.update() })
+
+    private fun displayGuide(guide: VectorGuideObject, replacement: GuideRedraw?) =
+        replacement?.takeIf { it.guide === guide }?.preview
         ?: refinement?.takeIf { it.guide === guide }?.preview()
         ?: adjustment?.takeIf { it.guide === guide }?.preview ?: guide
 
@@ -647,8 +677,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     fun transformTargetBounds(g: VectorGuideObject): RectF {
+        if (selectedNodeIndices.isEmpty()) return RectF(g.bounds())
         val targets = transformTargetNodes(g)
-        if (targets.size == g.allNodes().size) return RectF(g.bounds())
+        if (targets.size == g.nodes.size + g.subPaths.sumOf { it.nodes.size }) return RectF(g.bounds())
         val minX = targets.minOf { it.x }
         val maxX = targets.maxOf { it.x }
         val minY = targets.minOf { it.y }
@@ -1089,7 +1120,6 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 gestureSettings = drawSettings
                 val ep = drawEndpoint(x, y, viewScale)
                 candidate = null
-                closeCandidate = null
                 val first = if (ep != null) {
                     continuingGuideId = ep.first.id
                     continuingFromStart = ep.second
@@ -1105,11 +1135,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     GuideSample(x, y, pressure, 0L, snap.x.takeIf { it != x }, snap.y.takeIf { it != y })
                 }
                 samples.add(first)
+                dwellAnchor = first
                 val node = first.stabilized(null, 0f)
                 stabilized = node
                 draftGuide = VectorGuideObject(name = "Traço", closed = gestureSettings.closed,
                     nodes = mutableListOf(node))
-                updateCloseCandidate(node)
+                updateCloseTarget(eventTime)
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -1382,7 +1413,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                     draft.nodes.add(node)
                     draft.invalidateGeometry()
                 }
-                updateCloseCandidate(node)
+                updateCloseTarget(eventTime)
             }
 
             VectorGuideTool.LINE, VectorGuideTool.RECT, VectorGuideTool.ELLIPSE,
@@ -1406,16 +1437,24 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         activeSnapLines = snap.lines
         return GuideSample(x, y, pressure, max(samples.last().ms, eventTime - downTime),
             snap.x.takeIf { snap.lines.any { it.axis == RulerGuideAxis.VERTICAL } },
-            snap.y.takeIf { snap.lines.any { it.axis == RulerGuideAxis.HORIZONTAL } }).also { samples.add(it) }
+            snap.y.takeIf { snap.lines.any { it.axis == RulerGuideAxis.HORIZONTAL } }).also { sample ->
+            samples.add(sample)
+            // Compare raw input to a fixed anchor so small, cumulative motion resets the dwell too.
+            val anchor = dwellAnchor
+            if (anchor == null || hypot(x - anchor.x, y - anchor.y) > HandleMetrics.dp(DWELL_SLOP_DP, lastViewScale)) {
+                dwellAnchor = sample
+            }
+        }
     }
 
-    private fun buildStroke(): VectorGuideObject? {
+    private fun buildStroke(eventTime: Long): VectorGuideObject? {
         if (samples.size < 2 || samples.none { hypot(it.x - startX, it.y - startY) > .01f }) return null
+        val radiusScale = dwellScale(eventTime)
         val source = GuideSamples(samples.toList())
         val fitted = source.fit(gestureSettings, lastViewScale)
         if (fitted.size < 2) return null
         fun closeIfNeeded(first: VectorGuideNode, last: VectorGuideNode, count: Int): Pair<GuideStrokeSettings, List<VectorGuideNode>> {
-            if (!gestureSettings.shouldAutoClose(first, last, count, lastViewScale)) return gestureSettings to fitted
+            if (!gestureSettings.shouldAutoClose(first, last, count, lastViewScale, radiusScale)) return gestureSettings to fitted
             val settings = gestureSettings.copy(closed = true)
             val closed = source.fit(settings, lastViewScale)
             return if (closed.size >= 3) settings to closed else gestureSettings to fitted
@@ -1435,7 +1474,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             nodes.addAll(0, prefix)
         } else nodes.addAll(fitted.drop(1))
         val autoClosed = nodes.size >= 3 &&
-            gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size, lastViewScale)
+            gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size, lastViewScale, radiusScale)
         val settings = if (autoClosed) gestureSettings.copy(closed = true) else gestureSettings
         val finalNodes = if (autoClosed) {
             val cleaned = nodes.mapTo(mutableListOf()) { it.copy() }
@@ -1455,37 +1494,51 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         return result
     }
 
-    private fun updateCloseCandidate(current: VectorGuideNode?) {
-        val draft = draftGuide
-        if (tool != VectorGuideTool.DRAW || draft == null || current == null) {
-            closeCandidate = null
-            return
-        }
-        val continuingId = continuingGuideId
-        if (continuingId != null) {
-            val target = engine.vectorGuides.firstOrNull {
-                it.id == continuingId && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id)
-            }
-            if (target == null || target.nodes.isEmpty()) {
-                closeCandidate = null
-                return
-            }
-            val fixed = if (continuingFromStart) target.nodes.last() else target.nodes.first()
-            val count = target.nodes.size + draft.nodes.size - 1
-            closeCandidate = if (count >= 3 && (gestureSettings.closed ||
-                gestureSettings.shouldAutoClose(fixed, current, count, lastViewScale))) fixed else null
+    private fun updateCloseTarget(eventTime: Long) {
+        val draft = checkNotNull(draftGuide)
+        val id = continuingGuideId
+        closeTarget = if (id == null) {
+            draft.nodes.firstOrNull()?.takeIf { draft.nodes.size >= 3 }
         } else {
-            val first = draft.nodes.firstOrNull()
-            closeCandidate = if (first != null && draft.nodes.size >= 3 && (gestureSettings.closed ||
-                gestureSettings.shouldAutoClose(first, current, draft.nodes.size, lastViewScale))) first else null
+            val target = engine.vectorGuides.firstOrNull {
+                it.id == id && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id)
+            }
+            if (target == null || target.nodes.isEmpty() || target.nodes.size + draft.nodes.size - 1 < 3) null
+            else if (continuingFromStart) target.nodes.last() else target.nodes.first()
         }
+        updateCloseDwell(eventTime)
+    }
+
+    private companion object {
+        // Ignore up to 3 dp of jitter. After 250 ms, ease from 1x to 3x by 1.5 s of stillness.
+        const val DWELL_SLOP_DP = 3f
+        const val DWELL_DELAY_MS = 250L
+        const val DWELL_CAP_MS = 1500L
+        const val DWELL_MAX_SCALE = 3f
+    }
+
+    private fun dwellScale(now: Long): Float {
+        val elapsed = now - downTime - (dwellAnchor?.ms ?: return 1f)
+        val t = ((elapsed - DWELL_DELAY_MS).toFloat() / (DWELL_CAP_MS - DWELL_DELAY_MS)).coerceIn(0f, 1f)
+        return 1f + (DWELL_MAX_SCALE - 1f) * t * t * (3f - 2f * t) // smoothstep
+    }
+
+    /** Update the preview without adding samples. Return ms until growth, zero during it, or null when done. */
+    internal fun updateCloseDwell(now: Long): Long? {
+        val base = if (closeTarget != null && !gestureSettings.closed) gestureSettings.autoCloseDistance(lastViewScale) else 0f
+        closeRadius = base * dwellScale(now)
+        if (base <= 0f) return null
+        val elapsed = now - downTime - (dwellAnchor?.ms ?: return null)
+        return if (elapsed >= DWELL_CAP_MS) null else (DWELL_DELAY_MS - elapsed).coerceAtLeast(0L)
     }
 
     private fun clearStroke() {
         continuingGuideId = null
         continuingFromStart = false
         candidate = null
-        closeCandidate = null
+        closeTarget = null
+        closeRadius = 0f
+        dwellAnchor = null
         samples.clear()
         stabilized = null
         draftGuide = null
@@ -1506,7 +1559,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
                 val target = continuingGuideId?.let { id -> engine.vectorGuides.firstOrNull { it.id == id } }
                 if (samples.isEmpty()) return
                 recordSample(x, y, pressure ?: samples.last().pressure, eventTime)
-                val result = buildStroke()
+                val result = buildStroke(eventTime)
                 clearStroke()
                 if (result != null) {
                     result.stroke?.settings?.simplification?.takeIf { it > 0f }?.let { lastSimplification = it }

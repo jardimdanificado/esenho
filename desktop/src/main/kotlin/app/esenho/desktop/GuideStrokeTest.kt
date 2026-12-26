@@ -176,5 +176,66 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     check(ctrl.closeCandidate === target.nodes.last()) { "Prepend continuation missed the closing node" }
     ctrl.onCancel()
     check(engine.vectorGuides.size == otherGuideCount)
-    println("Guide brush: original input, pressure, simplification, preview, node edits, restoration and reload passed")
+    guideCloseDwellTest(engine, target)
+    println("Guide brush: original input, pressure, simplification, dwell, preview, node edits, restoration and reload passed")
+}
+
+private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject) {
+    val ctrl = engine.vectorGuideController
+    ctrl.continueStroke = false
+    ctrl.drawSettings = GuideStrokeSettings(stabilization = .5f, simplification = 1f)
+    fun drawLoop(time: Long) {
+        ctrl.onDown(30f, 30f, 1f, 2f, eventTime = time)
+        ctrl.onMove(180f, 30f, 1f, eventTime = time + 10)
+        check(ctrl.updateCloseDwell(time + 10) == null)
+        ctrl.onMove(180f, 150f, 1f, eventTime = time + 20)
+        ctrl.onMove(30f, 62f, 1f, eventTime = time + 30)
+    }
+
+    // At 2x zoom the base radius is 18 and the pointer is 32 units from the start.
+    drawLoop(6000L)
+    val first = ctrl.draftGuide!!.nodes.first()
+    check(ctrl.closeTarget === first && ctrl.closeCandidate == null)
+    check(ctrl.updateCloseDwell(6230L) == 50L && ctrl.closeRadius == 18f)
+    check(ctrl.updateCloseDwell(6905L) == 0L && ctrl.closeRadius == 36f)
+    check(ctrl.closeCandidate === first)
+    ctrl.onMove(31f, 62f, 1f, eventTime = 7000L) // 2 dp jitter
+    check(ctrl.closeRadius > 36f)
+    check(ctrl.updateCloseDwell(7530L) == null && ctrl.closeRadius == 54f)
+    ctrl.onMove(32f, 62f, 1f, eventTime = 7600L) // 4 dp from the original anchor
+    check(ctrl.closeRadius == 18f && ctrl.closeCandidate == null)
+    ctrl.onUp(32f, 62f, 1f, 8475L) // No intervening frame or MOVE.
+    check(engine.vectorGuides.last().closed)
+    check(ctrl.closeTarget == null && ctrl.closeRadius == 0f && ctrl.updateCloseDwell(8500L) == null)
+
+    drawLoop(9000L)
+    ctrl.updateCloseDwell(10530L)
+    check(ctrl.closeCandidate != null)
+    ctrl.onUp(35f, 62f, 1f, 10540L)
+    check(!engine.vectorGuides.last().closed) { "Motion on release did not reset dwell" }
+
+    ctrl.drawSettings = GuideStrokeSettings()
+    drawLoop(11000L)
+    check(ctrl.updateCloseDwell(13000L) == null && ctrl.closeRadius == 0f && ctrl.closeCandidate == null)
+    ctrl.onCancel()
+
+    ctrl.continueStroke = true
+    ctrl.drawSettings = GuideStrokeSettings(stabilization = 0f, simplification = 1f)
+    val start = target.nodes.first()
+    val end = target.nodes.last()
+    ctrl.onDown(end.x, end.y, 1f, 1f, eventTime = 14000L)
+    ctrl.onMove(start.x, start.y - 60f, 1f, eventTime = 14010L)
+    check(ctrl.closeTarget === start && ctrl.closeCandidate == null)
+    ctrl.updateCloseDwell(14885L)
+    check(ctrl.closeCandidate === start)
+    ctrl.onCancel()
+    check(ctrl.updateCloseDwell(14900L) == null && ctrl.closeTarget == null)
+
+    ctrl.onDown(start.x, start.y, 1f, 1f, eventTime = 15000L)
+    ctrl.onMove(end.x, end.y - 60f, 1f, eventTime = 15010L)
+    check(ctrl.closeTarget === end && ctrl.closeCandidate == null)
+    ctrl.updateCloseDwell(15885L)
+    check(ctrl.closeCandidate === end)
+    ctrl.onUp(end.x, end.y - 60f, 1f, 15885L)
+    check(target.closed)
 }

@@ -571,17 +571,33 @@ fun QuickParameterTrigger(
             drawRect(trackColor)
             drawRect(activeColor, size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height))
         }
-        Text(
-            when (config.kind) {
-                QuickParameterKind.SLIDER -> "${config.shortLabel} ${parameterValueLabel(raw)}${config.unit}"
-                QuickParameterKind.SWITCH -> "${config.shortLabel}: ${if (raw >= .5f) "Sim" else "Não"}"
-                QuickParameterKind.CHOICE -> "${config.shortLabel}: ${config.options.firstOrNull { it.first == quickChoiceValue(engine, config.paramId) }?.second ?: quickChoiceValue(engine, config.paramId)}"
-            },
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 4.dp),
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val value = when (config.kind) {
+            QuickParameterKind.SLIDER -> "${parameterValueLabel(raw)}${config.unit}"
+            QuickParameterKind.SWITCH -> if (raw >= .5f) "Sim" else "Não"
+            QuickParameterKind.CHOICE -> {
+                val key = quickChoiceValue(engine, config.paramId)
+                config.options.firstOrNull { it.first == key }?.second ?: key
+            }
+        }
+        Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center) {
+            // Reserve space for numeric and switch values before shortening the label.
+            val flexible = Modifier.weight(1f, fill = false)
+            val choice = config.kind == QuickParameterKind.CHOICE
+            Text(
+                if (config.kind == QuickParameterKind.SLIDER) config.shortLabel else "${config.shortLabel}:",
+                modifier = if (choice) Modifier else flexible,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                " $value",
+                modifier = if (choice) flexible else Modifier,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         AnchoredWorkspacePopup(parameterOpen, { parameterOpen = false }, modifier = Modifier.width(288.dp)) {
             QuickParameterRow(engine, setting, revision, onParameterChanged)
         }

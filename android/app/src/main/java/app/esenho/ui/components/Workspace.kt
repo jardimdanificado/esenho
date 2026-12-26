@@ -1,12 +1,17 @@
 package app.esenho.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
@@ -20,11 +25,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.VectorGuideTool
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -290,26 +297,69 @@ fun WorkspaceProperties(
                         )
                     }
                 }
-                Row(
-                    Modifier.weight(1f).height(WorkspaceStyle.ItemHeight).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
-                ) {
-                    pinnedSliders.forEach { setting ->
-                        Box(
-                            Modifier.width(WorkspaceStyle.ParameterWidth)
-                                .height(WorkspaceStyle.ItemHeight)
-                        ) {
-                            QuickParameterTrigger(
-                                engine,
-                                setting,
-                                revision,
-                                onParameterChanged,
-                            )
-                        }
-                    }
+                PinnedParameterRow(pinnedSliders, Modifier.weight(1f).fillMaxHeight()) { setting ->
+                    QuickParameterTrigger(engine, setting, revision, onParameterChanged)
                 }
                 trailingActions()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedParameterRow(
+    settings: List<SideSliderSetting>,
+    modifier: Modifier,
+    content: @Composable (SideSliderSetting) -> Unit,
+) {
+    val gap = WorkspaceStyle.ItemGap
+    fun capacity(width: Dp) =
+        ((width + gap) / (WorkspaceStyle.MinParameterWidth + gap)).toInt().coerceAtLeast(1)
+
+    @Composable
+    fun Chips(items: List<SideSliderSetting>, rowModifier: Modifier) {
+        Row(rowModifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            items.forEach { setting ->
+                Box(Modifier.weight(1f, fill = false).widthIn(max = WorkspaceStyle.ParameterWidth).fillMaxHeight()) {
+                    content(setting)
+                }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier) {
+        if (settings.size <= capacity(maxWidth)) {
+            Chips(settings, Modifier.fillMaxSize())
+            return@BoxWithConstraints
+        }
+
+        // Sliders own horizontal drags. Keep the arrows inside the pager so they
+        // provide both a tap target and a place to start a swipe on every page.
+        val arrowWidth = ((maxWidth - WorkspaceStyle.MinParameterWidth) / 2 - gap)
+            .coerceIn(WorkspaceStyle.BarIconSize, WorkspaceStyle.ButtonSize)
+            .coerceAtMost(maxWidth / 4)
+        val chipSpace = maxWidth - (arrowWidth + gap) * 2
+        val pages = settings.chunked(capacity(chipSpace))
+        val pager = rememberPagerState { pages.size }
+        val scope = rememberCoroutineScope()
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                IconButton(
+                    onClick = { scope.launch { pager.animateScrollToPage(page - 1) } },
+                    enabled = page > 0,
+                    modifier = Modifier.width(arrowWidth).fillMaxHeight(),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Parâmetros anteriores", Modifier.size(WorkspaceStyle.BarIconSize))
+                }
+                Chips(pages[page], Modifier.weight(1f).fillMaxHeight())
+                IconButton(
+                    onClick = { scope.launch { pager.animateScrollToPage(page + 1) } },
+                    enabled = page < pages.lastIndex,
+                    modifier = Modifier.width(arrowWidth).fillMaxHeight(),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Próximos parâmetros", Modifier.size(WorkspaceStyle.BarIconSize))
+                }
             }
         }
     }

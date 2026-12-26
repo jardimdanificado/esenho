@@ -22,9 +22,6 @@ extern uint32_t *w_layer_get_pixels(int32_t layer_idx);
 extern int32_t w_layer_get_width(int32_t layer_idx);
 extern int32_t w_layer_get_height(int32_t layer_idx);
 extern uint8_t *w_get_height_map(void);
-extern void w_mark_dirty_rect(int x0, int y0, int x1, int y1);
-extern void w_invalidate_layers(void);
-extern void force_composite(void);
 
 static void refresh_host(esenho_wasm_host_t *out) {
     memset(out, 0, sizeof(*out));
@@ -854,7 +851,6 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
     }
     memcpy(pix, mem + heap, (size_t)img_bytes);
     w_invalidate_layers();
-    force_composite();
 
 done:
     if (rt) m3_FreeRuntime(rt);
@@ -924,6 +920,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
     jint tilt_x, jint tilt_y, jint color, jboolean eraser) {
     (void)thiz;
     if (!g_wb.rt) return to_jbytes(env, "Nenhum brush WASM ativo");
+    if (phase == 0) w_stroke_dirty_reset();
     esenho_wasm_host_t host;
     refresh_host(&host);
     int stroke_pressure = host.map_pressure ? host.map_pressure((int)(pressure * 1000.0f)) : (int)(pressure * 1000.0f);
@@ -982,8 +979,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
     float reach = radius * 2.0f + 160.0f;
     float scatter_reach = radius * 3.0f + 8.0f;
     if (scatter_reach > reach) reach = scatter_reach;
-    float dirty_reach = (symmetry == 4) ? reach : radius + 4.0f;
-    if (g_wb.uses_surface) reach = dirty_reach = radius + 4.0f;
+    if (g_wb.uses_surface) reach = radius + 4.0f;
 
     float spacing = host.procedural_spacing >= 0.0f ? host.procedural_spacing : g_wb.active_spacing;
     if (spacing < 0.02f) spacing = 0.05f;
@@ -991,7 +987,6 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
     if (step < 0.25f) step = 0.25f;
 
     int box_x0 = 0, box_y0 = 0, box_x1 = -1, box_y1 = -1;
-    int dirty_x0 = 0, dirty_y0 = 0, dirty_x1 = -1, dirty_y1 = -1;
     uint8_t *height_host = g_wb.uses_height ? w_get_height_map() : NULL;
     if (g_wb.fn_set_surface) {
         m3_SetResourceLimit(g_wb.rt, c_m3Limit_GasUnits, ES_WASM_INFO_GAS);
@@ -1011,15 +1006,14 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
                 g_wb.accept_tilt ? (float)tilt_x : 0.0f,
                 g_wb.accept_tilt ? (float)tilt_y : 0.0f,
                 (uint32_t)color, is_eraser);
-            if (r) return to_jbytes(env, r);
+            if (r) goto finish_segment;
         }
-        host.reach_box(x, y, x, y, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
         host.reach_box(x, y, x, y, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
         if (use_tool_mode) {
             r = wb_render_dab_tool_mode(&g_wb, pixels, pixels_off, height_off, cw, ch, x, y, 0.0f, 0.0f, radius,
                 g_wb.accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, (uint32_t)color,
                 (float)tilt_x, (float)tilt_y, reach, coverage_f, coverage, textured, symmetry);
-            if (r) return to_jbytes(env, r);
+            if (r) goto finish_segment;
         } else {
             if (capture && host.capture_region) host.capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1);
             copy_rect_u32((uint32_t *)(mem + pixels_off), pixels, cw, box_x0, box_y0, box_x1, box_y1);
@@ -1028,7 +1022,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
             r = wb_render_dab_with_symmetry(&g_wb, pixels_off, height_off, cw, ch, x, y, radius,
                 g_wb.accept_pressure ? pNorm : 1.0f, 0.0f, 0.0f, (uint32_t)color, is_eraser,
                 (float)tilt_x, (float)tilt_y, coverage_f, symmetry);
-            if (r) return to_jbytes(env, r);
+            if (r) goto finish_segment;
             mem = m3_GetMemory(g_wb.mod, &mem_size, 0);
             copy_rect_u32(pixels, (const uint32_t *)(mem + pixels_off), cw, box_x0, box_y0, box_x1, box_y1);
             if (height_host && height_off) copy_rect_u8(height_host, mem + height_off, cw, box_x0, box_y0, box_x1, box_y1);
@@ -1036,14 +1030,11 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
 
         g_wb.last_dab_x = x;
         g_wb.last_dab_y = y;
-        w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
-        w_invalidate_layers();
     } else if (phase == 1) {
         float dx = x - g_wb.last_dab_x;
         float dy = y - g_wb.last_dab_y;
         float dist = sqrtf(dx * dx + dy * dy);
         if (dist >= step) {
-            host.reach_box(g_wb.last_dab_x, g_wb.last_dab_y, x, y, dirty_reach, cw, ch, &dirty_x0, &dirty_y0, &dirty_x1, &dirty_y1);
             host.reach_box(g_wb.last_dab_x, g_wb.last_dab_y, x, y, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
             if (capture && host.capture_region) host.capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1);
             copy_rect_u32((uint32_t *)(mem + pixels_off), pixels, cw, box_x0, box_y0, box_x1, box_y1);
@@ -1084,7 +1075,7 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
                         g_wb.accept_speed ? speed : 0.0f, (uint32_t)color, is_eraser,
                         (float)tilt_x, (float)tilt_y, coverage_f, symmetry);
                 }
-                if (r) return to_jbytes(env, r);
+                if (r) goto finish_segment;
             }
             if (!use_tool_mode) {
                 mem = m3_GetMemory(g_wb.mod, &mem_size, 0);
@@ -1095,24 +1086,26 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
             g_wb.last_dab_y = y;
             g_wb.last_pressure = stroke_pressure;
             g_wb.last_ns = now_ns;
-            w_mark_dirty_rect(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
         }
     } else if (phase == 2) {
         if (g_wb.fn_stroke_end) {
             m3_SetResourceLimit(g_wb.rt, c_m3Limit_GasUnits, ES_WASM_INFO_GAS);
             m3_CallV(g_wb.fn_stroke_end);
         }
-        w_invalidate_layers();
-        force_composite();
         g_wb.last_ns = 0;
     }
 
+finish_segment:
+    // Tool dabs can already have written to the host when a later dab fails.
+    if (r && !use_tool_mode) return to_jbytes(env, r);
     if (capture && host.apply_region && box_x1 >= box_x0 && box_y1 >= box_y0) {
         host.apply_region(pixels, cw, box_x0, box_y0, box_x1, box_y1, coverage, textured);
-        w_invalidate_layers();
-        if (phase == 2) force_composite();
     }
-    return NULL;
+    if (box_x1 >= box_x0 && box_y1 >= box_y0) {
+        w_mark_layer_dirty_rect(active, box_x0, box_y0, box_x1, box_y1);
+        w_stroke_dirty_add(box_x0, box_y0, box_x1, box_y1);
+    }
+    return r ? to_jbytes(env, r) : NULL;
 }
 
 JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeWasmBrushPreview(

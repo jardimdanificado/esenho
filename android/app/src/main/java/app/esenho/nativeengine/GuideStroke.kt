@@ -45,8 +45,9 @@ internal fun GuideStrokeSettings.shouldAutoClose(
     last: VectorGuideNode,
     nodeCount: Int,
     viewScale: Float = 1f,
+    radiusScale: Float = 1f,
 ): Boolean {
-    val distance = autoCloseDistance(viewScale)
+    val distance = autoCloseDistance(viewScale) * radiusScale
     return !closed && distance > 0f && nodeCount >= 3 &&
         hypot(last.x - first.x, last.y - first.y) <= distance
 }

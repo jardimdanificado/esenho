@@ -428,7 +428,7 @@ static inline uint32_t blend_pixel(uint32_t dst, uint32_t src, uint8_t alpha_mod
     return blend_pixel_mode(dst, src, alpha_mod, 0);
 }
 
-/* Flattens one cel onto another the way composite_region stacks layers.
+/* Flattens one cel onto another the way the display stacks layers.
  * Layer pixels and cel copies share the same channel encoding, so the merged
  * cel must reproduce "destination layer, then source layer" exactly instead of
  * running a generic premultiplied Porter-Duff draw over it.
@@ -525,51 +525,48 @@ static void clear_layer_pixels(uint32_t *pix, uint32_t num_pixels) {
  * Dirty Rectangle Tracking
  * Accumulates dirty bounding box for sub-region host blits
  * ========================================================================= */
-static int32_t dirty_x0 = 0;
-static int32_t dirty_y0 = 0;
-static int32_t dirty_x1 = -1;
-static int32_t dirty_y1 = -1;
-static int32_t stroke_dirty_x0 = 0;
-static int32_t stroke_dirty_y0 = 0;
-static int32_t stroke_dirty_x1 = -1;
-static int32_t stroke_dirty_y1 = -1;
-static void record_stroke_dirty(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+/* Picking or exporting may bring out_pixels up to date before the host
+ * blits it. Keep pending composite work separate from pending bitmap copies. */
+typedef struct { int32_t x0, y0, x1, y1; } dirty_rect_t;
+static const dirty_rect_t empty_rect = {0, 0, -1, -1};
+static dirty_rect_t pending = {0, 0, -1, -1};
+static dirty_rect_t dirty = {0, 0, -1, -1};
+
+static void include_rect(dirty_rect_t *r, dirty_rect_t add) {
+    if (r->x1 < r->x0) { *r = add; return; }
+    if (add.x0 < r->x0) r->x0 = add.x0;
+    if (add.y0 < r->y0) r->y0 = add.y0;
+    if (add.x1 > r->x1) r->x1 = add.x1;
+    if (add.y1 > r->y1) r->y1 = add.y1;
+}
+
+/* Cel capture and undo need the entire stroke, across display frames. */
+static dirty_rect_t stroke_dirty = {0, 0, -1, -1};
 
 W_EXPORT void w_stroke_dirty_reset(void) {
-    stroke_dirty_x0 = stroke_dirty_y0 = 0;
-    stroke_dirty_x1 = stroke_dirty_y1 = -1;
+    stroke_dirty = empty_rect;
 }
 
 W_EXPORT void w_stroke_dirty_get(int32_t *rect) {
     if (!rect) return;
-    rect[0] = stroke_dirty_x0; rect[1] = stroke_dirty_y0;
-    rect[2] = stroke_dirty_x1; rect[3] = stroke_dirty_y1;
+    rect[0] = stroke_dirty.x0; rect[1] = stroke_dirty.y0;
+    rect[2] = stroke_dirty.x1; rect[3] = stroke_dirty.y1;
 }
 
 W_EXPORT void w_stroke_dirty_add(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
-    record_stroke_dirty(x0, y0, x1, y1);
+    if (x1 >= x0 && y1 >= y0)
+        include_rect(&stroke_dirty, (dirty_rect_t){x0, y0, x1, y1});
 }
 
-static void record_stroke_dirty(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
-    if (x1 < x0 || y1 < y0) return;
-    if (stroke_dirty_x1 < stroke_dirty_x0 || stroke_dirty_y1 < stroke_dirty_y0) {
-        stroke_dirty_x0 = x0; stroke_dirty_y0 = y0;
-        stroke_dirty_x1 = x1; stroke_dirty_y1 = y1;
-    } else {
-        if (x0 < stroke_dirty_x0) stroke_dirty_x0 = x0;
-        if (y0 < stroke_dirty_y0) stroke_dirty_y0 = y0;
-        if (x1 > stroke_dirty_x1) stroke_dirty_x1 = x1;
-        if (y1 > stroke_dirty_y1) stroke_dirty_y1 = y1;
-    }
+/* Only writes advance the version. Preserve the 32-bit host ABI. */
+static uint64_t layer_epoch = 1;
+static uint64_t copied_epoch = 0;
+
+W_EXPORT uint32_t w_get_layer_epoch(void) { return (uint32_t)layer_epoch; }
+W_EXPORT uint64_t w_display_version(void) { return layer_epoch; }
+W_EXPORT int32_t w_can_copy_dirty(uint64_t version) {
+    return version != 0 && version == copied_epoch && w_has_dirty_rect();
 }
-
-/* Layer content epoch: incremented on every pixel-changing write path
- * (mark_dirty_rect / composite_region / explicit w_invalidate_layers).
- * Host GPU compositor caches its result per epoch and skips upload +
- * recomposition when the epoch is unchanged. Reads never bump it. */
-static uint32_t layer_epoch = 1;
-
-W_EXPORT uint32_t w_get_layer_epoch(void) { return layer_epoch; }
 
 W_EXPORT uint32_t w_layer_get_epoch(int32_t idx) {
     if (idx < 0) idx = active_layer;
@@ -579,90 +576,86 @@ W_EXPORT uint32_t w_layer_get_epoch(int32_t idx) {
     return 0;
 }
 
-/* Call after any direct write into layer pixel memory from JS
- * (undo/redo, image load, external buffer copy). */
-W_EXPORT void w_invalidate_layers(void) {
-    layer_epoch++;
-    for (int i = 0; i < layer_count; i++) {
-        if (layers[i].in_use) layers[i].epoch++;
-    }
-}
-
-static void mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
-    layer_epoch++;
-    if (active_layer >= 0 && active_layer < layer_count && layers[active_layer].in_use) {
-        layers[active_layer].epoch++;
-    }
+static void mark_display_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 >= (int32_t)doc_width) x1 = (int32_t)doc_width - 1;
     if (y1 >= (int32_t)doc_height) y1 = (int32_t)doc_height - 1;
     if (x0 > x1 || y0 > y1) return;
 
-    if (dirty_x1 < dirty_x0 || dirty_y1 < dirty_y0) {
-        dirty_x0 = x0;
-        dirty_y0 = y0;
-        dirty_x1 = x1;
-        dirty_y1 = y1;
-    } else {
-        if (x0 < dirty_x0) dirty_x0 = x0;
-        if (y0 < dirty_y0) dirty_y0 = y0;
-        if (x1 > dirty_x1) dirty_x1 = x1;
-        if (y1 > dirty_y1) dirty_y1 = y1;
+    layer_epoch++;
+    dirty_rect_t rect = {x0, y0, x1, y1};
+    include_rect(&pending, rect);
+    include_rect(&dirty, rect);
+}
+
+W_EXPORT void w_mark_layer_dirty_rect(int32_t idx, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    if (idx < 0 || idx >= layer_count || !layers[idx].in_use) return;
+    layer_t *layer = &layers[idx];
+    layer->epoch++;
+    // The selection brush paints into a hidden mask. Showing a hidden
+    // layer later invalidates the full stack, including clipping masks.
+    if (!layer->visible) return;
+    mark_display_rect(x0 + layer->x, y0 + layer->y, x1 + layer->x, y1 + layer->y);
+}
+
+static void mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    w_mark_layer_dirty_rect(active_layer, x0, y0, x1, y1);
+}
+
+/* The active layer defines the surface dimensions. Replace old bounds on
+ * shrink and cover the new edges on growth, even before the next render. */
+static void invalidate_surface(void) {
+    doc_width = get_width();
+    doc_height = get_height();
+    pending = dirty = empty_rect;
+    if (active_layer >= 0 && active_layer < layer_count && layers[active_layer].in_use)
+        layers[active_layer].epoch++;
+    mark_display_rect(0, 0, (int)doc_width - 1, (int)doc_height - 1);
+}
+
+/* Direct writes without a known region supersede any earlier small edit. */
+W_EXPORT void w_invalidate_layers(void) {
+    invalidate_surface();
+    for (int i = 0; i < layer_count; i++) {
+        if (i != active_layer && layers[i].in_use) layers[i].epoch++;
     }
 }
 
-W_EXPORT int32_t w_has_dirty_rect(void) {
-    return (dirty_x1 >= dirty_x0 && dirty_y1 >= dirty_y0) ? 1 : 0;
-}
-
-W_EXPORT int32_t w_get_dirty_x0(void) { return dirty_x0; }
-W_EXPORT int32_t w_get_dirty_y0(void) { return dirty_y0; }
-W_EXPORT int32_t w_get_dirty_x1(void) { return dirty_x1; }
-W_EXPORT int32_t w_get_dirty_y1(void) { return dirty_y1; }
+W_EXPORT int32_t w_has_dirty_rect(void) { return dirty.x1 >= dirty.x0; }
+W_EXPORT int32_t w_get_dirty_x0(void) { return dirty.x0; }
+W_EXPORT int32_t w_get_dirty_y0(void) { return dirty.y0; }
+W_EXPORT int32_t w_get_dirty_x1(void) { return dirty.x1; }
+W_EXPORT int32_t w_get_dirty_y1(void) { return dirty.y1; }
 
 W_EXPORT void w_clear_dirty_bounds(void) {
-    dirty_x0 = 0;
-    dirty_y0 = 0;
-    dirty_x1 = -1;
-    dirty_y1 = -1;
+    copied_epoch = layer_epoch;
+    dirty = empty_rect;
 }
 
 W_EXPORT void w_mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     init_surface_if_needed();
-    mark_dirty_rect(x0, y0, x1, y1);
+    if (active_layer >= 0 && active_layer < layer_count && layers[active_layer].in_use)
+        layers[active_layer].epoch++;
+    mark_display_rect(x0, y0, x1, y1);
 }
 
-static void composite_region(int rx0, int ry0, int rx1, int ry1) {
-    uint32_t w = doc_width;
-    uint32_t h = doc_height;
-
-    if (active_layer >= 0 && active_layer < layer_count && layers[active_layer].in_use) {
-        if (layers[active_layer].width > 0 && layers[active_layer].height > 0) {
-            w = (uint32_t)layers[active_layer].width;
-            h = (uint32_t)layers[active_layer].height;
-            doc_width = w;
-            doc_height = h;
-        }
-    }
-
-    if (w < 1 || h < 1) return;
-
-    if (!out_pixels || (w * h) > out_pixels_cap) {
+static void ensure_composited(void) {
+    init_surface_if_needed();
+    if (pending.x1 < pending.x0) return;
+    uint32_t w = doc_width, h = doc_height;
+    if (!out_pixels || w * h > out_pixels_cap) {
         uint32_t *next_out = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
         if (!next_out) return;
         canvas_free(out_pixels);
         out_pixels = next_out;
         out_pixels_cap = w * h;
+        pending = (dirty_rect_t){0, 0, (int)w - 1, (int)h - 1};
     }
-
-    if (rx0 < 0) rx0 = 0;
-    if (ry0 < 0) ry0 = 0;
-    if (rx1 >= (int)w) rx1 = (int)w - 1;
-    if (ry1 >= (int)h) ry1 = (int)h - 1;
-    if (rx0 > rx1 || ry0 > ry1) return;
-
-    mark_dirty_rect(rx0, ry0, rx1, ry1);
+    int rx0 = pending.x0, ry0 = pending.y0;
+    int rx1 = pending.x1, ry1 = pending.y1;
+    include_rect(&dirty, pending);
+    pending = empty_rect;
 
     // Checkerboard background for dirty region only
     for (int y = ry0; y <= ry1; y++) {
@@ -783,21 +776,6 @@ static void composite_region(int rx0, int ry0, int rx1, int ry1) {
     }
 }
 
-static int surface_dirty = 1;
-/* Epoch the current out_pixels was built from. Captured before compositing so
- * a write landing mid-composite still forces a rebuild next frame. */
-static uint32_t composited_epoch = 0;
-
-static void composite_surface(void) {
-    composite_region(0, 0, (int)doc_width - 1, (int)doc_height - 1);
-    surface_dirty = 0;
-    /* composite_region bumps layer_epoch through mark_dirty_rect as a side
-     * effect of compositing itself. That bump is not a content change, so the
-     * composite is recorded at the post-composite epoch. Writes that happened
-     * before this call were bumped earlier and are already reflected. */
-    composited_epoch = layer_epoch;
-}
-
 static int layer_update_depth = 0;
 static int layer_update_pending = 0;
 
@@ -810,16 +788,17 @@ W_EXPORT void w_end_layer_update(void) {
     layer_update_depth--;
     if (layer_update_depth == 0 && layer_update_pending) {
         layer_update_pending = 0;
-        composite_surface();
+        ensure_composited();
     }
 }
 
 void force_composite(void) {
+    invalidate_surface();
     if (layer_update_depth > 0) {
         layer_update_pending = 1;
         return;
     }
-    composite_surface();
+    ensure_composited();
 }
 
 static void resize_surface(uint32_t new_w, uint32_t new_h) {
@@ -869,7 +848,7 @@ static void resize_surface(uint32_t new_w, uint32_t new_h) {
     doc_width = new_w;
     doc_height = new_h;
     ensure_stroke_buffers(new_pixels);
-    composite_surface();
+    invalidate_surface();
 }
 
 /* =========================================================================
@@ -1255,6 +1234,7 @@ W_EXPORT void w_step_water_diffusion(int32_t steps) {
     if (!g_water_map || paint_physics_cap < (uint32_t)(w * h)) return;
 
     uint32_t *pix = layers[active_layer].pixels;
+    int changed = 0;
     int decay = (brush_config.drying_rate > 0) ? (brush_config.drying_rate / 10 + 1) : 1;
 
     for (int s = 0; s < steps; s++) {
@@ -1295,10 +1275,12 @@ W_EXPORT void w_step_water_diffusion(int32_t steps) {
                     mix_n = mix_color(mix_n, n3, 50);
                     mix_n = mix_color(mix_n, n4, 50);
                     pix[idx] = mix_color(mix_n, cp, 15);
+                    changed |= pix[idx] != cp;
                 }
             }
         }
     }
+    if (changed) invalidate_surface();
 }
 
 static void fill_polygon(uint32_t *pixels, int width, int height, uint32_t fill_color, int is_eraser) {
@@ -1440,7 +1422,6 @@ static void init_surface_if_needed(void) {
         surface_initialized = 1;
         ensure_layer_capacity(64);
         init_builtin_shapes();
-        out_pixels = (uint32_t*)canvas_alloc(doc_width * doc_height * sizeof(uint32_t));
 
         // Slot 3: Initial Canvas Document Layer
         layers[3].in_use = 1;
@@ -1456,7 +1437,7 @@ static void init_surface_if_needed(void) {
         active_layer = 3;
         layer_order_add(3);
         ensure_stroke_buffers(doc_width * doc_height);
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -1478,7 +1459,9 @@ W_EXPORT void w_resize(uint32_t width, uint32_t height) {
 
 W_EXPORT int32_t w_layer_create(int32_t width, int32_t height) {
     init_surface_if_needed();
-    return layer_alloc_slot(width, height, 1);
+    int idx = layer_alloc_slot(width, height, 1);
+    if (idx >= 0) invalidate_surface();
+    return idx;
 }
 
 static int selection_scratch_layer = -1;
@@ -1508,7 +1491,7 @@ W_EXPORT int32_t w_layer_add(void) {
     int idx = layer_alloc_slot(w, h, 1);
     if (idx >= 0) {
         active_layer = idx;
-        force_composite();
+        invalidate_surface();
     }
     return idx;
 }
@@ -1555,7 +1538,7 @@ W_EXPORT int32_t w_layer_restore_slot(int32_t idx, int32_t width, int32_t height
     /* Hidden raster layers still belong in the compositing order. */
     layer_order_insert_at(order_position, idx);
     active_layer = idx;
-    force_composite();
+    invalidate_surface();
     return idx;
 }
 
@@ -1563,7 +1546,8 @@ W_EXPORT void w_layer_select(int32_t idx) {
     init_surface_if_needed();
     if (idx >= 0 && idx < layer_count && layers[idx].in_use) {
         active_layer = idx;
-        force_composite();
+        if (layers[idx].width != (int)doc_width || layers[idx].height != (int)doc_height)
+            invalidate_surface();
     }
 }
 
@@ -1603,7 +1587,6 @@ W_EXPORT uint8_t w_layer_get_opacity(int32_t layer_idx) {
 
 W_EXPORT void w_layer_set_pixels(int32_t layer_idx, uint32_t *pixels, int32_t width, int32_t height) {
     init_surface_if_needed();
-    layer_epoch++; /* swaps the layer's pixel buffer: GPU cache must rebuild */
     if (layer_idx >= 0) {
         ensure_layer_capacity(layer_idx + 1);
         layers[layer_idx].in_use = 1;
@@ -1613,6 +1596,7 @@ W_EXPORT void w_layer_set_pixels(int32_t layer_idx, uint32_t *pixels, int32_t wi
         layers[layer_idx].epoch++;
         if (layer_idx >= layer_count) layer_count = layer_idx + 1;
         layer_order_add(layer_idx);
+        invalidate_surface();
     }
 }
 
@@ -1635,7 +1619,7 @@ W_EXPORT void w_layer_delete(int32_t idx) {
                 active_layer = 3;
             }
         }
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -1643,15 +1627,16 @@ W_EXPORT void w_layer_toggle(int32_t idx) {
     init_surface_if_needed();
     if (idx >= 0 && idx < layer_count && layers[idx].in_use) {
         layers[idx].visible = !layers[idx].visible;
-        force_composite();
+        invalidate_surface();
     }
 }
 
 W_EXPORT void w_layer_set_visible(int32_t idx, int32_t visible) {
     init_surface_if_needed();
     if (idx >= 0 && idx < layer_count && layers[idx].in_use) {
+        if (layers[idx].visible == (visible ? 1 : 0)) return;
         layers[idx].visible = visible ? 1 : 0;
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -1659,8 +1644,9 @@ W_EXPORT void w_layer_opacity(int32_t idx, uint32_t opacity) {
     init_surface_if_needed();
     if (idx >= 0 && idx < layer_count && layers[idx].in_use) {
         if (opacity > 255) opacity = 255;
+        if (layers[idx].opacity == (uint8_t)opacity) return;
         layers[idx].opacity = (uint8_t)opacity;
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -1673,7 +1659,7 @@ W_EXPORT void w_layer_clear(int32_t idx) {
     int target = (idx >= 0) ? idx : active_layer;
     if (target >= 0 && target < layer_count && layers[target].in_use) {
         clear_layer_pixels(layers[target].pixels, layers[target].width * layers[target].height);
-        force_composite();
+        w_mark_layer_dirty_rect(target, 0, 0, layers[target].width - 1, layers[target].height - 1);
     }
 }
 
@@ -1766,7 +1752,7 @@ W_EXPORT int32_t w_layer_resize(int32_t layer_idx, int32_t new_w, int32_t new_h,
     free(old_pix);
 #endif
 
-    force_composite();
+    invalidate_surface();
     return 0;
 }
 
@@ -1794,7 +1780,7 @@ W_EXPORT int32_t w_layer_duplicate(int32_t layer_idx) {
         }
     }
     active_layer = new_idx;
-    force_composite();
+    invalidate_surface();
     return new_idx;
 }
 
@@ -1817,7 +1803,7 @@ W_EXPORT int32_t w_layer_move_up(int32_t layer_idx) {
             int32_t tmp = layer_order[i];
             layer_order[i] = layer_order[i + 1];
             layer_order[i + 1] = tmp;
-            force_composite();
+            invalidate_surface();
             return 1;
         }
     }
@@ -1832,7 +1818,7 @@ W_EXPORT int32_t w_layer_move_down(int32_t layer_idx) {
             int32_t tmp = layer_order[i];
             layer_order[i] = layer_order[i - 1];
             layer_order[i - 1] = tmp;
-            force_composite();
+            invalidate_surface();
             return 1;
         }
     }
@@ -1854,7 +1840,7 @@ W_EXPORT int32_t w_layer_move_to_top(int32_t layer_idx) {
             layer_order[i] = layer_order[i + 1];
         }
         layer_order[layer_order_count - 1] = target;
-        force_composite();
+        invalidate_surface();
         return 1;
     }
     return 0;
@@ -1905,7 +1891,7 @@ W_EXPORT int32_t w_layer_merge_down(int32_t layer_idx) {
     layer_order_remove(src);
 
     active_layer = dst;
-    force_composite();
+    invalidate_surface();
     return dst;
 }
 
@@ -1930,7 +1916,7 @@ W_EXPORT int32_t w_layer_add_texture(int32_t tex_id) {
     if (tex_id >= 0 && tex_id < layer_count && layers[tex_id].in_use) {
         layers[tex_id].visible = 1;
         active_layer = tex_id;
-        force_composite();
+        invalidate_surface();
         return tex_id;
     }
     return -1;
@@ -1942,13 +1928,15 @@ W_EXPORT int32_t w_layer_get_texture(int32_t layer_idx) {
 W_EXPORT void w_draw_line(int x0, int y0, int x1, int y1, uint32_t color) {
     init_surface_if_needed();
     draw_line(x0, y0, x1, y1, color);
-    force_composite();
+    mark_dirty_rect(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1,
+                    x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1);
 }
 
 W_EXPORT void w_draw_rect(int x, int y, int w, int h, uint32_t color) {
     init_surface_if_needed();
+    if (w <= 0 || h <= 0) return;
     draw_rect(x, y, w, h, color);
-    force_composite();
+    mark_dirty_rect(x, y, x + w - 1, y + h - 1);
 }
 
 /* Rasterize in local coordinates so rotated/scaled scripting references also
@@ -1991,31 +1979,31 @@ W_EXPORT void w_draw_affine_shape(float x0, float y0, float x1, float y1,
         if (erase) pixels[y*width+x] = 0;
         else set_pixel_blended(pixels, y*width+x, color);
     }
-    force_composite();
+    mark_dirty_rect(begin_x, begin_y, end_x - 1, end_y - 1);
 }
 
 W_EXPORT void w_draw_circle(int cx, int cy, int r, uint32_t color) {
     init_surface_if_needed();
     draw_circle(cx, cy, r, color);
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_draw_ellipse(int cx, int cy, int rx, int ry, uint32_t color) {
     init_surface_if_needed();
     draw_ellipse(cx, cy, rx, ry, color);
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_erase_rect(int x, int y, int w, int h) {
     init_surface_if_needed();
     erase_rect_pixels(x, y, w, h);
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_erase_ellipse(int cx, int cy, int rx, int ry) {
     init_surface_if_needed();
     erase_ellipse_pixels(cx, cy, rx, ry);
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_layer_adjust_hsv(int32_t layer_idx, int32_t d_hue, int32_t d_sat, int32_t d_val) {
@@ -2054,20 +2042,20 @@ W_EXPORT void w_layer_adjust_hsv(int32_t layer_idx, int32_t d_hue, int32_t d_sat
 
         l->pixels[i] = w_hsv_to_rgb(h, s, v, a);
     }
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_draw_grid(int step, uint32_t color) {
     init_surface_if_needed();
     draw_grid(step, color);
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_draw_layer(int32_t src_layer_id, int dst_x, int dst_y, int dst_w, int dst_h, uint32_t opacity) {
     init_surface_if_needed();
     if (src_layer_id >= 0 && src_layer_id < layer_count && layers[src_layer_id].in_use) {
         draw_image_scaled(layers[src_layer_id].pixels, layers[src_layer_id].width, layers[src_layer_id].height, dst_x, dst_y, dst_w, dst_h, opacity <= 0 ? 100 : opacity);
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -2075,7 +2063,7 @@ W_EXPORT void w_draw_texture(int dst_x, int dst_y, int dst_w, int dst_h, uint32_
     init_surface_if_needed();
     if (g_texture.pixels && g_texture.width > 0 && g_texture.height > 0) {
         draw_image_scaled(g_texture.pixels, g_texture.width, g_texture.height, dst_x, dst_y, dst_w, dst_h, opacity <= 0 ? 100 : opacity);
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -2086,7 +2074,7 @@ W_EXPORT void w_draw_texture_id(int32_t src_tex_id, int dst_x, int dst_y, int ds
 W_EXPORT void w_draw_image(uint32_t *src_pixels, int src_w, int src_h, int dst_x, int dst_y, int dst_w, int dst_h, uint32_t opacity) {
     init_surface_if_needed();
     draw_image_scaled(src_pixels, src_w, src_h, dst_x, dst_y, dst_w, dst_h, opacity <= 0 ? 100 : opacity);
-    force_composite();
+    invalidate_surface();
 }
 
 /* =========================================================================
@@ -2581,7 +2569,7 @@ static void render_fill(int state, float x1, float y1, uint32_t color, int erase
                         }
                     }
                 }
-                force_composite();
+                invalidate_surface();
             }
         }
         return;
@@ -2604,7 +2592,7 @@ static void render_fill(int state, float x1, float y1, uint32_t color, int erase
                 poly_x[poly_count] = ix1; poly_y[poly_count] = iy1; poly_count++;
             }
             fill_polygon(pix, w, h, color, eraser);
-            force_composite();
+            invalidate_surface();
             poly_count = 0;
         }
         return;
@@ -2708,7 +2696,7 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
                 c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
         }
         mark_dirty_rect(c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
-        record_stroke_dirty(c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
+        w_stroke_dirty_add(c.dirty_x0, c.dirty_y0, c.dirty_x1, c.dirty_y1);
     }
     if (phase == 2) active = 0;
 }
@@ -2775,24 +2763,12 @@ W_EXPORT void w_brush_stroke(int32_t state, int32_t x0, int32_t y0, int32_t x1, 
     w_brush_stroke_ext_f(state, (float)x0, (float)y0, (float)x1, (float)y1, color, eraser, 1000, 0, 0);
 }
 
-static void ensure_composited(void) {
-    init_surface_if_needed();
-    if (surface_dirty || composited_epoch != layer_epoch) {
-        if (dirty_x1 >= dirty_x0 && dirty_y1 >= dirty_y0 && !surface_dirty) {
-            composite_region(dirty_x0, dirty_y0, dirty_x1, dirty_y1);
-            composited_epoch = layer_epoch;
-        } else {
-            force_composite();
-        }
-    }
-}
-
 W_EXPORT uint32_t w_pick_color(int32_t x, int32_t y, int32_t sample_composite) {
     init_surface_if_needed();
     if (x < 0 || y < 0 || (uint32_t)x >= doc_width || (uint32_t)y >= doc_height) return 0;
     if (sample_composite) {
         ensure_composited();
-        if (!out_pixels) return 0;
+        if (!out_pixels || pending.x1 >= pending.x0) return 0;
         return out_pixels[y * doc_width + x];
     }
     if (active_layer < 0 || active_layer >= layer_count || !layers[active_layer].in_use || !layers[active_layer].pixels) return 0;
@@ -2810,13 +2786,13 @@ W_EXPORT void w_force_composite(void) {
 
 W_EXPORT void w_composite_region(int32_t rx0, int32_t ry0, int32_t rx1, int32_t ry1) {
     init_surface_if_needed();
-    composite_region(rx0, ry0, rx1, ry1);
-    composited_epoch = layer_epoch;
+    mark_display_rect(rx0, ry0, rx1, ry1);
+    ensure_composited();
 }
 
 W_EXPORT uint32_t* w_render(void) {
     ensure_composited();
-    return out_pixels;
+    return pending.x1 < pending.x0 ? out_pixels : NULL;
 }
 
 /* =========================================================================
@@ -2836,8 +2812,7 @@ uint32_t *get_layer_pixels(int32_t idx) {
 }
 
 uint32_t *get_composite_pixels(void) {
-    ensure_composited();
-    return out_pixels;
+    return w_render();
 }
 int32_t get_active_layer(void) { return active_layer; }
 int32_t get_layer_count(void) { return layer_count; }
@@ -2892,8 +2867,9 @@ W_EXPORT void w_layer_set_clipping(int32_t idx, int32_t clipping) {
     init_surface_if_needed();
     int target = (idx >= 0) ? idx : active_layer;
     if (target >= 0 && target < layer_count && layers[target].in_use) {
+        if (layers[target].clipping == (clipping ? 1 : 0)) return;
         layers[target].clipping = clipping ? 1 : 0;
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -2912,8 +2888,9 @@ W_EXPORT void w_layer_set_blend_mode(int32_t idx, int32_t mode) {
     if (target >= 0 && target < layer_count && layers[target].in_use) {
         if (mode < 0) mode = 0;
         if (mode > 5) mode = 5;
+        if (layers[target].blend_mode == (uint8_t)mode) return;
         layers[target].blend_mode = (uint8_t)mode;
-        force_composite();
+        invalidate_surface();
     }
 }
 
@@ -3459,7 +3436,7 @@ W_EXPORT void w_vector_replay_layer(int32_t layer_idx, int32_t scale_pct, int32_
     g_texture = saved_texture;
     vector_recording = saved_recording;
     active_layer = saved_active_layer;
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_vector_replay_all(int32_t scale_pct, int32_t off_x, int32_t off_y) {
@@ -4237,7 +4214,7 @@ W_EXPORT void w_layer_flip_h(int32_t layer_idx) {
             pix[row + (w - 1 - x)] = tmp;
         }
     }
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT void w_layer_flip_v(int32_t layer_idx) {
@@ -4256,7 +4233,7 @@ W_EXPORT void w_layer_flip_v(int32_t layer_idx) {
             pix[r2 + x] = tmp;
         }
     }
-    force_composite();
+    invalidate_surface();
 }
 
 W_EXPORT int32_t w_layer_transform(int32_t src_layer_idx, int32_t dst_layer_idx, int32_t dx, int32_t dy, int32_t scale_x_pct, int32_t scale_y_pct, int32_t rot_deg, int32_t skew_x, int32_t bilinear) {
@@ -4320,7 +4297,7 @@ W_EXPORT int32_t w_layer_transform(int32_t src_layer_idx, int32_t dst_layer_idx,
     }
 
     canvas_free(src_copy);
-    force_composite();
+    invalidate_surface();
     return 1;
 }
 
@@ -5752,7 +5729,7 @@ W_EXPORT int32_t w_path_fill(int32_t layer_idx, uint32_t color, int32_t fill_rul
             }
         }
     }
-    force_composite();
+    invalidate_surface();
     return 1;
 }
 
@@ -5814,7 +5791,7 @@ W_EXPORT int32_t w_path_stroke(int32_t layer_idx, uint32_t color, float line_wid
             }
         }
     }
-    force_composite();
+    invalidate_surface();
     return 1;
 }
 
@@ -5857,7 +5834,7 @@ W_EXPORT int32_t w_path_stroke_brush(int32_t layer_idx, uint32_t color, float ba
     }
 
     active_layer = old_active;
-    force_composite();
+    invalidate_surface();
     return 1;
 }
 
@@ -6127,7 +6104,7 @@ W_EXPORT int32_t w_font_draw_text_transform(int32_t layer_idx, float x, float y,
         cursor_y += line_step;
     }
     
-    force_composite();
+    invalidate_surface();
     return 1;
 }
 
@@ -6168,9 +6145,8 @@ static void quadro_dyn_render_dab(void *surface_ctx, const w_dyn_dab_t *dab) {
     if (effective.radius > 0.1f && effective.opacity > 0.001f) {
         float aspect = effective.aspect_ratio < 1.0f ? 1.0f : effective.aspect_ratio;
         float extent = effective.radius * aspect * 1.5f + 2.0f;
-        int ox = layers[active_layer].x, oy = layers[active_layer].y;
-        mark_dirty_rect((int)(effective.x - extent) + ox, (int)(effective.y - extent) + oy,
-                        (int)(effective.x + extent) + ox, (int)(effective.y + extent) + oy);
+        mark_dirty_rect((int)(effective.x - extent), (int)(effective.y - extent),
+                        (int)(effective.x + extent), (int)(effective.y + extent));
     }
 }
 
@@ -6322,8 +6298,7 @@ W_EXPORT int32_t w_gif_append_layer_frame(int32_t layer_idx, int32_t delay_ms) {
 
 W_EXPORT int32_t w_gif_append_composite_frame(int32_t delay_ms) {
     if (!g_gif_encoder.buffer) return -1;
-    force_composite();
-    if (!out_pixels) return -1;
+    if (!w_render()) return -1;
     return w_gif_write_frame(&g_gif_encoder, out_pixels, delay_ms, g_gif_temp_indexed);
 }
 
@@ -6433,7 +6408,7 @@ W_EXPORT int32_t w_image_load_to_layer(int32_t layer_idx, const uint8_t *file_da
 
     int32_t decoded = w_image_decode_auto(file_data, file_len, pix, max_p, &w, &h);
     if (decoded > 0) {
-        mark_dirty_rect(0, 0, layers[layer_idx].width, layers[layer_idx].height);
+        w_mark_layer_dirty_rect(layer_idx, 0, 0, layers[layer_idx].width - 1, layers[layer_idx].height - 1);
     }
     return decoded;
 }

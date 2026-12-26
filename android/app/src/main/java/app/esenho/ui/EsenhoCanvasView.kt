@@ -87,6 +87,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var creatingGuideType: DrawingGuideType? = null
     private var guideStart = GuidePoint(0f, 0f)
     private val guideDraft = mutableListOf<GuidePoint>()
+    private var guidePreview: CanvasGuide? = null
     private var draggingGuideIndex = -1
     private var guideDragStart = GuidePoint(0f, 0f)
     private var guideDragOriginal: List<List<GuidePoint>> = emptyList()
@@ -187,7 +188,31 @@ class EsenhoCanvasView @JvmOverloads constructor(
         isAntiAlias = true
     }
 
-    private var antsPhase = 0f
+    private var antsPhase = 0
+    private val antsEffects by lazy(LazyThreadSafetyMode.NONE) {
+        val intervals = floatArrayOf(8f, 8f)
+        Array(24) { DashPathEffect(intervals, it.toFloat()) }
+    }
+
+    private fun setAntsPhase() {
+        selectionAntsBlackPaint.pathEffect = antsEffects[antsPhase]
+        selectionAntsWhitePaint.pathEffect = antsEffects[antsPhase + 8]
+    }
+
+    private val previewOval = RectF()
+    private val previewPath = Path()
+    private val cursorPath = Path()
+
+    // A fill implicitly closes the contour. Its stroke must remain open.
+    private fun lassoPath(eng: EsenhoEngine): Path {
+        val points = eng.lassoPoints
+        previewPath.reset()
+        previewPath.moveTo(points[0].first.toFloat(), points[0].second.toFloat())
+        for (i in 1 until points.size) {
+            previewPath.lineTo(points[i].first.toFloat(), points[i].second.toFloat())
+        }
+        return previewPath
+    }
 
     private val selectionFillPaint = Paint().apply {
         style = Paint.Style.FILL
@@ -426,6 +451,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val type = eng.guideCreationType ?: return false
         val point = mapToCanvas(x, y)
         guideStart = GuidePoint(point.first.coerceIn(0f, eng.width.toFloat()), point.second.coerceIn(0f, eng.height.toFloat()))
+        guidePreview = null
         guideDraft.clear()
         guideDraft += guideStart
         creatingGuideType = type
@@ -442,6 +468,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             val last = guideDraft.lastOrNull()
             if (last == null || hypot(point.x - last.x, point.y - last.y) >= 2f) guideDraft += point
         } else if (guideDraft.size == 1) guideDraft += point else guideDraft[1] = point
+        guidePreview = null
         invalidate()
     }
 
@@ -451,7 +478,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (!cancelled) {
             moveGuideGesture(x, y)
             val end = guideDraft.lastOrNull() ?: guideStart
-            val guide = createGuide(type, guideStart, end, guideDraft.toList())
+            val guide = createGuide(type, guideStart, end, guideDraft)
             if (guide.paths.isNotEmpty() && guide.paths.any { it.size >= 2 }) {
                 eng.canvasGuides += guide
                 eng.activeCanvasGuideIndex = eng.canvasGuides.lastIndex
@@ -459,6 +486,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
         }
         creatingGuideType = null
+        guidePreview = null
         guideDraft.clear()
         eng.guideCreationType = null
         onStateChanged?.invoke()
@@ -553,14 +581,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     private fun drawGuide(canvas: Canvas, guide: CanvasGuide) {
-        guide.paths.forEach { points ->
-            if (points.size < 2) return@forEach
-            val path = Path().apply {
-                moveTo(points.first().x, points.first().y)
-                points.drop(1).forEach { lineTo(it.x, it.y) }
-            }
-            canvas.drawPath(path, guidePaint)
-        }
+        val paths = guide.drawingPaths
+        for (i in paths.indices) canvas.drawPath(paths[i], guidePaint)
     }
 
     private val vectorGuidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -626,7 +648,29 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
+    private var closeDwellWakeAt = 0L
+    private val closeDwellWake = Runnable {
+        closeDwellWakeAt = 0L
+        invalidate()
+    }
+
+    private fun updateCloseDwell(ctrl: VectorGuideController) {
+        if (ctrl.closeTarget == null && closeDwellWakeAt == 0L) return
+        val now = SystemClock.uptimeMillis()
+        val delay = ctrl.updateCloseDwell(now)
+        // Keep just one wake-up during the initial pause. Moving the anchor postpones it.
+        val wakeAt = if (delay != null && delay > 0L) now + delay else 0L
+        if (wakeAt != closeDwellWakeAt) {
+            removeCallbacks(closeDwellWake)
+            closeDwellWakeAt = wakeAt
+            if (wakeAt != 0L) postDelayed(closeDwellWake, wakeAt - now)
+        }
+        if (delay == 0L) postInvalidateOnAnimation()
+    }
+
     override fun onDetachedFromWindow() {
+        removeCallbacks(closeDwellWake)
+        closeDwellWakeAt = 0L
         cancelGuideLongPress()
         super.onDetachedFromWindow()
     }
@@ -796,8 +840,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(0.1f)
     }
 
-    private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine) {
+    private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
         val ctrl = eng.vectorGuideController
+        updateCloseDwell(ctrl)
         val draft = ctrl.draftGuide
         val redrawOriginal = ctrl.redrawOriginal()
         val redrawSketch = ctrl.redrawSketch()
@@ -806,7 +851,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
         if (eng.vectorGuides.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
-        val invScale = 1f / currentViewScale()
+        val invScale = 1f / scale
         val hs = app.esenho.nativeengine.HandleMetrics.handleScale
         val nodeR = 6.5f * dp * hs * invScale
         val handleR = 5.0f * dp * hs * invScale
@@ -816,8 +861,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
         vectorGuideHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
         // Wireframe overlays, nodes, handles and transform controls.
-        if (!hideAuxNow) for (stored in eng.vectorGuides) for (guide in ctrl.displayGuides(stored)) {
-            if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) continue
+        if (!hideAuxNow) ctrl.forEachDisplayGuide { stored, guide ->
+            if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) return@forEachDisplayGuide
             val isSelected = eng.isVectorGuideSelected(stored.id)
             val offsetX = ctrl.guideTransformOffsetX(stored.id)
             val offsetY = ctrl.guideTransformOffsetY(stored.id)
@@ -833,7 +878,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
                     ctrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN
                 var flatIdx = 0
-                fun drawNodeList(list: List<app.esenho.nativeengine.VectorGuideNode>) {
+                for (contour in 0..guide.subPaths.size) {
+                    val list = if (contour == 0) guide.nodes else guide.subPaths[contour - 1].nodes
                     for (nIdx in list.indices) {
                         val node = list[nIdx]
                         if (showHandles && node.type != app.esenho.nativeengine.VectorGuideNodeType.LINEAR) {
@@ -892,10 +938,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         flatIdx++
                     }
                 }
-                drawNodeList(guide.nodes)
-                for (sIdx in guide.subPaths.indices) {
-                    drawNodeList(guide.subPaths[sIdx].nodes)
-                }
             }
             if (offsetX != 0f || offsetY != 0f) canvas.restore()
         }
@@ -917,8 +959,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
         redrawOriginal?.let { canvas.drawPath(it.toPath(), vectorGuidePreviewPaint) }
         redrawSketch?.let { sketch ->
             canvas.drawPath(sketch.toPath(), vectorGuideSelectedPaint)
-            for (n in listOf(sketch.nodes.first(), sketch.nodes.last()))
-                canvas.drawCircle(n.x, n.y, nodeR, vectorGuideSelectedPaint)
+            val first = sketch.nodes.first()
+            val last = sketch.nodes.last()
+            canvas.drawCircle(first.x, first.y, nodeR, vectorGuideSelectedPaint)
+            canvas.drawCircle(last.x, last.y, nodeR, vectorGuideSelectedPaint)
         }
         if (ctrl.showAuxiliaries && ctrl.tool == VectorGuideTool.NODES) {
             ctrl.nodeInsertionPreview?.let { (x, y) ->
@@ -931,10 +975,12 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
         }
         ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorGuideSelectedPaint) }
+        ctrl.closeTarget?.takeIf { ctrl.closeRadius > 0f }
+            ?.let { canvas.drawCircle(it.x, it.y, ctrl.closeRadius, vectorGuideSelectedPaint) }
         ctrl.closeCandidate?.takeIf { it !== ctrl.candidate }
             ?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorGuideSelectedPaint) }
         ctrl.refineCursor?.let { (x, y) ->
-            canvas.drawCircle(x, y, HandleMetrics.dp(ctrl.refineSettings.radius, currentViewScale()), vectorGuideSelectedPaint)
+            canvas.drawCircle(x, y, HandleMetrics.dp(ctrl.refineSettings.radius, scale), vectorGuideSelectedPaint)
         }
         val mRect = ctrl.marqueeRect
         if (mRect != null) {
@@ -951,15 +997,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorGuideHandleLinePaint)
             }
         }
-        drawActiveSnapLines(canvas, eng, ctrl.activeSnapLines)
+        drawActiveSnapLines(canvas, eng, ctrl.activeSnapLines, scale)
     }
 
-    private fun drawDesignGrid(canvas: Canvas, eng: EsenhoEngine) {
+    private fun drawDesignGrid(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
         val cfg = eng.guideSnapConfig
         if (!cfg.showGrid || cfg.gridStep < 4f) return
         val w = eng.width.toFloat()
         val h = eng.height.toFloat()
-        val scale = currentViewScale()
         val minor = cfg.gridSpacing(scale)
         val iso = cfg.gridType == app.esenho.nativeengine.CanvasGridType.ISOMETRIC
         canvas.save()
@@ -984,16 +1029,23 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.restore()
     }
 
-    private fun drawRulerGuides(canvas: Canvas, eng: EsenhoEngine) {
+    private var rulerDash = Float.NaN
+    private var snapDash = Float.NaN
+    private val rulerSteps = floatArrayOf(5f, 10f, 20f, 25f, 50f, 100f, 200f, 250f, 500f, 1000f)
+
+    private fun drawRulerGuides(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
         if (eng.rulerGuides.isEmpty()) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
-        val invScale = 1f / currentViewScale()
+        val invScale = 1f / scale
         val dash = 5f * dp * invScale
-        val effect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+        if (dash != rulerDash) {
+            val effect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+            rulerGuidePaint.pathEffect = effect
+            rulerGuideActivePaint.pathEffect = effect
+            rulerDash = dash
+        }
         rulerGuidePaint.strokeWidth = 1.4f * dp * invScale
-        rulerGuidePaint.pathEffect = effect
         rulerGuideActivePaint.strokeWidth = 2.0f * dp * invScale
-        rulerGuideActivePaint.pathEffect = effect
         val extent = max(eng.width, eng.height).toFloat() * 4f + 4000f
         for (rg in eng.rulerGuides) {
             val paint = if (rg === draggingRulerGuide) rulerGuideActivePaint else rulerGuidePaint
@@ -1009,13 +1061,17 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas: Canvas,
         eng: EsenhoEngine,
         lines: List<app.esenho.nativeengine.SnapGuideLine>,
+        scale: Float,
     ) {
         if (lines.isEmpty()) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
-        val invScale = 1f / currentViewScale()
+        val invScale = 1f / scale
         val dash = 4f * dp * invScale
         snapLinePaint.strokeWidth = 1.6f * dp * invScale
-        snapLinePaint.pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+        if (dash != snapDash) {
+            snapLinePaint.pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+            snapDash = dash
+        }
         val extent = max(eng.width, eng.height).toFloat() * 2f + 2000f
         for (line in lines) {
             if (line.axis == app.esenho.nativeengine.RulerGuideAxis.HORIZONTAL) {
@@ -1026,7 +1082,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
-    private fun drawRulers(canvas: Canvas, eng: EsenhoEngine) {
+    private fun drawRulers(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
         if (!eng.guideSnapConfig.showRulers) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val bar = 20f * dp
@@ -1044,10 +1100,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.drawLine(bar, bar, vw, bar, rulerBorderPaint)
         canvas.drawLine(bar, bar, bar, vh, rulerBorderPaint)
 
-        val scale = currentViewScale()
         val rawStep = (56f * dp) / scale
-        val niceSteps = floatArrayOf(5f, 10f, 20f, 25f, 50f, 100f, 200f, 250f, 500f, 1000f)
-        val majorStep = niceSteps.firstOrNull { it >= rawStep } ?: 1000f
+        val majorStep = rulerSteps.firstOrNull { it >= rawStep } ?: 1000f
         val minorStep = majorStep / 5f
 
         val topLeft = mapToCanvas(bar, bar)
@@ -1734,22 +1788,26 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
         }
 
-        eng.canvasGuides.forEach { drawGuide(canvas, it) }
-        drawDesignGrid(canvas, eng)
-        drawRulerGuides(canvas, eng)
-        drawVectorGuides(canvas, eng)
+        val overlayScale = scaleX.coerceAtLeast(0.1f)
+        for (i in eng.canvasGuides.indices) drawGuide(canvas, eng.canvasGuides[i])
+        drawDesignGrid(canvas, eng, overlayScale)
+        drawRulerGuides(canvas, eng, overlayScale)
+        drawVectorGuides(canvas, eng, overlayScale)
         if (eng.isStrokeActive || pendingCanvasDown != null || draggingRulerGuide != null ||
             activeTransformHandle != TransformState.Handle.NONE || creatingGuideType != null) {
-            drawActiveSnapLines(canvas, eng, editSnapLines)
+            drawActiveSnapLines(canvas, eng, editSnapLines, overlayScale)
         }
         creatingGuideType?.let { type ->
-            if (guideDraft.size >= 2) drawGuide(canvas, createGuide(type, guideStart, guideDraft.last(), guideDraft.toList()))
+            if (guideDraft.size >= 2) {
+                val preview = guidePreview ?: createGuide(type, guideStart, guideDraft.last(), guideDraft)
+                    .also { guidePreview = it }
+                drawGuide(canvas, preview)
+            }
         }
 
         // 6. Active Selection Boundary (Dynamic High-Contrast Marching Ants)
         if (eng.selectionActive) {
-            selectionAntsBlackPaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase)
-            selectionAntsWhitePaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase + 8f)
+            setAntsPhase()
 
             val path = eng.selectionPath
             if (path != null) {
@@ -1769,11 +1827,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
             val nowMs = SystemClock.uptimeMillis()
             if (nowMs - lastAntsTickMs >= 33L) {
-                antsPhase = (antsPhase + 1f) % 16f
+                antsPhase = (antsPhase + 1) % 16
                 lastAntsTickMs = nowMs
             }
-            // Marching ants are cosmetic: 30 fps is enough and avoids a full
-            // composite + bitmap upload on every vsync while a selection exists.
+            // The raster stays cached while the boundary animates at 30 fps.
             postInvalidateDelayed(33L)
         }
 
@@ -1794,23 +1851,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val rh = max(sy, cy)
                     canvas.drawRect(rx, ry, rw, rh, shapePreviewPaint)
                 }
-                ToolMode.ELLIPSE -> {
-                    canvas.drawOval(RectF(min(sx, cx), min(sy, cy), max(sx, cx), max(sy, cy)), shapePreviewPaint)
-                }
-                ToolMode.ERASE_ELLIPSE -> {
-                    val rx = min(sx, cx)
-                    val ry = min(sy, cy)
-                    val rw = max(sx, cx)
-                    val rh = max(sy, cy)
-                    canvas.drawOval(RectF(rx, ry, rw, rh), shapePreviewPaint)
+                ToolMode.ELLIPSE, ToolMode.ERASE_ELLIPSE -> {
+                    previewOval.set(min(sx, cx), min(sy, cy), max(sx, cx), max(sy, cy))
+                    canvas.drawOval(previewOval, shapePreviewPaint)
                 }
                 ToolMode.SELECT_RECT -> {
                     val rx = min(sx, cx)
                     val ry = min(sy, cy)
                     val rw = max(sx, cx)
                     val rh = max(sy, cy)
-                    selectionAntsBlackPaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase)
-                    selectionAntsWhitePaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase + 8f)
+                    setAntsPhase()
                     canvas.drawRect(rx, ry, rw, rh, selectionFillPaint)
                     canvas.drawRect(rx, ry, rw, rh, selectionAntsBlackPaint)
                     canvas.drawRect(rx, ry, rw, rh, selectionAntsWhitePaint)
@@ -1820,37 +1870,24 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     val ry = min(sy, cy)
                     val rw = max(sx, cx)
                     val rh = max(sy, cy)
-                    val oval = RectF(rx, ry, rw, rh)
-                    selectionAntsBlackPaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase)
-                    selectionAntsWhitePaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase + 8f)
+                    val oval = previewOval.apply { set(rx, ry, rw, rh) }
+                    setAntsPhase()
                     canvas.drawOval(oval, selectionFillPaint)
                     canvas.drawOval(oval, selectionAntsBlackPaint)
                     canvas.drawOval(oval, selectionAntsWhitePaint)
                 }
                 ToolMode.SELECT_LASSO -> {
                     if (eng.lassoPoints.size >= 2) {
-                        val path = Path()
-                        path.moveTo(eng.lassoPoints[0].first.toFloat(), eng.lassoPoints[0].second.toFloat())
-                        for (i in 1 until eng.lassoPoints.size) {
-                            path.lineTo(eng.lassoPoints[i].first.toFloat(), eng.lassoPoints[i].second.toFloat())
-                        }
-                        val closedPath = Path(path)
-                        closedPath.close()
-                        selectionAntsBlackPaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase)
-                        selectionAntsWhitePaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), antsPhase + 8f)
-                        canvas.drawPath(closedPath, selectionFillPaint)
+                        val path = lassoPath(eng)
+                        setAntsPhase()
+                        canvas.drawPath(path, selectionFillPaint)
                         canvas.drawPath(path, selectionAntsBlackPaint)
                         canvas.drawPath(path, selectionAntsWhitePaint)
                     }
                 }
                 ToolMode.SELECT_BRUSH_MASK -> {
                     if (eng.lassoPoints.isNotEmpty()) {
-                        val path = Path().apply {
-                            moveTo(eng.lassoPoints[0].first.toFloat(), eng.lassoPoints[0].second.toFloat())
-                            for (i in 1 until eng.lassoPoints.size) {
-                                lineTo(eng.lassoPoints[i].first.toFloat(), eng.lassoPoints[i].second.toFloat())
-                            }
-                        }
+                        val path = lassoPath(eng)
                         selectionBrushPreviewPaint.strokeWidth = eng.brushSize.coerceAtLeast(1f)
                         canvas.drawPath(path, selectionBrushPreviewPaint)
                         if (eng.lassoPoints.size == 1) {
@@ -1861,17 +1898,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 ToolMode.LASSO_FILL -> {
                     if (eng.lassoPoints.size >= 2) {
-                        val path = Path()
-                        path.moveTo(eng.lassoPoints[0].first.toFloat(), eng.lassoPoints[0].second.toFloat())
-                        for (i in 1 until eng.lassoPoints.size) {
-                            path.lineTo(eng.lassoPoints[i].first.toFloat(), eng.lassoPoints[i].second.toFloat())
-                        }
-                        val closedPath = Path(path)
-                        closedPath.close()
+                        val path = lassoPath(eng)
 
                         val c = eng.currentColor
                         lassoFillPreviewPaint.color = Color.argb(100, Color.red(c), Color.green(c), Color.blue(c))
-                        canvas.drawPath(closedPath, lassoFillPreviewPaint)
+                        canvas.drawPath(path, lassoFillPreviewPaint)
 
                         lassoStrokePreviewPaint.color = c
                         canvas.drawPath(path, lassoStrokePreviewPaint)
@@ -1882,11 +1913,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
 
         // 8. Floating Transform Tool Overlay (M4 / R1)
-        eng.transformState?.let { tState ->
-            transformMatrix.getValues(matrixValues)
-            val currentScale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y])
-            tState.draw(canvas, currentScale)
-        }
+        eng.transformState?.draw(canvas, scaleX)
 
         canvas.restore()
 
@@ -1917,7 +1944,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             drawVirtualMouseCursor(canvas)
         }
 
-        engine?.let { drawRulers(canvas, it) }
+        drawRulers(canvas, eng, overlayScale)
 
         PerfTrace.draw(System.nanoTime() - drawStartNs, renderNs, 0L)
     }
@@ -1931,7 +1958,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
         } else {
             canvas.drawCircle(x, y, 3.5f * dp, virtualCursorStrokePaint)
         }
-        val path = Path().apply {
+        val path = cursorPath.apply {
+            reset()
             moveTo(x, y)
             lineTo(x, y + 18f * dp)
             lineTo(x + 4.8f * dp, y + 13.5f * dp)

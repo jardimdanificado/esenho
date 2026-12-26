@@ -137,6 +137,11 @@ W_EXPORT int32_t w_layer_get_clipping(int32_t idx);
 W_EXPORT void w_layer_set_blend_mode(int32_t idx, int32_t mode);
 W_EXPORT int32_t w_layer_get_blend_mode(int32_t idx);
 W_EXPORT uint32_t w_layer_get_epoch(int32_t idx);
+/* A version belongs to one successfully updated display bitmap. Partial
+ * copies are safe only if its version covers the last dirty-bounds clear. */
+W_EXPORT uint64_t w_display_version(void);
+W_EXPORT int32_t w_can_copy_dirty(uint64_t version);
+W_EXPORT void w_invalidate_layers(void);
 W_EXPORT int32_t w_has_dirty_rect(void);
 W_EXPORT int32_t w_get_dirty_x0(void);
 W_EXPORT int32_t w_get_dirty_y0(void);
@@ -146,6 +151,11 @@ W_EXPORT void w_clear_dirty_bounds(void);
 /* Nestable updates: defer explicit full composites until the outer update ends. */
 W_EXPORT void w_begin_layer_update(void);
 W_EXPORT void w_end_layer_update(void);
+/* Report writes with layer-local bounds when the target is known. */
+W_EXPORT void w_mark_layer_dirty_rect(int32_t idx, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+W_EXPORT void w_stroke_dirty_reset(void);
+W_EXPORT void w_stroke_dirty_get(int32_t *rect);
+W_EXPORT void w_stroke_dirty_add(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 W_EXPORT void w_mark_dirty_rect(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
 
 /* =========================================================================

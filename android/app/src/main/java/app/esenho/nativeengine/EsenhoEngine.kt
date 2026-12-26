@@ -180,7 +180,18 @@ enum class DrawingGuideType { LINE, CURVE, ELLIPSE, SPHERE }
 
 data class GuidePoint(val x: Float, val y: Float)
 
-data class CanvasGuide(val type: DrawingGuideType, val paths: List<List<GuidePoint>>)
+data class CanvasGuide(val type: DrawingGuideType, val paths: List<List<GuidePoint>>) {
+    // Edits replace the guide. Keep paths with their immutable point lists.
+    internal val drawingPaths by lazy(LazyThreadSafetyMode.NONE) {
+        paths.mapNotNull { points ->
+            if (points.size < 2) return@mapNotNull null
+            android.graphics.Path().apply {
+                moveTo(points[0].x, points[0].y)
+                for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+            }
+        }
+    }
+}
 
 data class AnimationCel(
     val id: String,
@@ -1599,7 +1610,12 @@ class EsenhoEngine(
     var strokeCurrentX = 0f
     var strokeCurrentY = 0f
 
+    private var renderVersion = 0L
     private var renderBitmap: Bitmap? = null
+        set(value) {
+            field = value
+            renderVersion = 0L
+        }
     var isStrokeActive = false
         private set
     private var activeStrokeUndoToken = 0L
@@ -1877,6 +1893,7 @@ class EsenhoEngine(
         width = w
         height = h
         EsenhoNativeBridge.nativeResize(w, h)
+        discardViewportBitmap()
         renderBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         undoStack.clear()
         redoStack.clear()
@@ -4971,6 +4988,8 @@ class EsenhoEngine(
     }
 
     private var viewportBitmap: Bitmap? = null
+    private var viewportVersion = 0L
+    private var viewportDivisor = 0
 
     private fun discardViewportBitmap() {
         viewportBitmap?.takeUnless { it.isRecycled }?.recycle()
@@ -4980,6 +4999,9 @@ class EsenhoEngine(
     fun getRenderBitmap(viewScale: Float = 1f): Bitmap? = rasterBitmap(viewScale)
 
     internal fun rasterBitmap(viewScale: Float = 1f): Bitmap? {
+        // Both sizes can remain current across zoom changes. A new bitmap
+        // starts at version zero and only a successful copy advances it.
+        val version = EsenhoNativeBridge.nativeDisplayVersion()
         // Reduce by area before the platform applies the remaining fractional
         // zoom. Keep source texels at least half a screen pixel wide.
         var divisor = 1
@@ -4994,13 +5016,28 @@ class EsenhoEngine(
                 preview?.takeUnless { it.isRecycled }?.recycle()
                 preview = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
                 viewportBitmap = preview
+                viewportVersion = 0L
             }
-            if (EsenhoNativeBridge.nativeRenderDisplayBitmap(preview)) return preview
+            if (viewportDivisor != divisor) {
+                viewportDivisor = divisor
+                viewportVersion = 0L
+            }
+            if (viewportVersion == version) return preview
+            if (EsenhoNativeBridge.nativeRenderDisplayBitmap(preview, viewportVersion)) {
+                viewportVersion = version
+                return preview
+            }
         }
-        renderBitmap?.let { bmp ->
-            EsenhoNativeBridge.nativeRenderDisplayBitmap(bmp)
+        var bmp = renderBitmap ?: return null
+        if (bmp.isRecycled) {
+            bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            renderBitmap = bmp
         }
-        return renderBitmap
+        if (renderVersion != version) {
+            if (!EsenhoNativeBridge.nativeRenderDisplayBitmap(bmp, renderVersion)) return null
+            renderVersion = version
+        }
+        return bmp
     }
 
     // ── Floating Transform Tool (M4 / R1) ──
