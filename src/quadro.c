@@ -2164,10 +2164,12 @@ static inline void tool_mode_apply_pixel(uint32_t *pixels, const uint32_t *befor
     uint32_t dst_p = before[(y - y0) * rw + (x - x0)];
     uint32_t orig_a = (dst_p >> 24) & 0xFF;
     if (is_alpha_locked && orig_a == 0) return;
+#ifdef ESENHO_NATIVE_MATERIALS
     if (textured && esenho_surface) {
         mask_a = (uint32_t)(mask_a * surface_contact_for(esenho_surface, x, y) + 0.5f);
         if (mask_a > 255) mask_a = 255;
     }
+#endif
     uint32_t eff_a = (coverage >= 255) ? mask_a : DIV255(mask_a * coverage);
     if (eff_a == 0) return;
 

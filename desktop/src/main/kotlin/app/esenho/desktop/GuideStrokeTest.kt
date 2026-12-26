@@ -91,6 +91,18 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     check(corner.fit(defaults.copy(manualSpacing = true, spacing = 100f)).size == 2)
     val short = GuideSamples(listOf(GuideSample(10f, 10f, 1f, 0), GuideSample(11f, 11f, .4f, 2)))
     check(short.fit(defaults.copy(stabilization = .95f)).last().x == 11f)
+
+    // A 40-unit gap closes at half zoom and stays open at double zoom.
+    val loop = GuideSamples(listOf(GuideSample(0f, 0f, 1f, 0), GuideSample(100f, 0f, 1f, 1),
+        GuideSample(100f, 100f, 1f, 2), GuideSample(0f, 40f, 1f, 3)))
+    val snap = defaults.copy(simplification = 1f)
+    val open = loop.fit(snap)
+    check(snap.shouldAutoClose(open.first(), open.last(), open.size, .5f))
+    check(!snap.shouldAutoClose(open.first(), open.last(), open.size, 2f))
+    check(!defaults.shouldAutoClose(open.first(), open.first(), open.size, .5f))
+    check(loop.fit(snap.copy(closed = true), .5f).size == 3)
+    check(loop.fit(snap.copy(closed = true), 2f).size == 4)
+
     val count = engine.vectorGuides.size
     ctrl.onDown(20f, 140f, 1f, 1f)
     ctrl.onMove(50f, 150f, .8f)
@@ -127,9 +139,9 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     ctrl.onMove(80f, 80f, 1f, eventTime = 5020L)
     val firstDraft = ctrl.draftGuide!!.nodes.first()
     check(ctrl.closeCandidate == null)
-    ctrl.onMove(35f, 35f, 1f, eventTime = 5030L)
+    ctrl.onMove(50f, 50f, 1f, eventTime = 5030L)
     check(ctrl.closeCandidate === firstDraft) { "Auto-close target was not highlighted" }
-    ctrl.onMove(50f, 50f, 1f, eventTime = 5040L)
+    ctrl.onMove(60f, 60f, 1f, eventTime = 5040L)
     check(ctrl.closeCandidate == null) { "Auto-close highlight stayed outside the closing radius" }
     ctrl.onMove(35f, 35f, 1f, eventTime = 5050L)
     check(ctrl.closeCandidate === firstDraft)

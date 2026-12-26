@@ -14,6 +14,20 @@ typedef struct {
     uint32_t pickup;
 } parametric_stroke_t;
 
+/* Optional space in the host's zeroed stroke state. Smaller hosts still
+ * need only parametric_stroke_t. A zero radius never matches a live dab. */
+typedef struct {
+    float dx, dy, radius;
+    uint8_t samples[4];
+} circle_edge_t;
+
+/* A prime number of entries that fits with the stroke in 4096 bytes. */
+enum { CIRCLE_EDGE_SLOTS = 251 };
+typedef struct {
+    parametric_stroke_t stroke;
+    circle_edge_t edges[CIRCLE_EDGE_SLOTS];
+} cached_stroke_t;
+
 typedef struct {
     const uint32_t *pixels;
     int x, y, width;
@@ -273,6 +287,23 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
      * alpha; supersampling it four times per pixel cost ~5x more per dab for no
      * visible gain. Bilinear tip sampling is used for those tips instead. */
     int area_tip = brush_config.subpixel && (shape_id == 0 || shape_id == 1);
+    /* A solid sample of plain, opaque paint replaces the destination.
+     * Exclude anything that can change coverage, mix colors, consume random
+     * numbers or deposit material in the pixel loop. */
+    int opaque_paint = (is_builtin_circle || is_builtin_square) &&
+        brush_config.type == W_MODE_DRAW && !eraser && !is_alpha_locked &&
+        dab_flow_a == 255 && max_stroke_a == 255 && (color >> 24) == 255 &&
+        !brush_config.buildup && !has_dual && !has_tex && !ctx->surface &&
+        !realism_coverage_enabled && !realism_params[19] &&
+        !brush_config.grain && !brush_config.fringe && !brush_config.granulation &&
+        !brush_config.smudge_strength && !brush_config.bleed && !brush_config.dab_blend &&
+        !brush_config.water && !brush_config.impasto &&
+        stroke_tag && stroke_orig && stroke_mask && stroke_subpixel_mask;
+    /* For small round tips many successive dabs visit the same edge
+     * coordinates. Larger circumferences quickly evict the entire table. */
+    circle_edge_t *edges = area_tip && is_builtin_circle && is_unrotated &&
+        roundness_scale == 1 && brush_config.hardness == 100 && rf <= 16 &&
+        ctx->state_bytes >= sizeof(cached_stroke_t) ? ((cached_stroke_t *)ctx->state)->edges : NULL;
     /* Hoist the two tip-map divisions out of the per-pixel loop. */
     float tex_scale_x = 0.0f, tex_scale_y = 0.0f;
     if (!is_builtin_circle && !is_builtin_square && stex->pixels && stex->width > 1 && stex->height > 1) {
@@ -354,6 +385,12 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
 #endif
 
         for (int x = row_min_x; x <= row_max_x; x++) {
+            int idx = row_idx + x;
+            /* A rounded mask of 255 alone doesn't guarantee four full
+             * samples. Check the actual lanes and the current paint color. */
+            if (opaque_paint && stroke_tag[idx] == stroke_generation &&
+                stroke_mask[idx] == 255 && (!area_tip || stroke_subpixel_mask[idx] == 0xffffffffu) &&
+                pix[idx] == color) continue;
             if (w_brush_clipped(ctx, x, y)) continue;
             float dx = (float)x - cx;
 
@@ -404,6 +441,18 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
                 float max_v=__builtin_fabsf(v_scaled)+pad*roundness_scale;
                 solid_area = max_u<=rf && max_v<=rf;
             }
+            if (opaque_paint && (area_tip ? solid_area :
+                    is_builtin_square || brush_config.hardness == 100 || dist_sq <= inner_r_sq)) {
+                if (stroke_tag[idx] != stroke_generation) {
+                    stroke_tag[idx] = stroke_generation;
+                    stroke_orig[idx] = pix[idx];
+                    stroke_subpixel_mask[idx] = 0;
+                }
+                if (area_tip) stroke_subpixel_mask[idx] = 0xffffffffu;
+                stroke_mask[idx] = 255;
+                pix[idx] = color;
+                continue;
+            }
             uint32_t shape_a = 255;
             uint8_t subpixel_shape[4] = {255,255,255,255};
             if (!area_tip && !is_builtin_circle && !is_builtin_square) {
@@ -448,9 +497,22 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
                tiny custom tips within each sample so their detail survives. */
             if (area_tip && !solid_area) {
                 uint32_t total=0;
+                circle_edge_t *edge = NULL;
+                if (edges) {
+                    /* Quarter pixels select a slot only. Require exact float
+                     * equality before reusing any of the four samples. */
+                    uint32_t key = (uint32_t)(int)(dx*4) + 37u*(uint32_t)(int)(dy*4);
+                    edge = &edges[key % CIRCLE_EDGE_SLOTS];
+                }
                 int soft_rim_center = is_builtin_circle && brush_config.hardness < 100 &&
                     rf * (float)(100 - brush_config.hardness) >= 100.0f;
-                if (soft_rim_center) {
+                if (edge && edge->dx == dx && edge->dy == dy && edge->radius == rf) {
+                    for (int i=0; i<4; ++i) {
+                        subpixel_shape[i] = edge->samples[i];
+                        total += subpixel_shape[i];
+                    }
+                    edge = NULL;
+                } else if (soft_rim_center) {
                     /* Wide soft rim: the falloff spans more than a pixel, so the
                        centre sample matches the 4-sample average and its edge
                        contribution is already ~0 there. */
@@ -500,6 +562,12 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
                     }
                     subpixel_shape[cell]=(uint8_t)(sum+0.5f);
                     total+=subpixel_shape[cell];
+                }
+                if (edge) {
+                    edge->dx = dx;
+                    edge->dy = dy;
+                    edge->radius = rf;
+                    for (int i=0; i<4; ++i) edge->samples[i] = subpixel_shape[i];
                 }
                 if (!soft_rim_center) shape_a=(total+2)/4;
             }
@@ -603,7 +671,6 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
 
             if (a == 0) continue;
 
-            int idx = row_idx + x;
             uint32_t dst_p = pix[idx];
             uint32_t orig_a = (dst_p >> 24) & 0xFF;
             if (is_alpha_locked && orig_a == 0) continue;

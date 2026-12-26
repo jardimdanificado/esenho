@@ -36,16 +36,17 @@ data class GuideStrokeSettings(
     }
 }
 
-/** Auto-close tolerance grows with simplification intensity; zero simplification disables it. */
-internal fun GuideStrokeSettings.autoCloseDistance(): Float =
-    if (simplification <= 0f) 0f else 24f * simplification.coerceIn(0f, 1f)
+/** Auto-close radius in document units. Zero simplification disables auto-close. */
+internal fun GuideStrokeSettings.autoCloseDistance(viewScale: Float = 1f): Float =
+    HandleMetrics.dp(36f, viewScale) * simplification.coerceIn(0f, 1f)
 
 internal fun GuideStrokeSettings.shouldAutoClose(
     first: VectorGuideNode,
     last: VectorGuideNode,
     nodeCount: Int,
+    viewScale: Float = 1f,
 ): Boolean {
-    val distance = autoCloseDistance()
+    val distance = autoCloseDistance(viewScale)
     return !closed && distance > 0f && nodeCount >= 3 &&
         hypot(last.x - first.x, last.y - first.y) <= distance
 }
@@ -168,7 +169,7 @@ class GuideSamples(val points: List<GuideSample>) {
         line.addAll(out)
     }
 
-    fun fit(settings: GuideStrokeSettings): MutableList<VectorGuideNode> {
+    fun fit(settings: GuideStrokeSettings, viewScale: Float = 1f): MutableList<VectorGuideNode> {
         val path = mutableListOf<VectorGuideNode>()
         var previous: VectorGuideNode? = null
         points.forEachIndexed { i, p ->
@@ -182,7 +183,7 @@ class GuideSamples(val points: List<GuideSample>) {
         }
         if (path.size < 2) return path
         if (settings.closed && path.size >= 3) {
-            mergeClosedSeam(path, max(settings.autoCloseDistance(), 2f))
+            mergeClosedSeam(path, max(settings.autoCloseDistance(viewScale), 2f))
         }
         val ring = settings.closed && path.size >= 3
         val corners = BooleanArray(path.size)
@@ -429,7 +430,7 @@ internal fun VectorGuideObject.continuedStroke(segment: GuideSamples, prepend: B
     return GuideStroke(original, settings, merged, edited = true, originalSettings = previous?.originalSettings ?: settings)
 }
 
-class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject) {
+class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject, private val viewScale: Float = 1f) {
     private val existing = guide.stroke
     private val fromNodes = existing == null || existing.edited
     private val base = if (fromNodes) guide.editedSamples() else requireNotNull(existing).source
@@ -459,14 +460,14 @@ class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject) {
             preview = guide.copy(nodes = guide.nodes.toMutableList(), stroke = stroke)
             return
         }
-        val fitted = source.fit(next)
+        val fitted = source.fit(next, viewScale)
         if (fitted.size < 2) {
             preview = guide
             return
         }
-        val autoClosed = next.shouldAutoClose(fitted.first(), fitted.last(), fitted.size)
+        val autoClosed = next.shouldAutoClose(fitted.first(), fitted.last(), fitted.size, viewScale)
         val closedSettings = if (autoClosed) next.copy(closed = true) else next
-        val finalNodes = if (autoClosed) source.fit(closedSettings) else fitted
+        val finalNodes = if (autoClosed) source.fit(closedSettings, viewScale) else fitted
         if (finalNodes.size < 2) {
             preview = guide
             return

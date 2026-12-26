@@ -207,11 +207,11 @@ private val GuideNodeIcon: ImageVector by lazy {
     }.build()
 }
 
-/** Established Material line-weight icon for the stroke-settings popup. */
-private val GuideStrokeSettingsIcon: ImageVector = Icons.Default.LineWeight
+/** Established Material chart icon for the stroke-settings popup. */
+private val GuideStrokeSettingsIcon: ImageVector = Icons.AutoMirrored.Filled.ShowChart
 
-/** Established Material chart icon for the pressure-settings popup. */
-private val GuidePressureSettingsIcon: ImageVector = Icons.AutoMirrored.Filled.ShowChart
+/** Established Material line-weight icon for the pressure-settings popup. */
+private val GuidePressureSettingsIcon: ImageVector = Icons.Default.LineWeight
 
 @Composable
 private fun LabeledWorkspaceSlider(
