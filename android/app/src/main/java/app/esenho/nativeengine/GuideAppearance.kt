@@ -463,11 +463,11 @@ internal fun VectorGuideObject.applyAppearanceToLayer(
     val uniform = width?.profile == GuideProfile.UNIFORM
     val hasWidthAdjust = width != null || (!hatch && widthProfile != null)
     lines.forEachIndexed { lineIndex, line ->
-        val path = metrics.path(lineIndex)
+        val path = if (style.curves.isNotEmpty() || (lineIndex == 0 && hasWidthAdjust)) metrics.path(lineIndex) else null
         line.forEachIndexed { i, pt ->
             var size = style.params[1]
             if (style.curves.isNotEmpty()) {
-                path.at(i, inputs::setGuideMetrics)
+                checkNotNull(path).at(i, inputs::setGuideMetrics)
                 if (i == 0) inputs.begin(pt.x, pt.y, pt.pressure, 0f, 0f, 0.0)
                 else inputs.event(pt.x, pt.y, pt.pressure, 0f, 0f, path.lengths[i] / 240.0)
                 inputs.dab(pt.x, pt.y)
@@ -508,7 +508,7 @@ internal fun VectorGuideObject.applyAppearanceToLayer(
                 change(39, 0)
             }
             if (lineIndex == 0 && hasWidthAdjust) {
-                val t = path.lengths[i] / path.lengths.last().coerceAtLeast(.001f)
+                val t = checkNotNull(path).lengths[i] / path.lengths.last().coerceAtLeast(.001f)
                 val local = if (hatch) 1f else widthProfile?.at(if (style.reversed) 1f - t else t) ?: 1f
                 size = (size * (width?.widthAt(t) ?: 1f) * local).roundToInt()
             }

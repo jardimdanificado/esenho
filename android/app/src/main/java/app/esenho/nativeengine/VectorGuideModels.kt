@@ -325,7 +325,14 @@ data class VectorGuideObject(
         }
     }
 
-    internal fun matchesSnapshot(snap: VectorGuideObject): Boolean =
+    // Only a live instance owns this pointer. History entries are detached and
+    // restored via deepCopy, so undo branches and reused ids cannot alias live nodes.
+    @Transient private var lastSnapshot: VectorGuideObject? = null
+
+    internal fun historySnapshot(): VectorGuideObject =
+        lastSnapshot?.takeIf { matchesSnapshot(it) } ?: deepCopy().also { lastSnapshot = it }
+
+    private fun matchesSnapshot(snap: VectorGuideObject): Boolean =
         id == snap.id &&
             geometryVersion == snap.geometryVersion &&
             name == snap.name &&
@@ -342,24 +349,14 @@ data class VectorGuideObject(
             widthProfile === snap.widthProfile
 
     fun invalidateGeometry(edited: Boolean = true) {
-        if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
-        geometryVersion++
+        clearGeometryCaches(edited)
         cachedPath = null
-        cachedDragPath = null
-        cachedDragPathVersion = -1L
         cachedBounds = null
-        cachedFillLines = null
-        cachedFillConfig = null
-        cachedSnapContours = null
-        cachedSampledContours = null
-        cachedSampleStep = -1f
-        cachedSampleStroke = null
     }
 
     /** Keeps the cached wireframe path and bounds current after a uniform translation. */
     fun translateGeometry(dx: Float, dy: Float, edited: Boolean = true) {
-        if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
-        geometryVersion++
+        clearGeometryCaches(edited)
         cachedPath?.transform(Matrix().apply { postTranslate(dx, dy) })
         cachedBounds?.let {
             it.left += dx
@@ -367,6 +364,16 @@ data class VectorGuideObject(
             it.top += dy
             it.bottom += dy
         }
+    }
+
+    private fun clearGeometryCaches(edited: Boolean) {
+        if (edited && stroke?.edited == false) stroke = stroke?.copy(edited = true)
+        geometryVersion++
+        lastSnapshot = null
+        cachedPaint = null
+        paintStroke = null
+        paintWidth = null
+        paintDynamics = null
         cachedDragPath = null
         cachedDragPathVersion = -1L
         cachedFillLines = null
@@ -382,6 +389,26 @@ data class VectorGuideObject(
         val sampled = sampleContours(3f, includePressure = false).map { poly -> poly.map { it.first to it.second } }
         cachedSnapContours = sampled
         return sampled
+    }
+
+    @Transient private var cachedPaint: List<List<VectorGuideApplicator.StrokePoint>>? = null
+    @Transient private var paintStroke: GuideStroke? = null
+    @Transient private var paintWidth: GuideWidthProfile? = null
+    @Transient private var paintDynamics: GuideDynamics? = null
+
+    internal fun samplePaintContours(dynamicsOverride: GuideDynamics? = null): List<List<VectorGuideApplicator.StrokePoint>> {
+        val cached = cachedPaint
+        if (cached != null && paintStroke === stroke && paintWidth === widthProfile &&
+            paintDynamics == dynamicsOverride) return cached
+        val result = sampleContours(dynamicsOverride = dynamicsOverride).mapIndexed { i, line ->
+            val points = line.map { VectorGuideApplicator.StrokePoint(it.first, it.second, it.third) }
+            if (i == 0) widthProfile?.sample(points) ?: points else points
+        }
+        paintStroke = stroke
+        paintWidth = widthProfile
+        paintDynamics = dynamicsOverride
+        cachedPaint = result
+        return result
     }
 
     fun previewFillLines(): List<List<VectorGuideApplicator.StrokePoint>> {
@@ -408,12 +435,37 @@ data class VectorGuideObject(
         return out
     }
 
+    internal fun nodeAt(flatIndex: Int): VectorGuideNode? {
+        var index = flatIndex
+        if (index < nodes.size) return nodes.getOrNull(index)
+        index -= nodes.size
+        for (i in subPaths.indices) {
+            val points = subPaths[i].nodes
+            if (index < points.size) return points[index]
+            index -= points.size
+        }
+        return null
+    }
+
+    // Freehand drafts contain straight segments until the release fit. Closed
+    // drafts must rebuild because the closing edge moves with every append.
+    internal fun appendDraftNode(node: VectorGuideNode) {
+        val path = if (closed) null else cachedPath
+        nodes.add(node)
+        invalidateGeometry()
+        if (path != null) {
+            path.lineTo(node.x, node.y)
+            cachedPath = path
+        }
+    }
+
     fun toPath(): Path {
         cachedPath?.let { return it }
         val path = Path()
         path.fillType = if (evenOdd) Path.FillType.EVEN_ODD else Path.FillType.WINDING
-        for (contour in contours()) {
-            val pts = contour.nodes
+        for (ci in 0..subPaths.size) {
+            val pts = if (ci == 0) nodes else subPaths[ci - 1].nodes
+            val isClosed = if (ci == 0) closed else subPaths[ci - 1].closed
             if (pts.isEmpty()) continue
             path.moveTo(pts[0].x, pts[0].y)
             for (i in 1 until pts.size) {
@@ -425,7 +477,7 @@ data class VectorGuideObject(
                     path.cubicTo(a.outX, a.outY, b.inX, b.inY, b.x, b.y)
                 }
             }
-            if (contour.closed && pts.size >= 2) {
+            if (isClosed && pts.size >= 2) {
                 val a = pts.last()
                 val b = pts.first()
                 if (a.outX != a.x || a.outY != a.y || b.inX != b.x || b.inY != b.y) {

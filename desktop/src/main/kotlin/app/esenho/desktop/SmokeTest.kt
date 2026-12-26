@@ -157,6 +157,7 @@ fun smokeTest() {
     guideRedrawTest(engine)
     guideTopologyTest(engine)
     guidePickingTest(engine)
+    guideSegmentDragTest(engine)
     guideDailyActionsTest(engine)
     guideSelectionAppearanceTest(engine)
     guideBehaviorPresetTest(engine)

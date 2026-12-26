@@ -49,12 +49,22 @@ internal fun guideEditingPaintTest(engine: EsenhoEngine) {
             outY = y - 20f
         }
         val neighborPath = neighbor.toPath()
+        val history = engine.beginVectorGuideUndoSnapshot()
+        val samples = target.samplePaintContours(GuideDynamics())
+        check(target.samplePaintContours(GuideDynamics()) === samples)
         val targetPath = target.toPath()
         val before = target.toJson().toString()
         val token = EsenhoNativeBridge.nativePeekUndoToken()
         val start = target.nodes[2].let { if (handle) it.outX to it.outY else it.x to it.y }
         ctrl.onDown(start.first, start.second, 1f, 1f)
+        val damage = RectF()
+        check(ctrl.moveBounds(damage, -1) && damage.left <= 90f && damage.right >= 190f && damage.top <= 80f)
         ctrl.onMove(start.first + 12f, start.second + 10f, 1f)
+        check(ctrl.moveBounds(damage, -1))
+        val changed = engine.beginVectorGuideUndoSnapshot()
+        check(history.guides[0] !== changed.guides[0] && history.guides[1] === changed.guides[1])
+        check(history.guides[0].toJson().toString() == before)
+        check(target.samplePaintContours(GuideDynamics()) !== samples)
         check(target.toJson().toString() != before && target.toPath() !== targetPath)
         check(neighbor.toPath() === neighborPath) { "Editing invalidated neighbor vector cache" }
         if (cancel) {
@@ -68,6 +78,38 @@ internal fun guideEditingPaintTest(engine: EsenhoEngine) {
             check(engine.undo() && engine.vectorGuides.first().toJson().toString() == before)
             check(EsenhoNativeBridge.nativePeekUndoToken() == token)
             check(engine.redo() && engine.vectorGuides.first().toJson().toString() == after)
+        }
+    }
+
+    // An open preview is append-only, including batched samples. Its close
+    // ring and all newly visible segments must be inside the redraw bounds.
+    val previousSettings = ctrl.drawSettings
+    ctrl.drawSettings = GuideStrokeSettings()
+    engine.vectorGuides.clear()
+    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.onDown(20f, 20f, 1f, 1f)
+    val draft = checkNotNull(ctrl.draftGuide)
+    val path = draft.toPath()
+    ctrl.onMove(120f, 80f, 1f)
+    ctrl.onMove(210f, 20f, 1f)
+    val damage = RectF()
+    check(ctrl.moveBounds(damage, 0) && damage.left <= 20f - 56f && damage.right >= draft.nodes.last().x)
+    check(path === draft.toPath())
+    check(path.approximate(.1f).contentEquals(draft.deepCopy().toPath().approximate(.1f)))
+    ctrl.onCancel()
+    ctrl.drawSettings = previousSettings
+
+    // Edges crossing scan blocks and both fill rules. The second contour
+    // becomes a hole only with even-odd enabled.
+    val ring = VectorGuideObject.rectangle(80f, 70f, 120f, 100f)
+    ring.subPaths.add(VectorGuideContour(VectorGuideObject.rectangle(80f, 70f, 48f, 42f).nodes, true))
+    for (parity in listOf(false, true)) {
+        ring.evenOdd = parity
+        val mask = VectorGuideApplicator.rasterizeMask(ring, 160, 140)
+        for (y in 0 until 140) for (x in 0 until 160) {
+            val inside = x in 20 until 140 && y in 20 until 120 &&
+                !(parity && x in 56 until 104 && y in 49 until 91)
+            check((mask[y * 160 + x].toInt() != 0) == inside)
         }
     }
 

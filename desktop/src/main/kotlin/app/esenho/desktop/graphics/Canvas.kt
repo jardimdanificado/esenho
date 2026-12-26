@@ -193,6 +193,15 @@ private constructor(
     fun rotate(degrees: Float, px: Float = 0f, py: Float = 0f) =
         graphics.rotate(Math.toRadians(degrees.toDouble()), px.toDouble(), py.toDouble())
 
+    fun getClipBounds(out: Rect): Boolean {
+        val clip = graphics.clipBounds ?: return false
+        out.left = clip.x
+        out.top = clip.y
+        out.right = clip.x + clip.width
+        out.bottom = clip.y + clip.height
+        return true
+    }
+
     fun clipRect(left: Float, top: Float, right: Float, bottom: Float): Boolean {
         graphics.clip(Rectangle2D.Float(left, top, right - left, bottom - top))
         return true

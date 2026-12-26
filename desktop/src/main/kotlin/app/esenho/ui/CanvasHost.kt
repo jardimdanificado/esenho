@@ -19,6 +19,11 @@ open class CanvasHost(
     /** Paints the whole content. */
     var drawContent: ((Canvas) -> Unit)? = null
 
+    // The desktop Compose host repaints its entire backing image.
+    fun invalidateDirty(left: Int, top: Int, right: Int, bottom: Int) {
+        if (right > left && bottom > top) invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         drawContent?.invoke(canvas)
     }

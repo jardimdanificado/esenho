@@ -255,41 +255,38 @@ class GuideSamples(val points: List<GuideSample>) {
         }
         val ring = settings.closed && path.size >= 3
         val corners = BooleanArray(path.size)
-        if (ring) {
-            val size = path.size
-            for (i in 0 until size) {
-                val a = path[if (i == 0) size - 1 else i - 1]
+        val startIndex = if (ring) 0 else 1
+        val endIndex = if (ring) path.size else path.lastIndex
+        if (settings.preserveCorners) {
+            for (i in startIndex until endIndex) {
+                val a = path[if (i == 0) path.lastIndex else i - 1]
                 val p = path[i]
-                val b = path[if (i == size - 1) 0 else i + 1]
+                val b = path[if (i == path.lastIndex) 0 else i + 1]
                 val dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)
                 val norm = hypot(p.x - a.x, p.y - a.y) * hypot(b.x - p.x, b.y - p.y)
-                corners[i] = settings.preserveCorners && dot < .6f * norm
-            }
-        } else {
-            for (i in 1 until path.lastIndex) {
-                val a = path[i - 1]; val p = path[i]; val b = path[i + 1]
-                val dot = (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)
-                val norm = hypot(p.x - a.x, p.y - a.y) * hypot(b.x - p.x, b.y - p.y)
-                corners[i] = settings.preserveCorners && dot < .6f * norm
+                corners[i] = dot < .6f * norm
             }
         }
+        // These nodes belong only to this fit. Keep the original left neighbor
+        // and seam in registers so each pass still reads the previous pass.
         if (settings.smoothing > 0f) repeat(3) {
-            val src = path.toList()
-            if (ring) {
-                val size = path.size
-                for (i in 0 until size) if (!corners[i]) {
-                    val a = src[if (i == 0) size - 1 else i - 1]
-                    val p = src[i]
-                    val b = src[if (i == size - 1) 0 else i + 1]
-                    path[i] = VectorGuideNode(p.x + ((a.x + b.x) * .5f - p.x) * settings.smoothing * .5f,
-                        p.y + ((a.y + b.y) * .5f - p.y) * settings.smoothing * .5f, p.pressure)
+            val firstX = path.first().x
+            val firstY = path.first().y
+            var leftX = if (ring) path.last().x else firstX
+            var leftY = if (ring) path.last().y else firstY
+            for (i in startIndex until endIndex) {
+                val p = path[i]
+                val x = p.x
+                val y = p.y
+                if (!corners[i]) {
+                    val rightX = if (i == path.lastIndex) firstX else path[i + 1].x
+                    val rightY = if (i == path.lastIndex) firstY else path[i + 1].y
+                    p.x = x + ((leftX + rightX) * .5f - x) * settings.smoothing * .5f
+                    p.y = y + ((leftY + rightY) * .5f - y) * settings.smoothing * .5f
+                    p.clearHandles()
                 }
-            } else {
-                for (i in 1 until path.lastIndex) if (!corners[i]) {
-                    val a = src[i - 1]; val p = src[i]; val b = src[i + 1]
-                    path[i] = VectorGuideNode(p.x + ((a.x + b.x) * .5f - p.x) * settings.smoothing * .5f,
-                        p.y + ((a.y + b.y) * .5f - p.y) * settings.smoothing * .5f, p.pressure)
-                }
+                leftX = x
+                leftY = y
             }
         }
         val spacing = if (settings.manualSpacing) settings.spacing else 8f

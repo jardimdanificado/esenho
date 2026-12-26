@@ -265,7 +265,7 @@ object VectorGuideSnapSolver {
 
         if (cfg.snapToSmartGuides) {
             for (g in engine.vectorGuides) {
-                if (g.id == excludeGuideId || g.id in excludeGuideIds || !engine.isVectorGuideVisible(g.id)) continue
+                if (g.id == excludeGuideId || g.id in excludeGuideIds || !engine.isVectorGuideVisible(g)) continue
                 val b = g.bounds()
                 if (b.width() > 0f || b.height() > 0f) {
                     considerX(b.left, SnapKind.SMART_GUIDE)
@@ -275,11 +275,14 @@ object VectorGuideSnapSolver {
                     considerY(b.centerY(), SnapKind.SMART_GUIDE)
                     considerY(b.bottom, SnapKind.SMART_GUIDE)
                 }
-                val nodes = if (g.subPaths.isEmpty()) g.nodes else g.allNodes()
-                if (nodes.size <= 64) {
-                    for (n in nodes) {
-                        considerX(n.x, SnapKind.SMART_GUIDE, bias = 0.05f)
-                        considerY(n.y, SnapKind.SMART_GUIDE, bias = 0.05f)
+                if (g.nodes.size + g.subPaths.sumOf { it.nodes.size } <= 64) {
+                    for (ci in 0..g.subPaths.size) {
+                        val nodes = if (ci == 0) g.nodes else g.subPaths[ci - 1].nodes
+                        for (i in nodes.indices) {
+                            val n = nodes[i]
+                            considerX(n.x, SnapKind.SMART_GUIDE, bias = 0.05f)
+                            considerY(n.y, SnapKind.SMART_GUIDE, bias = 0.05f)
+                        }
                     }
                 }
             }
@@ -405,7 +408,7 @@ object VectorGuideSnapSolver {
 
         if (cfg.snapToSmartGuides) {
             for (g in engine.vectorGuides) {
-                if (g.id in excludeGuideIds || !engine.isVectorGuideVisible(g.id)) continue
+                if (g.id in excludeGuideIds || !engine.isVectorGuideVisible(g)) continue
                 val b = g.bounds()
                 if (b.width() == 0f && b.height() == 0f) continue
                 testX(b.left, SnapKind.SMART_GUIDE)

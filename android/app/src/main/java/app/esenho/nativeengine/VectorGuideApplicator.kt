@@ -49,6 +49,52 @@ object VectorGuideApplicator {
 
     data class StrokePoint(val x: Float, val y: Float, val pressure: Float = 1f)
 
+    // Each block includes the incoming edge of its first vertex. Reject whole
+    // runs of edges before computing the same half-open scanline intersections.
+    private class ScanEdges(private val poly: FloatArray) {
+        private val ranges = FloatArray((poly.size + 31) / 32 * 2)
+
+        init {
+            var start = 0
+            while (start < poly.size) {
+                var low = poly[if (start == 0) poly.lastIndex else start - 1]
+                var high = low
+                val end = min(start + 32, poly.size)
+                var i = start + 1
+                while (i < end) {
+                    low = min(low, poly[i])
+                    high = max(high, poly[i])
+                    i += 2
+                }
+                ranges[start / 16] = low
+                ranges[start / 16 + 1] = high
+                start += 32
+            }
+        }
+
+        inline fun crossings(y: Float, emit: (Float) -> Unit) {
+            var block = 0
+            while (block < ranges.size) {
+                if (y >= ranges[block] && y < ranges[block + 1]) {
+                    var i = block * 16
+                    var j = if (i == 0) poly.size - 2 else i - 2
+                    val end = min(i + 32, poly.size)
+                    while (i < end) {
+                        val yi = poly[i + 1]; val yj = poly[j + 1]
+                        if ((yi > y) != (yj > y)) {
+                            val dy = yj - yi
+                            val denom = if (abs(dy) < 1e-6f) 1e-6f else dy
+                            emit((poly[j] - poly[i]) * (y - yi) / denom + poly[i])
+                        }
+                        j = i
+                        i += 2
+                    }
+                }
+                block += 2
+            }
+        }
+    }
+
     private class GuidePolygonIndex(val polys: Array<FloatArray>, val evenOdd: Boolean) {
         private val count = polys.size
         private val minX = FloatArray(count)
@@ -150,7 +196,8 @@ object VectorGuideApplicator {
             if (count == 0 || x0 > x1 || y0 > y1) return
             val width = x1 - x0 + 1
             var crossings = FloatArray(16)
-            val multi = count > 1
+            val edges = Array(count) { ScanEdges(polys[it]) }
+            val multi = count > 1 && evenOdd
             val rowCounts = if (multi) IntArray(width) else null
             for (py in y0..y1) {
                 val y = originY + py + 0.5f
@@ -162,31 +209,11 @@ object VectorGuideApplicator {
                     val n = poly.size
                     if (n < 6 || y < minY[p] || y > maxY[p]) continue
                     var c = 0
-                    var j = n - 2
-                    var i = 0
-                    while (i < n) {
-                        val xi = poly[i]; val yi = poly[i + 1]
-                        val xj = poly[j]; val yj = poly[j + 1]
-                        if ((yi > y) != (yj > y)) {
-                            val dy = yj - yi
-                            val denom = if (abs(dy) < 1e-6f) 1e-6f else dy
-                            val ix = (xj - xi) * (y - yi) / denom + xi
-                            if (c == crossings.size) crossings = crossings.copyOf(c * 2)
-                            crossings[c++] = ix
-                        }
-                        j = i
-                        i += 2
+                    edges[p].crossings(y) { ix ->
+                        if (c == crossings.size) crossings = crossings.copyOf(c * 2)
+                        crossings[c++] = ix
                     }
-                    // Insertion sort (tiny crossing counts per scanline).
-                    for (a in 1 until c) {
-                        val key = crossings[a]
-                        var b = a - 1
-                        while (b >= 0 && crossings[b] > key) {
-                            crossings[b + 1] = crossings[b]
-                            b--
-                        }
-                        crossings[b + 1] = key
-                    }
+                    sortFloats(crossings, c)
                     var k = 0
                     while (k + 1 < c) {
                         val xa = crossings[k]
@@ -200,7 +227,7 @@ object VectorGuideApplicator {
                             if (rowCounts != null) {
                                 for (px in startPx..endPx) rowCounts[px - x0]++
                             } else {
-                                for (px in startPx..endPx) mask[row + px] = 0xFF.toByte()
+                                mask.fill(0xFF.toByte(), row + startPx, row + endPx + 1)
                             }
                         }
                         k += 2
@@ -281,6 +308,7 @@ object VectorGuideApplicator {
                 }
             }
         }
+        val edges = Array(pCount) { ScanEdges(rotPolys[it]) }
         val vMin = FloatArray(pCount)
         val vMax = FloatArray(pCount)
         for (p in 0 until pCount) {
@@ -311,20 +339,9 @@ object VectorGuideApplicator {
                 val rp = rotPolys[0]
                 if (rp.size >= 6 && vLine >= vMin[0] && vLine <= vMax[0]) {
                     var c = 0
-                    var j = rp.size - 2
-                    var i = 0
-                    while (i < rp.size) {
-                        val ui = rp[i]; val vi = rp[i + 1]
-                        val uj = rp[j]; val vj = rp[j + 1]
-                        if ((vi > vLine) != (vj > vLine)) {
-                            val dv = vj - vi
-                            val denom = if (abs(dv) < 1e-6f) 1e-6f else dv
-                            val iu = (uj - ui) * (vLine - vi) / denom + ui
-                            if (c == crossings.size) crossings = crossings.copyOf(c * 2)
-                            crossings[c++] = iu
-                        }
-                        j = i
-                        i += 2
+                    edges[0].crossings(vLine) { iu ->
+                        if (c == crossings.size) crossings = crossings.copyOf(c * 2)
+                        crossings[c++] = iu
                     }
                     sortFloats(crossings, c)
                     var k = 0
@@ -343,20 +360,9 @@ object VectorGuideApplicator {
                     val rp = rotPolys[p]
                     if (rp.size < 6 || vLine < vMin[p] || vLine > vMax[p]) continue
                     var c = 0
-                    var j = rp.size - 2
-                    var i = 0
-                    while (i < rp.size) {
-                        val ui = rp[i]; val vi = rp[i + 1]
-                        val uj = rp[j]; val vj = rp[j + 1]
-                        if ((vi > vLine) != (vj > vLine)) {
-                            val dv = vj - vi
-                            val denom = if (abs(dv) < 1e-6f) 1e-6f else dv
-                            val iu = (uj - ui) * (vLine - vi) / denom + ui
-                            if (c == crossings.size) crossings = crossings.copyOf(c * 2)
-                            crossings[c++] = iu
-                        }
-                        j = i
-                        i += 2
+                    edges[p].crossings(vLine) { iu ->
+                        if (c == crossings.size) crossings = crossings.copyOf(c * 2)
+                        crossings[c++] = iu
                     }
                     sortFloats(crossings, c)
                     var k = 0
@@ -774,7 +780,13 @@ object VectorGuideApplicator {
         val layer = engine.layers.firstOrNull { it.id == engine.activeLayerIndex } ?: return false
         val w = engine.width
         val h = engine.height
-        val mask = rasterizeMask(guide, w, h)
+        val bounds = guide.bounds()
+        val x0 = bounds.left.toInt().coerceIn(0, w - 1)
+        val y0 = bounds.top.toInt().coerceIn(0, h - 1)
+        val mw = ceil(bounds.right).toInt().coerceIn(0, w - 1) - x0 + 1
+        val mh = ceil(bounds.bottom).toInt().coerceIn(0, h - 1) - y0 + 1
+        val mask = ByteArray(mw * mh)
+        flattenPolygons(guide, 2f).rasterizeTo(mask, mw, 0, 0, mw - 1, mh - 1, x0, y0)
         val filter = engine.filterCatalog.firstOrNull { it.id == guide.lensConfig.filterId }
             ?: engine.filterCatalog.firstOrNull()
             ?: return false
@@ -791,45 +803,42 @@ object VectorGuideApplicator {
             }
         }
 
-        val beforeBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        val afterBmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        // Keep the original straight ARGB pixels. The native filter still runs
+        // on the full layer, including neighbors outside the lens.
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         try {
-            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, beforeBmp)) return false
-            // applyFilter pushes 1 Undo snapshot and writes filtered pixels to the active layer
+            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, bitmap)) return false
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            val strip = IntArray(mw * min(64, mh))
             if (!engine.applyFilter(filter, guide.lensConfig.param1, guide.lensConfig.param2)) return false
-            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, afterBmp)) return false
-
-            val beforePx = IntArray(w * h)
-            val afterPx = IntArray(w * h)
-            beforeBmp.getPixels(beforePx, 0, w, 0, 0, w, h)
-            afterBmp.getPixels(afterPx, 0, w, 0, 0, w, h)
-
-            for (y in 0 until h) {
-                val row = y * w
-                for (x in 0 until w) {
-                    val idx = row + x
-                    var inside = mask[idx].toInt() != 0
-                    if (inside && userSelMask != null) {
-                        inside = x in selX until (selX + selW) &&
-                            y in selY until (selY + selH) &&
-                            userSelMask[(y - selY) * selW + (x - selX)].toInt() != 0
-                    }
-                    if (!inside) {
-                        afterPx[idx] = beforePx[idx]
-                    } else if (layer.alphaLock) {
-                        afterPx[idx] = (beforePx[idx] and 0xFF000000.toInt()) or (afterPx[idx] and 0x00FFFFFF)
+            if (!EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, bitmap)) return false
+            for (top in 0 until mh step 64) {
+                val rows = min(64, mh - top)
+                bitmap.getPixels(strip, 0, mw, x0, y0 + top, mw, rows)
+                for (row in 0 until rows) {
+                    val y = y0 + top + row
+                    for (col in 0 until mw) {
+                        if (mask[(top + row) * mw + col].toInt() == 0) continue
+                        val x = x0 + col
+                        if (userSelMask != null && (x !in selX until (selX + selW) ||
+                            y !in selY until (selY + selH) ||
+                            userSelMask[(y - selY) * selW + (x - selX)].toInt() == 0)) continue
+                        val idx = y * w + x
+                        val filtered = strip[row * mw + col]
+                        pixels[idx] = if (layer.alphaLock) (pixels[idx] and 0xFF000000.toInt()) or
+                            (filtered and 0x00FFFFFF) else filtered
                     }
                 }
             }
-            afterBmp.setPixels(afterPx, 0, w, 0, 0, w, h)
+            bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
             EsenhoNativeBridge.nativeLayerClear(layer.id)
-            EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, afterBmp, 0, 0, w, h)
+            EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, bitmap, 0, 0, w, h)
             engine.captureCurrentFrame()
             engine.rasterBitmap()
             return true
         } finally {
-            beforeBmp.recycle()
-            afterBmp.recycle()
+            bitmap.recycle()
         }
     }
 }

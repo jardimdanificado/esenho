@@ -21,7 +21,7 @@ data class GuideRefineSettings(
 internal class GuideRefinement(val guide: VectorGuideObject, private val settings: GuideRefineSettings, scale: Float) {
     val mode get() = settings.mode
     private val widthBrush = if (mode.editsWidth) GuideWidthBrush(guide, settings, scale) else null
-    private val nodes = guide.nodes.map { it.copy() }
+    private val nodes = if (widthBrush == null) guide.nodes.map { it.copy() } else emptyList()
     private val smoothed = nodes.toMutableList()
     private val radius = HandleMetrics.dp(settings.radius, scale)
     private val tolerance = HandleMetrics.dp(4f, scale)
@@ -62,10 +62,15 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
         if (settings.strength <= 0f) return
         val dx = x - x0; val dy = y - y0
         val length2 = dx * dx + dy * dy
+        val left = minOf(x0, x0 + dx) - radius
+        val right = maxOf(x0, x0 + dx) + radius
+        val top = minOf(y0, y0 + dy) - radius
+        val bottom = maxOf(y0, y0 + dy) + radius
         for (i in nodes.indices) {
             // Keep the pressure seam of a closed stroke when removing anchors.
             if ((!guide.closed || settings.mode == GuideRefineMode.SIMPLIFY) && (i == 0 || i == nodes.lastIndex)) continue
             val p = nodes[i]
+            if (p.x < left || p.x > right || p.y < top || p.y > bottom) continue
             val t = if (length2 == 0f) 1f else (((p.x - x0) * dx + (p.y - y0) * dy) / length2).coerceIn(0f, 1f)
             val cx = x0 + dx * t; val cy = y0 + dy * t
             val d = hypot(p.x - cx, p.y - cy) / radius
@@ -127,6 +132,7 @@ internal class GuideRefinement(val guide: VectorGuideObject, private val setting
         for (i in target.indices) {
             if (pushCorners[i]) continue
             val node = target[i]
+            if (kotlin.math.abs(node.x - b.x) > radius || kotlin.math.abs(node.y - b.y) > radius) continue
             val d = hypot(node.x - (a.x + b.x) * .5f, node.y - (a.y + b.y) * .5f) / radius
             if (d >= 1f || !inside(node.x, node.y) || !inside(node.inX, node.inY) ||
                 !inside(node.outX, node.outY)) continue

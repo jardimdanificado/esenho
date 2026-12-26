@@ -107,6 +107,8 @@ internal fun guideSnapRegression(context: Context) {
     config.gridType = CanvasGridType.SQUARE
     val ctrl = engine.vectorGuideController
     ctrl.tool = VectorGuideTool.DRAW
+    // Keep the grid-snapped interior node for the smart-guide assertion below.
+    ctrl.drawSettings = GuideStrokeSettings(smoothing = 0f, simplification = 0f)
     ctrl.onDown(33f, 63f, 1f, 1f)
     ctrl.onMove(79f, 94f, 1f)
     check(ctrl.draftGuide!!.nodes.last().x == 80f)
@@ -116,6 +118,7 @@ internal fun guideSnapRegression(context: Context) {
     check(path.nodes.last().x == 96f && path.nodes.last().y == 112f)
     config.snapToGrid = false
     config.snapToSmartGuides = true
+    check(path.nodes.any { it.x == 80f && it.y == 96f })
     check(point(81f, 95f, 1f).x == 80f)
     path.visible = false
     check(point(81f, 95f, 1f).lines.isEmpty())

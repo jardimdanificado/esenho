@@ -32,37 +32,8 @@ internal class GuideRedraw(val guide: VectorGuideObject, private val radius: Flo
         dirty = true
     }
 
-    private fun nearest(x: Float, y: Float): Float? {
-        var best = radius * radius
-        var position: Float? = null
-        for (i in 0 until original.lastIndex) {
-            val a = original[i]; val b = original[i + 1]
-            val count = measure.steps[i]
-            var localBest = Float.MAX_VALUE
-            var candidate = 0f
-            for (s in 0 until count) {
-                val p = point(a, b, s.toFloat() / count)
-                val q = point(a, b, (s + 1f) / count)
-                val dx = q.first - p.first; val dy = q.second - p.second
-                val t = (((x - p.first) * dx + (y - p.second) * dy) / (dx*dx + dy*dy).coerceAtLeast(.0000001f)).coerceIn(0f, 1f)
-                val d = (p.first + dx*t - x).pow(2) + (p.second + dy*t - y).pow(2)
-                if (d < localBest) { localBest = d; candidate = (s + t) / count }
-            }
-            var lo = max(0f, candidate - 1f / count)
-            var hi = min(1f, candidate + 1f / count)
-            fun distance(t: Float): Float {
-                val p = point(a, b, t)
-                return (p.first - x).pow(2) + (p.second - y).pow(2)
-            }
-            repeat(24) {
-                val left = lo + (hi - lo) / 3f; val right = hi - (hi - lo) / 3f
-                if (distance(left) < distance(right)) hi = right else lo = left
-            }
-            val t = ((lo + hi) * .5f).let { if (it < .0001f) 0f else if (it > .9999f) 1f else it }
-            if (distance(t) <= best) { best = distance(t); position = i + t }
-        }
-        return position
-    }
+    private fun nearest(x: Float, y: Float) =
+        nearestSegment(original, false, x, y, radius, measure.steps, localParameter = true)
 
     fun update() {
         if (!dirty) return

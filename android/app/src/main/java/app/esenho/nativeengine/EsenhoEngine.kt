@@ -727,20 +727,9 @@ class EsenhoEngine(
     private val redoVectorGuideTokens = mutableSetOf<Long>()
     private val redoGroupEditTokens = mutableSetOf<Long>()
 
-    private fun captureVectorGuideState(previous: List<VectorGuideObject>? = null): VectorGuideSnapshot {
-        val prevById = if (previous != null && previous.size > 4) {
-            HashMap<String, VectorGuideObject>(previous.size * 2).apply { previous.forEach { put(it.id, it) } }
-        } else null
+    private fun captureVectorGuideState(): VectorGuideSnapshot {
         val snapGuides = ArrayList<VectorGuideObject>(vectorGuides.size)
-        for (i in vectorGuides.indices) {
-            val live = vectorGuides[i]
-            val reused = if (prevById != null) {
-                prevById[live.id]?.takeIf { live.matchesSnapshot(it) }
-            } else if (previous != null) {
-                previous.firstOrNull { live.matchesSnapshot(it) }
-            } else null
-            snapGuides.add(reused ?: live.deepCopy())
-        }
+        for (i in vectorGuides.indices) snapGuides.add(vectorGuides[i].historySnapshot())
         return VectorGuideSnapshot(snapGuides, selectedVectorGuideId, selectedVectorGuideIds.toList())
     }
 
@@ -754,7 +743,7 @@ class EsenhoEngine(
         paintedLayer: Int? = null,
         beforeSelectedIds: List<String> = before.selectedIds,
     ) {
-        val after = captureVectorGuideState(previous = before.guides)
+        val after = captureVectorGuideState()
         val afterFolderMembership = captureVectorGuideFolderMembership()
         if (token != 0L) {
             vectorGuideHistory[token] = VectorGuideEdit(
@@ -3069,6 +3058,10 @@ class EsenhoEngine(
         val owner = rasterLayerGroups.values.firstOrNull { guideId in it.vectorGuideIds } ?: return true
         return isRasterGroupEffectivelyVisible(owner.id)
     }
+
+    // Callers already walking vectorGuides must not search the collection again for every id.
+    internal fun isVectorGuideVisible(guide: VectorGuideObject): Boolean =
+        guide.visible && isVectorGuideGroupVisible(guide.id)
 
     fun isVectorGuideVisible(guideId: String): Boolean =
         vectorGuides.firstOrNull { it.id == guideId }?.let { it.visible && isVectorGuideGroupVisible(guideId) } ?: false

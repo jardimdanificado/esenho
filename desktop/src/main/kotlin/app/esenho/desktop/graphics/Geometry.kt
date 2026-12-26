@@ -130,6 +130,23 @@ class Matrix() {
         postScale(x, y)
     }
 
+    private val rectCorners = FloatArray(8)
+
+    fun mapRect(rect: RectF) {
+        val p = rectCorners
+        p[0] = rect.left
+        p[1] = rect.top
+        p[2] = rect.right
+        p[3] = rect.top
+        p[4] = rect.right
+        p[5] = rect.bottom
+        p[6] = rect.left
+        p[7] = rect.bottom
+        mapPoints(p)
+        rect.set(min(min(p[0], p[2]), min(p[4], p[6])), min(min(p[1], p[3]), min(p[5], p[7])),
+            max(max(p[0], p[2]), max(p[4], p[6])), max(max(p[1], p[3]), max(p[5], p[7])))
+    }
+
     fun mapPoints(points: FloatArray) {
         for (i in points.indices step 2) {
             val x = points[i]

@@ -192,7 +192,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
         dirtyScreenBounds.set(x0.toFloat(), y0.toFloat(), (x1 + 1).toFloat(), (y1 + 1).toFloat())
         transformMatrix.mapRect(dirtyScreenBounds)
         // Include filtering taps and antialiased overlay edges at the boundary.
-        val pad = 4f
+        return invalidateScreenBounds(4f)
+    }
+
+    private fun invalidateScreenBounds(pad: Float): Boolean {
         val left = floor(dirtyScreenBounds.left - pad).toInt().coerceIn(0, width)
         val top = floor(dirtyScreenBounds.top - pad).toInt().coerceIn(0, height)
         val right = ceil(dirtyScreenBounds.right + pad).toInt().coerceIn(0, width)
@@ -435,10 +438,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     private fun mapToCanvas(screenX: Float, screenY: Float): Pair<Float, Float> {
+        mapPoint(screenX, screenY)
+        return strokePoint[0] to strokePoint[1]
+    }
+
+    private fun mapPoint(screenX: Float, screenY: Float) {
         strokePoint[0] = screenX
         strokePoint[1] = screenY
         inverseMatrix.mapPoints(strokePoint)
-        return strokePoint[0] to strokePoint[1]
     }
 
     private fun mapToScreen(canvasX: Float, canvasY: Float): Pair<Float, Float> {
@@ -479,11 +486,39 @@ class EsenhoCanvasView @JvmOverloads constructor(
         } else if (value.isFinite() && value > 0.01f) value.coerceAtMost(1f) else 0.85f
     }
 
+    private val oldGuideBounds = RectF()
+    private val newGuideBounds = RectF()
+
+    private fun moveVectorGuide(ctrl: VectorGuideController, x: Float, y: Float, pressure: Float,
+        metaState: Int, time: Long, event: MotionEvent?) {
+        val eng = engine ?: return
+        val draftStart = ctrl.draftGuide?.nodes?.lastIndex ?: -1
+        val local = !cameraMotion.active && !eng.selectionActive && !isEyedropperActive &&
+            previewBrushSize <= 0f && !virtualMouseEnabled && !isTransforming && !eng.isStrokeActive &&
+            eng.transformState == null && pendingCanvasDown == null && draggingRulerGuide == null &&
+            creatingGuideType == null && draggingGuideIndex < 0 && activeTransformHandle == TransformState.Handle.NONE &&
+            ctrl.moveBounds(oldGuideBounds, draftStart)
+        processGuideHistory(ctrl, event)
+        mapPoint(x, y)
+        ctrl.onMove(strokePoint[0], strokePoint[1], pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0, time)
+        if (!ctrl.hasPendingLongPressGuide) cancelGuideLongPress()
+        if (!local || !ctrl.moveBounds(newGuideBounds, draftStart)) {
+            invalidate()
+            return
+        }
+        dirtyScreenBounds.set(min(oldGuideBounds.left, newGuideBounds.left), min(oldGuideBounds.top, newGuideBounds.top),
+            max(oldGuideBounds.right, newGuideBounds.right), max(oldGuideBounds.bottom, newGuideBounds.bottom))
+        transformMatrix.mapRect(dirtyScreenBounds)
+        // Cover node shapes, miter joins, handles, close marker and antialiasing.
+        val pad = 20f * HandleMetrics.density * HandleMetrics.handleScale + 4f
+        if (!invalidateScreenBounds(pad)) invalidate()
+    }
+
     private fun processGuideHistory(ctrl: VectorGuideController, event: MotionEvent?) {
         if (!ctrl.usesBrushPointer || event == null) return
         for (h in 0 until event.historySize) {
-            val (x, y) = mapToCanvas(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
-            ctrl.onMove(x, y, strokePressure(event.getToolType(0), event.getHistoricalPressure(0, h)),
+            mapPoint(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
+            ctrl.onMove(strokePoint[0], strokePoint[1], strokePressure(event.getToolType(0), event.getHistoricalPressure(0, h)),
                 eventTime = event.getHistoricalEventTime(h))
         }
     }
@@ -590,7 +625,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             val useSelectedOnly = eng.selectedVectorGuideIds.size > 1
             for (gIdx in eng.vectorGuides.indices) {
                 val vg = eng.vectorGuides[gIdx]
-                if (!eng.isVectorGuideVisible(vg.id) || vg.id == excludeId) continue
+                if (!eng.isVectorGuideVisible(vg) || vg.id == excludeId) continue
                 if (useSelectedOnly && !eng.isVectorGuideSelected(vg.id)) continue
                 val contours = vg.snapContours()
                 for (cIdx in contours.indices) {
@@ -919,6 +954,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(0.1f)
     }
 
+    private val guideClip = Rect()
+
     private fun drawVectorGuides(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
         val ctrl = eng.vectorGuideController
         updateCloseDwell(ctrl)
@@ -939,29 +976,54 @@ class EsenhoCanvasView @JvmOverloads constructor(
         vectorGuidePreviewPaint.strokeWidth = 1.6f * dp * invScale
         vectorGuideHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
+        // Canvas returns the actual clip in local coordinates, including any
+        // expansion by lockCanvas. Leave room for miters and antialiasing.
+        val clipped = canvas.getClipBounds(guideClip)
+        val margin = (20f * dp * hs + 4f) * invScale
+        val left = (if (clipped) guideClip.left.toFloat() else visibleDocument.left) - margin
+        val top = (if (clipped) guideClip.top.toFloat() else visibleDocument.top) - margin
+        val right = (if (clipped) guideClip.right.toFloat() else visibleDocument.right) + margin
+        val bottom = (if (clipped) guideClip.bottom.toFloat() else visibleDocument.bottom) + margin
+        val editingNodes = ctrl.tool == VectorGuideTool.NODES || ctrl.tool == VectorGuideTool.PEN
+        val selectedIndices = ctrl.selectedNodeIndices
+        val singleSelection = selectedIndices.singleOrNull()
         // Wireframe overlays, nodes, handles and transform controls.
         if (!hideAuxNow) ctrl.forEachDisplayGuide { stored, guide ->
             if (!guide.visible || !eng.isVectorGuideGroupVisible(stored.id)) return@forEachDisplayGuide
             val isSelected = eng.isVectorGuideSelected(stored.id)
-            val offsetX = ctrl.guideTransformOffsetX(stored.id)
-            val offsetY = ctrl.guideTransformOffsetY(stored.id)
+            val transforming = ctrl.isGuideTransformTarget(stored.id)
+            val offsetX = if (transforming) ctrl.guideTransformOffsetX(stored.id) else 0f
+            val offsetY = if (transforming) ctrl.guideTransformOffsetY(stored.id) else 0f
+            val b = guide.bounds()
+            val pathVisible = b.right + offsetX >= left && b.left + offsetX <= right &&
+                b.bottom + offsetY >= top && b.top + offsetY <= bottom
+            val drawNodes = isSelected && ctrl.tool != VectorGuideTool.TRANSFORM
+            // Even a lone moveTo can have a marker. Terminal handles may also
+            // be visible when their open curve lies completely outside the clip.
+            if (!pathVisible && !drawNodes) return@forEachDisplayGuide
             if (offsetX != 0f || offsetY != 0f) {
                 canvas.save()
                 guideTransformMatrix.reset()
                 guideTransformMatrix.postTranslate(offsetX, offsetY)
                 canvas.concat(guideTransformMatrix)
             }
-            val path = if (ctrl.isGuideTransformTarget(stored.id)) guide.dragPath() else guide.toPath()
-            canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
-            if (isSelected && ctrl.tool != app.esenho.nativeengine.VectorGuideTool.TRANSFORM) {
-                val showHandles = ctrl.tool == app.esenho.nativeengine.VectorGuideTool.NODES ||
-                    ctrl.tool == app.esenho.nativeengine.VectorGuideTool.PEN
+            if (pathVisible) {
+                val path = if (transforming) guide.dragPath() else guide.toPath()
+                canvas.drawPath(path, if (isSelected) vectorGuideSelectedPaint else vectorGuidePaint)
+            }
+            if (drawNodes) {
                 var flatIdx = 0
                 for (contour in 0..guide.subPaths.size) {
                     val list = if (contour == 0) guide.nodes else guide.subPaths[contour - 1].nodes
                     for (nIdx in list.indices) {
                         val node = list[nIdx]
-                        if (showHandles && node.type != app.esenho.nativeengine.VectorGuideNodeType.LINEAR) {
+                        val index = flatIdx++
+                        val outside = node.x < left || node.x > right || node.y < top || node.y > bottom
+                        if (editingNodes && node.type != app.esenho.nativeengine.VectorGuideNodeType.LINEAR) {
+                            if (outside && ((node.x < left && node.inX < left && node.outX < left) ||
+                                (node.x > right && node.inX > right && node.outX > right) ||
+                                (node.y < top && node.inY < top && node.outY < top) ||
+                                (node.y > bottom && node.inY > bottom && node.outY > bottom))) continue
                             if (node.inX != node.x || node.inY != node.y) {
                                 canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorGuideHandleLinePaint)
                                 canvas.drawCircle(node.inX, node.inY, handleR, vectorGuideHandleDotPaint)
@@ -971,7 +1033,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                                 canvas.drawCircle(node.outX, node.outY, handleR, vectorGuideHandleDotPaint)
                             }
                         }
-                        val isNodeSelected = showHandles && (flatIdx == ctrl.selectedNodeIndex || flatIdx in ctrl.selectedNodeIndices)
+                        if (outside) continue
+                        val isNodeSelected = editingNodes && (index == ctrl.selectedNodeIndex ||
+                            index == singleSelection || (selectedIndices.size > 1 && index in selectedIndices))
                         val fillP = if (isNodeSelected) vectorGuideSelectedNodePaint else vectorGuideNodePaint
                         when (node.type) {
                             app.esenho.nativeengine.VectorGuideNodeType.CORNER -> {
@@ -1014,7 +1078,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
                                 canvas.drawCircle(node.x, node.y, nodeR, vectorGuideSelectedPaint)
                             }
                         }
-                        flatIdx++
                     }
                 }
             }
@@ -1161,6 +1224,18 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
+    // Direct-mapped tick labels, bounded even during long pans.
+    private val rulerValues = IntArray(256)
+    private val rulerLabels = arrayOfNulls<String>(256)
+
+    private fun rulerLabel(value: Int): String {
+        val slot = (value * -1640531527) ushr 24
+        val label = rulerLabels[slot]
+        if (label != null && rulerValues[slot] == value) return label
+        rulerValues[slot] = value
+        return value.toString().also { rulerLabels[slot] = it }
+    }
+
     private fun drawRulers(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
         if (!eng.guideSnapConfig.showRulers) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
@@ -1204,7 +1279,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             val tickLen = if (isMajor) bar * 0.55f else bar * 0.25f
             canvas.drawLine(sx, bar - tickLen, sx, bar, rulerTickPaint)
             if (isMajor) {
-                canvas.drawText(cx.roundToInt().toString(), sx + 2f * dp, 10f * dp, rulerTextPaint)
+                canvas.drawText(rulerLabel(cx.roundToInt()), sx + 2f * dp, 10f * dp, rulerTextPaint)
             }
             cx += minorStep
         }
@@ -1226,7 +1301,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             if (isMajor) {
                 canvas.save()
                 canvas.rotate(-90f, 10f * dp, sy - 2f * dp)
-                canvas.drawText(cy.roundToInt().toString(), 10f * dp, sy - 2f * dp, rulerTextPaint)
+                canvas.drawText(rulerLabel(cy.roundToInt()), 10f * dp, sy - 2f * dp, rulerTextPaint)
                 canvas.restore()
             }
             cy += minorStep
@@ -1618,12 +1693,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                     val vgCtrl = engine?.vectorGuideController
                     if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
-                        val (cx, cy) = mapToCanvas(event.x, event.y)
                         val pressure = strokePressure(event.getToolType(0), event.pressure)
-                        processGuideHistory(vgCtrl, event)
-                        vgCtrl.onMove(cx, cy, pressure, (event.metaState and android.view.KeyEvent.META_ALT_ON) != 0, event.eventTime)
-                        if (!vgCtrl.hasPendingLongPressGuide) cancelGuideLongPress()
-                        invalidate()
+                        moveVectorGuide(vgCtrl, event.x, event.y, pressure, event.metaState, event.eventTime, event)
                         return true
                     }
 
@@ -2264,11 +2335,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
-                    val (cx, cy) = mapToCanvas(x, y)
-                    processGuideHistory(vgCtrl, sourceEvent)
-                    vgCtrl.onMove(cx, cy, pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0, eventTime)
-                    if (!vgCtrl.hasPendingLongPressGuide) cancelGuideLongPress()
-                    invalidate()
+                    moveVectorGuide(vgCtrl, x, y, pressure, metaState, eventTime, sourceEvent)
                     return true
                 }
 
