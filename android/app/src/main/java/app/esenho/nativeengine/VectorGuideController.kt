@@ -1453,16 +1453,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
         val source = GuideSamples(samples.toList())
         val fitted = source.fit(gestureSettings, lastViewScale)
         if (fitted.size < 2) return null
-        fun closeIfNeeded(first: VectorGuideNode, last: VectorGuideNode, count: Int): Pair<GuideStrokeSettings, List<VectorGuideNode>> {
-            if (!gestureSettings.shouldAutoClose(first, last, count, lastViewScale, radiusScale)) return gestureSettings to fitted
-            val settings = gestureSettings.copy(closed = true)
-            val closed = source.fit(settings, lastViewScale)
-            return if (closed.size >= 3) settings to closed else gestureSettings to fitted
-        }
         val id = continuingGuideId ?: run {
-            val (settings, nodes) = closeIfNeeded(fitted.first(), fitted.last(), fitted.size)
+            val snapped = gestureSettings.autoClose(fitted, lastViewScale, radiusScale)
+            val settings = if (snapped != null) gestureSettings.copy(closed = true) else gestureSettings
             return draftGuide?.copy(name = "Traço ${engine.vectorGuides.size + 1}",
-                nodes = nodes.toMutableList(), closed = settings.closed,
+                nodes = snapped ?: fitted, closed = settings.closed,
                 stroke = GuideStroke(source, settings.copy(dynamics = GuideDynamics())))
         }
         val target = engine.vectorGuides.firstOrNull { it.id == id && !it.closed && it.geometryEditable && engine.isVectorGuideVisible(it.id) } ?: return null
@@ -1473,19 +1468,9 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
             nodes.addAll(0, prefix)
         } else nodes.addAll(fitted.drop(1))
-        val autoClosed = nodes.size >= 3 &&
-            gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size, lastViewScale, radiusScale)
-        val settings = if (autoClosed) gestureSettings.copy(closed = true) else gestureSettings
-        val finalNodes = if (autoClosed) {
-            val cleaned = nodes.mapTo(mutableListOf()) { it.copy() }
-            if (continuingFromStart) reverseGuideNodes(cleaned)
-            mergeClosedSeam(cleaned, gestureSettings.autoCloseDistance(lastViewScale),
-                max(3, target.nodes.size))
-            if (continuingFromStart) reverseGuideNodes(cleaned)
-            refreshClosedJointHandles(cleaned, gestureSettings.tension)
-            cleaned
-        } else nodes
-        val result = target.copy(nodes = finalNodes, closed = settings.closed,
+        val snapped = gestureSettings.autoClose(nodes, lastViewScale, radiusScale, target.nodes.size, continuingFromStart)
+        val settings = if (snapped != null) gestureSettings.copy(closed = true) else gestureSettings
+        val result = target.copy(nodes = snapped ?: nodes, closed = settings.closed,
             stroke = target.continuedStroke(source, continuingFromStart, settings.copy(dynamics = GuideDynamics())))
         target.widthProfile?.let {
             val oldLength = target.contourLength()

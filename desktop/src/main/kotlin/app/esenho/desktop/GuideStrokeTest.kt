@@ -4,6 +4,7 @@ import app.esenho.desktop.graphics.Color
 import app.esenho.nativeengine.*
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
+import kotlin.math.hypot
 
 internal fun guideStrokeTest(engine: EsenhoEngine) {
     engine.createDocument(240, 180, Color.TRANSPARENT)
@@ -92,16 +93,7 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     val short = GuideSamples(listOf(GuideSample(10f, 10f, 1f, 0), GuideSample(11f, 11f, .4f, 2)))
     check(short.fit(defaults.copy(stabilization = .95f)).last().x == 11f)
 
-    // A 40-unit gap closes at half zoom and stays open at double zoom.
-    val loop = GuideSamples(listOf(GuideSample(0f, 0f, 1f, 0), GuideSample(100f, 0f, 1f, 1),
-        GuideSample(100f, 100f, 1f, 2), GuideSample(0f, 40f, 1f, 3)))
-    val snap = defaults.copy(simplification = 1f)
-    val open = loop.fit(snap)
-    check(snap.shouldAutoClose(open.first(), open.last(), open.size, .5f))
-    check(!snap.shouldAutoClose(open.first(), open.last(), open.size, 2f))
-    check(!defaults.shouldAutoClose(open.first(), open.first(), open.size, .5f))
-    check(loop.fit(snap.copy(closed = true), .5f).size == 3)
-    check(loop.fit(snap.copy(closed = true), 2f).size == 4)
+    guideAutoCloseTest()
 
     val count = engine.vectorGuides.size
     ctrl.onDown(20f, 140f, 1f, 1f)
@@ -141,13 +133,14 @@ internal fun guideStrokeTest(engine: EsenhoEngine) {
     check(ctrl.closeCandidate == null)
     ctrl.onMove(50f, 50f, 1f, eventTime = 5030L)
     check(ctrl.closeCandidate === firstDraft) { "Auto-close target was not highlighted" }
-    ctrl.onMove(60f, 60f, 1f, eventTime = 5040L)
+    ctrl.onMove(71f, 71f, 1f, eventTime = 5040L)
     check(ctrl.closeCandidate == null) { "Auto-close highlight stayed outside the closing radius" }
     ctrl.onMove(35f, 35f, 1f, eventTime = 5050L)
     check(ctrl.closeCandidate === firstDraft)
     ctrl.onUp(35f, 35f, 1f, 5060L)
     check(ctrl.closeCandidate == null && engine.vectorGuides.size == guidesBefore + 1)
     check(engine.vectorGuides.last().closed) { "Stroke near its start did not auto-close" }
+    checkSimpleSeam(engine.vectorGuides.last().nodes)
 
     val target = VectorGuideObject(
         name = "Close target",
@@ -192,18 +185,18 @@ private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject)
         ctrl.onMove(30f, 62f, 1f, eventTime = time + 30)
     }
 
-    // At 2x zoom the base radius is 18 and the pointer is 32 units from the start.
+    // At 2x zoom the base radius is 28 and the pointer is 32 units from the start.
     drawLoop(6000L)
     val first = ctrl.draftGuide!!.nodes.first()
     check(ctrl.closeTarget === first && ctrl.closeCandidate == null)
-    check(ctrl.updateCloseDwell(6230L) == 50L && ctrl.closeRadius == 18f)
-    check(ctrl.updateCloseDwell(6905L) == 0L && ctrl.closeRadius == 36f)
+    check(ctrl.updateCloseDwell(6230L) == 50L && ctrl.closeRadius == 28f)
+    check(ctrl.updateCloseDwell(6905L) == 0L && ctrl.closeRadius == 56f)
     check(ctrl.closeCandidate === first)
     ctrl.onMove(31f, 62f, 1f, eventTime = 7000L) // 2 dp jitter
-    check(ctrl.closeRadius > 36f)
-    check(ctrl.updateCloseDwell(7530L) == null && ctrl.closeRadius == 54f)
+    check(ctrl.closeRadius > 56f)
+    check(ctrl.updateCloseDwell(7530L) == null && ctrl.closeRadius == 84f)
     ctrl.onMove(32f, 62f, 1f, eventTime = 7600L) // 4 dp from the original anchor
-    check(ctrl.closeRadius == 18f && ctrl.closeCandidate == null)
+    check(ctrl.closeRadius == 28f && ctrl.closeCandidate == null)
     ctrl.onUp(32f, 62f, 1f, 8475L) // No intervening frame or MOVE.
     check(engine.vectorGuides.last().closed)
     check(ctrl.closeTarget == null && ctrl.closeRadius == 0f && ctrl.updateCloseDwell(8500L) == null)
@@ -216,8 +209,11 @@ private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject)
 
     ctrl.drawSettings = GuideStrokeSettings()
     drawLoop(11000L)
-    check(ctrl.updateCloseDwell(13000L) == null && ctrl.closeRadius == 0f && ctrl.closeCandidate == null)
-    ctrl.onCancel()
+    check(ctrl.updateCloseDwell(13000L) == null && ctrl.closeRadius == 84f && ctrl.closeCandidate != null) {
+        "Zero simplification did not keep auto-close enabled"
+    }
+    ctrl.onUp(30f, 62f, 1f, 13000L)
+    check(engine.vectorGuides.last().closed) { "Zero simplification did not auto-close the stroke" }
 
     ctrl.continueStroke = true
     ctrl.drawSettings = GuideStrokeSettings(stabilization = 0f, simplification = 1f)
@@ -238,4 +234,80 @@ private fun guideCloseDwellTest(engine: EsenhoEngine, target: VectorGuideObject)
     check(ctrl.closeCandidate === end)
     ctrl.onUp(end.x, end.y - 60f, 1f, 15885L)
     check(target.closed)
+    checkSimpleSeam(target.nodes)
+    check(target.nodes.first().x == end.x && target.nodes.first().y == end.y - 60f) {
+        "Dwell closure discarded the release point"
+    }
+}
+
+private fun checkSimpleSeam(nodes: List<VectorGuideNode>) {
+    check(nodes.size >= 3)
+    val first = nodes.first()
+    val last = nodes.last()
+    check(first.inX == first.x && first.inY == first.y && last.outX == last.x && last.outY == last.y) {
+        "Auto-close invented a curved closing edge"
+    }
+    for (i in listOf(0, nodes.lastIndex - 1, nodes.lastIndex)) {
+        val a = nodes[i]
+        val b = nodes[(i + 1) % nodes.size]
+        val length = hypot(a.x - b.x, a.y - b.y)
+        check(length >= 8f) { "Clustered seam nodes at $i, spacing $length" }
+        val cap = .35f * length + .001f
+        check(hypot(a.outX - a.x, a.outY - a.y) <= cap && hypot(b.inX - b.x, b.inY - b.y) <= cap) {
+            "Unbounded handles on seam segment $i"
+        }
+    }
+}
+
+private fun guideAutoCloseTest() {
+    val defaults = GuideStrokeSettings(stabilization = 0f)
+    // A 40-unit gap closes at half zoom and stays open at double zoom.
+    val loop = GuideSamples(listOf(GuideSample(0f, 0f, 1f, 0), GuideSample(100f, 0f, 1f, 1),
+        GuideSample(100f, 100f, 1f, 2), GuideSample(0f, 40f, 1f, 3)))
+    val snap = defaults.copy(simplification = 1f)
+    val open = loop.fit(snap)
+    for (amount in listOf(0f, .02f, .5f, 1f)) {
+        val settings = defaults.copy(simplification = amount)
+        check(settings.autoCloseDistance() == 56f)
+        check(settings.autoCloseDistance(.5f) == 112f && settings.autoCloseDistance(2f) == 28f)
+        check(settings.shouldAutoClose(open.first(), open.first(), open.size, .5f))
+        check(settings.shouldAutoClose(open.first(), open.last(), open.size, .5f))
+        check(!settings.shouldAutoClose(open.first(), open.last(), open.size, 2f))
+        checkSimpleSeam(checkNotNull(settings.autoClose(loop.fit(settings), 1f)))
+    }
+    check(!defaults.shouldAutoClose(open.first(), open.first(), 2))
+    check(!defaults.copy(closed = true).shouldAutoClose(open.first(), open.first(), open.size))
+    // Explicit ring fitting keeps its existing merge tolerance.
+    check(loop.fit(snap.copy(closed = true), .5f).size == 3)
+    check(loop.fit(snap.copy(closed = true), 2f).size == 4)
+
+    val sharp = snap.copy(tension = .35f, correctEnds = false, adaptive = true)
+    for (offset in listOf(0, 20)) {
+        // Cross the start itself or the first edge between two samples.
+        val points = listOf(0 to 0, 170 to 0, 170 to 140, offset to 140, offset to 42,
+            offset to -24, (offset + 8) to -16)
+        val overshoot = GuideSamples(points.mapIndexed { i, (x, y) ->
+            GuideSample(x.toFloat(), y.toFloat(), 1f, i.toLong())
+        })
+        val trimmed = checkNotNull(sharp.autoClose(overshoot.fit(sharp), 1f))
+        checkSimpleSeam(trimmed)
+        check(trimmed.none { it.y < 0f }) { "Sparse overshoot crossed the seam" }
+    }
+
+    // A continued guide can already have a close pair and oversized handles.
+    val clustered = mutableListOf(
+        VectorGuideNode(0f, 0f, outY = 400f), VectorGuideNode(3f, 3f),
+        VectorGuideNode(160f, 0f, inX = -500f), VectorGuideNode(160f, 130f),
+        VectorGuideNode(0f, 130f, outY = -400f), VectorGuideNode(0f, 16f, inY = 400f),
+        VectorGuideNode(2f, 12f), VectorGuideNode(0f, 0f),
+    )
+    for (prepend in listOf(false, true)) {
+        if (prepend) reverseGuideNodes(clustered)
+        val original = clustered.map { it.copy() }
+        val cleaned = checkNotNull(defaults.autoClose(clustered, 1f, existingCount = 4, prepend = prepend))
+        check(clustered == original) { "Cleanup mutated the live guide" }
+        checkSimpleSeam(cleaned)
+        if (prepend) reverseGuideNodes(cleaned)
+        check(cleaned.first().x == 0f && cleaned.first().y == 0f && cleaned.size == 5)
+    }
 }
