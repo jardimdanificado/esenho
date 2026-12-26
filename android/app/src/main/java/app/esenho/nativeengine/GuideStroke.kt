@@ -5,9 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class GuideStrokeSettings(
-    val stabilization: Float = .25f,
-    val smoothing: Float = 0f,
-    val simplification: Float = 0f,
+    val stabilization: Float = .40f,
+    val smoothing: Float = .50f,
+    val simplification: Float = .35f,
     val tension: Float = 1f / 6f,
     val manualSpacing: Boolean = false,
     val spacing: Float = 24f,
@@ -27,8 +27,8 @@ data class GuideStrokeSettings(
         fun fromJson(json: JSONObject): GuideStrokeSettings {
             fun value(key: String, default: Float, low: Float = 0f, high: Float = 1f) =
                 json.optDouble(key, default.toDouble()).toFloat().takeIf { it.isFinite() }?.coerceIn(low, high) ?: default
-            return GuideStrokeSettings(value("stabilization", .25f, high = .95f), value("smoothing", 0f),
-                value("simplification", 0f), value("tension", 1f / 6f, high = .35f), json.optBoolean("manualSpacing"),
+            return GuideStrokeSettings(value("stabilization", .40f, high = .95f), value("smoothing", .50f),
+                value("simplification", .35f), value("tension", 1f / 6f, high = .35f), json.optBoolean("manualSpacing"),
                 value("spacing", 24f, 4f, 250f), json.optBoolean("adaptive"), json.optBoolean("preserveCorners"),
                 json.optBoolean("correctEnds", true), json.optBoolean("closed"),
                 json.optJSONObject("dynamics")?.let { GuideDynamics.fromJson(it) } ?: GuideDynamics())
@@ -502,7 +502,8 @@ class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject, p
     private val existing = guide.stroke
     private val fromNodes = existing == null || existing.edited
     private val base = if (fromNodes) guide.editedSamples() else requireNotNull(existing).source
-    val initial = if (fromNodes) GuideStrokeSettings(stabilization = 0f, closed = guide.closed,
+    // Start adjustments of existing geometry without applying new-stroke corrections again.
+    val initial = if (fromNodes) GuideStrokeSettings(stabilization = 0f, smoothing = 0f, simplification = 0f, closed = guide.closed,
         dynamics = existing?.settings?.dynamics ?: GuideDynamics())
         else requireNotNull(existing).settings
     val originalSettings = existing?.originalSettings ?: initial

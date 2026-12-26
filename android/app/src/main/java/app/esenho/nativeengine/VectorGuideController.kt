@@ -1495,11 +1495,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     }
 
     private companion object {
-        // Ignore up to 3 dp of jitter. After 250 ms, ease from 1x to 3x by 1.5 s of stillness.
+        // Ignore up to 3 dp of jitter. After 250 ms, ease from 1x to 2x by 1.5 s of stillness.
         const val DWELL_SLOP_DP = 3f
         const val DWELL_DELAY_MS = 250L
         const val DWELL_CAP_MS = 1500L
-        const val DWELL_MAX_SCALE = 3f
+        const val DWELL_MAX_SCALE = 2f
     }
 
     private fun dwellScale(now: Long): Float {

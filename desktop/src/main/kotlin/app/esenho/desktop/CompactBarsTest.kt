@@ -78,6 +78,12 @@ internal suspend fun exerciseGuideMenu(window: Window, name: String) {
         "Abrir grade de guias", "Parâmetros da guia", "Aplicar na camada ativa", "Duplicar guia",
         "Ocultar guia", "Excluir guia", "Mais ações da guia",
     ))
+    assertUniformBar(window, "Barra de parâmetros", listOf("Opções da interface"))
+    val guideOverflow = checkNotNull(compactBarLabelBounds(window, "Mais ações da guia"))
+    val parameterOverflow = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
+    check(guideOverflow.x == parameterOverflow.x && guideOverflow.size == parameterOverflow.size) {
+        "Overflow buttons must align and have equal sizes. Guide=$guideOverflow parameters=$parameterOverflow"
+    }
     check(barControl(window) { it.contains("alternar visualização") } == null)
     val before = engine.rasterBitmap()!!.getPixel(60, 60)
     clickBarControl(window, "Aplicar na camada ativa")

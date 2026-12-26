@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Visibility
@@ -1364,6 +1363,16 @@ fun VectorGuideCompactBar(
     }
 
     @Composable
+    fun BarTooltip(desc: String, content: @Composable () -> Unit) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(desc) } },
+            state = rememberTooltipState(),
+            content = content,
+        )
+    }
+
+    @Composable
     fun BarIconButton(
         icon: ImageVector,
         desc: String,
@@ -1371,11 +1380,7 @@ fun VectorGuideCompactBar(
         tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
         onClick: () -> Unit,
     ) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text(desc) } },
-            state = rememberTooltipState(),
-        ) {
+        BarTooltip(desc) {
             IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                 Icon(icon, desc, Modifier.size(WorkspaceStyle.BarIconSize), tint = tint)
             }
@@ -1701,7 +1706,10 @@ fun VectorGuideCompactBar(
             GuideActions()
         }
         Box {
-            BarIconButton(Icons.Default.MoreVert, "Mais ações da guia") { moreMenu = true }
+            val description = "Mais ações da guia"
+            BarTooltip(description) {
+                WorkspaceBarOverflowButton(description) { moreMenu = true }
+            }
             GuideBarMenu(moreMenu, { moreMenu = false }) { MoreActions() }
         }
     }

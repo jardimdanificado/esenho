@@ -12,7 +12,7 @@ internal fun guideDailyActionsTest(engine: EsenhoEngine) {
     engine.guideSnapConfig.snapEnabled = false
     val style = checkNotNull(GuideAppearance.capture(engine))
     val ctrl = engine.vectorGuideController
-    val settings = GuideStrokeSettings(stabilization = 0f, manualSpacing = true, spacing = 4f,
+    val settings = GuideStrokeSettings(stabilization = 0f, simplification = 0f, manualSpacing = true, spacing = 4f,
         dynamics = GuideDynamics(pressure = GuidePressure.SPEED))
     val samples = GuideSamples((0..40).map { i -> GuideSample(60f + i * 6f, 140f + if (i % 2 == 0) 0f else .3f,
         if (i == 20) 1f else .3f, i * 20L) })
