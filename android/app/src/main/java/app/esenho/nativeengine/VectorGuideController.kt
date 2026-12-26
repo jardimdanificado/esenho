@@ -370,7 +370,7 @@ class VectorGuideController(private val engine: EsenhoEngine) {
 
     fun beginAdjustment(): GuideStrokeAdjustment? {
         val guide = adjustableGuide() ?: return null
-        return GuideStrokeAdjustment(guide).also { adjustment = it }
+        return GuideStrokeAdjustment(guide, lastViewScale).also { adjustment = it }
     }
 
     fun displayGuide(guide: VectorGuideObject) = redrawSession()?.takeIf { it.guide === guide }?.let { it.update(); it.preview }
@@ -1412,12 +1412,12 @@ class VectorGuideController(private val engine: EsenhoEngine) {
     private fun buildStroke(): VectorGuideObject? {
         if (samples.size < 2 || samples.none { hypot(it.x - startX, it.y - startY) > .01f }) return null
         val source = GuideSamples(samples.toList())
-        val fitted = source.fit(gestureSettings)
+        val fitted = source.fit(gestureSettings, lastViewScale)
         if (fitted.size < 2) return null
         fun closeIfNeeded(first: VectorGuideNode, last: VectorGuideNode, count: Int): Pair<GuideStrokeSettings, List<VectorGuideNode>> {
-            if (!gestureSettings.shouldAutoClose(first, last, count)) return gestureSettings to fitted
+            if (!gestureSettings.shouldAutoClose(first, last, count, lastViewScale)) return gestureSettings to fitted
             val settings = gestureSettings.copy(closed = true)
-            val closed = source.fit(settings)
+            val closed = source.fit(settings, lastViewScale)
             return if (closed.size >= 3) settings to closed else gestureSettings to fitted
         }
         val id = continuingGuideId ?: run {
@@ -1434,12 +1434,13 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             }
             nodes.addAll(0, prefix)
         } else nodes.addAll(fitted.drop(1))
-        val autoClosed = nodes.size >= 3 && gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size)
+        val autoClosed = nodes.size >= 3 &&
+            gestureSettings.shouldAutoClose(nodes.first(), nodes.last(), nodes.size, lastViewScale)
         val settings = if (autoClosed) gestureSettings.copy(closed = true) else gestureSettings
         val finalNodes = if (autoClosed) {
             val cleaned = nodes.mapTo(mutableListOf()) { it.copy() }
             if (continuingFromStart) reverseGuideNodes(cleaned)
-            mergeClosedSeam(cleaned, gestureSettings.autoCloseDistance(),
+            mergeClosedSeam(cleaned, gestureSettings.autoCloseDistance(lastViewScale),
                 max(3, target.nodes.size))
             if (continuingFromStart) reverseGuideNodes(cleaned)
             refreshClosedJointHandles(cleaned, gestureSettings.tension)
@@ -1472,11 +1473,11 @@ class VectorGuideController(private val engine: EsenhoEngine) {
             val fixed = if (continuingFromStart) target.nodes.last() else target.nodes.first()
             val count = target.nodes.size + draft.nodes.size - 1
             closeCandidate = if (count >= 3 && (gestureSettings.closed ||
-                gestureSettings.shouldAutoClose(fixed, current, count))) fixed else null
+                gestureSettings.shouldAutoClose(fixed, current, count, lastViewScale))) fixed else null
         } else {
             val first = draft.nodes.firstOrNull()
             closeCandidate = if (first != null && draft.nodes.size >= 3 && (gestureSettings.closed ||
-                gestureSettings.shouldAutoClose(first, current, draft.nodes.size))) first else null
+                gestureSettings.shouldAutoClose(first, current, draft.nodes.size, lastViewScale))) first else null
         }
     }
 
