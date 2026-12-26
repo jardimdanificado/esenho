@@ -42,6 +42,10 @@ bin/test_symmetry_dirty: tests/test_symmetry_dirty.c src/quadro.c $(wildcard src
 	mkdir -p bin
 	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ $< src/quadro.c -lm
 
+bin/test_composite_parity: tests/test_composite_parity.c src/quadro.c $(wildcard src/include/*.h)
+	mkdir -p bin
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ tests/test_composite_parity.c src/quadro.c -lm
+
 bin/libesenho_brush.so: src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c $(wildcard src/include/*.h)
 	mkdir -p bin
 	$(NATIVE_CC) -fPIC -shared $(NATIVE_CFLAGS) -o $@ src/esenho_brush_abi.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c -lm
@@ -54,13 +58,14 @@ bin/test_brush_context: tests/test_brush_context.c src/quadro.c $(wildcard src/i
 	mkdir -p bin
 	$(NATIVE_CC) $(NATIVE_CFLAGS) -o $@ $< src/quadro.c -lm
 
-test-native: bin/test_display_cache bin/test_brush_context bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi
+test-native: bin/test_display_cache bin/test_brush_context bin/test_dynamic_dirty bin/test_brush_dynamics bin/test_brush_coverage bin/test_brush_realism bin/test_native_svg bin/test_viewport_filter bin/test_tip_footprint bin/test_symmetry_dirty bin/test_portable_brush_abi bin/test_composite_parity
 	./bin/test_brush_context
 	./bin/test_viewport_filter
 	./bin/test_tip_footprint
 	./bin/test_display_cache
 	./bin/test_dynamic_dirty
 	./bin/test_symmetry_dirty
+	./bin/test_composite_parity
 	./bin/test_brush_dynamics
 	./bin/test_brush_coverage
 	./bin/test_brush_realism

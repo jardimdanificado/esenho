@@ -25,6 +25,7 @@ class EsenhoNativeBridge {
     static native void nativeJsBrushCancel();
 
     static native long nativeDisplayVersion();
+    static native boolean nativeGetDirtyRect(int[] out);
     static native boolean nativeRenderDisplayBitmap(Display bitmap, long previousVersion);
     static native boolean nativeRenderToBitmap(Display bitmap);
     static native boolean nativeApplyFilter(String id, int p1, int p2);
@@ -93,6 +94,8 @@ class EsenhoNativeBridge {
         assert small.area == 1;
         small.checkFreshCopy();
         nativeDrawRect(0, 0, 2, 2, 0xff123456);
+        int[] dirty = new int[4];
+        assert nativeGetDirtyRect(dirty) && dirty[0] == 0 && dirty[1] == 0 && dirty[2] == 1 && dirty[3] == 1;
         full.refresh();
         assert full.area == 127 * 95; // missed the previous edge edit
         full.checkFreshCopy();
