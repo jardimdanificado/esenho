@@ -36,9 +36,9 @@ data class GuideStrokeSettings(
     }
 }
 
-/** Auto-close radius in document units. Zero simplification disables auto-close. */
+/** Auto-close radius in document units. This is independent of path fitting. */
 internal fun GuideStrokeSettings.autoCloseDistance(viewScale: Float = 1f): Float =
-    HandleMetrics.dp(36f, viewScale) * simplification.coerceIn(0f, 1f)
+    HandleMetrics.dp(HandleMetrics.GUIDE_AUTO_CLOSE_DP, viewScale)
 
 internal fun GuideStrokeSettings.shouldAutoClose(
     first: VectorGuideNode,
@@ -86,6 +86,92 @@ internal fun mergeClosedSeam(nodes: MutableList<VectorGuideNode>, tolerance: Flo
     return true
 }
 
+/**
+ * Close the open fit without letting ring smoothing move the snap target.
+ * Work in drawing order so a prepend also keeps the original target fixed.
+ * A continuation shares nodes with the live guide until the edit is committed.
+ */
+internal fun GuideStrokeSettings.autoClose(
+    fitted: List<VectorGuideNode>,
+    viewScale: Float,
+    radiusScale: Float = 1f,
+    existingCount: Int = 0,
+    prepend: Boolean = false,
+): MutableList<VectorGuideNode>? {
+    if (fitted.size < 3 || !shouldAutoClose(fitted.first(), fitted.last(), fitted.size, viewScale, radiusScale)) return null
+    val nodes = fitted.mapTo(mutableListOf()) { it.copy() }
+    if (prepend) reverseGuideNodes(nodes)
+    val first = nodes.first()
+    val spacing = HandleMetrics.dp(HandleMetrics.GUIDE_AUTO_CLOSE_SEAM_SPACING_DP, viewScale)
+    fun distance(a: VectorGuideNode, b: VectorGuideNode) = hypot(a.x - b.x, a.y - b.y)
+    fun side(a: VectorGuideNode, b: VectorGuideNode, p: VectorGuideNode) =
+        (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+    val departure = nodes.indexOfFirst { distance(first, it) >= spacing }
+    if (departure < 0) return null
+    val second = nodes[departure]
+
+    // A sparse overshoot can pass through the target or cross the departure
+    // chord between samples. Keep a distant dwell release unless it does so.
+    val radius = autoCloseDistance(viewScale) * radiusScale
+    var end = nodes.size
+    for (i in nodes.lastIndex downTo max(departure + 2, existingCount)) {
+        val a = nodes[i - 1]
+        val b = nodes[i]
+        if (distance(b, first) > radius) break
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val t = (((first.x - a.x) * dx + (first.y - a.y) * dy) /
+            (dx * dx + dy * dy).coerceAtLeast(.0001f)).coerceIn(0f, 1f)
+        val crossesStart = side(first, second, a) * side(first, second, b) < 0f &&
+            side(a, b, first) * side(a, b, second) < 0f
+        if (crossesStart || hypot(a.x + t * dx - first.x, a.y + t * dy - first.y) < spacing) end = i
+    }
+    nodes.subList(end, nodes.size).clear()
+    nodes.subList(1, departure).clear()
+
+    // Keep a distinct release point when only its predecessor is too close.
+    while (nodes.size >= 3) {
+        val last = nodes.last()
+        val previous = nodes[nodes.lastIndex - 1]
+        when {
+            distance(first, last) < spacing -> nodes.removeAt(nodes.lastIndex)
+            distance(previous, last) < spacing -> nodes.removeAt(nodes.lastIndex - 1)
+            else -> break
+        }
+    }
+    if (nodes.size < 3) return null
+
+    // The implicit closing line uses no handles. Bound both controls of
+    // each adjoining cubic by its own chord, including previously edited
+    // handles. Discard tangents that point backwards or across the closing
+    // line, keeping each cubic on the same side as its non-seam anchor.
+    val last = nodes.last()
+    first.inX = first.x; first.inY = first.y
+    last.outX = last.x; last.outY = last.y
+    first.type = VectorGuideNodeType.CORNER
+    last.type = VectorGuideNodeType.CORNER
+    fun limit(node: VectorGuideNode, neighbor: VectorGuideNode, outgoing: Boolean) {
+        val dx = (if (outgoing) node.outX else node.inX) - node.x
+        val dy = (if (outgoing) node.outY else node.inY) - node.y
+        val forward = dx * (neighbor.x - node.x) + dy * (neighbor.y - node.y)
+        val anchorSide = side(first, last, node) + side(first, last, neighbor)
+        val controlSide = side(first, last, node) + (last.x - first.x) * dy - (last.y - first.y) * dx
+        val scale = if (forward <= 0f || anchorSide * controlSide < 0f) 0f
+            else min(1f, .35f * distance(node, neighbor) / hypot(dx, dy))
+        if (scale == 1f) return
+        val x = node.x + dx * scale
+        val y = node.y + dy * scale
+        if (outgoing) { node.outX = x; node.outY = y }
+        else { node.inX = x; node.inY = y }
+    }
+    limit(first, nodes[1], true)
+    limit(nodes[1], first, false)
+    limit(nodes[nodes.lastIndex - 1], last, true)
+    limit(last, nodes[nodes.lastIndex - 1], false)
+    if (prepend) reverseGuideNodes(nodes)
+    return nodes
+}
+
 /** Reverses a closed contour in place, swapping incoming/outgoing handles. */
 internal fun reverseGuideNodes(nodes: MutableList<VectorGuideNode>) {
     for (n in nodes) {
@@ -94,27 +180,6 @@ internal fun reverseGuideNodes(nodes: MutableList<VectorGuideNode>) {
         n.outX = ix; n.outY = iy
     }
     nodes.reverse()
-}
-
-/** Recomputes the two nodes adjacent to a closed seam with wrap-around tangents and length caps. */
-internal fun refreshClosedJointHandles(nodes: MutableList<VectorGuideNode>, tension: Float) {
-    if (nodes.size < 3 || tension <= .01f) return
-    val size = nodes.size
-    for (index in intArrayOf(0, size - 1)) {
-        val n = nodes[index]
-        val flat = hypot(n.inX - n.x, n.inY - n.y) < .01f &&
-            hypot(n.outX - n.x, n.outY - n.y) < .01f
-        if (flat) continue
-        val a = nodes[(index - 1 + size) % size]
-        val b = nodes[(index + 1) % size]
-        val dx = (b.x - a.x) * tension
-        val dy = (b.y - a.y) * tension
-        val len = hypot(dx, dy).coerceAtLeast(.001f)
-        val before = min(1f, .5f * hypot(n.x - a.x, n.y - a.y) / len)
-        val after = min(1f, .5f * hypot(n.x - b.x, n.y - b.y) / len)
-        n.inX = n.x - dx * before; n.inY = n.y - dy * before
-        n.outX = n.x + dx * after; n.outY = n.y + dy * after
-    }
 }
 
 /** Immutable samples are shared by successive guide history snapshots. */
@@ -184,7 +249,9 @@ class GuideSamples(val points: List<GuideSample>) {
         }
         if (path.size < 2) return path
         if (settings.closed && path.size >= 3) {
-            mergeClosedSeam(path, max(settings.autoCloseDistance(viewScale), 2f))
+            // Preserve the explicit ring fit's original merge tolerance.
+            val explicitSeamTolerance = HandleMetrics.dp(36f, viewScale) * settings.simplification.coerceIn(0f, 1f)
+            mergeClosedSeam(path, max(explicitSeamTolerance, 2f))
         }
         val ring = settings.closed && path.size >= 3
         val corners = BooleanArray(path.size)
@@ -466,15 +533,10 @@ class GuideStrokeAdjustment internal constructor(val guide: VectorGuideObject, p
             preview = guide
             return
         }
-        val autoClosed = next.shouldAutoClose(fitted.first(), fitted.last(), fitted.size, viewScale)
-        val closedSettings = if (autoClosed) next.copy(closed = true) else next
-        val finalNodes = if (autoClosed) source.fit(closedSettings, viewScale) else fitted
-        if (finalNodes.size < 2) {
-            preview = guide
-            return
-        }
+        val snapped = next.autoClose(fitted, viewScale)
+        val closedSettings = if (snapped != null) next.copy(closed = true) else next
         val stroke = GuideStroke(existing?.original, closedSettings, source.takeUnless { it === existing?.original },
             originalSettings = originalSettings)
-        preview = guide.copy(nodes = finalNodes, closed = closedSettings.closed, stroke = stroke)
+        preview = guide.copy(nodes = snapped ?: fitted, closed = closedSettings.closed, stroke = stroke)
     }
 }
