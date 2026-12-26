@@ -4998,16 +4998,13 @@ class EsenhoEngine(
 
     fun getRenderBitmap(viewScale: Float = 1f): Bitmap? = rasterBitmap(viewScale)
 
-    internal fun rasterBitmap(viewScale: Float = 1f): Bitmap? {
+    internal fun rasterBitmap(viewScale: Float = 1f, cameraMoving: Boolean = false): Bitmap? {
         // Both sizes can remain current across zoom changes. A new bitmap
         // starts at version zero and only a successful copy advances it.
         val version = EsenhoNativeBridge.nativeDisplayVersion()
-        // Reduce by area before the platform applies the remaining fractional
-        // zoom. Keep source texels at least half a screen pixel wide.
-        var divisor = 1
-        if (viewScale.isFinite() && viewScale > 0f) {
-            while (viewScale * divisor < 0.5f && divisor < maxOf(width, height)) divisor *= 2
-        }
+        val cachedDivisor = if (cameraMoving && viewportVersion == version &&
+            viewportBitmap?.isRecycled == false) viewportDivisor else 0
+        val divisor = displayDivisor(viewScale, maxOf(width, height), cachedDivisor)
         if (divisor > 1) {
             val targetWidth = maxOf(1, (width + divisor - 1) / divisor)
             val targetHeight = maxOf(1, (height + divisor - 1) / divisor)
