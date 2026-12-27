@@ -82,6 +82,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         // Keep only one pending wake-up, even with unbuffered touch input.
         if (!cameraMotion.active) postDelayed(settleCamera, CameraMotion.SETTLE_MS)
         cameraMotion.moved(SystemClock.uptimeMillis())
+        useHardwareCanvasForFullFrames = true
         invalidate()
     }
 
@@ -89,6 +90,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (!cameraMotion.active) return
         removeCallbacks(settleCamera)
         cameraMotion.finish()
+        useHardwareCanvasForFullFrames = false
         invalidate() // Restore filtering and exact preview size over the entire surface.
     }
 
@@ -782,6 +784,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         removeCallbacks(settleCamera)
         cameraMotion.finish()
+        useHardwareCanvasForFullFrames = false
         removeCallbacks(closeDwellWake)
         closeDwellWakeAt = 0L
         cancelGuideLongPress()

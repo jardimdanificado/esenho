@@ -125,6 +125,7 @@ target_link_options(esenho_core PRIVATE
     $<$<NOT:$<CONFIG:Debug>>:-flto=thin>
 )
 
+find_package(Threads REQUIRED)
 target_link_libraries(esenho_core
     esenho_script
     $<$<BOOL:${ESENHO_WASM3}>:esenho_wasm3>
@@ -132,4 +133,5 @@ target_link_libraries(esenho_core
     jnigraphics
     log
     m
+    Threads::Threads
 )

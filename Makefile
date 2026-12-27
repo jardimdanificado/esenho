@@ -6,7 +6,7 @@ bin/quadro-svg bin/test_native_svg bin/test_dynamic_dirty bin/test_display_cache
 # Native C Standalone Targets (Zero Browser Dependency)
 # =========================================================================
 NATIVE_CC ?= gcc
-NATIVE_CFLAGS ?= -O3 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Isrc/include -lm
+NATIVE_CFLAGS ?= -O3 -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter -Isrc/include -pthread -lm
 
 bin/quadro-svg: src/quadro_svg_cli.c src/svg/quadro_svg.c src/svg/quadro_font.c src/quadro.c $(wildcard src/include/*.h)
 	mkdir -p bin

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(esenho_desktop C)
 find_package(JNI REQUIRED)
+find_package(Threads REQUIRED)
 set(CMAKE_C_STANDARD 11)
 set(REPO ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(ANDROID_CPP ${REPO}/android/app/src/main/cpp)
@@ -55,7 +56,7 @@ target_compile_options(esenho_core PRIVATE -O3 -w)
 # rest of the core keeps -O3. Clang, used by the Android NDK, is neutral here,
 # so this only touches the desktop compiler.
 set_source_files_properties(${REPO}/src/quadro.c PROPERTIES COMPILE_OPTIONS "-O2")
-target_link_libraries(esenho_core m)
+target_link_libraries(esenho_core m Threads::Threads)
 add_executable(test_native_studio EXCLUDE_FROM_ALL ${REPO}/tests/test_native_studio.c)
 target_include_directories(test_native_studio PRIVATE ${ANDROID_CPP}/gen ${REPO}/src/include)
 target_compile_options(test_native_studio PRIVATE -UNDEBUG)
