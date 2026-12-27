@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.06,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Film Iridescence\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Membrane Clarity\",\"min\":20,\"max\":100,\"default\":70,\"unit\":\"%\"},"

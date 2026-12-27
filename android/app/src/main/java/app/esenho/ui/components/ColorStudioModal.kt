@@ -31,8 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.esenho.nativeengine.ColorPaletteModel
 import app.esenho.nativeengine.EsenhoEngine
 import kotlin.math.*
@@ -46,11 +44,7 @@ fun ColorStudioModal(
     onDismiss: () -> Unit,
     onPaletteChanged: () -> Unit = {},
 ) {
-    val autoClose = LocalAutoClosePanels.current
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(dismissOnClickOutside = autoClose),
-    ) {
+    WorkspaceDialog(onDismiss) {
         Surface(
             modifier = Modifier.width(320.dp),
             shape = RoundedCornerShape(WorkspaceStyle.PanelRadius),
@@ -452,7 +446,7 @@ fun ColorStudioContent(
                 .takeIf { it.length == 6 }
                 ?.toIntOrNull(16)
                 ?.let { it or 0xFF000000.toInt() }
-        AlertDialog(
+        WorkspaceAlertDialog(
             onDismissRequest = { hexOpen = false },
             title = { Text("Cor hexadecimal") },
             text = {
@@ -481,7 +475,7 @@ fun ColorStudioContent(
         )
     }
     if (newPalette)
-        AlertDialog(
+        WorkspaceAlertDialog(
             onDismissRequest = { newPalette = false },
             title = { Text("Nova paleta") },
             text = {
@@ -520,7 +514,7 @@ fun ColorStudioContent(
             dismissButton = { TextButton({ newPalette = false }) { Text("Cancelar") } },
         )
     if (deletePalette && palette != null && !palette.isBuiltIn)
-        AlertDialog(
+        WorkspaceAlertDialog(
             onDismissRequest = { deletePalette = false },
             title = { Text("Excluir paleta?") },
             text = { Text("Excluir “${palette.name}” e suas cores salvas?") },

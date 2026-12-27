@@ -164,14 +164,16 @@ const curatedOwner = brushEntries.find(b => b.presets?.source === 'curated');
 if (!curatedOwner) throw Error('Missing owner of curated presets');
 const presetsPath = path.join(rootDir, 'src/presets_data.js');
 let presetEntries = [];
+let legacyPresetEntries = [];
 if (fs.existsSync(presetsPath)) {
   const presetsContent = fs.readFileSync(presetsPath, 'utf8');
   const vm = require('vm');
   const sandbox = {};
   try {
-    vm.runInNewContext(presetsContent + '; presets = CURATED_BRUSH_PRESETS;', sandbox);
-    if (sandbox.presets) {
-      for (const [k, v] of Object.entries(sandbox.presets)) {
+    vm.runInNewContext(presetsContent + '; presets = CURATED_BRUSH_PRESETS; legacyPresets = (typeof LEGACY_BRUSH_PRESETS !== "undefined" ? LEGACY_BRUSH_PRESETS : {});', sandbox);
+    const collectPresets = (source, target) => {
+      if (!source) return;
+      for (const [k, v] of Object.entries(source)) {
         if (!v || !v.name || !v.category) continue;
 
         // Unpack nested tip/dynamics/wet/jitter objects if present
@@ -258,7 +260,7 @@ if (fs.existsSync(presetsPath)) {
         let subpixel = (v.subpixel != null) ? (v.subpixel ? 1 : 0) : 1;
         let dab_blend = v.dab_blend != null ? v.dab_blend : 0;
 
-        presetEntries.push({
+        target.push({
           id: k,
           name: v.name,
           desc: v.desc || '',
@@ -317,12 +319,14 @@ if (fs.existsSync(presetsPath)) {
           ...Object.fromEntries(Object.entries(v).filter(([key]) => key.startsWith('dyn_') || key.startsWith('mypaint_') || key.startsWith('pressure_')))
         });
       }
-    }
+    };
+    collectPresets(sandbox.presets, presetEntries);
+    collectPresets(sandbox.legacyPresets, legacyPresetEntries);
   } catch (err) {
     throw new Error('Error parsing presets_data.js', { cause: err });
   }
 }
-console.log(`Processing ${presetEntries.length} curated presets...`);
+console.log(`Processing ${presetEntries.length} curated presets (${legacyPresetEntries.length} legacy)...`);
 
 // 3. Generate Header & Registry C
 let headerContent = `/* Auto-generated Plugin Registry Header */
@@ -480,6 +484,7 @@ const metadata = {
   proceduralCurveBindings: require('../src/brush_curve_brushes.json'),
   realismParameters,
   presets: presetEntries,
+  legacyPresets: legacyPresetEntries,
   brushes: brushEntries,
   filters: filterEntries
 };

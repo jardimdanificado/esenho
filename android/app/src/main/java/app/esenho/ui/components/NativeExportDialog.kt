@@ -34,7 +34,7 @@ fun NativeExportDialog(
         if (isSvg) VectorGuideSvgExporter.export(engine, svgOptions) else null
     }
 
-    AlertDialog(
+    WorkspaceAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {},
         text = {

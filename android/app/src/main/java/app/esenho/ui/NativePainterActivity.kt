@@ -310,6 +310,20 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         autoClosePanels = enabled
         workspacePreferences.edit().putBoolean("auto_close_panels", enabled).apply()
     }
+    var historySteps by remember {
+        mutableIntStateOf(
+            workspacePreferences.getInt("history_steps", DEFAULT_UNDO_HISTORY_STEPS)
+                .coerceIn(MIN_UNDO_HISTORY_STEPS, MAX_UNDO_HISTORY_STEPS)
+        )
+    }
+    fun setHistorySteps(steps: Int) {
+        val applied = engine.setHistorySteps(steps)
+        historySteps = applied
+        workspacePreferences.edit().putInt("history_steps", applied).apply()
+    }
+    LaunchedEffect(engine) {
+        engine.setHistorySteps(historySteps)
+    }
     LaunchedEffect(largeHandles) {
         HandleMetrics.largeHandles = largeHandles
         canvasViewRef?.invalidate()
@@ -1135,6 +1149,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onToggleLargeHandles = { largeHandles = !largeHandles; HandleMetrics.largeHandles = largeHandles; workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply(); canvasViewRef?.invalidate() },
                                     autoClosePanels = autoClosePanels,
                                     onToggleAutoClosePanels = { setAutoClosePanels(!autoClosePanels) },
+                                    historySteps = historySteps,
+                                    onHistoryStepsChange = { setHistorySteps(it) },
                                     themeName = activeTheme.name,
                                     onTheme = { showThemeDialog = true },
                                     uiScale = uiScale,
@@ -1290,7 +1306,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
 
 
         if (showWorkspaceActions) {
-            AlertDialog(
+            WorkspaceAlertDialog(
                 onDismissRequest = { showWorkspaceActions = false },
                 confirmButton = {},
                 text = {
@@ -1508,7 +1524,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
 
         // Modals & Drawers
         if (showClearLayerConfirm) {
-            AlertDialog(
+            WorkspaceAlertDialog(
                 onDismissRequest = { showClearLayerConfirm = false },
                 title = { Text("Limpar camada?") },
                 text = { Text("Todo o conteúdo da camada atual será removido.") },
@@ -1529,7 +1545,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         }
         if (showCreateBrushTipDialog) {
-            AlertDialog(
+            WorkspaceAlertDialog(
                 onDismissRequest = { showCreateBrushTipDialog = false },
                 title = { Text("Criar ponta de pincel") },
                 text = {
@@ -1578,7 +1594,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         }
         if (showSelectionFeatherDialog) {
-            AlertDialog(
+            WorkspaceAlertDialog(
                 onDismissRequest = { showSelectionFeatherDialog = false },
                 title = { Text("Suavizar borda da seleção") },
                 text = {
@@ -1614,7 +1630,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         }
         if (showCreateGrainDialog) {
-            AlertDialog(
+            WorkspaceAlertDialog(
                 onDismissRequest = { showCreateGrainDialog = false },
                 title = { Text("Criar textura de grão") },
                 text = {
@@ -1678,7 +1694,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             )
         }
         if (showProjectManager) {
-            AlertDialog(
+            WorkspaceAlertDialog(
                 onDismissRequest = { showProjectManager = false },
                 confirmButton = {},
                 text = {

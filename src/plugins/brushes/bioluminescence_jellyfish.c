@@ -26,6 +26,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.06,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Tentacle Length\",\"min\":20,\"max\":150,\"default\":70,\"unit\":\"px\"},"
             "{\"name\":\"Luciferin Glow\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
@@ -124,7 +125,7 @@ void w_brush_render_dab(
                     uint32_t a = (uint32_t)(bell_alpha * 190.0f * glow_boost);
                     if (a > 255) a = 255;
 
-                    uint32_t bell_c = w_color_pack(r, g, b, 255);
+                    uint32_t bell_c = w_brush_tint_pack(r, g, b, color);
                     if (is_eraser) {
                         uint32_t dst = row[x];
                         uint32_t da = (dst >> 24) & 0xFF;
@@ -149,7 +150,7 @@ void w_brush_render_dab(
                     uint32_t a = (uint32_t)(t_alpha * 220.0f * glow_boost * eff_p);
                     if (a > 255) a = 255;
 
-                    uint32_t tent_c = w_color_pack(40, 220, 255, 255);
+                    uint32_t tent_c = w_brush_tint_pack(40, 220, 255, color);
                     if (!is_eraser) {
                         row[x] = w_brush_blend_add(tent_c, row[x], a);
                     }
@@ -168,7 +169,7 @@ void w_brush_render_dab(
         int ny = (int)(cy + node_d * w_sinf(node_a));
 
         if (nx >= 1 && nx < canvas_w - 1 && ny >= 1 && ny < canvas_h - 1) {
-            uint32_t light = w_color_pack(150, 255, 255, 255);
+            uint32_t light = w_brush_tint_pack(150, 255, 255, color);
             pixels[ny * canvas_w + nx] = w_brush_blend_add(light, pixels[ny * canvas_w + nx], 255);
         }
     }

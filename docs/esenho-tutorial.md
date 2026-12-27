@@ -7,7 +7,7 @@ This tutorial documents **everything** available in **Esenho** for automation, p
 3. Using and writing **JS procedural brushes** (`esenho_js_brush.c`).
 4. Using and writing **WASM brushes** (`w_brush_render_dab` and `contextVersion: 2` `w_brush_render_segment`).
 5. Using **built-in filters**, writing **custom JS pixel filters**, and writing **WASM filters** (`w_filter_apply`).
-6. Complete reference of **all built-in contents**: **106 brushes**, **97 filters**, **79 curated presets**, **21 tip shapes**, **24 grain textures**, **19 fill patterns**, **5 JS pattern presets**, **3 JS brush presets**, **10 drawing surfaces**, **5 color palettes**, **9 response curves**, **20 realism parameters**, **6 guide behavior presets**, and **parametric brush parameter IDs**.
+6. Complete reference of **all built-in contents**: **106 brushes**, **97 filters**, **78 curated presets**, **21 tip shapes**, **24 grain textures**, **19 fill patterns**, **5 JS pattern presets**, **3 JS brush presets**, **10 drawing surfaces**, **5 color palettes**, **9 response curves**, **20 realism parameters**, **6 guide behavior presets**, and **parametric brush parameter IDs**.
 
 > **Transparency note on JS filters:** Esenho does **not** currently expose a dedicated JS filter-plugin runtime (unlike `jsBrush` and `CUSTOM_JS`). Native filter plugins are written in C and/or compiled to **WASM** (`wasmFilter`). In pure JS, you build custom filters either by chaining the 97 built-in filters via `esenho.filters.apply(...)` or by reading/writing pixel tiles via `esenho.pixels.readRect` / `writeRect`. Both approaches are covered in Section 9.
 
@@ -36,7 +36,7 @@ Related docs and headers:
 - [10. Complete Built-in Content Catalogs](#10-complete-built-in-content-catalogs)
   - [10.1 Parametric Brush Parameter IDs](#101-parametric-brush-parameter-ids)
   - [10.2 Realism Parameters (20)](#102-realism-parameters-20)
-  - [10.3 Curated Brush Presets (79)](#103-curated-brush-presets-79)
+  - [10.3 Curated Brush Presets (78)](#103-curated-brush-presets-78)
   - [10.4 Native / Studio / WASM Brushes (106)](#104-native--studio--wasm-brushes-106)
   - [10.5 Built-in Filters (97)](#105-built-in-filters-97)
   - [10.6 Fill / Hatch Patterns (19) & JS Pattern Presets (5)](#106-fill--hatch-patterns-19--js-pattern-presets-5)
@@ -236,7 +236,7 @@ Every color argument in `esenho.*` accepts:
 | --- | --- |
 | `info()` | Active brush state (`id`, `name`, `tool`, `size`, `opacity`, `hardness`, `smooth`, `symmetry`, `color`). |
 | `list()` | All 106 built-in native/studio brushes and their `params`. |
-| `presets()` | Full preset catalog (79 curated + custom). |
+| `presets()` | Full preset catalog (78 curated + custom). |
 | `select(id)` | Select native/studio brush by `id` (Section 10.4). |
 | `selectPreset(id)` | Select preset by `id` (Section 10.3). |
 | `selectBase()` | Switch back to base parametric brush. |
@@ -1410,7 +1410,7 @@ Shared across parametric and compatible engines via `esenho.brush.setParam(id, v
 | `76` | `realism_pressure_deformation` | Curva de pressão: deformação | Pressão independente | `25..300%` | `100` |
 | `77` | `realism_pressure_opacity_enabled` | Pressão controla opacidade | Pressão independente | `0..1` | `0` (toggle) |
 
-### 10.3 Curated Brush Presets (79)
+### 10.3 Curated Brush Presets (78)
 
 All built-in presets run on the `parametric` engine. Select with `esenho.brush.selectPreset("<id>")`.
 
@@ -1440,7 +1440,6 @@ All built-in presets run on the `parametric` engine. Select with `esenho.brush.s
 | `watercolor_granulating` | Granulating Ultramarine Wash | paint | `circle` | 42 | 42% | 34% | 5% | `none` | pigment, water:80 | Heavy physical pigment settling into paper texture valleys with vivid edge darkening |
 | `wet_on_wet_bloom` | Wet-on-Wet Bloom | paint | `circle` | 50 | 30% | 28% | 6% | `none` | pigment, water:95 | Intense water saturation that blooms and diffuses deeply into pre-existing wet areas |
 | `sumie_wash` | Sumi-e Ink Wash | paint | `circle` | 32 | 48% | 38% | 4% | `none` | water:70 | Traditional East Asian ink wash with water diffusion across rice paper fibers |
-| `clear_water_wash` | Clear Water Wash | paint | `circle` | 48 | 0% | 100% | 5% | `none` | water:100 | Pure water wash with zero pigment to wet the paper for wet-on-wet techniques |
 | `marker` | Art Marker (Copic Style) | marker | `chisel` | 26 | 55% | 65% | 4% | `none` | pigment | Chisel alcohol art marker with authentic multiply layer stacking and subtle fiber bleed |
 | `brush_marker` | Brush Marker | marker | `oval` | 18 | 60% | 70% | 4% | `none` | — | Flexible brush-tip alcohol marker for dynamic blending, shading and illustration |
 | `highlighter` | Fluo Highlighter | marker | `chisel` | 38 | 28% | 100% | 4% | `none` | — | Wide chisel fluorescent highlighter with transparent multiply ink |
@@ -1525,7 +1524,7 @@ Select with `esenho.brush.select("<id>")` and tweak via `esenho.brush.setPluginP
 | `dry_marker` | Marcador de feltro seco | Paint | 0.06 | v1 dab | `0:Fluxo de tinta` [id=Fluxo de tinta] (0..100%, default 90), `1:Ângulo da ponta` [id=Ângulo da ponta] (0..180°, default 160), `2:Espessura da ponta` [id=Espessura da ponta] (8..60%, default 21), `3:Absorção do papel` [id=Absorção do papel] (0..100%, default 16), `4:Fibras do feltro` [id=Fibras do feltro] (0..100%, default 88), `5:Desgaste da carga` [id=Desgaste da carga] (0..100%, default 78) |
 | `drying_pigment` | Drying Pigment | Paint Physics | 0.05 | v1 dab | `0:Drying Texture` [id=Drying Texture] (0..100%, default 65), `1:Edge Deposit` [id=Edge Deposit] (0..100%, default 72), `2:Paper Grain` [id=Paper Grain] (0..100%, default 42), `3:Pigment Load` [id=Pigment Load] (10..100%, default 78) |
 | `electric_discharge_kirlian` | Kirlian Corona Bio-Aura | Bio-Electrical | 0.05 | v1 dab | `0:Corona Reach` [id=Corona Reach] (10..120%, default 65), `1:Streamer Density` [id=Streamer Density] (20..100%, default 75), `2:Ozone Violet Glow` [id=Ozone Violet Glow] (20..100%, default 85), `3:Spark Energy` [id=Spark Energy] (20..100%, default 80) |
-| `fat_cap` | Spray Fat Cap | Airbrush | 0.07 | v1 dab | `0:Vazão` [id=Vazão] (0..100%, default 100), `1:Distância` [id=Distância] (0..100%, default 97), `2:Névoa` [id=Névoa] (0..100%, default 58), `3:Gotículas` [id=Gotículas] (0..100%, default 74) |
+| `fat_cap` | Spray Fat Cap | Airbrush | 0.07 | v1 dab | `0:Vazão` [id=Vazão] (0..100%, default 85), `1:Distância` [id=Distância] (0..100%, default 97), `2:Névoa` [id=Névoa] (0..100%, default 58), `3:Gotículas` [id=Gotículas] (0..100%, default 74) |
 | `felt_marker` | Translucent Chisel Marker | Paint | 0.08 | v1 dab | `0:Ink Flow` [id=Ink Flow] (0..100%, default 70), `1:Nib Angle` [id=Nib Angle] (0..180deg, default 45), `2:Nib Width Ratio` [id=Nib Width Ratio] (10..100%, default 30), `3:Paper Feathering` [id=Paper Feathering] (0..100%, default 12) |
 | `ferroelectric_domain_walls` | Ferroelectric Domain Walls | Solid State | 0.05 | v1 dab | `0:Domain Pitch` [id=Domain Pitch] (4..24px, default 10), `1:Wall Angle` [id=Wall Angle] (45..180deg, default 90), `2:Barkhausen Jitter` [id=Barkhausen Jitter] (10..100%, default 65), `3:Polarization Contrast` [id=Polarization Contrast] (20..100%, default 80) |
 | `ferrofluid_magnetic` | Ferrofluid Magnetic Spikes | Magnetic Physics | 0.05 | v1 dab | `0:Magnetic Field` [id=Magnetic Field] (20..100%, default 75), `1:Spike Sharpness` [id=Spike Sharpness] (10..100%, default 80), `2:Surface Tension` [id=Surface Tension] (10..100%, default 50), `3:Metallic Specular` [id=Metallic Specular] (20..100%, default 90) |
@@ -1576,14 +1575,14 @@ Select with `esenho.brush.select("<id>")` and tweak via `esenho.brush.setPluginP
 | `sand_dune_ripples` | Desert Sand Dune Ripples | Sedimentary | 0.05 | v1 dab | `0:Ripple Pitch` [id=Ripple Pitch] (4..24px, default 10), `1:Slope Relief` [id=Slope Relief] (20..100%, default 75), `2:Grain Texture` [id=Grain Texture] (10..100%, default 60), `3:Dune Warmth` [id=Dune Warmth] (20..100%, default 80) |
 | `sand_sim` | Falling Sand Physics | Special FX | 0.05 | v1 dab | `0:Grain Density` [id=Grain Density] (10..100grãos, default 50), `1:Gravity Tumble` [id=Gravity Tumble] (0..80px, default 35), `2:Shade Variation` [id=Shade Variation] (0..60%, default 25), `3:Tumble Spread` [id=Tumble Spread] (10..100%, default 40) |
 | `sign_painter` | Pincel de letrista | Paint | 0.05 | v1 dab | `0:Carga de tinta` [id=Carga de tinta] (0..100%, default 96), `1:Flexibilidade` [id=Flexibilidade] (0..100%, default 67), `2:Separação das cerdas` [id=Separação das cerdas] (0..100%, default 22), `3:Ângulo` [id=Ângulo] (0..180°, default 163) |
-| `skinny_cap` | Spray Skinny Cap | Airbrush | 0.05 | v1 dab | `0:Vazão` [id=Vazão] (0..100%, default 96), `1:Distância` [id=Distância] (0..100%, default 49), `2:Névoa` [id=Névoa] (0..100%, default 38), `3:Gotículas` [id=Gotículas] (0..100%, default 44) |
+| `skinny_cap` | Spray Skinny Cap | Airbrush | 0.05 | v1 dab | `0:Vazão` [id=Vazão] (0..100%, default 60), `1:Distância` [id=Distância] (0..100%, default 49), `2:Névoa` [id=Névoa] (0..100%, default 38), `3:Gotículas` [id=Gotículas] (0..100%, default 44) |
 | `slime_mold_physarum` | Physarum Slime Bio-Network | Bio-Simulation | 0.05 | v1 dab | `0:Vein Density` [id=Vein Density] (20..100%, default 70), `1:Peristaltic Pulse` [id=Peristaltic Pulse] (10..100%, default 65), `2:Chemotactic Reach` [id=Chemotactic Reach] (10..100%, default 80), `3:Vein Viscosity` [id=Vein Viscosity] (10..100%, default 60) |
 | `smoke_ring_vortex` | Toroidal Vortex Smoke Ring | Fluid Dynamics | 0.05 | v1 dab | `0:Ring Diameter` [id=Ring Diameter] (20..100%, default 60), `1:Torus Thickness` [id=Torus Thickness] (10..80%, default 35), `2:Vortex Swirl` [id=Vortex Swirl] (10..100%, default 75), `3:Dissipation` [id=Dissipation] (10..100%, default 50) |
 | `soft_pastel` | Soft Pastel Stick | Sketch | 0.08 | v1 dab | `0:Paper Tooth` [id=Paper Tooth] (0..100%, default 65), `1:Chalk Load` [id=Chalk Load] (0..100%, default 90), `2:Stick Hardness` [id=Stick Hardness] (0..100%, default 20), `3:Paper Grain Scale` [id=Paper Grain Scale] (1..8px, default 3) |
 | `solar_flare_prominence` | Solar Coronal Prominence | Heliophysics | 0.05 | v1 dab | `0:Loop Arch Height` [id=Loop Arch Height] (20..150px, default 80), `1:Plasma Heat` [id=Plasma Heat] (20..100%, default 90), `2:Flux Filaments` [id=Flux Filaments] (2..12tubes, default 6), `3:Footpoint Kernel` [id=Footpoint Kernel] (20..100%, default 85) |
 | `sonoluminescence_bubble` | Sonoluminescence Flash | Acousto-Optics | 0.05 | v1 dab | `0:Acoustic Frequency` [id=Acoustic Frequency] (20..120%, default 60), `1:Flash Brilliance` [id=Flash Brilliance] (20..100%, default 90), `2:Bubble Density` [id=Bubble Density] (10..100%, default 50), `3:Shock Rings` [id=Shock Rings] (10..100%, default 70) |
 | `soundwave_cymatics` | Chladni Acoustic Cymatics | Acoustics | 0.05 | v1 dab | `0:Harmonic Mode M` [id=Harmonic Mode M] (1..8mode, default 3), `1:Harmonic Mode N` [id=Harmonic Mode N] (1..8mode, default 5), `2:Nodal Sharpness` [id=Nodal Sharpness] (20..100%, default 80), `3:Plate Damping` [id=Plate Damping] (10..100%, default 65) |
-| `studio_airbrush` | Aerógrafo profissional | Airbrush | 0.04 | v1 dab | `0:Vazão` [id=Vazão] (0..100%, default 62), `1:Distância` [id=Distância] (0..100%, default 90), `2:Névoa` [id=Névoa] (0..100%, default 38), `3:Gotículas` [id=Gotículas] (0..100%, default 14) |
+| `studio_airbrush` | Aerógrafo profissional | Airbrush | 0.04 | v1 dab | `0:Vazão` [id=Vazão] (0..100%, default 70), `1:Distância` [id=Distância] (0..100%, default 90), `2:Névoa` [id=Névoa] (0..100%, default 38), `3:Gotículas` [id=Gotículas] (0..100%, default 14) |
 | `sumi_ink` | Sumi-e de cerdas | Inking | 0.04 | v1 dab | `0:Carga de tinta` [id=Carga de tinta] (0..100%, default 88), `1:Flexibilidade` [id=Flexibilidade] (0..100%, default 85), `2:Separação das cerdas` [id=Separação das cerdas] (0..100%, default 52), `3:Desgaste da carga` [id=Desgaste da carga] (0..100%, default 72), `4:Dispersão` [id=Dispersão] (0..100%, default 68) |
 | `superfluid_helium_vortices` | Superfluid Quantum Vortices | Quantum Fluid | 0.05 | v1 dab | `0:Vortex Lattice Pitch` [id=Vortex Lattice Pitch] (6..28px, default 12), `1:Singularity Sharpness` [id=Singularity Sharpness] (20..100%, default 85), `2:Quantum Circulation` [id=Quantum Circulation] (10..100%, default 70), `3:Condensate Coherence` [id=Condensate Coherence] (20..100%, default 80) |
 | `supernova_shockwave` | Supernova Shockwave | Astrophysics | 0.06 | v1 dab | `0:Shock Sharpness` [id=Shock Sharpness] (20..100%, default 80), `1:RT Instability Fingers` [id=RT Instability Fingers] (4..24lobes, default 12), `2:Ejecta Turbulence` [id=Ejecta Turbulence] (10..100%, default 65), `3:Synchrotron Glow` [id=Synchrotron Glow] (10..100%, default 75) |

@@ -8,11 +8,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -22,14 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import app.esenho.R
 import app.esenho.nativeengine.BrushPresetModel
 import app.esenho.nativeengine.BrushModel
@@ -60,6 +60,9 @@ internal fun brushIcon(brush: LibraryBrush): ImageVector {
     }
 }
 
+private val brushGroupOrder = compareBy<LibraryBrush> { it.group != CUSTOM_BRUSHES }
+    .thenBy { it.group }.thenBy { it.name.lowercase() }
+
 @Composable
 fun CompactBrushPicker(
     engine: EsenhoEngine,
@@ -72,14 +75,13 @@ fun CompactBrushPicker(
     var searchQuery by remember { mutableStateOf("") }
     var favoritesOnly by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var showParametricPresets by remember { mutableStateOf(false) }
     var showJsBrushEditor by remember { mutableStateOf(false) }
     var editingJsBrush by remember { mutableStateOf<JsProceduralBrushDef?>(null) }
     var deletingJsBrush by remember { mutableStateOf<JsProceduralBrushDef?>(null) }
     val library = remember(engine, revision, engine.jsBrushesRevision) {
         val curated = engine.brushCatalog.filter { it.editor.curated }.map { "brush:${it.id}" }.toSet()
-        engine.brushLibrary().sortedWith(compareBy<LibraryBrush> { it.id !in curated }.thenBy { it.group != CUSTOM_BRUSHES }
-            .thenBy { it.group }.thenBy { it.name.lowercase() })
+        engine.brushLibrary().sortedWith(compareBy<LibraryBrush> { it.id !in curated }.then(brushGroupOrder))
     }
     val categories = remember(library) { listOf(null) + library.map { it.group }.distinct() }
     val category = selectedCategory?.takeIf { it in categories }
@@ -96,81 +98,18 @@ fun CompactBrushPicker(
         } else 0
         listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
     }
+    val parametric = engine.brushCatalog.firstOrNull { it.id == "parametric" }
     Column(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        BrushPickerFilters(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            searchHint = "Buscar...",
+            categories = categories,
+            category = category,
+            onCategoryChange = { selectedCategory = it },
+            favoritesOnly = favoritesOnly,
+            onToggleFavorites = { favoritesOnly = !favoritesOnly },
         ) {
-            Surface(
-                modifier = Modifier.weight(1f).height(28.dp),
-                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            ) {
-                Row(
-                    Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(Icons.Default.Search, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (searchQuery.isEmpty()) {
-                            Text("Buscar...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurface),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Icon(
-                            Icons.Default.Close,
-                            "Limpar",
-                            Modifier.size(13.dp).clickable { searchQuery = "" },
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Box(Modifier.widthIn(max = 128.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.height(28.dp).clickable { categoryMenuExpanded = true },
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(category ?: "Todos", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(14.dp))
-                    }
-                }
-                DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
-                    categories.forEach { cat ->
-                        DropdownMenuItem(
-                            text = { Text(cat ?: "Todos", style = MaterialTheme.typography.labelMedium) },
-                            onClick = {
-                                selectedCategory = cat
-                                categoryMenuExpanded = false
-                            },
-                        )
-                    }
-                }
-            }
-            IconButton(onClick = { favoritesOnly = !favoritesOnly }, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    if (favoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
-                    "Favoritos",
-                    Modifier.size(16.dp),
-                    tint = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             IconButton(onClick = {
                 editingJsBrush = null
                 showJsBrushEditor = true
@@ -178,34 +117,57 @@ fun CompactBrushPicker(
                 Icon(Icons.Default.Code, "Novo pincel JS", Modifier.size(18.dp))
             }
         }
-        LazyColumn(
+        BrushPickerResults(
+            brushes = filtered,
             state = listState,
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            if (filtered.isEmpty()) item {
-                Text("Nenhum pincel encontrado.", Modifier.padding(vertical = 12.dp),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(filtered, key = { it.id }) { brush ->
-                BrushItemCard(
-                    brush = brush,
-                    isSelected = brush.id == highlighted,
-                    isFavorite = brush.id in favoriteBrushIds,
-                    onFavoriteClick = { onToggleFavorite(brush.id) },
-                    onClick = { brush.onTap(engine, filtered, onBrushUpdated, onTune) },
-                    onTuneClick = onTune,
-                    onEdit = { editingJsBrush = it; showJsBrushEditor = true },
-                    onDelete = { deletingJsBrush = it },
-                )
+            emptyMessage = "Nenhum pincel encontrado.",
+            modifier = Modifier.weight(1f, fill = false),
+        ) { brush ->
+            val isSelected = brush.id == highlighted
+            BrushItemCard(
+                brush = brush,
+                isSelected = isSelected,
+                isFavorite = brush.id in favoriteBrushIds,
+                onFavoriteClick = { onToggleFavorite(brush.id) },
+                onClick = { brush.onTap(engine, filtered, onBrushUpdated, onTune) },
+                leadingActions = {
+                    brush.script?.let { js ->
+                        IconButton(onClick = { editingJsBrush = js; showJsBrushEditor = true }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Edit, "Editar pincel JS", Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = { deletingJsBrush = js }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Delete, "Excluir pincel JS", Modifier.size(16.dp))
+                        }
+                    }
+                },
+            ) {
+                if (brush.id == "brush:parametric" && parametric?.editor?.enabled == true) {
+                    CompactTextButton("Presets", onClick = { showParametricPresets = true })
+                }
+                if (isSelected) {
+                    IconButton(onClick = onTune, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.Tune, "Ajustar", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
         }
+    }
+    if (showParametricPresets && parametric != null) {
+        PresetPicker(
+            engine = engine,
+            model = parametric,
+            revision = revision,
+            favorites = favoriteBrushIds,
+            onFavorite = onToggleFavorite,
+            dismiss = { showParametricPresets = false },
+            update = onBrushUpdated,
+        )
     }
     deletingJsBrush?.let { script ->
         val owner = "js:${script.id}"
         val presets = engine.presetEntries(owner)
         var failed by remember(script.id) { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { deletingJsBrush = null }, title = { Text("Excluir ${script.title}?") }, text = {
+        WorkspaceAlertDialog(onDismissRequest = { deletingJsBrush = null }, title = { Text("Excluir ${script.title}?") }, text = {
             Text(when {
                 failed -> "Não foi possível excluir o pincel."
                 presets.isEmpty() -> "Esta ação não pode ser desfeita."
@@ -239,21 +201,106 @@ fun CompactBrushPicker(
 }
 
 @Composable
+private fun BrushPickerFilters(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    searchHint: String,
+    categories: List<String?>,
+    category: String?,
+    onCategoryChange: (String?) -> Unit,
+    favoritesOnly: Boolean,
+    onToggleFavorites: () -> Unit,
+    actions: @Composable () -> Unit = {},
+) {
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        WorkspaceSearchField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = searchHint,
+            modifier = Modifier.weight(1f),
+        )
+        if (categories.size > 1) Box(Modifier.widthIn(max = 128.dp)) {
+            Surface(
+                shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.height(28.dp).clickable { categoryMenuExpanded = true },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(category ?: "Todos", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, null, Modifier.size(14.dp))
+                }
+            }
+            DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
+                categories.forEach { cat ->
+                    DropdownMenuItem(
+                        text = { Text(cat ?: "Todos", style = MaterialTheme.typography.labelMedium) },
+                        onClick = {
+                            onCategoryChange(cat)
+                            categoryMenuExpanded = false
+                        },
+                    )
+                }
+            }
+        }
+        IconToggleButton(checked = favoritesOnly, onCheckedChange = { onToggleFavorites() }, modifier = Modifier.size(28.dp)) {
+            Icon(
+                if (favoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                "Somente favoritos",
+                Modifier.size(16.dp),
+                tint = if (favoritesOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        actions()
+    }
+}
+
+@Composable
+private fun BrushPickerResults(
+    brushes: List<LibraryBrush>,
+    state: LazyListState,
+    emptyMessage: String,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (LibraryBrush) -> Unit,
+) {
+    LazyColumn(
+        state = state,
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (brushes.isEmpty()) item {
+            Text(emptyMessage, Modifier.padding(vertical = 12.dp),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(brushes, key = { it.id }) { itemContent(it) }
+    }
+}
+
+@Composable
 private fun BrushItemCard(
     brush: LibraryBrush,
     isSelected: Boolean,
     isFavorite: Boolean,
     onFavoriteClick: () -> Unit,
     onClick: () -> Unit,
-    onTuneClick: () -> Unit,
-    onEdit: (JsProceduralBrushDef) -> Unit,
-    onDelete: (JsProceduralBrushDef) -> Unit,
+    leadingActions: @Composable () -> Unit = {},
+    trailingActions: @Composable () -> Unit = {},
 ) {
     Surface(
         modifier =
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(WorkspaceStyle.ItemRadius))
-                .clickable { onClick() },
+                .clickable(onClick = onClick)
+                .semantics { selected = isSelected },
         color =
             if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
@@ -303,14 +350,7 @@ private fun BrushItemCard(
                 )
             }
 
-            brush.script?.let { js ->
-                IconButton(onClick = { onEdit(js) }, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Edit, "Editar pincel JS", Modifier.size(16.dp))
-                }
-                IconButton(onClick = { onDelete(js) }, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Delete, "Excluir pincel JS", Modifier.size(16.dp))
-                }
-            }
+            leadingActions()
             IconButton(onClick = onFavoriteClick, modifier = Modifier.size(24.dp)) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
@@ -329,16 +369,7 @@ private fun BrushItemCard(
                 )
             }
 
-            if (isSelected) {
-                IconButton(onClick = onTuneClick, modifier = Modifier.size(24.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Ajustar",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
+            trailingActions()
         }
     }
 }
@@ -476,7 +507,7 @@ fun BrushPropertiesPanel(
     val state = key(model.id, group.id) { rememberLazyListState() }
     Column(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
         key(model.id) {
-            PresetToolbar(engine, model, preset, favoriteBrushIds, onToggleFavorite, onBack, update)
+            PresetToolbar(engine, model, preset, favoriteBrushIds, onToggleFavorite, onBack, revision, update)
         }
         if (groups.size > 1) WorkspaceSectionTabs(groups.map { it.label }, groups.indexOf(group)) {
             selected = groups[it].id
@@ -484,15 +515,7 @@ fun BrushPropertiesPanel(
         LazyColumn(state = state, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (group == groups.first() && engine.selectedJsBrush == null) item {
-                val ink = MaterialTheme.colorScheme.onSurface
-                val preview = remember(engine.activeBrushId, revision, model, engine.brushSize, engine.brushOpacity, ink) {
-                    val color = (255 shl 24) or ((ink.blue * 255).toInt() shl 16) or
-                        ((ink.green * 255).toInt() shl 8) or (ink.red * 255).toInt()
-                    if (engine.isStrokeActive) null else EsenhoNativeBridge.nativeBrushPreview(color)?.let {
-                        Bitmap.createBitmap(it, 320, 88, Bitmap.Config.ARGB_8888).asImageBitmap()
-                    }
-                }
-                preview?.let { Image(it, "Prévia do pincel", Modifier.fillMaxWidth().height(64.dp)) }
+                BrushStrokePreview(engine, revision, Modifier.fillMaxWidth().height(64.dp))
             }
             for (control in group.controls) {
                 when (control) {
@@ -570,8 +593,14 @@ private enum class PresetAction { NEW, COPY, UPDATE, DELETE, IMPORT, EXPORT }
 
 @Composable
 private fun PresetToolbar(
-    engine: EsenhoEngine, model: BrushModel, preset: BrushPresetModel?, favorites: Set<String>,
-    onFavorite: (String) -> Unit, onBack: () -> Unit, update: () -> Unit,
+    engine: EsenhoEngine,
+    model: BrushModel,
+    preset: BrushPresetModel?,
+    favorites: Set<String>,
+    onFavorite: (String) -> Unit,
+    onBack: () -> Unit,
+    revision: Int,
+    update: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
@@ -619,7 +648,17 @@ private fun PresetToolbar(
             }
         }
     }
-    if (picker) PresetPicker(engine, model, favorites, onFavorite, { picker = false }, update)
+    if (picker) {
+        PresetPicker(
+            engine = engine,
+            model = model,
+            revision = revision,
+            favorites = favorites,
+            onFavorite = onFavorite,
+            dismiss = { picker = false },
+            update = update,
+        )
+    }
     action?.let { op ->
         val title = when (op) {
             PresetAction.NEW -> "Novo preset"
@@ -635,7 +674,7 @@ private fun PresetToolbar(
             else -> ""
         }) }
         var error by remember(op) { mutableStateOf<String?>(null) }
-        AlertDialog(onDismissRequest = { action = null }, title = { Text(title) }, text = {
+        WorkspaceAlertDialog(onDismissRequest = { action = null }, title = { Text(title) }, text = {
             Column {
                 when (op) {
                     PresetAction.DELETE, PresetAction.UPDATE -> Text(preset?.name.orEmpty())
@@ -673,47 +712,102 @@ private fun PresetToolbar(
 }
 
 @Composable
-private fun PresetPicker(engine: EsenhoEngine, model: BrushModel, favorites: Set<String>,
-    onFavorite: (String) -> Unit, dismiss: () -> Unit, update: () -> Unit) {
+private fun BrushStrokePreview(engine: EsenhoEngine, revision: Int, modifier: Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val strokeActive = engine.isStrokeActive
+    val preview = remember(engine, engine.activeBrushId, revision, engine.brushSize, engine.brushOpacity, strokeActive, ink) {
+        val color = (255 shl 24) or ((ink.blue * 255).toInt() shl 16) or
+            ((ink.green * 255).toInt() shl 8) or (ink.red * 255).toInt()
+        if (strokeActive) null else EsenhoNativeBridge.nativeBrushPreview(color)?.let {
+            Bitmap.createBitmap(it, 320, 88, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+    }
+    preview?.let { Image(it, "Prévia do traço ativo", modifier) }
+}
+
+@Composable
+private fun PresetPicker(
+    engine: EsenhoEngine,
+    model: BrushModel,
+    revision: Int,
+    favorites: Set<String>,
+    onFavorite: (String) -> Unit,
+    dismiss: () -> Unit,
+    update: () -> Unit,
+) {
     val autoClose = LocalAutoClosePanels.current
     var query by remember { mutableStateOf("") }
-    var group by remember { mutableStateOf<String?>(null) }
-    var stars by remember { mutableStateOf(false) }
-    val entries = engine.presetEntries(model.id)
-    val groups = entries.map { it.group }.distinct().sorted()
-    val results = entries.filter { it.matches(query.trim(), group, if (stars) favorites else null) }
-        .sortedBy { it.group != CUSTOM_BRUSHES }
-    AlertDialog(onDismissRequest = dismiss, properties = DialogProperties(dismissOnClickOutside = autoClose), title = { Text(model.title) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(query, { query = it }, Modifier.weight(1f), label = { Text("Buscar preset") }, singleLine = true)
-                IconButton(onClick = { stars = !stars }) {
-                    Icon(if (stars) Icons.Default.Star else Icons.Default.StarBorder, "Somente favoritos")
+    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    val base = model.basePresetEntry()
+    val entries = remember(engine, model.id, base, revision) {
+        listOfNotNull(base) + engine.presetEntries(model.id).sortedWith(brushGroupOrder)
+    }
+    val groups = remember(entries) { listOf(null) + entries.map { it.group }.distinct() }
+    val group = selectedGroup?.takeIf { it in groups }
+    val results = remember(entries, query, group, favoritesOnly, favorites) {
+        val trimmed = query.trim()
+        entries.filter { it.matches(trimmed, group, if (favoritesOnly) favorites else null) }
+    }
+    val activeId = engine.activeBrushId
+    val state = rememberLazyListState()
+    LaunchedEffect(query, group, favoritesOnly) {
+        val index = if (query.isBlank() && group == null && !favoritesOnly) {
+            results.indexOfFirst { it.id == activeId }
+        } else 0
+        state.scrollToItem((index - 2).coerceAtLeast(0))
+    }
+
+    WorkspaceAlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Presets · ${model.title}") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                BrushPickerFilters(
+                    query = query,
+                    onQueryChange = { query = it },
+                    searchHint = "Buscar preset...",
+                    categories = groups,
+                    category = group,
+                    onCategoryChange = { selectedGroup = it },
+                    favoritesOnly = favoritesOnly,
+                    onToggleFavorites = { favoritesOnly = !favoritesOnly },
+                )
+                if (engine.activeModel?.id == model.id && engine.selectedJsBrush == null) {
+                    BrushStrokePreview(engine, revision, Modifier.fillMaxWidth().height(48.dp))
                 }
-            }
-            if (groups.size > 1) WorkspaceSectionTabs(listOf("Todos") + groups, groups.indexOf(group) + 1) {
-                group = groups.getOrNull(it - 1)
-            }
-            key(group, query, stars) {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                    if (!model.editor.curated && query.isBlank() && !stars && group == null) item {
-                        TextButton(onClick = { engine.selectBaseBrush(); update(); if (autoClose) dismiss() }) { Text("Padrão") }
-                    }
-                    items(results, key = { it.id }) { entry ->
-                        Row(Modifier.fillMaxWidth().clickable { if (entry.select(engine)) { update(); if (autoClose) dismiss() } },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (entry.id == engine.activeBrushId) Icon(Icons.Default.Check, "Ativo", Modifier.size(18.dp))
-                            Text(entry.name, Modifier.weight(1f).padding(6.dp), style = MaterialTheme.typography.bodyMedium)
-                            IconButton(onClick = { onFavorite(entry.id) }) {
-                                Icon(if (entry.id in favorites) Icons.Default.Star else Icons.Default.StarBorder, "Favoritar", Modifier.size(18.dp))
+                BrushPickerResults(
+                    brushes = results,
+                    state = state,
+                    emptyMessage = "Nenhum preset encontrado.",
+                    modifier = Modifier.weight(1f, fill = false),
+                ) { entry ->
+                    BrushItemCard(
+                        brush = entry,
+                        isSelected = entry.id == activeId,
+                        isFavorite = entry.id in favorites,
+                        onFavoriteClick = { onFavorite(entry.id) },
+                        onClick = {
+                            val alreadyActive = entry.id == engine.activeBrushId
+                            val applied = when {
+                                alreadyActive -> true
+                                entry == base -> {
+                                    engine.selectBaseBrush()
+                                    engine.activeBrushId == entry.id
+                                }
+                                else -> entry.select(engine)
                             }
-                        }
-                    }
-                    if (results.isEmpty() && (stars || query.isNotBlank())) item { Text("Nenhum preset encontrado.") }
+                            if (applied) {
+                                if (!alreadyActive) update()
+                                if (autoClose) dismiss()
+                            }
+                        },
+                    )
                 }
             }
-        }
-    }, confirmButton = { TextButton(onClick = dismiss) { Text("Fechar") } })
+        },
+        confirmButton = { TextButton(onClick = dismiss) { Text("Fechar") } },
+    )
 }
 
 @Composable

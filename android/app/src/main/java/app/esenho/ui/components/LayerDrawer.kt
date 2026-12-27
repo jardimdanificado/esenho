@@ -480,7 +480,7 @@ fun LayerDrawer(
     }
     if (showBrushAssetDialog) {
         val isGrain = brushAssetKind == "grain"
-        AlertDialog(
+        WorkspaceAlertDialog(
             onDismissRequest = { showBrushAssetDialog = false },
             title = { Text(if (isGrain) "Criar grão da camada" else "Criar ponta da camada") },
             text = {
@@ -556,7 +556,7 @@ fun LayerDrawer(
                 "delete" -> "A camada atual será removida permanentemente."
                 else -> "O conteúdo será combinado com a camada abaixo."
             }
-        AlertDialog(
+        WorkspaceAlertDialog(
             onDismissRequest = { confirmAction = null },
             title = { Text(title) },
             text = { Text(message) },

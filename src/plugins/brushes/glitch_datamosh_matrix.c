@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.06,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Macroblock Size\",\"min\":4,\"max\":24,\"default\":8,\"unit\":\"px\"},"
             "{\"name\":\"Mosh Vector Drift\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"

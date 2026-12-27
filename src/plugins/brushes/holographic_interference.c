@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":5,"
         "\"maxRadius\":150,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Film Thickness\",\"min\":20,\"max\":150,\"default\":65,\"unit\":\"nm\"},"
             "{\"name\":\"Grating Frequency\",\"min\":20,\"max\":120,\"default\":70,\"unit\":\"%\"},"

@@ -30,6 +30,7 @@ object EsenhoNativeBridge {
     )
 
     // Native C Memory Undo / Redo
+    external fun nativeSetHistoryLimits(steps: Int, maxBytes: Long): Int
     external fun nativePushUndo(): Long
     external fun nativePeekUndoToken(): Long
     external fun nativePeekRedoToken(): Long

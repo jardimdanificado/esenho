@@ -22,8 +22,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.esenho.nativeengine.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -54,13 +52,7 @@ fun VectorGuideJsPatternDialog(
         evaluating = false
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = LocalAutoClosePanels.current,
-        ),
-    ) {
+    WorkspaceDialog(onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 620.dp).heightIn(max = 720.dp),
             shape = RoundedCornerShape(10.dp),

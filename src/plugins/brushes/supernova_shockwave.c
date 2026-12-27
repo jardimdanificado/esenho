@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.06,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Shock Sharpness\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"RT Instability Fingers\",\"min\":4,\"max\":24,\"default\":12,\"unit\":\"lobes\"},"
@@ -132,7 +133,7 @@ void w_brush_render_dab(
             uint32_t alpha = (uint32_t)(energy * 230.0f);
             if (alpha > 255) alpha = 255;
 
-            uint32_t blast_c = w_color_pack(r, g, b, 255);
+            uint32_t blast_c = w_brush_tint_pack(r, g, b, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];

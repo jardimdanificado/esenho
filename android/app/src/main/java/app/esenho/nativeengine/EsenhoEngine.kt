@@ -14,6 +14,10 @@ import org.json.JSONObject
 import java.util.ArrayDeque
 import kotlin.math.*
 
+const val MIN_UNDO_HISTORY_STEPS = 5
+const val MAX_UNDO_HISTORY_STEPS = 100
+const val DEFAULT_UNDO_HISTORY_STEPS = 24
+
 enum class ToolMode(val id: Int, val displayName: String) {
     BRUSH(0, "Pincel"),
     ERASER(0, "Borracha"),
@@ -345,6 +349,9 @@ class EsenhoEngine(
     }
     val realismParameters = mutableListOf<BrushRealismParameter>()
     val presetCatalog = mutableListOf<BrushPresetModel>()
+    // Removed presets stay resolvable for old documents and scripts, but are
+    // kept out of the user-facing catalog and library listings.
+    val legacyPresetCatalog = mutableListOf<BrushPresetModel>()
     val brushCatalog = mutableListOf<BrushModel>()
     val filterCatalog = mutableListOf<FilterModel>()
     var selectedPreset: BrushPresetModel? = null
@@ -1227,8 +1234,19 @@ class EsenhoEngine(
     private val undoStack = ArrayDeque<Bitmap>()
     private val redoStack = ArrayDeque<Bitmap>()
     // Keep metadata and retained cel bitmaps aligned with the JNI pixel
-    // snapshot stack, which drops its oldest entry at depth 24.
-    internal val maxUndoSteps = 24
+    // snapshot stack, whose step limit follows the user setting.
+    internal var maxUndoSteps = DEFAULT_UNDO_HISTORY_STEPS
+    var historySteps: Int = DEFAULT_UNDO_HISTORY_STEPS
+        private set
+
+    /** Applies the step limit to both existing native stacks and future edits. */
+    fun setHistorySteps(steps: Int): Int {
+        val clamped = steps.coerceIn(MIN_UNDO_HISTORY_STEPS, MAX_UNDO_HISTORY_STEPS)
+        val applied = EsenhoNativeBridge.nativeSetHistoryLimits(clamped, 0L)
+        historySteps = applied
+        maxUndoSteps = applied
+        return applied
+    }
 
     // Animation / Raster Animator
     val animationTracks = linkedMapOf<Int, AnimationTrack>()
@@ -1651,6 +1669,13 @@ class EsenhoEngine(
                     presetCatalog.add(BrushPresetModel.fromJson(p).copy(isCustom = false))
                 }
             }
+            val legacyPresetsArr = root.optJSONArray("legacyPresets")
+            legacyPresetCatalog.clear()
+            if (hasBuiltinBrushes && legacyPresetsArr != null) {
+                for (i in 0 until legacyPresetsArr.length()) {
+                    legacyPresetCatalog.add(BrushPresetModel.fromJson(legacyPresetsArr.getJSONObject(i)).copy(isCustom = false))
+                }
+            }
 
             // 1b. User Custom Presets (persisted in filesDir)
             try {
@@ -1730,6 +1755,7 @@ class EsenhoEngine(
                 if (selectedPreset == null && presetCatalog.isNotEmpty()) {
                     val restorePreset = if (session.lastPresetId != null) {
                         presetCatalog.find { it.id == session.lastPresetId }
+                            ?: legacyPresetCatalog.find { it.id == session.lastPresetId }
                     } else null
                     val initial = brushCatalog.find { it.editor.curated }?.editor?.defaultId
                     val defaultPreset = restorePreset?.takeIf { it.brushSnapshot != null || modelFor(it.engine) != null }
@@ -2087,7 +2113,9 @@ class EsenhoEngine(
      */
     fun selectPresetById(id: String): Boolean {
         val canonical = BrushPresetAliases.canonicalPresetId(id)
-        val preset = presetCatalog.firstOrNull { it.id == canonical } ?: return false
+        val preset = presetCatalog.firstOrNull { it.id == canonical }
+            ?: legacyPresetCatalog.firstOrNull { it.id == canonical }
+            ?: return false
         if (preset.brushSnapshot == null && modelFor(preset.engine) == null) return false
         selectPreset(preset)
         return preset.brushSnapshot == null || selectedPreset?.id == preset.id

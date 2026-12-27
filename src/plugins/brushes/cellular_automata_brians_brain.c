@@ -31,6 +31,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Simulation Steps\",\"min\":1,\"max\":5,\"default\":2,\"unit\":\"gen\"},"
             "{\"name\":\"Spark Injection\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"},"
@@ -137,7 +138,7 @@ void w_brush_render_dab(
         for (int state=1; state<=2; ++state) {
             for (int i=0; i<TOTAL_CELLS; ++i)
                 density[i]=_cells[i]==state ? eff_p*(state==1 ? 1.0f : 170.0f/255) : 0;
-            uint32_t paint=state==1 ? w_color_pack(210,250,255,255) : w_color_pack(255,80,130,255);
+            uint32_t paint=state==1 ? w_brush_tint_pack(210,250,255,color) : w_brush_tint_pack(255,80,130,color);
             w_brush_resolve_grid(pixels,canvas_w,canvas_h,cx,cy,radius,
                 density,GRID_DIM,radius,paint,is_eraser,1);
         }
@@ -189,7 +190,7 @@ void w_brush_render_dab(
             }
             if (a > 255) a = 255;
 
-            uint32_t cell_c = w_color_pack(r, g, b, 255);
+            uint32_t cell_c = w_brush_tint_pack(r, g, b, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];

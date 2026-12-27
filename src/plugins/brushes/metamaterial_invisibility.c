@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Cloaking Radius\",\"min\":20,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Negative Index N\",\"min\":10,\"max\":100,\"default\":75,\"unit\":\"%\"},"
@@ -116,9 +117,10 @@ void w_brush_render_dab(
                 ev_glow = ev_glow * ev_glow * glow;
             }
 
-            sr = (uint32_t)((float)sr + 30.0f * ev_glow);
-            sg = (uint32_t)((float)sg + 180.0f * ev_glow);
-            sb = (uint32_t)((float)sb + 255.0f * ev_glow);
+            uint32_t ev_c = w_brush_tint_pack(30, 180, 255, color);
+            sr = (uint32_t)((float)sr + (float)w_color_get_r(ev_c) * ev_glow);
+            sg = (uint32_t)((float)sg + (float)w_color_get_g(ev_c) * ev_glow);
+            sb = (uint32_t)((float)sb + (float)w_color_get_b(ev_c) * ev_glow);
             if (sr > 255) sr = 255;
             if (sg > 255) sg = 255;
             if (sb > 255) sb = 255;

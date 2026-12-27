@@ -701,31 +701,6 @@ const CURATED_BRUSH_PRESETS = {
     drying_rate: 20,
     texture_contrast: 30,
   },
-  clear_water_wash: {
-    $schema: 'esenho/brush/v1',
-    id: 'clear_water_wash',
-    name: 'Clear Water Wash',
-    desc: 'Pure water wash with zero pigment to wet the paper for wet-on-wet techniques',
-    category: 'paint',
-    builtin: true,
-    shape: 0,
-    size: 48,
-    opacity: 0,
-    hardness: 20,
-    flow: 100,
-    spacing: 5,
-    smoothing: 20,
-    mode: 0,
-    water: 100,
-    bleed: 0,
-    fringe: 0,
-    granulation: 0,
-    pigment_mode: 0,
-    pressure_size: 1,
-    pressure_flow: 0,
-    eraser: 0,
-    drying_rate: 8,
-  },
 
   // ==========================================
   // MARKERS & HIGHLIGHTERS
@@ -2531,6 +2506,36 @@ Object.assign(CURATED_BRUSH_PRESETS, {
   }
 });
 
+// Removed from the user-facing catalog; kept so old documents and scripts
+// referencing these IDs still resolve through the legacy preset lookup.
+const LEGACY_BRUSH_PRESETS = {
+  clear_water_wash: {
+    $schema: 'esenho/brush/v1',
+    id: 'clear_water_wash',
+    name: 'Clear Water Wash',
+    desc: 'Pure water wash with zero pigment to wet the paper for wet-on-wet techniques',
+    category: 'paint',
+    builtin: true,
+    shape: 0,
+    size: 48,
+    opacity: 0,
+    hardness: 20,
+    flow: 100,
+    spacing: 5,
+    smoothing: 20,
+    mode: 0,
+    water: 100,
+    bleed: 0,
+    fringe: 0,
+    granulation: 0,
+    pigment_mode: 0,
+    pressure_size: 1,
+    pressure_flow: 0,
+    eraser: 0,
+    drying_rate: 8,
+  },
+};
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CURATED_BRUSH_PRESETS };
+  module.exports = { CURATED_BRUSH_PRESETS, LEGACY_BRUSH_PRESETS };
 }

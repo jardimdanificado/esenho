@@ -392,7 +392,7 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-typedef struct { float x, y, pressure; } guide_dab_state_t;
+typedef struct { float x, y, pressure, carry; } guide_dab_state_t;
 
 static void guide_legacy_dab(const native_brush_t *b, w_brush_context_t *c,
         float x, float y, float radius, float pressure, float angle) {
@@ -411,30 +411,39 @@ static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, 
     float dx = c->x - last->x, dy = c->y - last->y;
     float distance = hypotf(dx, dy);
     float step = fmaxf(.25f, radius * 2 * fmaxf(.02f, c->config->spacing / 100.f));
-    if (c->phase && distance < step) return;
+    float total = (c->phase ? last->carry : 0.0f) + distance;
+    if (c->phase && total < step) {
+        last->carry = total;
+        last->x = c->x; last->y = c->y;
+        return;
+    }
     int w = c->target.width, h = c->target.height;
     int x0, y0, x1, y1;
     procedural_reach_box(c->phase ? last->x : c->x, c->phase ? last->y : c->y,
         c->x, c->y, fmaxf(radius * 2 + 160, radius * 3 + 8), w, h, &x0, &y0, &x1, &y1);
-    if (x1 < x0 || y1 < y0) { *last = (guide_dab_state_t){c->x, c->y, c->pressure}; return; }
+    if (x1 < x0 || y1 < y0) {
+        if (c->phase) last->carry = fmodf(total, step);
+        last->x = c->x; last->y = c->y; last->pressure = c->pressure;
+        return;
+    }
     for (int y = y0; y <= y1; y++)
         memcpy(c->scratch + y*w+x0, c->target.pixels + y*w+x0, (x1-x0+1)*sizeof(uint32_t));
     if (!c->phase) {
         guide_legacy_dab(b, c, c->x, c->y, radius, c->pressure, 0);
+        last->carry = 0.0f;
     } else {
-        int steps = (int)(distance / step);
-        if (radius >= 16) {
-            int max_steps = (int)(2000 / radius);
-            if (max_steps < 16) max_steps = 16;
-            if (max_steps > 64) max_steps = 64;
-            if (steps > max_steps) steps = max_steps;
-        }
-        if (steps < 1) steps = 1;
-        for (int s = 1; s <= steps; s++) {
-            float t = s / (float)steps;
+        int steps = (int)(total / step);
+        for (int s = 0; s < steps; s++) {
+            /* Carry the leftover distance across points so dabs stay on the
+             * configured step instead of snapping to every input event. */
+            float pos = (step - last->carry) + (float)s * step;
+            float t = pos / distance;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
             guide_legacy_dab(b, c, last->x + dx*t, last->y + dy*t, radius,
                 last->pressure + (c->pressure-last->pressure)*t, c->direction_deg);
         }
+        last->carry = total - (float)steps * step;
     }
     uint32_t coverage = (uint32_t)(c->config->opacity * c->config->flow * .0255f + .5f);
     int textured = c->surface && !c->eraser && !(b->set_context && brush_accepts(b, "surface"));
@@ -443,7 +452,7 @@ static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, 
         uint32_t contact = textured ? (uint32_t)(coverage * surface_contact_for(c->surface, x, y) + .5f) : coverage;
         c->target.pixels[i] = w_brush_mix_coverage(c->scratch[i], c->target.pixels[i], contact);
     }
-    *last = (guide_dab_state_t){c->x, c->y, c->pressure};
+    last->x = c->x; last->y = c->y; last->pressure = c->pressure;
 }
 
 // Points are x, y, mapped pressure (milli), phase. Parameter changes are
@@ -604,6 +613,7 @@ extern void w_brush_select_texture_by_name(const char *name);
 static float g_brush_size = 14.0f;
 static float g_last_dab_x = 0.0f;
 static float g_last_dab_y = 0.0f;
+static float g_dab_carry = 0.0f;
 
 /* The properties panel samples the selected kernel between strokes. Keep
  * its pixels and relief private, including on brushes with long trails. */
@@ -659,7 +669,12 @@ JNIEXPORT jintArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nati
 }
 
 // ── Native C Undo / Redo Stack (Fast Raw Memory Snapshots) ──
-#define MAX_UNDO_DEPTH 24
+#define DEFAULT_HISTORY_STEPS 24
+#define MIN_HISTORY_STEPS 5
+#define MAX_HISTORY_STEPS 100
+// Snapshots retain full layers until stroke compaction shrinks them. The step
+// limit is user-facing; this cap is the hard guard against runaway memory use.
+#define HISTORY_MEMORY_CAP_BYTES (256ULL * 1024ULL * 1024ULL)
 typedef struct {
     int layer_idx;
     int x;
@@ -671,11 +686,13 @@ typedef struct {
     uint32_t *pixels;
 } layer_snapshot_t;
 
-static layer_snapshot_t s_undo_stack[MAX_UNDO_DEPTH];
+static layer_snapshot_t s_undo_stack[MAX_HISTORY_STEPS];
 static int s_undo_count = 0;
 
-static layer_snapshot_t s_redo_stack[MAX_UNDO_DEPTH];
+static layer_snapshot_t s_redo_stack[MAX_HISTORY_STEPS];
 static int s_redo_count = 0;
+static int s_history_steps = DEFAULT_HISTORY_STEPS;
+static uint64_t s_history_memory_cap = HISTORY_MEMORY_CAP_BYTES;
 static uint64_t s_next_snapshot_token = 1;
 
 static void free_snapshot(layer_snapshot_t *snap) {
@@ -692,7 +709,33 @@ static void clear_snapshot_stack(layer_snapshot_t *stack, int *count) {
     *count = 0;
 }
 
-static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count, int max_depth,
+static uint64_t snapshot_memory_bytes(const layer_snapshot_t *snap) {
+    return (uint64_t)snap->width * (uint64_t)snap->height * sizeof(uint32_t);
+}
+
+static uint64_t stack_memory_bytes(const layer_snapshot_t *stack, int count) {
+    uint64_t total = 0;
+    for (int i = 0; i < count; i++) total += snapshot_memory_bytes(&stack[i]);
+    return total;
+}
+
+static void drop_oldest_snapshot(layer_snapshot_t *stack, int *count) {
+    if (*count <= 0) return;
+    free_snapshot(&stack[0]);
+    for (int i = 0; i < *count - 1; i++) stack[i] = stack[i + 1];
+    (*count)--;
+}
+
+static void trim_snapshot_stack(layer_snapshot_t *stack, int *count) {
+    while (*count > s_history_steps) drop_oldest_snapshot(stack, count);
+    // Always keep the newest snapshot even if it alone exceeds the cap, so the
+    // latest undo/redo remains available; older entries are the ones dropped.
+    while (*count > 1 && stack_memory_bytes(stack, *count) > s_history_memory_cap) {
+        drop_oldest_snapshot(stack, count);
+    }
+}
+
+static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count,
         uint64_t token, int layer_idx, int x, int y, int width, int height) {
     int active = (layer_idx >= 0) ? layer_idx : w_layer_get_active();
     uint32_t *src_pix = w_layer_get_pixels(active);
@@ -710,13 +753,7 @@ static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count, 
     for (int row = 0; row < h; ++row)
         memcpy(buf + (size_t)row * w, src_pix + (size_t)(y + row) * layer_w + x, (size_t)w * 4);
 
-    if (*count >= max_depth) {
-        free_snapshot(&stack[0]);
-        for (int i = 0; i < *count - 1; i++) {
-            stack[i] = stack[i + 1];
-        }
-        (*count)--;
-    }
+    if (*count >= MAX_HISTORY_STEPS) drop_oldest_snapshot(stack, count);
 
     stack[*count].layer_idx = active;
     stack[*count].x = x;
@@ -727,12 +764,13 @@ static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count, 
     stack[*count].token = token ? token : s_next_snapshot_token++;
     stack[*count].pixels = buf;
     (*count)++;
+    trim_snapshot_stack(stack, count);
     return stack[*count - 1].token;
 }
 
-static uint64_t push_layer_snapshot(layer_snapshot_t *stack, int *count, int max_depth,
+static uint64_t push_layer_snapshot(layer_snapshot_t *stack, int *count,
         uint64_t token, int layer_idx) {
-    return push_layer_snapshot_region(stack, count, max_depth, token, layer_idx, 0, 0, 0, 0);
+    return push_layer_snapshot_region(stack, count, token, layer_idx, 0, 0, 0, 0);
 }
 
 static int restore_snapshot_region(layer_snapshot_t *snap) {
@@ -780,11 +818,25 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCompactUndoToRect(
     return JNI_TRUE;
 }
 
+JNIEXPORT jint JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSetHistoryLimits(
+    JNIEnv *env, jobject thiz, jint steps, jlong max_bytes) {
+    (void)env; (void)thiz;
+    int clamped = steps;
+    if (clamped < MIN_HISTORY_STEPS) clamped = MIN_HISTORY_STEPS;
+    if (clamped > MAX_HISTORY_STEPS) clamped = MAX_HISTORY_STEPS;
+    s_history_steps = clamped;
+    s_history_memory_cap = max_bytes > 0 ? (uint64_t)max_bytes : HISTORY_MEMORY_CAP_BYTES;
+    trim_snapshot_stack(s_undo_stack, &s_undo_count);
+    trim_snapshot_stack(s_redo_stack, &s_redo_count);
+    return clamped;
+}
+
 JNIEXPORT jlong JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativePushUndo(
     JNIEnv *env, jobject thiz) {
     clear_snapshot_stack(s_redo_stack, &s_redo_count);
-    return (jlong)push_layer_snapshot(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, 0, -1);
+    return (jlong)push_layer_snapshot(s_undo_stack, &s_undo_count, 0, -1);
 }
 
 JNIEXPORT jlong JNICALL
@@ -810,7 +862,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
     uint64_t token = s_undo_stack[s_undo_count - 1].token;
     int layer_idx = s_undo_stack[s_undo_count - 1].layer_idx;
     layer_snapshot_t *source = &s_undo_stack[s_undo_count - 1];
-    push_layer_snapshot_region(s_redo_stack, &s_redo_count, MAX_UNDO_DEPTH, token, layer_idx,
+    push_layer_snapshot_region(s_redo_stack, &s_redo_count, token, layer_idx,
         source->x, source->y, source->width, source->height);
 
     // 2. Pop from undo
@@ -842,7 +894,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
     uint64_t token = s_redo_stack[s_redo_count - 1].token;
     int layer_idx = s_redo_stack[s_redo_count - 1].layer_idx;
     layer_snapshot_t *source = &s_redo_stack[s_redo_count - 1];
-    push_layer_snapshot_region(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, token, layer_idx,
+    push_layer_snapshot_region(s_undo_stack, &s_undo_count, token, layer_idx,
         source->x, source->y, source->width, source->height);
 
     // 2. Pop from redo
@@ -1062,66 +1114,70 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
             emitted = 1;
             g_last_dab_x = x1;
             g_last_dab_y = y1;
+            g_dab_carry = 0.0f;
         } else if (state == 1) { // Move / drag
             float dx = x1 - g_last_dab_x;
             float dy = y1 - g_last_dab_y;
             float dist = sqrtf(dx * dx + dy * dy);
 
-            if (dist >= step) {
-                procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
-                if (capture) {
-                    if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
-                }
-                struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
-                int64_t now_ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
-                float dt = g_procedural_last_ns > 0 ? (float)(now_ns - g_procedural_last_ns) / 1000000000.0f : 1.0f / 60.0f;
-                if (g_stroke_replay) dt = fmaxf(0.001f, dist / 240.0f);
-                float speed = dt > 0.0001f ? dist / dt : 0.0f;
-                float angle_deg = atan2f(dy, dx) * 180.0f / 3.14159265f;
-                int steps = (int)(dist / step);
-                /* Very low spacing values can request hundreds of dabs for a
-                 * single move event. Large dabs overlap heavily, so cap the
-                 * count: roughly constant dabs per screen distance, far less
-                 * per-event latency, and no visible gap for wide brushes. */
-                if (radius >= 16.0f) {
-                    int max_steps = (int)(2000.0f / radius);
-                    if (max_steps < 16) max_steps = 16;
-                    if (max_steps > 64) max_steps = 64;
-                    if (steps > max_steps) steps = max_steps;
-                }
-                if (steps < 1) steps = 1;
-                for (int s = 1; s <= steps; s++) {
-                    float t = (float)s / (float)steps;
-                    float ix = g_last_dab_x + dx * t;
-                    float iy = g_last_dab_y + dy * t;
-                    float dab_pressure = ((float)g_procedural_last_pressure +
-                        ((float)stroke_pressure - (float)g_procedural_last_pressure) * t) / 1000.0f;
-                    float step_dx = dx / (float)steps;
-                    float step_dy = dy / (float)steps;
-                    if (use_tool_mode) {
-                        render_procedural_tool_dab(pixels, cw, ch, ix, iy, step_dx, step_dy, radius,
-                            g_brush_accept_pressure ? dab_pressure : 1.0f,
-                            g_brush_accept_angle ? angle_deg : 0.0f,
-                            g_brush_accept_speed ? speed : 0.0f, procedural_color,
-                            (float)tilt_x, (float)tilt_y, reach, coverage, textured);
-                    } else {
-                        render_procedural_dab(pixels, cw, ch, ix, iy, radius,
-                            g_brush_accept_pressure ? dab_pressure : 1.0f,
-                            g_brush_accept_angle ? angle_deg : 0.0f,
-                            g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser, tilt_x, tilt_y);
+            if (dist > 0.0f) {
+                float total = g_dab_carry + dist;
+                int steps = (int)(total / step);
+                if (steps > 0) {
+                    procedural_reach_box(g_last_dab_x, g_last_dab_y, x1, y1, reach, cw, ch, &box_x0, &box_y0, &box_x1, &box_y1);
+                    if (capture) {
+                        if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
                     }
+                    struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+                    int64_t now_ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
+                    float dt = g_procedural_last_ns > 0 ? (float)(now_ns - g_procedural_last_ns) / 1000000000.0f : 1.0f / 60.0f;
+                    if (g_stroke_replay) dt = fmaxf(0.001f, dist / 240.0f);
+                    float speed = dt > 0.0001f ? total / dt : 0.0f;
+                    float angle_deg = atan2f(dy, dx) * 180.0f / 3.14159265f;
+                    for (int s = 0; s < steps; s++) {
+                        /* Place dabs at exact arc-length multiples of step; the
+                         * leftover distance is carried into the next event. */
+                        float pos = (step - g_dab_carry) + (float)s * step;
+                        float t = pos / dist;
+                        if (t < 0.0f) t = 0.0f;
+                        if (t > 1.0f) t = 1.0f;
+                        float ix = g_last_dab_x + dx * t;
+                        float iy = g_last_dab_y + dy * t;
+                        float dab_pressure = ((float)g_procedural_last_pressure +
+                            ((float)stroke_pressure - (float)g_procedural_last_pressure) * t) / 1000.0f;
+                        float step_dx = dx * (step / dist);
+                        float step_dy = dy * (step / dist);
+                        if (use_tool_mode) {
+                            render_procedural_tool_dab(pixels, cw, ch, ix, iy, step_dx, step_dy, radius,
+                                g_brush_accept_pressure ? dab_pressure : 1.0f,
+                                g_brush_accept_angle ? angle_deg : 0.0f,
+                                g_brush_accept_speed ? speed : 0.0f, procedural_color,
+                                (float)tilt_x, (float)tilt_y, reach, coverage, textured);
+                        } else {
+                            render_procedural_dab(pixels, cw, ch, ix, iy, radius,
+                                g_brush_accept_pressure ? dab_pressure : 1.0f,
+                                g_brush_accept_angle ? angle_deg : 0.0f,
+                                g_brush_accept_speed ? speed : 0.0f, procedural_color, eraser, tilt_x, tilt_y);
+                        }
+                    }
+                    g_dab_carry = total - (float)steps * step;
+                    emitted = 1;
+                    g_last_dab_x = x1;
+                    g_last_dab_y = y1;
+                    g_procedural_last_pressure = stroke_pressure;
+                    g_procedural_last_ns = now_ns;
+                } else {
+                    g_dab_carry = total;
+                    g_last_dab_x = x1;
+                    g_last_dab_y = y1;
                 }
-                emitted = 1;
-                g_last_dab_x = x1;
-                g_last_dab_y = y1;
-                g_procedural_last_pressure = stroke_pressure;
-                g_procedural_last_ns = now_ns;
             }
         } else if (state == 2) { // Up / end
             if (g_current_brush->stroke_end) {
                 g_current_brush->stroke_end();
             }
             g_procedural_last_ns = 0;
+            g_dab_carry = 0.0f;
         }
         if (box_x1 >= box_x0 && box_y1 >= box_y0) {
             if (capture)

@@ -1,5 +1,6 @@
 package app.esenho.ui.components
 
+import app.esenho.nativeengine.BrushModel
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.JsProceduralBrushDef
 
@@ -44,6 +45,17 @@ internal fun EsenhoEngine.presetEntries(owner: String? = null): List<LibraryBrus
         val group = if (p.isCustom) CUSTOM_BRUSHES else brushGroup(p.id, p.category)
         add(LibraryBrush("preset:${p.id}", p.name, group, p.category))
     }
+}
+
+internal fun BrushModel.basePresetEntry(): LibraryBrush? {
+    if (editor.curated) return null
+    val isScript = id.startsWith("js:")
+    return LibraryBrush(
+        id = if (isScript) id else "brush:$id",
+        name = "Padrão",
+        group = if (isScript) CUSTOM_BRUSHES else brushGroup(id, category),
+        category = category,
+    )
 }
 
 internal fun EsenhoEngine.brushLibrary(): List<LibraryBrush> = buildList {

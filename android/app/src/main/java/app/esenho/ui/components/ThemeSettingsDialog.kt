@@ -27,8 +27,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
 
 @Composable
@@ -45,13 +43,7 @@ fun ThemeSettingsDialog(
         onDispose { controller.setPreview(null) }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = LocalAutoClosePanels.current,
-        ),
-    ) {
+    WorkspaceDialog(onDismiss) {
         Surface(
             modifier =
                 Modifier.fillMaxWidth(0.94f)
@@ -539,13 +531,7 @@ private fun ThemeColorPickerDialog(
     }
     val parsedHex = parseHexColor(hexText)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = LocalAutoClosePanels.current,
-        ),
-    ) {
+    WorkspaceDialog(onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 400.dp),
             shape = RoundedCornerShape(WorkspaceStyle.DialogRadius),

@@ -32,6 +32,7 @@ class EsenhoNativeBridge {
     static native void nativeLayerSetOpacity(int layer, int opacity);
     static native void nativeLayerDrawBitmap(int layer, Display bitmap, int x, int y, int w, int h);
     static native long nativePushUndo();
+    static native int nativeSetHistoryLimits(int steps, long maxBytes);
     static native boolean nativeCompactUndoToRect(long token, int left, int top, int right, int bottom);
     static native long nativeUndo();
     static native long nativeRedo();
@@ -156,6 +157,109 @@ class EsenhoNativeBridge {
             }
         }
         System.out.println("Incremental JNI display matched full composites for " + ids.length + " brushes");
+    }
+
+    static void testHistoryLimits() {
+        final int w = 32, h = 32, fullSnapshot = w * h * 4;
+        int[] expected = new int[16];
+        // The limit is enforced while pushing: only the latest five remain.
+        assert nativeSetHistoryLimits(5, 0L) == 5;
+        nativeInit(w, h);
+        nativeDrawRect(0, 0, w, h, 0xff010203);
+        expected[0] = nativePickColor(8, 8, 0);
+        for (int i = 1; i <= 12; i++) {
+            assert nativePushUndo() != 0L;
+            int color = 0xff000000 | ((i * 37 & 255) << 16) | ((i * 53 & 255) << 8) | (i * 71 & 255);
+            nativeDrawRect(0, 0, w, h, color);
+            expected[i] = nativePickColor(8, 8, 0);
+        }
+        for (int i = 11; i >= 7; i--) {
+            assert nativeUndo() != 0L : "undo missing at state " + i;
+            assert nativePickColor(8, 8, 0) == expected[i] : "undo restored wrong state " + i;
+        }
+        assert nativeUndo() == 0L;
+        for (int i = 8; i <= 12; i++) {
+            assert nativeRedo() != 0L : "redo missing at state " + i;
+            assert nativePickColor(8, 8, 0) == expected[i] : "redo restored wrong state " + i;
+        }
+        assert nativeRedo() == 0L;
+
+        // Reducing the setting trims existing undo history oldest-first.
+        assert nativeSetHistoryLimits(10, 0L) == 10;
+        nativeInit(w, h);
+        nativeDrawRect(0, 0, w, h, 0xff010203);
+        expected[0] = nativePickColor(8, 8, 0);
+        for (int i = 1; i <= 10; i++) {
+            assert nativePushUndo() != 0L;
+            int color = 0xff000000 | ((i * 37 & 255) << 16) | ((i * 53 & 255) << 8) | (i * 71 & 255);
+            nativeDrawRect(0, 0, w, h, color);
+            expected[i] = nativePickColor(8, 8, 0);
+        }
+        assert nativeSetHistoryLimits(5, 0L) == 5;
+        for (int i = 9; i >= 5; i--) {
+            assert nativeUndo() != 0L : "reduced undo missing at state " + i;
+            assert nativePickColor(8, 8, 0) == expected[i] : "reduced undo restored wrong state " + i;
+        }
+        assert nativeUndo() == 0L;
+
+        // Reducing the setting trims existing redo history farthest-first.
+        assert nativeSetHistoryLimits(10, 0L) == 10;
+        nativeInit(w, h);
+        nativeDrawRect(0, 0, w, h, 0xff010203);
+        expected[0] = nativePickColor(8, 8, 0);
+        for (int i = 1; i <= 10; i++) {
+            assert nativePushUndo() != 0L;
+            int color = 0xff000000 | ((i * 37 & 255) << 16) | ((i * 53 & 255) << 8) | (i * 71 & 255);
+            nativeDrawRect(0, 0, w, h, color);
+            expected[i] = nativePickColor(8, 8, 0);
+        }
+        for (int i = 9; i >= 0; i--) {
+            assert nativeUndo() != 0L;
+            assert nativePickColor(8, 8, 0) == expected[i];
+        }
+        assert nativeSetHistoryLimits(5, 0L) == 5;
+        for (int i = 1; i <= 5; i++) {
+            assert nativeRedo() != 0L : "reduced redo missing at state " + i;
+            assert nativePickColor(8, 8, 0) == expected[i] : "reduced redo restored wrong state " + i;
+        }
+        assert nativeRedo() == 0L;
+
+        // Memory cap trims oldest full snapshots even below the step limit.
+        assert nativeSetHistoryLimits(100, 2L * fullSnapshot) == 100;
+        nativeInit(w, h);
+        nativeDrawRect(0, 0, w, h, 0xff010203);
+        expected[0] = nativePickColor(8, 8, 0);
+        for (int i = 1; i <= 5; i++) {
+            assert nativePushUndo() != 0L;
+            int color = 0xff000000 | ((i * 37 & 255) << 16) | ((i * 53 & 255) << 8) | (i * 71 & 255);
+            nativeDrawRect(0, 0, w, h, color);
+            expected[i] = nativePickColor(8, 8, 0);
+        }
+        for (int i = 4; i >= 3; i--) {
+            assert nativeUndo() != 0L : "capped undo missing at state " + i;
+            assert nativePickColor(8, 8, 0) == expected[i] : "capped undo restored wrong state " + i;
+        }
+        assert nativeUndo() == 0L;
+
+        // A single snapshot larger than the cap is still kept as the newest floor.
+        assert nativeSetHistoryLimits(100, 1L) == 100;
+        nativeInit(w, h);
+        nativeDrawRect(0, 0, w, h, 0xff010203);
+        expected[0] = nativePickColor(8, 8, 0);
+        for (int i = 1; i <= 3; i++) {
+            assert nativePushUndo() != 0L;
+            int color = 0xff000000 | ((i * 37 & 255) << 16) | ((i * 53 & 255) << 8) | (i * 71 & 255);
+            nativeDrawRect(0, 0, w, h, color);
+            expected[i] = nativePickColor(8, 8, 0);
+        }
+        assert nativeUndo() != 0L;
+        assert nativePickColor(8, 8, 0) == expected[2];
+        assert nativeUndo() == 0L;
+
+        assert nativeSetHistoryLimits(1, 0L) == 5;
+        assert nativeSetHistoryLimits(1000, 0L) == 100;
+        assert nativeSetHistoryLimits(24, 0L) == 24;
+        System.out.println("Configurable history step/memory limits and stack trimming passed");
     }
 
     static void check(byte[] error) {
@@ -297,6 +401,7 @@ class EsenhoNativeBridge {
             assert blended : "BLEND failed on brush: " + id;
         }
         System.out.println("QuickJS lifecycle, maps, preview isolation, timeout, " + args.length + " procedural previews, and SMUDGE/BLEND across all brushes passed");
+        testHistoryLimits();
         testDisplay();
         testBrushDisplay(args);
     }

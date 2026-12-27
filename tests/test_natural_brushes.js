@@ -9,7 +9,8 @@ test('natural preset calibrations preserve intentional technical and FX behavior
   }
   assert.equal(presets.mech_pencil.pressure_size,0);
   assert.equal(presets.precision_liner.pressure_size,0);
-  assert.equal(presets.clear_water_wash.opacity,0);
+  assert.equal(presets.clear_water_wash, undefined);
+  assert.equal(require('../src/presets_data').LEGACY_BRUSH_PRESETS.clear_water_wash.opacity, 0);
   assert.equal(presets.solid_vector.isVectorPure,true);
   assert.equal(presets.studio_inker.dynamics.velocityScaling,presets.studio_inker.velocity);
   assert.equal(presets.wet_acrylic.wet.wetness,presets.wet_acrylic.wetness);

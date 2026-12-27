@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":150,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Orbital Type (0=s,1=p,2=d,3=hyb)\",\"label\":\"Orbital\",\"type\":\"select\",\"options\":[\"s\",\"p\",\"d\",\"Híbrido\"],\"min\":0,\"max\":3,\"default\":2},"
             "{\"name\":\"Cloud Density\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
@@ -135,7 +136,7 @@ void w_brush_render_dab(
             uint32_t alpha = (uint32_t)(prob * 230.0f * glow_boost);
             if (alpha > 255) alpha = 255;
 
-            uint32_t quant_c = w_color_pack(r, g, b, 255);
+            uint32_t quant_c = w_brush_tint_pack(r, g, b, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];
@@ -157,7 +158,7 @@ void w_brush_render_dab(
         int px = (int)(cx + hx * radius);
         int py = (int)(cy + hy * radius);
         if (px >= 0 && px < canvas_w && py >= 0 && py < canvas_h) {
-            uint32_t hit_c = w_color_pack(255, 255, 255, 255);
+            uint32_t hit_c = w_brush_tint_pack(255, 255, 255, color);
             pixels[py * canvas_w + px] = w_brush_blend_add(hit_c, pixels[py * canvas_w + px], 240);
         }
     }

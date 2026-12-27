@@ -44,7 +44,7 @@ fun NewProjectDialog(
     val valid =
         w != null && h != null && w in 32..8192 && h in 32..8192 && w.toLong() * h <= 32_000_000L
 
-    AlertDialog(
+    WorkspaceAlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {},
         text = {

@@ -33,6 +33,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":5,"
         "\"maxRadius\":150,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Ignition Heat\",\"min\":20,\"max\":100,\"default\":80,\"unit\":\"%\"},"
             "{\"name\":\"Heat Diffusion\",\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"

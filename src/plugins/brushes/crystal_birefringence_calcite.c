@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Ray Split Distance\",\"min\":2,\"max\":30,\"default\":12,\"unit\":\"px\"},"
             "{\"name\":\"Optic Axis Angle\",\"min\":0,\"max\":180,\"default\":45,\"unit\":\"deg\"},"
@@ -113,9 +114,13 @@ void w_brush_render_dab(
             facet = (facet < 0.0f) ? 0.0f : (facet > 1.0f ? 1.0f : facet);
             float glint = facet * facet * sheen * 40.0f;
 
-            r = (uint32_t)((float)r + glint);
-            g = (uint32_t)((float)g + glint);
-            b = (uint32_t)((float)b + glint * 1.3f);
+            uint32_t glint_c = w_brush_tint_pack(255, 255, 255, color);
+            float glint_r = (float)w_color_get_r(glint_c) / 255.0f;
+            float glint_g = (float)w_color_get_g(glint_c) / 255.0f;
+            float glint_b = (float)w_color_get_b(glint_c) / 255.0f * 1.3f;
+            r = (uint32_t)((float)r + glint * glint_r);
+            g = (uint32_t)((float)g + glint * glint_g);
+            b = (uint32_t)((float)b + glint * glint_b);
             if (r > 255) r = 255;
             if (g > 255) g = 255;
             if (b > 255) b = 255;

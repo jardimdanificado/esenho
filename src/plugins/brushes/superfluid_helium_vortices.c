@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Vortex Lattice Pitch\",\"min\":6,\"max\":28,\"default\":12,\"unit\":\"px\"},"
             "{\"name\":\"Singularity Sharpness\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
@@ -119,7 +120,7 @@ void w_brush_render_dab(
             uint32_t alpha = (uint32_t)(falloff * density_profile * 240.0f * coherence * eff_p);
             if (alpha > 255) alpha = 255;
 
-            uint32_t vortex_c = w_color_pack(r, g, b, 255);
+            uint32_t vortex_c = w_brush_tint_pack(r, g, b, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];

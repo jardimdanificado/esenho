@@ -26,8 +26,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.esenho.nativeengine.*
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -90,12 +88,8 @@ internal fun BrushCurveLinkButton(engine: EsenhoEngine, config: SliderParamConfi
 @Composable
 private fun CurveWindow(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val uiScale = LocalUiScale.current.coerceAtLeast(0.5f)
-    val autoClose = LocalAutoClosePanels.current
     val height = ((LocalConfiguration.current.screenHeightDp / uiScale) - 64).coerceAtLeast(240f).dp
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = autoClose),
-    ) {
+    WorkspaceDialog(onDismiss) {
         Surface(Modifier.fillMaxWidth(.96f).widthIn(max = 640.dp).heightIn(max = height), shape = RoundedCornerShape(8.dp)) {
             Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -236,7 +230,7 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
         }
     }
     deleting?.let { curve ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Excluir ${curve.name}?") },
+        WorkspaceAlertDialog(onDismissRequest = { deleting = null }, title = { Text("Excluir ${curve.name}?") },
             text = { Text("A curva e seus vínculos salvos serão removidos. Os valores base dos brushes serão preservados.") },
             confirmButton = { TextButton(onClick = {
                 updated(engine.brushCurves.delete(curve.id, engine.presetCatalog.associate { "preset:${it.id}" to it.curveBindings }))

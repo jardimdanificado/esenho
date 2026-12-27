@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Fissure Width\",\"min\":20,\"max\":100,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Magma Heat\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
@@ -121,7 +122,9 @@ void w_brush_render_dab(
                 alpha = (uint32_t)(falloff * eff_p * 240.0f);
             }
 
-            uint32_t magma_c = w_color_pack(r, g, b, 255);
+            uint32_t magma_c = (crack < crack_threshold)
+                ? w_brush_tint_pack(r, g, b, color)
+                : w_color_pack(r, g, b, 255);
 
             if (is_eraser) {
                 uint32_t dst = row[x];

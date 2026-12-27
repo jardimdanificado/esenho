@@ -27,8 +27,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.esenho.nativeengine.DEFAULT_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
+import app.esenho.nativeengine.MAX_UNDO_HISTORY_STEPS
+import app.esenho.nativeengine.MIN_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.VectorGuideTool
 import kotlinx.coroutines.launch
@@ -397,6 +400,8 @@ fun WorkspaceOverflowMenu(
     onToggleLargeHandles: () -> Unit = {},
     autoClosePanels: Boolean = true,
     onToggleAutoClosePanels: () -> Unit = {},
+    historySteps: Int = DEFAULT_UNDO_HISTORY_STEPS,
+    onHistoryStepsChange: (Int) -> Unit = {},
     themeName: String = "Gruvbox Dark",
     onTheme: () -> Unit = {},
     uiScale: Float = 1f,
@@ -407,6 +412,7 @@ fun WorkspaceOverflowMenu(
     var more by remember { mutableStateOf(false) }
     var uiScaleDraft by remember(uiScale) { mutableFloatStateOf(uiScale) }
     var barScaleDraft by remember(barScale) { mutableFloatStateOf(barScale) }
+    var historyStepsDraft by remember(historySteps) { mutableFloatStateOf(historySteps.toFloat()) }
     Box {
     WorkspaceBarOverflowButton("Opções da interface") { more = true }
     AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(272.dp), respectAutoClose = false) {
@@ -456,6 +462,41 @@ fun WorkspaceOverflowMenu(
             } else null,
             modifier = Modifier.semantics { contentDescription = "Fechar painéis automaticamente" },
         )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tamanho do histórico", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                if (historySteps != DEFAULT_UNDO_HISTORY_STEPS) {
+                    Text(
+                        "$DEFAULT_UNDO_HISTORY_STEPS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable {
+                            historyStepsDraft = DEFAULT_UNDO_HISTORY_STEPS.toFloat()
+                            onHistoryStepsChange(DEFAULT_UNDO_HISTORY_STEPS)
+                        }.padding(end = 8.dp),
+                    )
+                }
+                Text(
+                    "${kotlin.math.round(historyStepsDraft).toInt()} etapas",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            WorkspaceSlider(
+                value = historyStepsDraft,
+                onValueChange = { historyStepsDraft = it },
+                valueRange = MIN_UNDO_HISTORY_STEPS.toFloat()..MAX_UNDO_HISTORY_STEPS.toFloat(),
+                onValueChangeFinished = {
+                    val snapped = kotlin.math.round(historyStepsDraft).toInt()
+                        .coerceIn(MIN_UNDO_HISTORY_STEPS, MAX_UNDO_HISTORY_STEPS)
+                    historyStepsDraft = snapped.toFloat()
+                    onHistoryStepsChange(snapped)
+                },
+                modifier = Modifier.semantics {
+                    contentDescription = "Passos do histórico de desfazer e refazer"
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text("Tema · $themeName") },
             onClick = { more = false; onTheme() },
@@ -697,7 +738,7 @@ fun EditorToolStrip(
         onChanged()
     }
     if (showTextDialog) {
-        AlertDialog(
+        WorkspaceAlertDialog(
             onDismissRequest = {
                 showTextDialog = false
                 textError = null

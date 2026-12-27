@@ -17,9 +17,13 @@ a representação posicional antiga. Defina `id` estável para cada parâmetro d
 plugin antes de mudar o nome exibido. Na ausência de `id`, o nome é a chave.
 O favorito e as curvas de `preset:<id>` são independentes de `brush:<id>`.
 
-Na biblioteca, **Paramétrico** reúne 77 presets de fábrica. A busca geral,
-os favoritos e os recentes também abrem presets diretamente. Em **Completo**,
-o seletor filtra os presets do pincel ativo por nome, grupo e favoritos.
+Na aba **Pincéis**, use **Presets** na linha **Paramétrico** para abrir sua
+coleção. O seletor também fica disponível em **Completo**, ao tocar no nome
+do preset. Ele usa a mesma lista compacta da biblioteca, com busca, filtro
+por grupo e favoritos. Um toque aplica o preset. Com o fechamento automático
+desativado, o seletor mantém os filtros e atualiza a prévia do traço ativo.
+A busca geral, os favoritos e os recentes também abrem presets diretamente.
+
 O botão **+** cria um preset com os padrões declarados pelo pincel. No menu,
 **Salvar como preset** duplica os ajustes em uso e **Salvar alterações**
 atualiza o preset pessoal selecionado. Os originais permanecem intactos.

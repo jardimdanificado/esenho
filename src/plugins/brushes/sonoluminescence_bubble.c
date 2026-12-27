@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Acoustic Frequency\",\"min\":20,\"max\":120,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Flash Brilliance\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
@@ -97,7 +98,7 @@ void w_brush_render_dab(
             uint32_t a = (uint32_t)(acoustic_alpha * 190.0f);
             if (a > 255) a = 255;
 
-            uint32_t acoustic_c = w_color_pack(40, 160, 255, 255);
+            uint32_t acoustic_c = w_brush_tint_pack(40, 160, 255, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];
@@ -119,7 +120,7 @@ void w_brush_render_dab(
 
         if (fx >= 2 && fx < canvas_w - 2 && fy >= 2 && fy < canvas_h - 2) {
             uint32_t star_flash = w_color_pack(255, 255, 255, 255);
-            uint32_t uv_corona = w_color_pack(190, 210, 255, 255);
+            uint32_t uv_corona = w_brush_tint_pack(190, 210, 255, color);
 
             pixels[fy * canvas_w + fx] = star_flash;
 

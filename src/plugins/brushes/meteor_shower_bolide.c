@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Ionization Trail\",\"min\":20,\"max\":150,\"default\":75,\"unit\":\"px\"},"
             "{\"name\":\"Fireball Heat\",\"min\":20,\"max\":100,\"default\":90,\"unit\":\"%\"},"
@@ -100,7 +101,7 @@ void w_brush_render_dab(
                 if (b > 255) b = 255;
 
                 uint32_t a = (uint32_t)(head_falloff * 255.0f * eff_p);
-                uint32_t head_c = w_color_pack(r, g, b, 255);
+                uint32_t head_c = w_brush_tint_pack(r, g, b, color);
 
                 if (is_eraser) {
                     uint32_t dst = row[x];
@@ -131,7 +132,7 @@ void w_brush_render_dab(
                     uint32_t a = (uint32_t)(cone_falloff * trail_fade * 210.0f * eff_p);
                     if (a > 255) a = 255;
 
-                    uint32_t trail_c = w_color_pack(r, g, b, 255);
+                    uint32_t trail_c = w_brush_tint_pack(r, g, b, color);
                     if (!is_eraser) {
                         row[x] = w_brush_blend_add(trail_c, row[x], a);
                     }
@@ -150,7 +151,7 @@ void w_brush_render_dab(
         int sy = (int)(cy - sin_a * d_behind + cos_a * d_lat);
 
         if (sx >= 1 && sx < canvas_w - 1 && sy >= 1 && sy < canvas_h - 1) {
-            uint32_t spark_c = w_color_pack(255, 230, 140, 255);
+            uint32_t spark_c = w_brush_tint_pack(255, 230, 140, color);
             pixels[sy * canvas_w + sx] = w_brush_blend_add(spark_c, pixels[sy * canvas_w + sx], 255);
         }
     }

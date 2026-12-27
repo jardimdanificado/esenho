@@ -27,6 +27,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Eyespot Diameter\",\"min\":20,\"max\":100,\"default\":65,\"unit\":\"%\"},"
             "{\"name\":\"Barbule Density\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"

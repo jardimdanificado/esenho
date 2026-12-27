@@ -116,6 +116,26 @@ static inline uint32_t w_color_pack(uint32_t r, uint32_t g, uint32_t b, uint32_t
     return ((a & 0xFF) << 24) | ((b & 0xFF) << 16) | ((g & 0xFF) << 8) | (r & 0xFF);
 }
 
+/* Recolor a fixed effect palette with the user ink while keeping the effect's
+ * brightness profile. White ink is the default: keep the original palette so
+ * existing default renders stay pixel-identical. */
+static inline uint32_t w_brush_tint_pack(uint32_t r, uint32_t g, uint32_t b, uint32_t color) {
+    uint32_t cr = w_color_get_r(color);
+    uint32_t cg = w_color_get_g(color);
+    uint32_t cb = w_color_get_b(color);
+    if (cr >= 250u && cg >= 250u && cb >= 250u)
+        return w_color_pack(r, g, b, 255);
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    uint32_t value = r > g ? r : g;
+    if (b > value) value = b;
+    uint32_t tr = (cr * value + 127u) / 255u;
+    uint32_t tg = (cg * value + 127u) / 255u;
+    uint32_t tb = (cb * value + 127u) / 255u;
+    return w_color_pack(tr, tg, tb, 255);
+}
+
 /* ── High-Performance Pixel Blending Primitives ── */
 
 /**

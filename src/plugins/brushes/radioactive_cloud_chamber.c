@@ -26,6 +26,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Particle Rate\",\"min\":2,\"max\":15,\"default\":6,\"unit\":\"tracks\"},"
             "{\"name\":\"Alpha vs Beta Mix\",\"min\":10,\"max\":90,\"default\":50,\"unit\":\"%\"},"
@@ -73,7 +74,7 @@ void w_brush_render_dab(
     float vapor_str = (float)_param_vapor_density * 0.01f;
     float bragg_k = (float)_param_bragg_peak * 0.01f;
 
-    uint32_t droplet_c = w_color_pack(240, 245, 255, 255);
+    uint32_t droplet_c = w_brush_tint_pack(240, 245, 255, color);
 
     /* Render distinct ionizing particle tracks */
     for (int t = 0; t < n_tracks; t++) {

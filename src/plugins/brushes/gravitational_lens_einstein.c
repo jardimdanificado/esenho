@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Einstein Radius\",\"min\":10,\"max\":100,\"default\":55,\"unit\":\"%\"},"
             "{\"name\":\"Mass Compactness\",\"hidden\":true,\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
@@ -132,9 +133,10 @@ void w_brush_render_dab(
                 p_glow = p_glow * p_glow * photon_glow;
             }
 
-            sr = (uint32_t)((float)sr + 255.0f * p_glow);
-            sg = (uint32_t)((float)sg + 220.0f * p_glow);
-            sb = (uint32_t)((float)sb + 140.0f * p_glow);
+            uint32_t ring_c = w_brush_tint_pack(255, 220, 140, color);
+            sr = (uint32_t)((float)sr + (float)w_color_get_r(ring_c) * p_glow);
+            sg = (uint32_t)((float)sg + (float)w_color_get_g(ring_c) * p_glow);
+            sb = (uint32_t)((float)sb + (float)w_color_get_b(ring_c) * p_glow);
             if (sr > 255) sr = 255;
             if (sg > 255) sg = 255;
             if (sb > 255) sb = 255;

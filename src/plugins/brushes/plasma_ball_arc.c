@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.06,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Streamer Count\",\"min\":2,\"max\":12,\"default\":6,\"unit\":\"filaments\"},"
             "{\"name\":\"Filament Jitter\",\"min\":10,\"max\":100,\"default\":70,\"unit\":\"%\"},"
@@ -92,7 +93,7 @@ void w_brush_render_dab(
                 uint32_t a = (uint32_t)(falloff * 255.0f * core_boost);
                 if (a > 255) a = 255;
 
-                uint32_t elec_c = w_color_pack(240, 160, 255, 255);
+                uint32_t elec_c = w_brush_tint_pack(240, 160, 255, color);
                 if (is_eraser) {
                     uint32_t dst = row[x];
                     uint32_t da = (dst >> 24) & 0xFF;
@@ -128,14 +129,14 @@ void w_brush_render_dab(
                 uint32_t r = (uint32_t)(255.0f * (1.0f - frac * 0.6f));
                 uint32_t g = (uint32_t)(100.0f + frac * 155.0f);
                 uint32_t b = (uint32_t)(255.0f);
-                uint32_t streamer_c = w_color_pack(r, g, b, 255);
+                uint32_t streamer_c = w_brush_tint_pack(r, g, b, color);
 
                 uint32_t a = (uint32_t)(220.0f * eff_p);
                 pixels[py * canvas_w + px] = w_brush_blend_add(streamer_c, pixels[py * canvas_w + px], a);
 
                 /* Contact node spark at edge */
                 if (s == segments - 1) {
-                    uint32_t contact_c = w_color_pack(180, 255, 255, 255);
+                    uint32_t contact_c = w_brush_tint_pack(180, 255, 255, color);
                     for (int dy = -1; dy <= 1; dy++) {
                         for (int dx = -1; dx <= 1; dx++) {
                             int cx2 = px + dx;

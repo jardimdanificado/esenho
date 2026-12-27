@@ -118,7 +118,7 @@ internal fun GuideBehaviorPresets(
         style = MaterialTheme.typography.labelSmall)
     if (dialog) {
         val duplicate = presets.any { it.id != replaceId && it.name.equals(name.trim(), ignoreCase = true) }
-        AlertDialog(onDismissRequest = { dialog = false; setError(null) },
+        WorkspaceAlertDialog(onDismissRequest = { dialog = false; setError(null) },
             title = { Text(if (replaceId == null) "Salvar comportamento" else "Atualizar comportamento") },
             text = {
                 Column {

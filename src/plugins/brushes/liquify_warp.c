@@ -39,6 +39,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Mode (0:Push 1:Bloat 2:Pinch 3:CW 4:CCW)\",\"label\":\"Modo\",\"type\":\"select\",\"options\":[\"Empurrar\",\"Inflar\",\"Contrair\",\"Girar à direita\",\"Girar à esquerda\"],\"min\":0,\"max\":4,\"default\":0,\"unit\":\"\"},"
             "{\"name\":\"Strength\",\"min\":5,\"max\":100,\"default\":55,\"unit\":\"%\"},"

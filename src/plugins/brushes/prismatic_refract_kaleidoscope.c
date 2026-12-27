@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":8,"
         "\"maxRadius\":160,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Mirror Slices\",\"min\":3,\"max\":12,\"default\":6,\"unit\":\"folds\"},"
             "{\"name\":\"Chamber Zoom\",\"min\":50,\"max\":200,\"default\":100,\"unit\":\"%\"},"
@@ -122,9 +123,13 @@ void w_brush_render_dab(
             uint32_t g_val = w_color_get_g(sampled_px);
             uint32_t b_val = w_color_get_b(sampled_px);
 
-            r_val = (uint32_t)((float)r_val + seam_glint);
-            g_val = (uint32_t)((float)g_val + seam_glint);
-            b_val = (uint32_t)((float)b_val + seam_glint * 1.4f);
+            uint32_t glint_c = w_brush_tint_pack(255, 255, 255, color);
+            float glint_r = (float)w_color_get_r(glint_c) / 255.0f;
+            float glint_g = (float)w_color_get_g(glint_c) / 255.0f;
+            float glint_b = (float)w_color_get_b(glint_c) / 255.0f * 1.4f;
+            r_val = (uint32_t)((float)r_val + seam_glint * glint_r);
+            g_val = (uint32_t)((float)g_val + seam_glint * glint_g);
+            b_val = (uint32_t)((float)b_val + seam_glint * glint_b);
             if (r_val > 255) r_val = 255;
             if (g_val > 255) g_val = 255;
             if (b_val > 255) b_val = 255;

@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Bone Radiopacity\",\"min\":20,\"max\":100,\"default\":85,\"unit\":\"%\"},"
             "{\"name\":\"Soft Tissue Envelope\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":60,\"unit\":\"%\"},"
@@ -121,7 +122,7 @@ void w_brush_render_dab(
             uint32_t r_val = (uint32_t)((float)lum * 0.92f);
             uint32_t g_val = (uint32_t)((float)lum * 0.98f);
             uint32_t b_val = (uint32_t)(lum);
-            uint32_t xray_c = w_color_pack(r_val, g_val, b_val, 255);
+            uint32_t xray_c = w_brush_tint_pack(r_val, g_val, b_val, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];

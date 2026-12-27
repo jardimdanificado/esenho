@@ -25,6 +25,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.06,"
         "\"minRadius\":6,"
         "\"maxRadius\":140,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Branch Density\",\"min\":2,\"max\":8,\"default\":5,\"unit\":\"axes\"},"
             "{\"name\":\"Facet Sharpness\",\"hidden\":true,\"min\":10,\"max\":100,\"default\":65,\"unit\":\"%\"},"
@@ -133,7 +134,7 @@ void w_brush_render_dab(
             uint32_t a = (uint32_t)(ice_density * (float)_param_ice_opacity * 2.55f);
             if (a > 255) a = 255;
 
-            uint32_t crystal_col = w_color_pack(r, g, b, 255);
+            uint32_t crystal_col = w_brush_tint_pack(r, g, b, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];

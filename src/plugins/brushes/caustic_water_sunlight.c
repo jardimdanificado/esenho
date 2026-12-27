@@ -24,6 +24,7 @@ const char* w_brush_get_info(void) {
         "\"spacing\":0.05,"
         "\"minRadius\":6,"
         "\"maxRadius\":150,"
+        "\"inputs\":[\"size\",\"pressure\",\"angle\",\"speed\",\"color\",\"spacing\",\"params\"],"
         "\"params\":["
             "{\"name\":\"Wave Frequency\",\"min\":20,\"max\":120,\"default\":60,\"unit\":\"%\"},"
             "{\"name\":\"Focus Sharpness\",\"min\":20,\"max\":100,\"default\":75,\"unit\":\"%\"},"
@@ -119,7 +120,7 @@ void w_brush_render_dab(
             uint32_t alpha = (uint32_t)(intensity * 210.0f);
             if (alpha > 255) alpha = 255;
 
-            uint32_t caustic_col = w_color_pack(r, g, b, 255);
+            uint32_t caustic_col = w_brush_tint_pack(r, g, b, color);
 
             if (is_eraser) {
                 uint32_t dst = row[x];
