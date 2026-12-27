@@ -32,18 +32,9 @@ open class CanvasHost @JvmOverloads constructor(
     /** Paints the whole surface. Must fill the clip with an opaque colour. */
     var drawContent: ((Canvas) -> Unit)? = null
 
-    /**
-     * When true, full redraws (camera motion) try the hardware-accelerated
-     * canvas first. Partial stroke frames and all rest frames stay on the
-     * software canvas, so the settled image is unchanged.
-     */
-    var useHardwareCanvasForFullFrames: Boolean = false
-
     private var surfaceReady = false
     private var frameScheduled = false
     private var detached = false
-    private var lastFrameHardware = false
-    private var hardwareUnavailable = false
 
     // A pending normal invalidate always wins over a partial one so overlay
     // changes, transform changes and surface resets never miss pixels.
@@ -119,11 +110,7 @@ open class CanvasHost @JvmOverloads constructor(
     private fun drawFrame() {
         if (detached || !surfaceReady) return
         val content = drawContent ?: return
-        var full = pendingFull || !hasPendingDirty
-        // A software partial frame relies on the previous software pixels
-        // outside the clip, so refresh the whole surface once after a
-        // hardware frame before returning to partial updates.
-        if (!full && lastFrameHardware) full = true
+        val full = pendingFull || !hasPendingDirty
         if (full) {
             pendingFull = false
             hasPendingDirty = false
@@ -132,48 +119,32 @@ open class CanvasHost @JvmOverloads constructor(
             pendingFull = false
             hasPendingDirty = false
         }
-        var hardware = false
-        var canvas: Canvas? = null
-        if (full && useHardwareCanvasForFullFrames && !hardwareUnavailable) {
+        val canvas =
             try {
-                canvas = holder.lockHardwareCanvas()
-                hardware = canvas != null
-                if (canvas == null) hardwareUnavailable = true
-            } catch (_: Exception) {
-                canvas = null
-                hardwareUnavailable = true
+                if (full) holder.lockCanvas() else holder.lockCanvas(lockDirty)
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            } catch (_: Surface.OutOfResourcesException) {
+                null
             }
-        }
         if (canvas == null) {
-            canvas =
-                try {
-                    if (full) holder.lockCanvas() else holder.lockCanvas(lockDirty)
-                } catch (_: IllegalArgumentException) {
-                    null
-                } catch (_: IllegalStateException) {
-                    null
-                } catch (_: Surface.OutOfResourcesException) {
-                    null
-                }
-        }
-        val frameCanvas = canvas
-        if (frameCanvas == null) {
             if (!full) pendingFull = true
             return
         }
-        lastFrameHardware = hardware
         try {
             if (full) {
-                content(frameCanvas)
+                content(canvas)
             } else {
-                frameCanvas.save()
-                frameCanvas.clipRect(lockDirty)
-                content(frameCanvas)
-                frameCanvas.restore()
+                canvas.save()
+                canvas.clipRect(lockDirty)
+                content(canvas)
+                canvas.restore()
             }
         } finally {
             try {
-                holder.unlockCanvasAndPost(frameCanvas)
+                holder.unlockCanvasAndPost(canvas)
             } catch (_: IllegalArgumentException) {
             } catch (_: IllegalStateException) {
             }

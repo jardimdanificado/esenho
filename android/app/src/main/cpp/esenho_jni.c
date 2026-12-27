@@ -707,12 +707,8 @@ static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count, 
     size_t byte_size = (size_t)w * (size_t)h * sizeof(uint32_t);
     uint32_t *buf = (uint32_t *)malloc(byte_size);
     if (!buf) return 0;
-    if (x == 0 && y == 0 && w == layer_w && h == layer_h) {
-        memcpy(buf, src_pix, byte_size);
-    } else {
-        for (int row = 0; row < h; ++row)
-            memcpy(buf + (size_t)row * w, src_pix + (size_t)(y + row) * layer_w + x, (size_t)w * 4);
-    }
+    for (int row = 0; row < h; ++row)
+        memcpy(buf + (size_t)row * w, src_pix + (size_t)(y + row) * layer_w + x, (size_t)w * 4);
 
     if (*count >= max_depth) {
         free_snapshot(&stack[0]);
@@ -740,7 +736,6 @@ static uint64_t push_layer_snapshot(layer_snapshot_t *stack, int *count, int max
 }
 
 static int restore_snapshot_region(layer_snapshot_t *snap) {
-    if (snap->width <= 0 || snap->height <= 0) return 1;
     int layer_w = w_layer_get_width(snap->layer_idx);
     int layer_h = w_layer_get_height(snap->layer_idx);
     uint32_t *dst = w_layer_get_pixels(snap->layer_idx);
@@ -749,10 +744,6 @@ static int restore_snapshot_region(layer_snapshot_t *snap) {
     // Guide-only edits use the same undo stack and often restore identical pixels.
     int first = snap->height, last = -1;
     size_t bytes = (size_t)snap->width * sizeof(uint32_t);
-    if (snap->x == 0 && snap->full) {
-        size_t total = (size_t)snap->width * (size_t)snap->height * sizeof(uint32_t);
-        if (memcmp(dst, snap->pixels, total) == 0) return 1;
-    }
     for (int row = 0; row < snap->height; ++row) {
         uint32_t *to = dst + (size_t)(snap->y + row) * layer_w + snap->x;
         const uint32_t *from = snap->pixels + (size_t)row * snap->width;
@@ -789,40 +780,11 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCompactUndoToRect(
     return JNI_TRUE;
 }
 
-static uint64_t push_empty_snapshot(layer_snapshot_t *stack, int *count, int max_depth,
-        uint64_t token, int layer_idx) {
-    if (*count >= max_depth) {
-        free_snapshot(&stack[0]);
-        for (int i = 0; i < *count - 1; i++) stack[i] = stack[i + 1];
-        (*count)--;
-    }
-    layer_snapshot_t *snap = &stack[*count];
-    snap->layer_idx = (layer_idx >= 0) ? layer_idx : w_layer_get_active();
-    snap->x = 0;
-    snap->y = 0;
-    snap->width = 0;
-    snap->height = 0;
-    snap->full = 0;
-    snap->pixels = NULL;
-    snap->token = token ? token : s_next_snapshot_token++;
-    (*count)++;
-    return snap->token;
-}
-
 JNIEXPORT jlong JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativePushUndo(
     JNIEnv *env, jobject thiz) {
     clear_snapshot_stack(s_redo_stack, &s_redo_count);
     return (jlong)push_layer_snapshot(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, 0, -1);
-}
-
-/* Metadata-only edits (layer flags/order/groups, guide vectors) need undo
- * tokens in the same stack order but do not change layer pixels. */
-JNIEXPORT jlong JNICALL
-Java_app_esenho_nativeengine_EsenhoNativeBridge_nativePushUndoMeta(
-    JNIEnv *env, jobject thiz) {
-    clear_snapshot_stack(s_redo_stack, &s_redo_count);
-    return (jlong)push_empty_snapshot(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, 0, -1);
 }
 
 JNIEXPORT jlong JNICALL
@@ -848,24 +810,19 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeUndo(
     uint64_t token = s_undo_stack[s_undo_count - 1].token;
     int layer_idx = s_undo_stack[s_undo_count - 1].layer_idx;
     layer_snapshot_t *source = &s_undo_stack[s_undo_count - 1];
-    if (source->width <= 0 || source->height <= 0)
-        push_empty_snapshot(s_redo_stack, &s_redo_count, MAX_UNDO_DEPTH, token, layer_idx);
-    else
-        push_layer_snapshot_region(s_redo_stack, &s_redo_count, MAX_UNDO_DEPTH, token, layer_idx,
-            source->x, source->y, source->width, source->height);
+    push_layer_snapshot_region(s_redo_stack, &s_redo_count, MAX_UNDO_DEPTH, token, layer_idx,
+        source->x, source->y, source->width, source->height);
 
     // 2. Pop from undo
     s_undo_count--;
     layer_snapshot_t *snap = &s_undo_stack[s_undo_count];
 
-    if (snap->width > 0 && snap->height > 0) {
-        int w = w_layer_get_width(snap->layer_idx);
-        int h = w_layer_get_height(snap->layer_idx);
-        if (snap->full && (w != snap->width || h != snap->height) &&
-            w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
-            free_snapshot(snap);
-            return 0;
-        }
+    int w = w_layer_get_width(snap->layer_idx);
+    int h = w_layer_get_height(snap->layer_idx);
+    if (snap->full && (w != snap->width || h != snap->height) &&
+        w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
+        free_snapshot(snap);
+        return 0;
     }
     if (restore_snapshot_region(snap)) {
         free_snapshot(snap);
@@ -885,24 +842,19 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRedo(
     uint64_t token = s_redo_stack[s_redo_count - 1].token;
     int layer_idx = s_redo_stack[s_redo_count - 1].layer_idx;
     layer_snapshot_t *source = &s_redo_stack[s_redo_count - 1];
-    if (source->width <= 0 || source->height <= 0)
-        push_empty_snapshot(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, token, layer_idx);
-    else
-        push_layer_snapshot_region(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, token, layer_idx,
-            source->x, source->y, source->width, source->height);
+    push_layer_snapshot_region(s_undo_stack, &s_undo_count, MAX_UNDO_DEPTH, token, layer_idx,
+        source->x, source->y, source->width, source->height);
 
     // 2. Pop from redo
     s_redo_count--;
     layer_snapshot_t *snap = &s_redo_stack[s_redo_count];
 
-    if (snap->width > 0 && snap->height > 0) {
-        int w = w_layer_get_width(snap->layer_idx);
-        int h = w_layer_get_height(snap->layer_idx);
-        if (snap->full && (w != snap->width || h != snap->height) &&
-            w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
-            free_snapshot(snap);
-            return 0;
-        }
+    int w = w_layer_get_width(snap->layer_idx);
+    int h = w_layer_get_height(snap->layer_idx);
+    if (snap->full && (w != snap->width || h != snap->height) &&
+        w_layer_resize(snap->layer_idx, snap->width, snap->height, 0) != 0) {
+        free_snapshot(snap);
+        return 0;
     }
     if (restore_snapshot_region(snap)) {
         free_snapshot(snap);
@@ -1571,12 +1523,10 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeRenderToBitmap(
         int copy_w = ((int)info.width < doc_w) ? (int)info.width : doc_w;
         int copy_h = ((int)info.height < doc_h) ? (int)info.height : doc_h;
 
-        // The flattened checkerboard composite is always opaque, so its
-        // straight and premultiplied RGBA bytes are identical.
         for (int y = 0; y < copy_h; y++) {
             uint32_t *dst_row = (uint32_t *)((char *)pixels + y * info.stride);
             const uint32_t *src_row = comp_pixels + y * doc_w;
-            memcpy(dst_row, src_row, (size_t)copy_w * sizeof(uint32_t));
+            for (int x = 0; x < copy_w; x++) dst_row[x] = premul_rgba_pixel(src_row[x]);
         }
     }
 
@@ -1670,13 +1620,6 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetBitmap(
 
     AndroidBitmap_unlockPixels(env, bitmap);
     return JNI_TRUE;
-}
-
-JNIEXPORT jint JNICALL
-Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetEpoch(
-    JNIEnv *env, jobject thiz, jint layer_idx) {
-    (void)env; (void)thiz;
-    return (jint)w_layer_get_epoch(layer_idx);
 }
 
 JNIEXPORT jboolean JNICALL

@@ -31,7 +31,6 @@ object EsenhoNativeBridge {
 
     // Native C Memory Undo / Redo
     external fun nativePushUndo(): Long
-    external fun nativePushUndoMeta(): Long
     external fun nativePeekUndoToken(): Long
     external fun nativePeekRedoToken(): Long
     external fun nativeUndo(): Long
@@ -108,7 +107,6 @@ object EsenhoNativeBridge {
     external fun nativeLayerResize(idx: Int, width: Int, height: Int, resample: Int): Int
     external fun nativeLayerGetWidth(idx: Int): Int
     external fun nativeLayerGetHeight(idx: Int): Int
-    external fun nativeLayerGetEpoch(idx: Int): Int
     external fun nativeLayerGetCount(): Int
     external fun nativeLayerGetOrder(pos: Int): Int
 

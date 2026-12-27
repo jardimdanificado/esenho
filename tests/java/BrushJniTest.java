@@ -32,7 +32,6 @@ class EsenhoNativeBridge {
     static native void nativeLayerSetOpacity(int layer, int opacity);
     static native void nativeLayerDrawBitmap(int layer, Display bitmap, int x, int y, int w, int h);
     static native long nativePushUndo();
-    static native long nativePushUndoMeta();
     static native boolean nativeCompactUndoToRect(long token, int left, int top, int right, int bottom);
     static native long nativeUndo();
     static native long nativeRedo();
@@ -88,8 +87,6 @@ class EsenhoNativeBridge {
         long guide = nativePushUndo();
         assert nativeUndo() == guide && nativeRedo() == guide;
         assert nativeDisplayVersion() == full.version;
-        long meta = nativePushUndoMeta();
-        assert meta != 0 && nativeUndo() == meta && nativeRedo() == meta;
         long token = nativePushUndo();
         nativeDrawRect(125, 93, 2, 2, 0xff123456);
         assert nativeCompactUndoToRect(token, 125, 93, 126, 94);

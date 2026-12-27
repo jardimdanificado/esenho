@@ -63,32 +63,6 @@ static void w_viewport_reduce(const uint32_t *src, int sw, int sh,
             }
             return;
         }
-        if (nx==8 && ny==8) {
-            /* Sum two pixels at a time in four 16-bit lanes; 32 pairs keep
-             * every lane below 8160, so lanes never carry into each other. */
-            const uint64_t mask=0x00ff00ff00ff00ffULL;
-            for (int y=y0; y<=y1; ++y) {
-                uint32_t *row=(uint32_t*)((uint8_t*)dst+(size_t)y*stride);
-                for (int x=x0; x<=x1; ++x) {
-                    const uint32_t *s=src+(size_t)(y*8)*sw+x*8;
-                    uint64_t rb=0, ga=0;
-                    for (int j=0; j<8; ++j) for (int i=0; i<8; i+=2) {
-                        uint64_t pair;
-                        __builtin_memcpy(&pair, s+(size_t)j*sw+i, sizeof(pair));
-                        rb+=pair&mask;
-                        ga+=(pair>>8)&mask;
-                    }
-                    uint32_t r_b=(uint32_t)(rb+(rb>>32));
-                    uint32_t g_a=(uint32_t)(ga+(ga>>32));
-                    uint32_t r=((r_b&0xffffu)+32u)>>6;
-                    uint32_t b=((r_b>>16)+32u)>>6;
-                    uint32_t g=((g_a&0xffffu)+32u)>>6;
-                    uint32_t a=((g_a>>16)+32u)>>6;
-                    row[x]=r|(g<<8)|(b<<16)|(a<<24);
-                }
-            }
-            return;
-        }
         int power_of_two=(count&(count-1))==0;
         int shift=power_of_two ? __builtin_ctzll(count) : 0;
         uint64_t reciprocal=power_of_two ? 0 : ((1ULL<<32)+count-1)/count;

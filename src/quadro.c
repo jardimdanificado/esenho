@@ -110,14 +110,9 @@ static void *canvas_resize_buffer(void *ptr, uint32_t old_size, uint32_t size) {
 #else
 #include <stdlib.h>
 #include <string.h>
-#if !defined(__wasm__) && !defined(__wasm32__)
-#include <pthread.h>
-#include <unistd.h>
-#endif
 static void *canvas_alloc(uint32_t size) {
-    // calloc keeps large untouched regions (stroke coverage maps, transparent
-    // layers) on shared zero pages instead of faulting every byte in at init.
-    void *ptr = calloc(1, size);
+    void *ptr = malloc(size);
+    if (ptr) memset(ptr, 0, size);
     return ptr;
 }
 
@@ -327,9 +322,7 @@ static int layer_alloc_slot(int32_t w, int32_t h, uint8_t visible) {
             layers[i].clipping = 0;
             layers[i].blend_mode = 0;
             layers[i].pixels = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
-#if defined(__wasm__) || defined(__wasm32__)
             for (uint32_t p = 0; p < (uint32_t)(w * h); p++) layers[i].pixels[p] = 0x00000000;
-#endif
             if (i >= layer_count) layer_count = i + 1;
             if (visible) {
                 layer_order_insert_after(active_layer, i);
@@ -350,9 +343,7 @@ static int layer_alloc_slot(int32_t w, int32_t h, uint8_t visible) {
     layers[idx].clipping = 0;
     layers[idx].blend_mode = 0;
     layers[idx].pixels = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
-#if defined(__wasm__) || defined(__wasm32__)
     for (uint32_t p = 0; p < (uint32_t)(w * h); p++) layers[idx].pixels[p] = 0x00000000;
-#endif
     layer_count = idx + 1;
     if (visible) {
         layer_order_insert_after(active_layer, idx);
@@ -682,11 +673,25 @@ static void fill_checker_row(uint32_t *row, int x0, int x1, int y) {
     }
 }
 
-/* Composite rows [y_first, y_last] of the dirty rectangle. Rows are
- * independent across layers and clipping masks, which lets large full
- * composites fan out over cores. */
-static void composite_rows(int w, int rx0, int rx1, int y_first, int y_last) {
-    for (int y = y_first; y <= y_last; y++) {
+static void ensure_composited(void) {
+    init_surface_if_needed();
+    if (pending.x1 < pending.x0) return;
+    uint32_t w = doc_width, h = doc_height;
+    if (!out_pixels || w * h > out_pixels_cap) {
+        uint32_t *next_out = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
+        if (!next_out) return;
+        canvas_free(out_pixels);
+        out_pixels = next_out;
+        out_pixels_cap = w * h;
+        pending = (dirty_rect_t){0, 0, (int)w - 1, (int)h - 1};
+    }
+    int rx0 = pending.x0, ry0 = pending.y0;
+    int rx1 = pending.x1, ry1 = pending.y1;
+    include_rect(&dirty, pending);
+    pending = empty_rect;
+
+    // Checkerboard background for dirty region only
+    for (int y = ry0; y <= ry1; y++) {
         int row = y * w;
         fill_checker_row(out_pixels + row, rx0, rx1, y);
     }
@@ -705,8 +710,8 @@ static void composite_rows(int w, int rx0, int rx1, int y_first, int y_last) {
         int lx = layers[l].x;
         int ly = layers[l].y;
 
-        int sy0 = y_first - ly; if (sy0 < 0) sy0 = 0;
-        int sy1 = y_last - ly; if (sy1 >= th) sy1 = th - 1;
+        int sy0 = ry0 - ly; if (sy0 < 0) sy0 = 0;
+        int sy1 = ry1 - ly; if (sy1 >= th) sy1 = th - 1;
         int sx0 = rx0 - lx; if (sx0 < 0) sx0 = 0;
         int sx1 = rx1 - lx; if (sx1 >= tw) sx1 = tw - 1;
 
@@ -739,22 +744,6 @@ static void composite_rows(int w, int rx0, int rx1, int y_first, int y_last) {
                 // The flattened surface starts from the opaque checkerboard and
                 // source-over keeps alpha at 255, so the common normal path
                 // only needs three channels and no blend-mode dispatch.
-                // Empty rows (typical outside strokes) skip entirely, fully
-                // opaque rows copy, and mixed rows use the branchless blend.
-                int all_zero = 1, all_opaque = 1;
-                for (int x = sx0; x <= sx1; ++x) {
-                    uint32_t a = src_pix[src_row + x] >> 24;
-                    if (a != 0) all_zero = 0;
-                    if (a != 255) all_opaque = 0;
-                    if (!all_zero && !all_opaque) break;
-                }
-                if (all_zero) continue;
-                if (op == 255 && all_opaque) {
-                    memcpy(out_pixels + out_row + lx + sx0,
-                           src_pix + src_row + sx0,
-                           (size_t)(sx1 - sx0 + 1) * sizeof(uint32_t));
-                    continue;
-                }
                 if (op == 255) {
                     int x = sx0;
 #if defined(__wasm_simd128__)
@@ -823,65 +812,6 @@ static void composite_rows(int w, int rx0, int rx1, int y_first, int y_last) {
             }
         }
     }
-}
-
-#if !defined(__wasm__) && !defined(__wasm32__)
-typedef struct {
-    int w, rx0, rx1, ry0, ry1;
-    int next_y;
-} composite_job_t;
-
-static void *composite_worker(void *arg) {
-    composite_job_t *job = (composite_job_t *)arg;
-    const int chunk = 32;
-    for (;;) {
-        int start = __atomic_fetch_add(&job->next_y, chunk, __ATOMIC_RELAXED);
-        if (start > job->ry1) break;
-        int end = start + chunk - 1;
-        if (end > job->ry1) end = job->ry1;
-        composite_rows(job->w, job->rx0, job->rx1, start, end);
-    }
-    return NULL;
-}
-#endif
-
-static void ensure_composited(void) {
-    init_surface_if_needed();
-    if (pending.x1 < pending.x0) return;
-    uint32_t w = doc_width, h = doc_height;
-    if (!out_pixels || w * h > out_pixels_cap) {
-        uint32_t *next_out = (uint32_t*)canvas_alloc(w * h * sizeof(uint32_t));
-        if (!next_out) return;
-        canvas_free(out_pixels);
-        out_pixels = next_out;
-        out_pixels_cap = w * h;
-        pending = (dirty_rect_t){0, 0, (int)w - 1, (int)h - 1};
-    }
-    int rx0 = pending.x0, ry0 = pending.y0;
-    int rx1 = pending.x1, ry1 = pending.y1;
-    include_rect(&dirty, pending);
-    pending = empty_rect;
-
-    int rows = ry1 - ry0 + 1;
-#if !defined(__wasm__) && !defined(__wasm32__)
-    long pixels = (long)(rx1 - rx0 + 1) * rows;
-    if (pixels >= (1L << 21) && rows >= 64) {
-        long cpus = sysconf(_SC_NPROCESSORS_ONLN);
-        int threads = cpus > 4 ? 4 : (int)cpus;
-        if (threads > rows / 16) threads = rows / 16;
-        if (threads > 1) {
-            composite_job_t job = { (int)w, rx0, rx1, ry0, ry1, ry0 };
-            pthread_t tids[4];
-            int launched = 0;
-            for (int i = 1; i < threads; ++i)
-                if (pthread_create(&tids[launched], NULL, composite_worker, &job) == 0) launched++;
-            composite_worker(&job);
-            for (int i = 0; i < launched; ++i) pthread_join(tids[i], NULL);
-            return;
-        }
-    }
-#endif
-    composite_rows((int)w, rx0, rx1, ry0, ry1);
 }
 
 static int layer_update_depth = 0;
@@ -1539,9 +1469,7 @@ static void init_surface_if_needed(void) {
         layers[3].opacity = 255;
         layers[3].x = 0; layers[3].y = 0;
         layers[3].pixels = (uint32_t*)canvas_alloc(doc_width * doc_height * sizeof(uint32_t));
-#if defined(__wasm__) || defined(__wasm32__)
         for (uint32_t i = 0; i < doc_width * doc_height; i++) layers[3].pixels[i] = 0x00000000;
-#endif
 
         layer_count = 4;
         active_layer = 3;
