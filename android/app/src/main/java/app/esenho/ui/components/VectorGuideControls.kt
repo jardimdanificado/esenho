@@ -976,6 +976,7 @@ private fun GuideStrokePopup(
     close: () -> Unit,
 ) {
     val ctrl = engine.vectorGuideController
+    val autoClose = LocalAutoClosePanels.current
     var edit by remember { mutableStateOf<GuideStrokeAdjustment?>(null) }
     var settings by remember { mutableStateOf(ctrl.drawSettings) }
     var join by remember { mutableStateOf(ctrl.continueStroke) }
@@ -1018,7 +1019,7 @@ private fun GuideStrokePopup(
                         Text("${session.preview.nodes.size} nós · edição", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Surface(
-                        onClick = { ctrl.finishAdjustment(false); close(); onChanged() },
+                        onClick = { ctrl.finishAdjustment(false); if (autoClose) close(); onChanged() },
                         shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -1029,7 +1030,7 @@ private fun GuideStrokePopup(
                         }
                     }
                     Surface(
-                        onClick = { ctrl.finishAdjustment(true, useAsDefault); close(); onChanged() },
+                        onClick = { ctrl.finishAdjustment(true, useAsDefault); if (autoClose) close(); onChanged() },
                         shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
                         color = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -1311,6 +1312,7 @@ fun VectorGuideCompactBar(
     optionsRequest: Int = 0,
 ) {
     val ctrl = engine.vectorGuideController
+    val autoClose = LocalAutoClosePanels.current
     val guides = remember(revision, engine.vectorGuidesRevision, engine.vectorGuides.size) {
         engine.vectorGuides.toList()
     }
@@ -1335,9 +1337,11 @@ fun VectorGuideCompactBar(
 
     LaunchedEffect(optionsRequest) {
         if (optionsRequest > 0) {
-            strokeMenuOpen = false
-            pressureMenuOpen = false
-            refinePopup = false
+            if (autoClose) {
+                strokeMenuOpen = false
+                pressureMenuOpen = false
+                refinePopup = false
+            }
             nodeMenu = false
             selMenu = false
             moreMenu = false
@@ -1484,7 +1488,7 @@ fun VectorGuideCompactBar(
                 BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
             } else {
                 Box {
-                    WorkspaceBarSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = true }
+                    WorkspaceBarSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = !refinePopup }
                     AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
                         GuideRefinePopup(engine, onChanged)
                     }
@@ -1499,7 +1503,7 @@ fun VectorGuideCompactBar(
                 tint = if (strokeMenuOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
                 strokeMenuOpen = !strokeMenuOpen
-                pressureMenuOpen = false
+                if (autoClose) pressureMenuOpen = false
             }
             AnchoredWorkspacePopup(
                 strokeMenuOpen,
@@ -1514,7 +1518,7 @@ fun VectorGuideCompactBar(
                     multiple = multiple,
                     onChanged = onChanged,
                     onOpenJsDialog = {
-                        strokeMenuOpen = false
+                        if (autoClose) strokeMenuOpen = false
                         showJsDialog = true
                     },
                     close = { strokeMenuOpen = false },
@@ -1529,7 +1533,7 @@ fun VectorGuideCompactBar(
                 tint = if (pressureMenuOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
                 pressureMenuOpen = !pressureMenuOpen
-                strokeMenuOpen = false
+                if (autoClose) strokeMenuOpen = false
             }
             AnchoredWorkspacePopup(
                 pressureMenuOpen,

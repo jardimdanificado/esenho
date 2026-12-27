@@ -38,6 +38,9 @@ import androidx.compose.ui.unit.sp
 
 val LocalUiScale = staticCompositionLocalOf { 1f }
 
+/** When false, workspace panels stay open until an explicit close action. */
+val LocalAutoClosePanels = staticCompositionLocalOf { true }
+
 /**
  * Single source of truth for the editor chrome. Dense toolbars share one height,
  * one item height, one corner radius and one spacing scale. Selection is shown

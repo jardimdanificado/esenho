@@ -144,9 +144,9 @@ fun SelectionCompactBar(
                             "Tol. ${tolerance.toInt()}",
                             "Opções da varinha mágica",
                             icon = Icons.Default.AutoFixHigh,
-                        ) { wandPopup = true }
+                        ) { wandPopup = !wandPopup }
                     } else {
-                        IconButton(onClick = { wandPopup = true }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
+                        IconButton(onClick = { wandPopup = !wandPopup }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                             Icon(
                                 Icons.Default.AutoFixHigh,
                                 "Opções da varinha mágica",

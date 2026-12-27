@@ -1,5 +1,6 @@
 package app.esenho.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -67,11 +68,14 @@ internal fun AnchoredWorkspacePopup(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     focusable: Boolean = true,
+    respectAutoClose: Boolean = true,
     scrollContent: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
+    val autoClose = if (respectAutoClose) LocalAutoClosePanels.current else true
+    if (!autoClose) BackHandler { onDismiss() }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val windowMargin = 8.dp
@@ -88,9 +92,11 @@ internal fun AnchoredWorkspacePopup(
         onDismissRequest = onDismiss,
         properties =
             PopupProperties(
-                focusable = focusable,
+                // A focusable popup consumes outside touches even when click-outside
+                // dismissal is disabled, which would block the canvas and toolbars.
+                focusable = focusable && autoClose,
                 dismissOnBackPress = true,
-                dismissOnClickOutside = true,
+                dismissOnClickOutside = autoClose,
             ),
     ) {
         Surface(

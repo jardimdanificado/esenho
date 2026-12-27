@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.esenho.nativeengine.ColorPaletteModel
 import app.esenho.nativeengine.EsenhoEngine
 import kotlin.math.*
@@ -45,7 +46,11 @@ fun ColorStudioModal(
     onDismiss: () -> Unit,
     onPaletteChanged: () -> Unit = {},
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    val autoClose = LocalAutoClosePanels.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnClickOutside = autoClose),
+    ) {
         Surface(
             modifier = Modifier.width(320.dp),
             shape = RoundedCornerShape(WorkspaceStyle.PanelRadius),

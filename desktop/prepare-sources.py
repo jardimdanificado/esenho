@@ -43,13 +43,13 @@ for src in base.rglob('*'):
             "layers" -> openPopup(WorkspacePopup.LAYERS)
             "guideBrush" -> {
                 engine.vectorGuideController.tool = VectorGuideTool.DRAW
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 showGuidesBar(true)
                 refreshState(false)
             }
             "guideRefine" -> {
                 engine.vectorGuideController.tool = VectorGuideTool.REFINE
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 showGuidesBar(true)
                 refreshState(false)
             }
@@ -58,21 +58,25 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "managersBar" -> {
-                activePopup = null
+                if (autoClosePanels) {
+                    activePopups = emptySet()
+                    quickSlidersOpen = false
+                }
                 showGuidesBar(true)
-                quickSlidersOpen = false
                 refreshState(false)
             }
             "selectionBar" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 selectionBarVisible = true
                 engine.selectAll()
                 refreshState(false)
             }
             "pinnedParams" -> {
-                activePopup = null
-                selectionBarVisible = false
-                quickSlidersOpen = false
+                if (autoClosePanels) {
+                    activePopups = emptySet()
+                    selectionBarVisible = false
+                    quickSlidersOpen = false
+                }
                 val pinned = sideSliderSettings.filter { it.pinned }
                 if (pinned.size < 2) {
                     sideSliderSettings =
@@ -85,7 +89,7 @@ for src in base.rglob('*'):
                 if (engine.beginTransform(selectionOnly = engine.selectionActive)) {
                     isTransformActive = true
                     transformLockAspect = engine.transformState?.lockAspect ?: false
-                    activePopup = null
+                    if (autoClosePanels) activePopups = emptySet()
                     currentTool = ToolMode.TRANSFORM
                     refreshState(false)
                 }
@@ -121,11 +125,11 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "compact" -> { activePopup = null; showGuidesBar(false); quickSlidersOpen = false; refreshState(false) }
-            "quickParams" -> { activePopup = null; quickSlidersOpen = true; refreshState(false) }
-            "brushes" -> { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
+            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; showGuidesBar(false); refreshState(false) }
+            "quickParams" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersOpen = true; refreshState(false) }
+            "brushes" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 quickSlidersTab = 2
                 quickSlidersOpen = true
                 brushSectionRequest = null
@@ -140,7 +144,7 @@ for src in base.rglob('*'):
                     "brushCurvas" -> BrushSection.CURVES
                     else -> BrushSection.BASIC
                 }
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 quickSlidersTab = if (section == BrushSection.CURVES) 3 else 2
                 quickSlidersOpen = true
                 brushSectionRequest = section
@@ -157,7 +161,7 @@ for src in base.rglob('*'):
             "pan" -> chooseTool(ToolMode.PAN)
             "resetView" -> canvasViewRef?.resetView()
             "shelfShow" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 rasterToolsVisible = true
                 swatchesBarVisible = true
                  quickShelfMode = 1
@@ -165,19 +169,19 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "swatchesOnly" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 swatchesBarVisible = true
                 refreshState(false)
             }
             "brushesOnly" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 swatchesBarVisible = false
                 quickSlidersTab = 0
                 quickSlidersOpen = true
                 refreshState(false)
             }
             "shelfHidden" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 swatchesBarVisible = false
                 refreshState(false)
             }

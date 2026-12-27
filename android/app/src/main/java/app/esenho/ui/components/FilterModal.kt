@@ -36,6 +36,7 @@ fun FilterModal(
             it.title.contains(search.trim(), ignoreCase = true) ||
                 it.id.contains(search.trim(), ignoreCase = true)
         }
+    val autoClose = LocalAutoClosePanels.current
 
     Column(modifier.fillMaxWidth().heightIn(max = 440.dp)) {
         EditorPanelHeader("Filtros · ${engine.filterCatalog.size}", onDismiss)
@@ -76,7 +77,7 @@ fun FilterModal(
                             onClick = {
                                 engine.applyFilter(f, param1.toInt(), param2.toInt())
                                 onFilterApplied()
-                                onDismiss()
+                                if (autoClose) onDismiss()
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp),
                             modifier = Modifier.height(26.dp),

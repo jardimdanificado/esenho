@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import app.esenho.R
 import app.esenho.nativeengine.BrushPresetModel
 import app.esenho.nativeengine.BrushModel
@@ -674,6 +675,7 @@ private fun PresetToolbar(
 @Composable
 private fun PresetPicker(engine: EsenhoEngine, model: BrushModel, favorites: Set<String>,
     onFavorite: (String) -> Unit, dismiss: () -> Unit, update: () -> Unit) {
+    val autoClose = LocalAutoClosePanels.current
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf<String?>(null) }
     var stars by remember { mutableStateOf(false) }
@@ -681,7 +683,7 @@ private fun PresetPicker(engine: EsenhoEngine, model: BrushModel, favorites: Set
     val groups = entries.map { it.group }.distinct().sorted()
     val results = entries.filter { it.matches(query.trim(), group, if (stars) favorites else null) }
         .sortedBy { it.group != CUSTOM_BRUSHES }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(model.title) }, text = {
+    AlertDialog(onDismissRequest = dismiss, properties = DialogProperties(dismissOnClickOutside = autoClose), title = { Text(model.title) }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, Modifier.weight(1f), label = { Text("Buscar preset") }, singleLine = true)
@@ -695,10 +697,10 @@ private fun PresetPicker(engine: EsenhoEngine, model: BrushModel, favorites: Set
             key(group, query, stars) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                     if (!model.editor.curated && query.isBlank() && !stars && group == null) item {
-                        TextButton(onClick = { engine.selectBaseBrush(); update(); dismiss() }) { Text("Padrão") }
+                        TextButton(onClick = { engine.selectBaseBrush(); update(); if (autoClose) dismiss() }) { Text("Padrão") }
                     }
                     items(results, key = { it.id }) { entry ->
-                        Row(Modifier.fillMaxWidth().clickable { if (entry.select(engine)) { update(); dismiss() } },
+                        Row(Modifier.fillMaxWidth().clickable { if (entry.select(engine)) { update(); if (autoClose) dismiss() } },
                             verticalAlignment = Alignment.CenterVertically) {
                             if (entry.id == engine.activeBrushId) Icon(Icons.Default.Check, "Ativo", Modifier.size(18.dp))
                             Text(entry.name, Modifier.weight(1f).padding(6.dp), style = MaterialTheme.typography.bodyMedium)

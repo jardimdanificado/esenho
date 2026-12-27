@@ -54,7 +54,13 @@ fun VectorGuideJsPatternDialog(
         evaluating = false
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = LocalAutoClosePanels.current,
+        ),
+    ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 620.dp).heightIn(max = 720.dp),
             shape = RoundedCornerShape(10.dp),

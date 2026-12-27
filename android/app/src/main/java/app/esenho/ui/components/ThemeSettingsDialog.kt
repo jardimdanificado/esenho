@@ -47,7 +47,10 @@ fun ThemeSettingsDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = LocalAutoClosePanels.current,
+        ),
     ) {
         Surface(
             modifier =
@@ -538,7 +541,10 @@ private fun ThemeColorPickerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = LocalAutoClosePanels.current,
+        ),
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 400.dp),

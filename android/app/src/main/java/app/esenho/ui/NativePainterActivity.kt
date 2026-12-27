@@ -303,6 +303,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var barScale by remember {
         mutableFloatStateOf(workspacePreferences.getFloat("bar_scale", 1f).coerceIn(0.85f, 1.5f))
     }
+    var autoClosePanels by remember {
+        mutableStateOf(workspacePreferences.getBoolean("auto_close_panels", true))
+    }
+    fun setAutoClosePanels(enabled: Boolean) {
+        autoClosePanels = enabled
+        workspacePreferences.edit().putBoolean("auto_close_panels", enabled).apply()
+    }
     LaunchedEffect(largeHandles) {
         HandleMetrics.largeHandles = largeHandles
         canvasViewRef?.invalidate()
@@ -315,7 +322,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var quickSlidersTab by remember { mutableIntStateOf(1) }
     var quickSlidersCurveParamId by remember { mutableStateOf<Int?>(null) }
     var virtualMouseEnabled by remember { mutableStateOf(false) }
-    var activePopup by remember { mutableStateOf<WorkspacePopup?>(null) }
+    var activePopups by remember { mutableStateOf<Set<WorkspacePopup>>(emptySet()) }
     var showWorkspaceActions by remember { mutableStateOf(false) }
     var documentTab by remember { mutableIntStateOf(0) }
     var showAssistMenu by remember { mutableStateOf(false) }
@@ -398,7 +405,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         engine.vectorGuideController.tool = VectorGuideTool.NONE
         engine.vectorGuideController.penGuideId = null
         if (mode.name.startsWith("SELECT_") || mode == ToolMode.LASSO_FILL) {
-            activePopup = null
+            if (autoClosePanels) activePopups = emptySet()
             selectionBarVisible = true
         }
         if (mode == ToolMode.SELECT_WAND) {
@@ -410,7 +417,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             if (engine.beginTransform(selectionOnly = engine.selectionActive)) {
                 isTransformActive = true
                 transformLockAspect = engine.transformState?.lockAspect ?: false
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 currentTool = mode
             }
         } else {
@@ -422,16 +429,25 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         refreshState()
     }
 
+    fun closePopup(target: WorkspacePopup) {
+        activePopups = activePopups - target
+    }
+
     fun togglePopup(target: WorkspacePopup) {
-        quickSlidersOpen = false
+        if (autoClosePanels) quickSlidersOpen = false
         canvasViewRef?.previewBrushSize = 0f
-        activePopup = if (activePopup == target) null else target
+        activePopups =
+            when {
+                target in activePopups -> activePopups - target
+                autoClosePanels -> setOf(target)
+                else -> activePopups + target
+            }
     }
 
     fun openPopup(target: WorkspacePopup) {
-        quickSlidersOpen = false
+        if (autoClosePanels) quickSlidersOpen = false
         canvasViewRef?.previewBrushSize = 0f
-        activePopup = target
+        activePopups = if (autoClosePanels) setOf(target) else activePopups + target
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -529,7 +545,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             "layers" -> togglePopup(WorkspacePopup.LAYERS)
             "filters" -> togglePopup(WorkspacePopup.EFFECTS)
             "brushes" -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 quickSlidersTab = 0
                 quickSlidersOpen = !quickSlidersOpen
                 refreshState(false)
@@ -693,7 +709,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun ColorPopupAnchor(expanded: Boolean) {
         AnchoredWorkspacePopup(
             expanded = expanded,
-            onDismiss = { activePopup = null },
+            onDismiss = { closePopup(WorkspacePopup.COLOR) },
             modifier = Modifier.width(320.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         ) {
@@ -707,7 +723,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     engine.currentColor = c
                     refreshState()
                 },
-                onDismiss = { activePopup = null },
+                onDismiss = { closePopup(WorkspacePopup.COLOR) },
             )
         }
     }
@@ -716,7 +732,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun LayersPopupAnchor(expanded: Boolean) {
         AnchoredWorkspacePopup(
             expanded = expanded,
-            onDismiss = { activePopup = null },
+            onDismiss = { closePopup(WorkspacePopup.LAYERS) },
             modifier = Modifier.width(320.dp).heightIn(max = 440.dp),
             scrollContent = false,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
@@ -725,7 +741,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 engine = engine,
                 revision = engineRevision,
                 onLayersUpdated = { refreshState(persistFavoriteTool = false) },
-                onDismiss = { activePopup = null },
+                onDismiss = { closePopup(WorkspacePopup.LAYERS) },
             )
         }
     }
@@ -734,7 +750,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun EffectsPopupAnchor(expanded: Boolean) {
         AnchoredWorkspacePopup(
             expanded = expanded,
-            onDismiss = { activePopup = null },
+            onDismiss = { closePopup(WorkspacePopup.EFFECTS) },
             modifier = Modifier.width(320.dp).heightIn(max = 460.dp),
             scrollContent = false,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
@@ -742,16 +758,18 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
             FilterModal(
                 engine = engine,
                 onFilterApplied = { refreshState() },
-                onDismiss = { activePopup = null },
+                onDismiss = { closePopup(WorkspacePopup.EFFECTS) },
             )
         }
     }
 
-    BackHandler(enabled = activePopup != null) { activePopup = null }
+    BackHandler(enabled = activePopups.isNotEmpty()) { activePopups = emptySet() }
     LaunchedEffect(showSelectMenu, showWorkspaceActions) {
         if (showSelectMenu || showWorkspaceActions) {
-            quickSlidersOpen = false
-            activePopup = null
+            if (autoClosePanels) {
+                quickSlidersOpen = false
+                activePopups = emptySet()
+            }
             canvasViewRef?.previewBrushSize = 0f
         }
     }
@@ -766,7 +784,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         val activeGuideTool = engine.vectorGuideController.tool
         when {
             activeGuideTool != VectorGuideTool.NONE -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 showGuidesBar(true, persist = true)
                 guideOptionsRequest++
             }
@@ -789,12 +807,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 currentTool == ToolMode.ELLIPSE ||
                 currentTool == ToolMode.ERASE_RECTANGLE ||
                 currentTool == ToolMode.ERASE_ELLIPSE -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 quickSlidersTab = 2
                 quickSlidersOpen = true
             }
             else -> {
-                activePopup = null
+                if (autoClosePanels) activePopups = emptySet()
                 quickSlidersTab = 1
                 quickSlidersOpen = true
             }
@@ -805,6 +823,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         LocalDensity provides scaledDensity,
         LocalUiScale provides uiScale,
         LocalImeBottomPx provides imeBottomPx,
+        LocalAutoClosePanels provides autoClosePanels,
     ) {
     Scaffold(
         modifier = Modifier
@@ -838,8 +857,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                     actions = {
                         GridSnapButton(
                             engine = engine,
-                            expanded = activePopup == WorkspacePopup.GRID,
-                            onExpandedChange = { active -> activePopup = if (active) WorkspacePopup.GRID else null },
+                            expanded = WorkspacePopup.GRID in activePopups,
+                            onExpandedChange = { active ->
+                                activePopups =
+                                    if (active) {
+                                        if (autoClosePanels) setOf(WorkspacePopup.GRID)
+                                        else activePopups + WorkspacePopup.GRID
+                                    } else activePopups - WorkspacePopup.GRID
+                            },
                             largeHandles = largeHandles,
                             onLargeHandlesChange = { enabled ->
                                 largeHandles = enabled
@@ -970,8 +995,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     isTransformActive = true
                                     transformLockAspect =
                                         engine.transformState?.lockAspect ?: true
-                                    selectionBarVisible = false
-                                    activePopup = null
+                                    if (autoClosePanels) {
+                                        selectionBarVisible = false
+                                        activePopups = emptySet()
+                                    }
                                     currentTool = ToolMode.TRANSFORM
                                     refreshState()
                                 }
@@ -1007,8 +1034,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onConvertedToSelection = {
                                 engine.vectorGuideController.tool = VectorGuideTool.NONE
                                 engine.selectVectorGuide(null)
-                                activePopup = null
-                                showGuidesBar(false)
+                                if (autoClosePanels) {
+                                    activePopups = emptySet()
+                                    showGuidesBar(false)
+                                }
                                 selectionBarVisible = true
                                 refreshState(false)
                             },
@@ -1053,7 +1082,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         onReorderFinished = { storageManager.saveSideSliders(sideSliderSettings) },
                         onTogglePin = { id -> toggleQuickParameterPin(id) },
                         onBrush = {
-                            activePopup = null
+                            if (autoClosePanels) activePopups = emptySet()
                             if (quickSlidersOpen && quickSlidersTab == 0) {
                                 quickSlidersOpen = false
                                 canvasViewRef?.previewBrushSize = 0f
@@ -1077,7 +1106,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 IconButton(onClick = { togglePopup(WorkspacePopup.LAYERS) }, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
                                     Icon(Icons.Default.Layers, "Gerenciador de camadas", Modifier.size(WorkspaceStyle.BarIconSize))
                                 }
-                                LayersPopupAnchor(activePopup == WorkspacePopup.LAYERS)
+                                LayersPopupAnchor(WorkspacePopup.LAYERS in activePopups)
                             }
                             Box {
                                 val activeGuideTool = engine.vectorGuideController.tool
@@ -1094,7 +1123,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onToggleSwatchesBar = { swatchesBarVisible = !swatchesBarVisible; persistShelfVisibility() },
                                     onToolOptions = ::openActiveToolOptions,
                                     onColor = { togglePopup(WorkspacePopup.COLOR) },
-                                    onBrush = { activePopup = null; quickSlidersTab = 0; quickSlidersOpen = true },
+                                    onBrush = { if (autoClosePanels) activePopups = emptySet(); quickSlidersTab = 0; quickSlidersOpen = true },
                                     onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
                                     selectionBarVisible = selectionBarVisible,
                                     onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
@@ -1104,6 +1133,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onToggleVirtualMouse = { virtualMouseEnabled = !virtualMouseEnabled; canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled },
                                     largeHandles = largeHandles,
                                     onToggleLargeHandles = { largeHandles = !largeHandles; HandleMetrics.largeHandles = largeHandles; workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply(); canvasViewRef?.invalidate() },
+                                    autoClosePanels = autoClosePanels,
+                                    onToggleAutoClosePanels = { setAutoClosePanels(!autoClosePanels) },
                                     themeName = activeTheme.name,
                                     onTheme = { showThemeDialog = true },
                                     uiScale = uiScale,
@@ -1111,8 +1142,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     barScale = barScale,
                                     onBarScaleChange = { barScale = it.coerceIn(0.85f, 1.5f); WorkspaceStyle.barScale = barScale; workspacePreferences.edit().putFloat("bar_scale", barScale).apply() },
                                 )
-                                EffectsPopupAnchor(activePopup == WorkspacePopup.EFFECTS)
-                                ColorPopupAnchor(activePopup == WorkspacePopup.COLOR && !swatchesBarVisible)
+                                EffectsPopupAnchor(WorkspacePopup.EFFECTS in activePopups)
+                                ColorPopupAnchor(WorkspacePopup.COLOR in activePopups && !swatchesBarVisible)
                             }
                         },
                     )
@@ -1136,7 +1167,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         },
                         favoriteBrushIds = favoriteBrushIds,
                         colorPopup = {
-                            ColorPopupAnchor(activePopup == WorkspacePopup.COLOR)
+                            ColorPopupAnchor(WorkspacePopup.COLOR in activePopups)
                         },
                     )
                 }

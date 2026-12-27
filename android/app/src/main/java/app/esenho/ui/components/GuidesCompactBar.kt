@@ -36,6 +36,7 @@ internal fun GuideBarMenu(
         expanded = expanded,
         onDismiss = onDismiss,
         modifier = Modifier.width(240.dp),
+        respectAutoClose = false,
         contentPadding = PaddingValues(vertical = 4.dp),
         content = content,
     )
@@ -52,6 +53,7 @@ internal fun GuideShapePickerButton(
     onChanged: () -> Unit,
 ) {
     var gridOpen by remember { mutableStateOf(false) }
+    val autoClose = LocalAutoClosePanels.current
     val anyVisible = guides.any { it.visible }
     val multiSelect = engine.vectorGuideController.guideAdditiveSelect
     val selectedIndex = guides.indexOfFirst { it.id == engine.selectedVectorGuideId }
@@ -192,7 +194,7 @@ internal fun GuideShapePickerButton(
                                                 additive = multiSelect,
                                             )
                                             onChanged()
-                                            if (!multiSelect) gridOpen = false
+                                            if (!multiSelect && autoClose) gridOpen = false
                                         },
                                 ) {
                                     Row(

@@ -395,6 +395,8 @@ fun WorkspaceOverflowMenu(
     onToggleVirtualMouse: () -> Unit = {},
     largeHandles: Boolean = false,
     onToggleLargeHandles: () -> Unit = {},
+    autoClosePanels: Boolean = true,
+    onToggleAutoClosePanels: () -> Unit = {},
     themeName: String = "Gruvbox Dark",
     onTheme: () -> Unit = {},
     uiScale: Float = 1f,
@@ -407,7 +409,7 @@ fun WorkspaceOverflowMenu(
     var barScaleDraft by remember(barScale) { mutableFloatStateOf(barScale) }
     Box {
     WorkspaceBarOverflowButton("Opções da interface") { more = true }
-    AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(272.dp)) {
+    AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(272.dp), respectAutoClose = false) {
         DropdownMenuItem(
             text = { Text("Opções: $toolName") },
             onClick = { more = false; onToolOptions() },
@@ -444,6 +446,15 @@ fun WorkspaceOverflowMenu(
             trailingIcon = if (largeHandles) {
                 { Icon(Icons.Default.Check, null) }
             } else null,
+        )
+        DropdownMenuItem(
+            text = { Text("Auto-fechar painéis") },
+            onClick = { onToggleAutoClosePanels() },
+            leadingIcon = { Icon(Icons.Default.Visibility, null) },
+            trailingIcon = if (autoClosePanels) {
+                { Icon(Icons.Default.Check, null) }
+            } else null,
+            modifier = Modifier.semantics { contentDescription = "Fechar painéis automaticamente" },
         )
         DropdownMenuItem(
             text = { Text("Tema · $themeName") },
