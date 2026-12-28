@@ -24,7 +24,6 @@ for src in base.rglob('*'):
     text = text.replace('ImageVector.vectorResource(R.drawable.ic_eraser)', 'app.esenho.desktop.DesktopIcons.Eraser')
     text = text.replace('painterResource(R.drawable.ic_eraser)', 'rememberVectorPainter(app.esenho.desktop.DesktopIcons.Eraser)')
     text = text.replace('ImageVector.vectorResource(R.drawable.ic_esenho_logo)', 'app.esenho.desktop.DesktopIcons.EsenhoLogo')
-    text = text.replace('import app.esenho.R', '')
     text = text.replace('System.loadLibrary("esenho_core")', 'app.esenho.desktop.NativeLibraries.load("esenho_core")')
     text = text.replace('System.loadLibrary("esenho_script")', 'app.esenho.desktop.NativeLibraries.load("esenho_script")')
     text = text.replace('path.startsWith("content://")', '(path.startsWith("content://") || path.startsWith("file:"))')
