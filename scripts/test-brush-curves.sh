@@ -23,12 +23,9 @@ JAVA_HOME="$curve_java_home" "$curve_kotlinc" -nowarn -jvm-target 17 \
   android/app/src/main/java/app/esenho/nativeengine/BrushParameterAvailability.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveLibrary.kt \
   android/app/src/main/java/app/esenho/nativeengine/BrushCurveRuntime.kt \
-  android/app/src/main/java/app/esenho/ui/FingerPressure.kt \
-  tests/kotlin/FingerPressureTest.kt \
   tests/kotlin/BrushCurveRuntimeTest.kt \
   tests/kotlin/BrushParameterAvailabilityTest.kt
 "$curve_java_home/bin/java" -cp "$curve_test_dir/runtime-tests.jar:$curve_test_dir:$curve_json_jar" \
   app.esenho.nativeengine.BrushCurveRuntimeTestKt "$curve_repo_root" "$curve_test_dir"
 "$curve_java_home/bin/java" -cp "$curve_test_dir/runtime-tests.jar:$curve_test_dir:$curve_json_jar" \
   app.esenho.nativeengine.BrushParameterAvailabilityTestKt
-"$curve_java_home/bin/java" -cp "$curve_test_dir/runtime-tests.jar" app.esenho.ui.FingerPressureTestKt
