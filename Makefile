@@ -101,9 +101,7 @@ apk:
 	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
 	if [ -f "$$TOOLS_DIR/esenho-release.keystore" ] && [ -z "$$ANDROID_KEYSTORE_PATH" ]; then \
 		export ANDROID_KEYSTORE_PATH="$$TOOLS_DIR/esenho-release.keystore"; \
-		export ANDROID_KEYSTORE_PASSWORD="esenho123"; \
-		export ANDROID_KEY_ALIAS="esenho"; \
-		export ANDROID_KEY_PASSWORD="esenho123"; \
+		if [ -f "$$TOOLS_DIR/signing.env" ]; then . "$$TOOLS_DIR/signing.env"; fi; \
 	fi; \
 	export PATH="$$JAVA_HOME/bin:$$PATH"; \
 	./android/gradlew -p android assembleRelease $(APK_GRADLE_ARGS) && \
@@ -130,9 +128,7 @@ apk-meu:
 	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
 	if [ -f "$$TOOLS_DIR/esenho-release.keystore" ] && [ -z "$$ANDROID_KEYSTORE_PATH" ]; then \
 		export ANDROID_KEYSTORE_PATH="$$TOOLS_DIR/esenho-release.keystore"; \
-		export ANDROID_KEYSTORE_PASSWORD="esenho123"; \
-		export ANDROID_KEY_ALIAS="esenho"; \
-		export ANDROID_KEY_PASSWORD="esenho123"; \
+		if [ -f "$$TOOLS_DIR/signing.env" ]; then . "$$TOOLS_DIR/signing.env"; fi; \
 	fi; \
 	export PATH="$$JAVA_HOME/bin:$$PATH"; \
 	./android/gradlew -p android assembleRelease -PesenhoAbis=arm64-v8a $(APK_GRADLE_ARGS) && \
@@ -155,9 +151,7 @@ apk-bare:
 	if [ -d "$$TOOLS_DIR/android-sdk" ]; then export ANDROID_HOME="$$TOOLS_DIR/android-sdk"; export ANDROID_SDK_ROOT="$$ANDROID_HOME"; fi; \
 	if [ -f "$$TOOLS_DIR/esenho-release.keystore" ] && [ -z "$$ANDROID_KEYSTORE_PATH" ]; then \
 		export ANDROID_KEYSTORE_PATH="$$TOOLS_DIR/esenho-release.keystore"; \
-		export ANDROID_KEYSTORE_PASSWORD="esenho123"; \
-		export ANDROID_KEY_ALIAS="esenho"; \
-		export ANDROID_KEY_PASSWORD="esenho123"; \
+		if [ -f "$$TOOLS_DIR/signing.env" ]; then . "$$TOOLS_DIR/signing.env"; fi; \
 	fi; \
 	export PATH="$$JAVA_HOME/bin:$$PATH"; \
 	./android/gradlew -p android assembleRelease -PesenhoBuiltinPlugins=false -PesenhoWasm3=true $(APK_GRADLE_ARGS)

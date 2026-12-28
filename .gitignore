@@ -29,3 +29,7 @@ android/.idea/
 # Desktop build
 desktop/build/
 vendor/*
+# Signing secrets (never commit)
+*.keystore
+*.jks
+signing.env

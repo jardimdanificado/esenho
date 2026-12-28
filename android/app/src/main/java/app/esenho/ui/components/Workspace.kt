@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import app.esenho.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,9 +113,9 @@ fun WorkspaceHeader(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        Icons.Default.FolderOpen,
+                        ImageVector.vectorResource(R.drawable.ic_esenho_logo),
                         "Documento",
-                        Modifier.size(17.dp),
+                        Modifier.size(width = 13.dp, height = 22.dp),
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(

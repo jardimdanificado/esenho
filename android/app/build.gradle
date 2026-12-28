@@ -50,18 +50,14 @@ android {
 
     signingConfigs {
         release {
+            // Signing material lives outside the repo: set ANDROID_KEYSTORE_PATH,
+            // ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD.
             def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-            def defaultKs = file("../keystore/release.keystore")
             if (ksPath != null && file(ksPath).exists()) {
                 storeFile file(ksPath)
-                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "esenho123"
-                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "esenho"
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: "esenho123"
-            } else if (defaultKs.exists()) {
-                storeFile defaultKs
-                storePassword "esenho123"
-                keyAlias "esenho"
-                keyPassword "esenho123"
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
             }
         }
     }

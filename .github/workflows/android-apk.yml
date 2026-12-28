@@ -52,12 +52,6 @@ jobs:
             echo "ANDROID_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
             echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> $GITHUB_ENV
             echo "ANDROID_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> $GITHUB_ENV
-          elif [ -f "android/keystore/release.keystore" ]; then
-            echo "Using committed repository keystore for deterministic APK signature."
-            echo "ANDROID_KEYSTORE_PATH=$(pwd)/android/keystore/release.keystore" >> $GITHUB_ENV
-            echo "ANDROID_KEYSTORE_PASSWORD=esenho123" >> $GITHUB_ENV
-            echo "ANDROID_KEY_ALIAS=esenho" >> $GITHUB_ENV
-            echo "ANDROID_KEY_PASSWORD=esenho123" >> $GITHUB_ENV
           fi
 
       - name: Build Signed APK
