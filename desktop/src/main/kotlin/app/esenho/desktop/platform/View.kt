@@ -78,6 +78,8 @@ class MotionEvent(
         const val ACTION_POINTER_UP = 6
         const val ACTION_HOVER_MOVE = 7
         const val ACTION_HOVER_EXIT = 10
+        const val AXIS_SIZE = 3
+        const val AXIS_TOUCH_MAJOR = 4
         const val AXIS_TILT = 25
         const val TOOL_TYPE_FINGER = 1
         const val TOOL_TYPE_STYLUS = 2
