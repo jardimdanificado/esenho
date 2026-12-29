@@ -43,6 +43,7 @@ class MotionEvent(
     private val tablet = app.esenho.desktop.TabletInput.sample()
     val pointerCount = if (secondPointer == null) 1 else 2
     val pressure = tablet[0]
+    val size = 0f
     val historySize = 0
 
     fun getPointerId(index: Int) = index
@@ -52,6 +53,10 @@ class MotionEvent(
     fun getX(index: Int) = if (index == 0) x else requireNotNull(secondPointer).first
 
     fun getY(index: Int) = if (index == 0) y else requireNotNull(secondPointer).second
+
+    fun getTouchMajor(pointer: Int) = 0f
+
+    fun getTouchMinor(pointer: Int) = 0f
 
     fun getToolType(index: Int) =
         toolType ?: if (eraser || tablet[2] == 2f) TOOL_TYPE_ERASER
@@ -64,6 +69,12 @@ class MotionEvent(
     fun getHistoricalY(pointer: Int, position: Int) = y
 
     fun getHistoricalPressure(pointer: Int, position: Int) = pressure
+
+    fun getHistoricalSize(pointer: Int, position: Int) = 0f
+
+    fun getHistoricalTouchMajor(pointer: Int, position: Int) = 0f
+
+    fun getHistoricalTouchMinor(pointer: Int, position: Int) = 0f
 
     fun getHistoricalEventTime(position: Int) = eventTime
 

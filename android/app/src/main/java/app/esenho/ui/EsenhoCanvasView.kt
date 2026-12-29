@@ -479,18 +479,36 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return -1
     }
 
-    internal fun strokePressure(toolType: Int, value: Float): Float {
-        val stylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
-        return if (stylus) {
+    private val fingerPressure = FingerContactPressure()
+
+    internal fun strokePressure(
+        toolType: Int, value: Float, size: Float = 0f, major: Float = 0f, minor: Float = 0f,
+        eventTimeMs: Long = 0L,
+    ): Float = when (toolType) {
+        MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER ->
             if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
-        } else if (value.isFinite() && value > 0.01f) value.coerceAtMost(1f) else 0.85f
+        MotionEvent.TOOL_TYPE_FINGER -> fingerPressure.sample(eventTimeMs, value, size, major, minor)
+        else -> if (value.isFinite() && value > 0.01f) value.coerceAtMost(1f) else 0.85f
+    }
+
+    private fun strokePressure(event: MotionEvent, history: Int = -1): Float {
+        val tool = event.getToolType(0)
+        val reported = if (history < 0) event.pressure else event.getHistoricalPressure(0, history)
+        if (tool != MotionEvent.TOOL_TYPE_FINGER) return strokePressure(tool, reported)
+        return if (history < 0) {
+            strokePressure(tool, reported, event.size, event.getTouchMajor(0), event.getTouchMinor(0),
+                eventTimeMs = event.eventTime)
+        } else {
+            strokePressure(tool, reported, event.getHistoricalSize(0, history),
+                event.getHistoricalTouchMajor(0, history), event.getHistoricalTouchMinor(0, history))
+        }
     }
 
     private val oldGuideBounds = RectF()
     private val newGuideBounds = RectF()
 
-    private fun moveVectorGuide(ctrl: VectorGuideController, x: Float, y: Float, pressure: Float,
-        metaState: Int, time: Long, event: MotionEvent?) {
+    private fun moveVectorGuide(ctrl: VectorGuideController, x: Float, y: Float, metaState: Int,
+        time: Long, event: MotionEvent?, syntheticPressure: Float = 0.85f) {
         val eng = engine ?: return
         val draftStart = ctrl.draftGuide?.nodes?.lastIndex ?: -1
         val local = !cameraMotion.active && !eng.selectionActive && !isEyedropperActive &&
@@ -500,6 +518,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             ctrl.moveBounds(oldGuideBounds, draftStart)
         processGuideHistory(ctrl, event)
         mapPoint(x, y)
+        val pressure = event?.let { strokePressure(it) } ?: syntheticPressure
         ctrl.onMove(strokePoint[0], strokePoint[1], pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0, time)
         if (!ctrl.hasPendingLongPressGuide) cancelGuideLongPress()
         if (!local || !ctrl.moveBounds(newGuideBounds, draftStart)) {
@@ -518,7 +537,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if (!ctrl.usesBrushPointer || event == null) return
         for (h in 0 until event.historySize) {
             mapPoint(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
-            ctrl.onMove(strokePoint[0], strokePoint[1], strokePressure(event.getToolType(0), event.getHistoricalPressure(0, h)),
+            ctrl.onMove(strokePoint[0], strokePoint[1], strokePressure(event, h),
                 eventTime = event.getHistoricalEventTime(h))
         }
     }
@@ -527,8 +546,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val eng = engine ?: return
         for (h in 0 until event.historySize) {
             mapAndConstrain(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
-            val historicalPressure = event.getHistoricalPressure(0, h)
-            val pressure = strokePressure(event.getToolType(0), historicalPressure)
+            val pressure = strokePressure(event, h)
             val tiltRadians = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h)
             val tilt = (tiltRadians * 180f / Math.PI).toInt()
             eng.onTouchMove(strokePoint[0], strokePoint[1], pressure, tilt, 0)
@@ -1518,6 +1536,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         if ((pointerCount > 1 || penDragPointerId != null) && handlePenModifier(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                fingerPressure.reset()
                 maxPointersInGesture = 1
                 historyGestureHandled = false
                 initialPointerPositions.clear()
@@ -1540,7 +1559,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     event.x,
                     event.y,
                     event.getToolType(0),
-                    strokePressure(event.getToolType(0), event.pressure),
+                    strokePressure(event),
                     tilt,
                     event.metaState,
                     event.eventTime,
@@ -1558,6 +1577,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     // Enter 2-Finger Transform Mode (Pan, Zoom, Rotate)
                     isTransforming = true
                     pendingCanvasDown = null
+                    fingerPressure.reset()
 
                     // Cancel and erase any single-finger dab painted when finger 0 touched down
                     cancelGuideLongPress()
@@ -1693,8 +1713,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                     val vgCtrl = engine?.vectorGuideController
                     if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
-                        val pressure = strokePressure(event.getToolType(0), event.pressure)
-                        moveVectorGuide(vgCtrl, event.x, event.y, pressure, event.metaState, event.eventTime, event)
+                        moveVectorGuide(vgCtrl, event.x, event.y, event.metaState, event.eventTime, event)
                         return true
                     }
 
@@ -1706,7 +1725,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     processHistoricalStrokeSamples(event)
 
                     mapAndConstrain(event.x, event.y)
-                    val pressure = strokePressure(event.getToolType(0), event.pressure)
+                    val pressure = strokePressure(event)
                     val tilt = (event.getAxisValue(MotionEvent.AXIS_TILT) * 180f / Math.PI).toInt()
 
                     val touchStartNs = System.nanoTime()
@@ -1782,7 +1801,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     cancelGuideLongPress()
                     val (cx, cy) = mapToCanvas(event.x, event.y)
                     processGuideHistory(vgCtrl, event)
-                    vgCtrl.onUp(cx, cy, strokePressure(event.getToolType(0), event.pressure), event.eventTime)
+                    vgCtrl.onUp(cx, cy, strokePressure(event), event.eventTime)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
@@ -1813,7 +1832,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
 
                 mapAndConstrain(event.x, event.y)
-                val pressure = strokePressure(event.getToolType(0), event.pressure)
                 // Historical samples reuse strokePoint, so keep the release point
                 // before processing them.
                 val cx = strokePoint[0]
@@ -1823,6 +1841,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)
                 }
                 processHistoricalStrokeSamples(event)
+                val pressure = strokePressure(event)
                 engine?.onTouchUp(cx, cy, pressure)
                 restoreStylusEraserTool()
                 onStateChanged?.invoke()
@@ -1843,6 +1862,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 isEyedropperActive = false
                 isTransforming = false
                 pendingCanvasDown = null
+                fingerPressure.reset()
                 engine?.cancelActiveStroke()
                 restoreStylusEraserTool()
                 invalidate()
@@ -2335,7 +2355,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                 val vgCtrl = engine?.vectorGuideController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorGuideTool.NONE) {
-                    moveVectorGuide(vgCtrl, x, y, pressure, metaState, eventTime, sourceEvent)
+                    moveVectorGuide(vgCtrl, x, y, metaState, eventTime, sourceEvent, pressure)
                     return true
                 }
 
