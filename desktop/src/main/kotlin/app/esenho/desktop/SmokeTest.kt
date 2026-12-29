@@ -28,6 +28,15 @@ fun smokeTest() {
     check(pressureView.strokePressure(mouse, 0f) == 0.85f)
     check(pressureView.strokePressure(stylus, Float.NaN) == 0f)
     check(pressureView.strokePressure(stylus, 2f) == 1f)
+    val finger = app.esenho.desktop.platform.MotionEvent.TOOL_TYPE_FINGER
+    check(pressureView.strokePressure(finger, 0f) == 0.55f)
+    pressureView.fingerContactPressureEnabled = false
+    check(pressureView.strokePressure(finger, 0f) == 0.85f)
+    check(pressureView.strokePressure(finger, 0.6f) == 0.6f)
+    check(pressureView.strokePressure(finger, Float.NaN) == 0.85f)
+    check(pressureView.strokePressure(stylus, 2f) == 1f)
+    pressureView.fingerContactPressureEnabled = true
+    check(pressureView.strokePressure(finger, 0.6f) == 0.55f)
     val engine = EsenhoEngine(context, 128, 128)
     check(EsenhoNativeBridge.nativeGetBrushCount() > 0)
     check(EsenhoNativeBridge.nativeGetFilterCount() > 0)

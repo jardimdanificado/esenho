@@ -481,13 +481,21 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private val fingerPressure = FingerContactPressure()
 
+    var fingerContactPressureEnabled: Boolean = true
+        set(value) {
+            field = value
+            fingerPressure.reset()
+        }
+
     internal fun strokePressure(
         toolType: Int, value: Float, size: Float = 0f, major: Float = 0f, minor: Float = 0f,
         eventTimeMs: Long = 0L,
     ): Float = when (toolType) {
         MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER ->
             if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
-        MotionEvent.TOOL_TYPE_FINGER -> fingerPressure.sample(eventTimeMs, value, size, major, minor)
+        MotionEvent.TOOL_TYPE_FINGER ->
+            if (fingerContactPressureEnabled) fingerPressure.sample(value, size, major, minor)
+            else if (value.isFinite() && value > 0.01f) value.coerceAtMost(1f) else 0.85f
         else -> if (value.isFinite() && value > 0.01f) value.coerceAtMost(1f) else 0.85f
     }
 

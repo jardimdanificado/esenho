@@ -402,6 +402,8 @@ fun WorkspaceOverflowMenu(
     onToggleLargeHandles: () -> Unit = {},
     autoClosePanels: Boolean = true,
     onToggleAutoClosePanels: () -> Unit = {},
+    fingerContactPressure: Boolean = true,
+    onToggleFingerContactPressure: () -> Unit = {},
     historySteps: Int = DEFAULT_UNDO_HISTORY_STEPS,
     onHistoryStepsChange: (Int) -> Unit = {},
     themeName: String = "Gruvbox Dark",
@@ -463,6 +465,15 @@ fun WorkspaceOverflowMenu(
                 { Icon(Icons.Default.Check, null) }
             } else null,
             modifier = Modifier.semantics { contentDescription = "Fechar painéis automaticamente" },
+        )
+        DropdownMenuItem(
+            text = { Text("Pressão do dedo por contato") },
+            onClick = { onToggleFingerContactPressure() },
+            leadingIcon = { Icon(Icons.Default.TouchApp, null) },
+            trailingIcon = if (fingerContactPressure) {
+                { Icon(Icons.Default.Check, null) }
+            } else null,
+            modifier = Modifier.semantics { contentDescription = "Usar pressão do dedo pelo contato" },
         )
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

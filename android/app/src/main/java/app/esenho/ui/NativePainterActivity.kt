@@ -310,6 +310,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         autoClosePanels = enabled
         workspacePreferences.edit().putBoolean("auto_close_panels", enabled).apply()
     }
+    var fingerContactPressure by remember {
+        mutableStateOf(workspacePreferences.getBoolean("finger_contact_pressure", true))
+    }
+    fun setFingerContactPressure(enabled: Boolean) {
+        fingerContactPressure = enabled
+        workspacePreferences.edit().putBoolean("finger_contact_pressure", enabled).apply()
+    }
     var historySteps by remember {
         mutableIntStateOf(
             workspacePreferences.getInt("history_steps", DEFAULT_UNDO_HISTORY_STEPS)
@@ -1149,6 +1156,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onToggleLargeHandles = { largeHandles = !largeHandles; HandleMetrics.largeHandles = largeHandles; workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply(); canvasViewRef?.invalidate() },
                                     autoClosePanels = autoClosePanels,
                                     onToggleAutoClosePanels = { setAutoClosePanels(!autoClosePanels) },
+                                    fingerContactPressure = fingerContactPressure,
+                                    onToggleFingerContactPressure = { setFingerContactPressure(!fingerContactPressure) },
                                     historySteps = historySteps,
                                     onHistoryStepsChange = { setHistorySteps(it) },
                                     themeName = activeTheme.name,
@@ -1198,6 +1207,9 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         LaunchedEffect(virtualMouseEnabled) {
                             canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled
                         }
+                        LaunchedEffect(fingerContactPressure, canvasViewRef) {
+                            canvasViewRef?.fingerContactPressureEnabled = fingerContactPressure
+                        }
                         LaunchedEffect(canvasThemeColors, canvasViewRef) {
                             canvasViewRef?.canvasThemeColors = canvasThemeColors
                         }
@@ -1206,6 +1218,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 EsenhoCanvasView(ctx).apply {
                                     this.engine = engine
                                     this.virtualMouseEnabled = virtualMouseEnabled
+                                    this.fingerContactPressureEnabled = fingerContactPressure
                                     this.canvasThemeColors = canvasThemeColors
                                     this.onStateChanged = { refreshState() }
                                     this.onColorPicked = { c ->
