@@ -487,6 +487,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
             fingerPressure.reset()
         }
 
+    var fingerContactPressureSensitivity: Float = FingerContactPressure.DEFAULT_SENSITIVITY
+        set(value) {
+            field = value.coerceIn(
+                FingerContactPressure.MIN_SENSITIVITY,
+                FingerContactPressure.MAX_SENSITIVITY,
+            )
+            fingerPressure.sensitivity = field
+            fingerPressure.reset()
+        }
+
     internal fun strokePressure(
         toolType: Int, value: Float, size: Float = 0f, major: Float = 0f, minor: Float = 0f,
         eventTimeMs: Long = 0L,

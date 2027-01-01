@@ -404,6 +404,8 @@ fun WorkspaceOverflowMenu(
     onToggleAutoClosePanels: () -> Unit = {},
     fingerContactPressure: Boolean = true,
     onToggleFingerContactPressure: () -> Unit = {},
+    fingerContactPressureSensitivity: Float = 1f,
+    onFingerContactPressureSensitivityChange: (Float) -> Unit = {},
     historySteps: Int = DEFAULT_UNDO_HISTORY_STEPS,
     onHistoryStepsChange: (Int) -> Unit = {},
     themeName: String = "Gruvbox Dark",
@@ -417,6 +419,9 @@ fun WorkspaceOverflowMenu(
     var uiScaleDraft by remember(uiScale) { mutableFloatStateOf(uiScale) }
     var barScaleDraft by remember(barScale) { mutableFloatStateOf(barScale) }
     var historyStepsDraft by remember(historySteps) { mutableFloatStateOf(historySteps.toFloat()) }
+    var fingerSensitivityDraft by remember(fingerContactPressureSensitivity) {
+        mutableFloatStateOf(fingerContactPressureSensitivity)
+    }
     Box {
     WorkspaceBarOverflowButton("Opções da interface") { more = true }
     AnchoredWorkspacePopup(more, { more = false }, modifier = Modifier.width(272.dp), respectAutoClose = false) {
@@ -475,6 +480,46 @@ fun WorkspaceOverflowMenu(
             } else null,
             modifier = Modifier.semantics { contentDescription = "Usar pressão do dedo pelo contato" },
         )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Sensibilidade da pressão do dedo",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                if (kotlin.math.abs(fingerContactPressureSensitivity - 1f) > 0.001f) {
+                    Text(
+                        "100%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable {
+                            fingerSensitivityDraft = 1f
+                            onFingerContactPressureSensitivityChange(1f)
+                        }.padding(end = 8.dp),
+                    )
+                }
+                Text(
+                    "${kotlin.math.round(fingerSensitivityDraft * 100f).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            WorkspaceSlider(
+                value = fingerSensitivityDraft,
+                onValueChange = { fingerSensitivityDraft = it },
+                valueRange = 0.25f..2.0f,
+                onValueChangeFinished = {
+                    val snapped = (kotlin.math.round(fingerSensitivityDraft * 20f) / 20f)
+                        .coerceIn(0.25f, 2.0f)
+                    fingerSensitivityDraft = snapped
+                    onFingerContactPressureSensitivityChange(snapped)
+                },
+                enabled = fingerContactPressure,
+                modifier = Modifier.semantics {
+                    contentDescription = "Sensibilidade da pressão do dedo por contato"
+                },
+            )
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tamanho do histórico", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)

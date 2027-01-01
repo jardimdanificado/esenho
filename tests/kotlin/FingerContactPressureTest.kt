@@ -62,5 +62,37 @@ fun main() {
     near(finger.sample(1f, 0.2f, 40f, 36f), 0.55f)
     near(finger.sample(1f, Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE), 0.8f)
 
+    // Sensitivity scales variation around the neutral level; default is identity.
+    finger.reset()
+    finger.sensitivity = FingerContactPressure.DEFAULT_SENSITIVITY
+    near(finger.sample(1f, 0.12f, 40f, 36f), 0.55f)
+    check(finger.sample(1f, 0.25f, 40f, 36f) == 0.8f)
+
+    finger.reset()
+    finger.sensitivity = 0.25f
+    near(finger.sample(1f, 0.12f, 40f, 36f), 0.55f)
+    near(finger.sample(1f, 0.25f, 40f, 36f), 0.6125f)
+
+    finger.reset()
+    finger.sensitivity = 2.0f
+    near(finger.sample(1f, 0.12f, 40f, 36f), 0.55f)
+    near(finger.sample(1f, 0.25f, 40f, 36f), 1.0f)
+
+    // Negative variation is scaled and clamped to 0..1.
+    finger.reset()
+    finger.sensitivity = 2.0f
+    near(finger.sample(0.8f, 0f, 0f, 0f), 0.55f)
+    near(finger.sample(0.1f, 0f, 0f, 0f), 0f)
+    finger.reset()
+    finger.sensitivity = 0.25f
+    near(finger.sample(0.8f, 0f, 0f, 0f), 0.55f)
+    near(finger.sample(0.1f, 0f, 0f, 0f), 0.4375f)
+
+    // Sensitivity is clamped to the supported range.
+    finger.sensitivity = 5f
+    near(finger.sensitivity, 2.0f)
+    finger.sensitivity = 0f
+    near(finger.sensitivity, 0.25f)
+
     println("Finger contact pressure tests passed")
 }

@@ -15,6 +15,11 @@ internal class FingerContactPressure {
     private var pressureMax = Float.NEGATIVE_INFINITY
     private var lastReportedPressure = MID_PRESSURE
 
+    var sensitivity: Float = DEFAULT_SENSITIVITY
+        set(value) {
+            field = value.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+        }
+
     fun reset() {
         sizeRange.reset()
         ellipseRange.reset()
@@ -64,7 +69,12 @@ internal class FingerContactPressure {
         val confidence = ((pressureMax - pressureMin - PRESSURE_NOISE) /
             (PRESSURE_FULL_CONFIDENCE - PRESSURE_NOISE)).coerceIn(0f, 1f)
         val weight = confidence * if (hasContactVariation) MAX_REPORTED_WEIGHT_WITH_CONTACT else 1f
-        return contactPressure + weight * (lastReportedPressure - contactPressure)
+        return scalePressure(contactPressure + weight * (lastReportedPressure - contactPressure))
+    }
+
+    private fun scalePressure(value: Float): Float {
+        if (sensitivity == DEFAULT_SENSITIVITY) return value
+        return (MID_PRESSURE + (value - MID_PRESSURE) * sensitivity).coerceIn(0f, 1f)
     }
 
     private class ContactRange(
@@ -109,6 +119,9 @@ internal class FingerContactPressure {
     }
 
     companion object {
+        const val MIN_SENSITIVITY = 0.25f
+        const val MAX_SENSITIVITY = 2.0f
+        const val DEFAULT_SENSITIVITY = 1f
         private const val MID_PRESSURE = 0.55f
         private const val CONTACT_SWING = 0.25f
         private const val RELATIVE_MIN_SPAN = 0.25f
