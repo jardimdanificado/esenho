@@ -53,9 +53,9 @@ fun LayerDrawer(
     revision: Int = 0,
 ) {
     var localRefresh by remember { mutableIntStateOf(0) }
-    val guideRevision = engine.vectorGuidesRevision
-    val layersList = remember(revision, guideRevision, localRefresh) { engine.layers.toList().reversed() }
-    val activeLayerId = remember(revision, guideRevision, localRefresh) { engine.activeLayerIndex }
+    val trajectoryRevision = engine.vectorTrajectoriesRevision
+    val layersList = remember(revision, trajectoryRevision, localRefresh) { engine.layers.toList().reversed() }
+    val activeLayerId = remember(revision, trajectoryRevision, localRefresh) { engine.activeLayerIndex }
     var confirmAction by remember { mutableStateOf<String?>(null) }
     var showBrushAssetDialog by remember { mutableStateOf(false) }
     var brushAssetKind by remember { mutableStateOf("tip") }

@@ -180,12 +180,12 @@ data class LayerModel(
     var clipping: Boolean = false
 )
 
-enum class DrawingGuideType { LINE, CURVE, ELLIPSE, SPHERE }
+enum class DrawingTrajectoryType { LINE, CURVE, ELLIPSE, SPHERE }
 
-data class GuidePoint(val x: Float, val y: Float)
+data class TrajectoryPoint(val x: Float, val y: Float)
 
-data class CanvasGuide(val type: DrawingGuideType, val paths: List<List<GuidePoint>>) {
-    // Edits replace the guide. Keep paths with their immutable point lists.
+data class CanvasTrajectory(val type: DrawingTrajectoryType, val paths: List<List<TrajectoryPoint>>) {
+    // Edits replace the trajectory. Keep paths with their immutable point lists.
     internal val drawingPaths by lazy(LazyThreadSafetyMode.NONE) {
         paths.mapNotNull { points ->
             if (points.size < 2) return@mapNotNull null
@@ -216,7 +216,7 @@ data class RasterLayerGroup(
     var name: String,
     val layerIds: MutableList<Int> = mutableListOf(),
     val childGroupIds: MutableList<String> = mutableListOf(),
-    val vectorGuideIds: MutableList<String> = mutableListOf(),
+    val vectorTrajectoryIds: MutableList<String> = mutableListOf(),
     var collapsed: Boolean = false,
     var visible: Boolean = true,
     var parentId: String? = null
@@ -240,7 +240,7 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeSetSurface(index)
         if (persistPreference) {
             rasterUiPreferences.edit().putInt("drawing_surface", index).apply()
-            onRasterToolChanged(GuideToolPatch.Surface(index))
+            onRasterToolChanged(TrajectoryToolPatch.Surface(index))
         }
     }
 
@@ -267,7 +267,7 @@ class EsenhoEngine(
 
     val brushCurves by lazy {
         BrushCurveLibrary(storageManager).also { library ->
-            library.onGuideCurveChanged = { binding, curve, removedId ->
+            library.onTrajectoryCurveChanged = { binding, curve, removedId ->
                 val targetId = binding?.target?.id ?: removedId
                 if (targetId != null) {
                     val owner = when {
@@ -277,9 +277,9 @@ class EsenhoEngine(
                     }
                     when {
                         binding != null && curve != null ->
-                            onRasterToolChanged(GuideToolPatch.BindCurve(binding, curve, owner))
+                            onRasterToolChanged(TrajectoryToolPatch.BindCurve(binding, curve, owner))
                         removedId != null ->
-                            onRasterToolChanged(GuideToolPatch.UnbindCurve(removedId, owner))
+                            onRasterToolChanged(TrajectoryToolPatch.UnbindCurve(removedId, owner))
                     }
                 }
             }
@@ -300,16 +300,16 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeBrushSetParam(18, slot)
         EsenhoNativeBridge.nativeBrushSetParam(13, preset.texMode)
     }
-    internal fun setGuideCurveMetrics(
+    internal fun setTrajectoryCurveMetrics(
         progress: Float,
         lineIndexNorm: Float,
         totalLength: Float,
         curvature: Float,
         boundsX: Float,
         boundsY: Float,
-    ) = curveRuntime.setGuideMetrics(progress, lineIndexNorm, totalLength, curvature, boundsX, boundsY)
+    ) = curveRuntime.setTrajectoryMetrics(progress, lineIndexNorm, totalLength, curvature, boundsX, boundsY)
 
-    internal fun clearGuideCurveMetrics() = curveRuntime.clearGuideMetrics()
+    internal fun clearTrajectoryCurveMetrics() = curveRuntime.clearTrajectoryMetrics()
 
     var editableStrokes = true
         private set
@@ -320,8 +320,19 @@ class EsenhoEngine(
             field = value
             // Canvas previews use this small cache; listing scans/checkpoints pixels.
             selectedStrokeBounds = value?.let { index -> recordedStrokes().find { it.index == index }?.bounds }
+            selectedStrokeSamples = value?.let { EsenhoNativeBridge.nativeStrokeObjectSamples(it) }
+            value?.let { idx ->
+                val id=recordedStrokes().find { it.index == idx }?.objectId?.takeIf { it.isNotBlank() }
+                selectedVectorTrajectoryId=id;selectedVectorTrajectoryIds.clear();if(id!=null) selectedVectorTrajectoryIds.add(id)
+            }
+            strokeNodePreviewIndex = -1
             strokePreviewDx = 0f; strokePreviewDy = 0f; strokePreviewScale = 1f
         }
+    var selectedStrokeSamples: FloatArray? = null
+        private set
+    var strokeNodePreviewIndex = -1
+    var strokeNodeMode = false
+    var trajectoryDynamics = StrokeDynamics()
     var strokeMoveMode = false
     var strokePreviewDx = 0f
     var strokePreviewScale = 1f
@@ -329,7 +340,7 @@ class EsenhoEngine(
     var strokeObjectsLoadWarning: String? = null
 
     data class RecordedStroke(val index: Int, val id: String, val name: String,
-        val color: Int, val flags: Int, val bounds: RectF, val eraser: Boolean = false)
+        val color: Int, val flags: Int, val bounds: RectF, val eraser: Boolean = false, val inkless: Boolean = false, val legacy: Boolean = false, val objectId: String = "", val operation: Int = 0)
 
     fun recordedStrokes(layer: Int = activeLayerIndex): List<RecordedStroke> {
         val array = JSONArray(EsenhoNativeBridge.nativeStrokeObjectsList(layer))
@@ -340,11 +351,11 @@ class EsenhoEngine(
             val nativeColor = obj.getInt("color")
             val color = (nativeColor and 0xff00ff00.toInt()) or
                 ((nativeColor and 255) shl 16) or ((nativeColor ushr 16) and 255)
-            val name = presetCatalog.find { "preset:${it.id}" == id || it.id == id }?.name
-                ?: brushCatalog.find { "brush:${it.id}" == id || it.id == id }?.title ?: id
+            val name = vectorTrajectories.firstOrNull { it.id == obj.optString("objectId") }?.name ?: presetCatalog.find { "preset:${it.id}" == id || it.id == id }?.name
+                ?: brushCatalog.find { "brush:${it.id}" == id || it.id == id }?.title ?: id.ifBlank { "Trajetória" }
             RecordedStroke(obj.getInt("index"), id, name, color, obj.getInt("flags"),
                 RectF(bounds.getDouble(0).toFloat(), bounds.getDouble(1).toFloat(),
-                    bounds.getDouble(2).toFloat(), bounds.getDouble(3).toFloat()), obj.optBoolean("eraser"))
+                    bounds.getDouble(2).toFloat(), bounds.getDouble(3).toFloat()), obj.optBoolean("eraser"), obj.optBoolean("inkless"), obj.optBoolean("legacy"), obj.optString("objectId"), obj.optInt("operation"))
         }
     }
 
@@ -362,31 +373,339 @@ class EsenhoEngine(
     }
 
     // Ordinals match ESENHO_EDIT_* in esenho_stroke_recorder.h.
-    enum class StrokeEdit { MOVE, DELETE, RECOLOR, SCALE, ORDER, DUPLICATE, PARAMS }
+    enum class StrokeEdit { MOVE, DELETE, RECOLOR, SCALE, ORDER, DUPLICATE, PARAMS, NODE }
 
     fun editSelectedStroke(remove: Boolean = false, dx: Float = 0f, dy: Float = 0f): Boolean =
         modifySelectedStroke(if (remove) StrokeEdit.DELETE else StrokeEdit.MOVE, dx, dy)
 
     fun modifySelectedStroke(action: StrokeEdit, a: Float = 0f, b: Float = 0f,
-                             color: Int = currentColor): Boolean {
+                             color: Int = currentColor, node: Int = -1): Boolean {
         val index = selectedStrokeIndex ?: return false
         if (isStrokeActive || transformState != null || selectionActive) return false
         val selected = recordedStrokes().find { it.index == index && it.flags == 0 } ?: return false
         if (action == StrokeEdit.RECOLOR && selected.eraser) return false
-        if ((action == StrokeEdit.MOVE && a == 0f && b == 0f) ||
+        if (((action == StrokeEdit.MOVE || action == StrokeEdit.NODE) && a == 0f && b == 0f) ||
             (action == StrokeEdit.SCALE && a == 1f) ||
             (action == StrokeEdit.PARAMS && a == 1f && b == 1f)) return true
+        val rich = vectorTrajectories.firstOrNull { it.id == selected.objectId }
+        if (rich != null && action !in listOf(StrokeEdit.ORDER, StrokeEdit.DUPLICATE)) {
+            if (rich.locked || (rich.geometryLocked && action in listOf(StrokeEdit.MOVE, StrokeEdit.SCALE, StrokeEdit.NODE))) return false
+            val before = captureVectorTrajectoryState()
+            val folders = captureVectorTrajectoryFolderMembership()
+            val token = pushUndoSnapshot()
+            if (token == 0L) return false
+            when (action) {
+                StrokeEdit.DELETE -> {
+                    vectorTrajectories.remove(rich)
+                    rasterLayerGroups.values.forEach { it.vectorTrajectoryIds.remove(rich.id) }
+                    selectedVectorTrajectoryIds.remove(rich.id)
+                    if(selectedVectorTrajectoryId == rich.id) selectedVectorTrajectoryId = selectedVectorTrajectoryIds.lastOrNull()
+                }
+                StrokeEdit.MOVE -> { rich.allNodes().forEach { it.move(a,b) }; rich.translateGeometry(a,b) }
+                StrokeEdit.SCALE -> {
+                    val cx=(selected.bounds.left+selected.bounds.right)/2f; val cy=(selected.bounds.top+selected.bounds.bottom)/2f
+                    val shape=rich.shapeConfig
+                    if(shape!=null) rich.updateShape(shape.copy(centerX=cx+(shape.centerX-cx)*a,centerY=cy+(shape.centerY-cy)*a,
+                        width=shape.width*a,height=shape.height*a))
+                    else {
+                        rich.allNodes().forEach { n ->
+                            n.x=cx+(n.x-cx)*a; n.y=cy+(n.y-cy)*a
+                            n.inX=cx+(n.inX-cx)*a; n.inY=cy+(n.inY-cy)*a
+                            n.outX=cx+(n.outX-cx)*a; n.outY=cy+(n.outY-cy)*a
+                        }; rich.invalidateGeometry()
+                    }
+                }
+                StrokeEdit.NODE -> {
+                    val n=rich.nodeAt(node) ?: run { EsenhoNativeBridge.nativeCancelStroke(); return false }
+                    n.move(a,b);rich.invalidateGeometry()
+                }
+                StrokeEdit.RECOLOR -> rich.appearance=(rich.appearance ?: currentTrajectoryAppearance(rich))?.copy(color=color)
+                StrokeEdit.PARAMS -> {
+                    val style=rich.appearance ?: currentTrajectoryAppearance(rich)
+                    if(style!=null) rich.appearance=style.copy(params=style.params.toMutableList().also {
+                        it[1]=(it[1]*a).roundToInt().coerceIn(1,100);it[2]=(it[2]*b).roundToInt().coerceIn(0,100)
+                    })
+                }
+                else -> Unit
+            }
+            if(action==StrokeEdit.MOVE || action==StrokeEdit.SCALE) {
+                if(EsenhoNativeBridge.nativeStrokeObjectModify(index,action.ordinal,a,b,0)<0 ||
+                    !EsenhoNativeBridge.nativeStrokeObjectMetadataSet(index,rich.id,trajectoryMetadata(rich))) {
+                    EsenhoNativeBridge.nativeCancelStroke();restoreTrajectoryProjection();return false
+                }
+            }
+            if(!recordVectorTrajectoryEdit(before,folders,token)) return false
+            selectedStrokeIndex=if(action==StrokeEdit.DELETE) null else strokeIndexForTrajectory(rich.id)
+            captureCurrentFrame();rasterBitmap();return true
+        }
         // A complete gesture is one history entry, including the portable log/maps.
         if (pushUndoSnapshot() == 0L) return false
-        val result = EsenhoNativeBridge.nativeStrokeObjectModify(index, action.ordinal, a, b, toNativeColor(color))
+        val result = EsenhoNativeBridge.nativeStrokeObjectModify(index, action.ordinal, a, b, if (action == StrokeEdit.NODE) node else toNativeColor(color))
         if (result == -1) {
             EsenhoNativeBridge.nativeCancelStroke()
             return false
         }
+        if (action == StrokeEdit.DUPLICATE) restoreTrajectoryProjection()
         selectedStrokeIndex = result.takeIf { it >= 0 }
         strokeMoveMode = selectedStrokeIndex != null
         captureCurrentFrame()
         rasterBitmap()
+        return true
+    }
+
+    private fun recordedTrajectoryAppearance(index: Int, row: RecordedStroke): TrajectoryAppearance? {
+        val json=EsenhoNativeBridge.nativeStrokeObjectAppearance(index)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val rawBrush=json.optString("brush")
+        val engineId=if(rawBrush.isBlank() || rawBrush=="classic") "parametric" else rawBrush
+        val parameters=json.getJSONArray("params")
+        val params=List(78) { parameters.optInt(it) }
+        val plugins=json.optJSONArray("pluginParams") ?: JSONArray()
+        val model=brushCatalog.firstOrNull { it.id==engineId }
+        val assets=json.optJSONArray("assets") ?: JSONArray()
+        val nativeColor=json.optInt("color")
+        val color=(nativeColor and 0xff00ff00.toInt()) or ((nativeColor and 255) shl 16) or ((nativeColor ushr 16) and 255)
+        val eraser=json.optBoolean("eraser")
+        val tool=if(eraser) ToolMode.ERASER else when(params[15]) { 1 -> ToolMode.SMUDGE;2 -> ToolMode.BLEND;else -> ToolMode.BRUSH }
+        return TrajectoryAppearance(name=row.name,color=color,params=params,surface=json.optInt("surface"),seed=json.optLong("seed").toInt(),
+            shape=assets.optString(0).ifBlank { "circle" },texture=assets.optString(2).ifBlank { "none" },customShape="",customTexture="",
+            pressureMin=json.optInt("pressureMin"),pressureMax=json.optInt("pressureMax",100),pressureCurve=json.optString("pressureCurve","linear"),
+            curves=emptyList(),engineId=engineId,pluginParams=(0 until plugins.length()).map { i ->
+                (model?.params?.getOrNull(i)?.id ?: "p$i") to plugins.getInt(i)
+            },eraser=eraser,toolMode=tool)
+    }
+
+    /** Attach editable curve metadata to this exact recorded operation without changing its ink. */
+    fun ensureStrokeTrajectory(index: Int, recordHistory: Boolean = true): VectorTrajectoryObject? {
+        val row=recordedStrokes().find { it.index==index && it.flags==0 && !it.legacy } ?: return null
+        vectorTrajectories.firstOrNull { it.id==row.objectId }?.let { return it }
+        if(!editableStrokes || isStrokeActive || transformState!=null || selectionActive) return null
+        val samples=EsenhoNativeBridge.nativeStrokeObjectSamples(index)?.takeIf { it.size>=8 } ?: return null
+        val points=List(samples.size/4) { i -> TrajectorySample(samples[i*4],samples[i*4+1],samples[i*4+2],samples[i*4+3].toLong()) }
+        val trajectory=VectorTrajectoryObject(name=row.name,closed=false,
+            nodes=points.map { VectorTrajectoryNode(it.x,it.y,it.pressure,type=VectorTrajectoryNodeType.LINEAR) }.toMutableList(),
+            stroke=TrajectoryStroke(TrajectorySamples(points),TrajectoryStrokeSettings()),
+            appearance=recordedTrajectoryAppearance(index,row))
+        val before=captureVectorTrajectoryState()
+        nativeAppearanceTrajectories.add(trajectory.id)
+        val token=if(recordHistory) pushUndoSnapshot() else 0L
+        if(recordHistory && token==0L) { nativeAppearanceTrajectories.remove(trajectory.id);return null }
+        if(!EsenhoNativeBridge.nativeStrokeObjectMetadataSet(index,trajectory.id,trajectoryMetadata(trajectory))) {
+            nativeAppearanceTrajectories.remove(trajectory.id)
+            if(recordHistory) EsenhoNativeBridge.nativeCancelStroke();return null
+        }
+        vectorTrajectories.add(trajectory);trajectoryLayers[trajectory.id]=activeLayerIndex
+        selectedVectorTrajectoryId=trajectory.id;selectedVectorTrajectoryIds.clear();selectedVectorTrajectoryIds.add(trajectory.id)
+        // Metadata is already committed; avoid rebaking existing effective ink merely to attach an editor.
+        if(recordHistory) recordVectorTrajectoryEdit(before,token=token)
+        selectedStrokeIndex=index
+        return trajectory
+    }
+
+    /** Editable projection of metadata carried by the ordered native stroke log. */
+    private val trajectoryLayers = mutableMapOf<String, Int>()
+    private val nativeAppearanceTrajectories = mutableSetOf<String>()
+    private var syncingTrajectories = false
+    private val pendingTrajectoryInk = mutableSetOf<String>()
+    private val trajectoryReplacementSources = mutableMapOf<String,String>()
+    private val trajectoryInsertionAnchors = mutableMapOf<String,String>()
+
+    internal fun trajectoryLayer(id: String): Int = trajectoryLayers[id] ?: activeLayerIndex
+
+    internal fun strokeIndexForTrajectory(id: String): Int? = layers.asSequence().flatMap { recordedStrokes(it.id).asSequence() }
+        .firstOrNull { it.objectId == id }?.index
+
+    internal fun restoreTrajectoryProjection() {
+        val restored = mutableListOf<VectorTrajectoryObject>()
+        trajectoryLayers.clear()
+        nativeAppearanceTrajectories.clear()
+        layers.forEach { layer -> recordedStrokes(layer.id).forEach { row ->
+            val raw = EsenhoNativeBridge.nativeStrokeObjectMetadata(row.index) ?: return@forEach
+            val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@forEach
+            if(row.objectId.isNotBlank()) json.put("id",row.objectId)
+            val trajectory = runCatching { VectorTrajectoryObject.fromJson(json) }.getOrNull() ?: return@forEach
+            restored.add(trajectory)
+            if(json.optBoolean("nativeAppearance")) nativeAppearanceTrajectories.add(trajectory.id)
+            trajectoryLayers[trajectory.id] = layer.id
+            json.optJSONArray("folderIds")?.let { ids -> repeat(ids.length()) { i ->
+                rasterLayerGroups[ids.optString(i)]?.vectorTrajectoryIds?.let { if (trajectory.id !in it) it.add(trajectory.id) }
+            } }
+        } }
+        vectorTrajectories.clear(); vectorTrajectories.addAll(restored)
+        val ids = restored.map { it.id }.toSet()
+        selectedVectorTrajectoryIds.retainAll(ids)
+        if (selectedVectorTrajectoryId !in ids) selectedVectorTrajectoryId = selectedVectorTrajectoryIds.lastOrNull()
+        vectorTrajectoriesRevision++
+    }
+
+    private fun trajectoryMetadata(trajectory: VectorTrajectoryObject): String = trajectory.toJson()
+        .put("folderIds", JSONArray(rasterLayerGroups.values.filter { trajectory.id in it.vectorTrajectoryIds }.map { it.id }))
+        .put("nativeAppearance",trajectory.id in nativeAppearanceTrajectories)
+        .toString()
+
+    /** Commit projection changes after the gesture's undo snapshot, never during drag preview. */
+    internal fun syncTrajectoryObjects() {
+        if (syncingTrajectories || !editableStrokes) return
+        syncingTrajectories = true
+        try {
+            val ids = vectorTrajectories.map { it.id }.toSet()
+            val native = layers.flatMap { layer -> recordedStrokes(layer.id).map { layer.id to it } }
+            native.filter { it.second.objectId.isNotBlank() && it.second.objectId !in ids && it.second.objectId !in trajectoryReplacementSources.values }
+                .sortedByDescending { it.second.index }.forEach { (_, row) ->
+                    check(EsenhoNativeBridge.nativeStrokeObjectModify(row.index, StrokeEdit.DELETE.ordinal, 0f, 0f, 0) != -1)
+                }
+            vectorTrajectories.forEach { trajectory ->
+                val layer = trajectoryLayer(trajectory.id)
+                val index = strokeIndexForTrajectory(trajectory.id) ?: trajectoryReplacementSources[trajectory.id]?.let { strokeIndexForTrajectory(it) }
+                val json = trajectoryMetadata(trajectory)
+                val previous=index?.let { EsenhoNativeBridge.nativeStrokeObjectMetadata(it) }
+                val row=index?.let { idx -> recordedStrokes(layer).find { it.index==idx } }
+                if(previous!=json) {
+                    val old=previous?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val next=JSONObject(json)
+                    val renderKeys=listOf("nodes","subPaths","closed","evenOdd","applyMode","fillConfig","lensConfig","appearance","stroke","widthProfile")
+                    val renderChanged=old==null || renderKeys.any { old.opt(it)?.toString()!=next.opt(it)?.toString() }
+                    if(row!=null && !row.inkless && renderChanged && trajectory.id in nativeAppearanceTrajectories &&
+                        trajectory.applyMode==VectorTrajectoryApplyMode.STROKE &&
+                        old?.opt("appearance")?.toString()==next.opt("appearance")?.toString() &&
+                        old?.optJSONObject("stroke")?.opt("settings")?.toString()==next.optJSONObject("stroke")?.opt("settings")?.toString() &&
+                        old?.opt("widthProfile")?.toString()==next.opt("widthProfile")?.toString()) {
+                        val path=trajectoryNativePath(trajectory).first
+                        check(EsenhoNativeBridge.nativeStrokePathSet(index!!,path) &&
+                            EsenhoNativeBridge.nativeStrokeObjectMetadataSet(index,trajectory.id,json)) {
+                            "Não foi possível editar a trajetória com a aparência original"
+                        }
+                    } else if(row!=null && !row.inkless && renderChanged) {
+                        nativeAppearanceTrajectories.remove(trajectory.id)
+                        val activeBefore=activeLayerIndex
+                        if(layer!=activeBefore) { EsenhoNativeBridge.nativeLayerSelect(layer);activeLayerIndex=layer }
+                        try {
+                            check(recordTrajectoryApplication(trajectory,trajectory.appearance ?: currentTrajectoryAppearance(trajectory))) {
+                                "Não foi possível atualizar o objeto gravado"
+                            }
+                        } finally {
+                            if(layer!=activeBefore) { EsenhoNativeBridge.nativeLayerSelect(activeBefore);activeLayerIndex=activeBefore }
+                        }
+                    } else {
+                        var result=if(row==null || (row.inkless && renderChanged)) {
+                            val samples=trajectoryNativePath(trajectory)
+                            EsenhoNativeBridge.nativeStrokeTrajectoryAdd(layer,samples.first,index ?: -1,samples.second)
+                        } else index ?: -1
+                        check(result>=0 && EsenhoNativeBridge.nativeStrokeObjectMetadataSet(result,trajectory.id,json)) {
+                            "Não foi possível gravar a trajetória"
+                        }
+                        trajectoryInsertionAnchors.remove(trajectory.id)?.let { anchor ->
+                            // New split parts must precede later operations, including ordinary ink.
+                            val rows = recordedStrokes(layer).filter { it.flags == 0 }
+                            val from = rows.indexOfFirst { it.index == result }
+                            val after = rows.indexOfFirst { it.objectId == anchor }
+                            check(after >= 0 && from > after) { "Parte da trajetória sem posição de origem" }
+                            repeat(from - after - 1) {
+                                result = EsenhoNativeBridge.nativeStrokeObjectModify(result, StrokeEdit.ORDER.ordinal, -1f, 0f, 0)
+                                check(result >= 0) { "Não foi possível ordenar as partes da trajetória" }
+                            }
+                        }
+                        trajectoryLayers[trajectory.id]=layer
+                        if(trajectory.id in pendingTrajectoryInk) {
+                            check(recordTrajectoryApplication(trajectory,trajectory.appearance ?: currentTrajectoryAppearance(trajectory))) {
+                                "Não foi possível aplicar tinta ao novo objeto"
+                            }
+                            pendingTrajectoryInk.remove(trajectory.id)
+                        }
+                    }
+                    trajectoryReplacementSources.remove(trajectory.id)
+                }
+                strokeIndexForTrajectory(trajectory.id)?.let { check(EsenhoNativeBridge.nativeStrokeObjectVisibleSet(it,trajectory.visible && isVectorTrajectoryGroupVisible(trajectory.id))) }
+            }
+        } finally { syncingTrajectories = false }
+    }
+
+    private fun trajectoryNativePath(trajectory: VectorTrajectoryObject): Pair<FloatArray, FloatArray> {
+        val contour = trajectory.sampleContours(rawPressure = true).firstOrNull().orEmpty()
+        val points = if (contour.size >= 2) contour else List(2) { contour.firstOrNull() ?: Triple(0f, 0f, 1f) }
+        val data = FloatArray(points.size * 4)
+        points.forEachIndexed { i, p -> data[i*4] = p.first; data[i*4+1] = p.second; data[i*4+2] = p.third; data[i*4+3] = 1f }
+        return data to FloatArray(points.size) { it * 8f }
+    }
+
+    /** Apply once at the object's existing replay position; source geometry remains editable. */
+    internal fun recordTrajectoryApplication(trajectory: VectorTrajectoryObject, style: TrajectoryAppearance?,
+                                             dynamics: TrajectoryDynamics? = null): Boolean {
+        if (!editableStrokes || isStrokeActive || transformState != null || selectionActive || (trajectory.locked && !syncingTrajectories)) return false
+        val layer = trajectoryLayer(trajectory.id)
+        if (layer != activeLayerIndex) return false
+        var index = strokeIndexForTrajectory(trajectory.id)
+        if (index == null) {
+            val path = trajectoryNativePath(trajectory)
+            index = EsenhoNativeBridge.nativeStrokeTrajectoryAdd(layer, path.first, -1, path.second).takeIf { it >= 0 } ?: return false
+            trajectoryLayers[trajectory.id] = layer
+        }
+        val result = when (trajectory.applyMode) {
+            VectorTrajectoryApplyMode.SOLID_FILL, VectorTrajectoryApplyMode.LENS_FILTER -> {
+                if (trajectory.contours().any { !it.closed || it.nodes.size < 3 }) return false
+                val (points, ends) = VectorTrajectoryApplicator.regionGeometry(trajectory)
+                val alpha = if (style == null) 255 else ((style.color ushr 24) * style.params.getOrElse(2) { 100 } + 50) / 100
+                val color = if (style == null) 0 else (style.color and 0xffffff) or (alpha shl 24)
+                EsenhoNativeBridge.nativeStrokeRegionSet(index, points, ends, trajectory.evenOdd,
+                    if (trajectory.applyMode == VectorTrajectoryApplyMode.SOLID_FILL) 2 else 3,
+                    toNativeColor(color), if(trajectory.lensConfig.filterId=="gaussian_blur") "blur" else trajectory.lensConfig.filterId, trajectory.lensConfig.param1, trajectory.lensConfig.param2)
+            }
+            else -> {
+                if (style == null || selectedJsBrush != null || selectedWasmBrush != null) return false
+                val current = TrajectoryAppearance.capture(this)
+                val presetBefore=selectedPreset;val brushBefore=selectedBrush
+                val scriptBefore=selectedJsBrush;val wasmBefore=selectedWasmBrush
+                val baseBefore=baseSettings
+                val colorBefore=currentColor;val toolBefore=currentTool;val surfaceBefore=drawingSurface
+                try {
+                    if (!style.restoreBrush(this)) return false
+                    val prepared = trajectory.prepareRecordedPaint(this,style,dynamics) ?: return false
+                    val painted=EsenhoNativeBridge.nativeStrokePaintSet(index,prepared.points,prepared.changes,toNativeColor(style.color),
+                        style.seed,style.surface,style.isEraser)
+                    if(painted && trajectory.applyMode==VectorTrajectoryApplyMode.BRUSH_FILL && trajectory.fillConfig.autoClip) {
+                        val (points,ends)=VectorTrajectoryApplicator.regionGeometry(trajectory)
+                        EsenhoNativeBridge.nativeStrokeRegionSet(index,points,ends,trajectory.evenOdd,4,0,null,0,0)
+                    } else painted
+                } finally {
+                    current?.restoreBrush(this,presetBefore)
+                    selectedPreset=presetBefore;selectedBrush=brushBefore;selectedJsBrush=scriptBefore;selectedWasmBrush=wasmBefore;baseSettings=baseBefore
+                    currentColor=colorBefore;currentTool=toolBefore;selectSurface(surfaceBefore,persistPreference=false)
+                }
+            }
+        }
+        if (!result) return false
+        if (style != null) trajectory.appearance = style
+        return EsenhoNativeBridge.nativeStrokeObjectMetadataSet(index, trajectory.id, trajectoryMetadata(trajectory)) &&
+            EsenhoNativeBridge.nativeStrokeObjectVisibleSet(index,trajectory.visible && isVectorTrajectoryGroupVisible(trajectory.id))
+    }
+
+    /** Paths come directly from layer stroke logs; there is no second object collection. */
+    fun trajectoryPaths(): List<FloatArray> = layers.filter { it.visible && isRasterLayerGroupVisible(it.id) }
+        .flatMap { layer -> recordedStrokes(layer.id).filter { it.inkless && !it.legacy && it.index != selectedStrokeIndex }
+            .mapNotNull { EsenhoNativeBridge.nativeStrokeObjectSamples(it.index) } }
+
+    fun setSelectedStrokeInk(ink: Boolean): Boolean {
+        val index = selectedStrokeIndex ?: return false
+        if (!editableStrokes || isStrokeActive || transformState != null || selectionActive) return false
+        val row = recordedStrokes().find { it.index == index && it.flags == 0 && !it.legacy } ?: return false
+        if (ink == !row.inkless) return true
+        val rich=vectorTrajectories.firstOrNull { it.id==row.objectId }
+        if(rich!=null) {
+            val token=pushUndoSnapshot();if(token==0L) return false
+            val ok=if(ink) recordTrajectoryApplication(rich,rich.appearance ?: currentTrajectoryAppearance(rich),rich.stroke?.settings?.dynamics)
+                else EsenhoNativeBridge.nativeStrokeSetInk(index,false,null,0)>=0
+            if(!ok) { EsenhoNativeBridge.nativeCancelStroke();return false }
+            selectedStrokeIndex=index;strokeMoveMode=true;captureCurrentFrame();rasterBitmap();return true
+        }
+        if (ink && (selectedJsBrush != null || selectedWasmBrush != null)) return false
+        val path = if (ink) EsenhoNativeBridge.nativeStrokeObjectSamples(index)?.let { trajectoryDynamics.bake(it) } ?: return false else null
+        if (pushUndoSnapshot() == 0L) return false
+        EsenhoNativeBridge.nativeStrokeRecordingIdentity(activeBrushId)
+        val result = EsenhoNativeBridge.nativeStrokeSetInk(index, ink, path, toNativeColor(currentColor))
+        if (result < 0) { EsenhoNativeBridge.nativeCancelStroke(); return false }
+        if(!ink) ensureStrokeTrajectory(result,recordHistory=false)
+        selectedStrokeIndex = result
+        strokeMoveMode = true
+        captureCurrentFrame(); rasterBitmap()
         return true
     }
 
@@ -398,7 +717,7 @@ class EsenhoEngine(
     internal fun eventCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) =
         curveRuntime.event(x, y, pressure, tiltX, tiltY)
 
-    internal fun emitGuideCurveStroke(
+    internal fun emitTrajectoryCurveStroke(
         state: Int,
         x: Float,
         y: Float,
@@ -481,83 +800,85 @@ class EsenhoEngine(
     private var nextRasterGroupId = 1
     var activeLayerIndex: Int = 3
 
-    // Vector Guides (stored in project & object list, applied on demand to active raster layer)
-    val vectorGuides = mutableListOf<VectorGuideObject>()
-    var selectedVectorGuideId: String? = null
-    val selectedVectorGuideIds = linkedSetOf<String>()
-    var vectorGuidesRevision: Int = 0
+    // Vector Trajectories (stored in project & object list, applied on demand to active raster layer)
+    val vectorTrajectories = mutableListOf<VectorTrajectoryObject>()
+    var selectedVectorTrajectoryId: String? = null
+    val selectedVectorTrajectoryIds = linkedSetOf<String>()
+    var vectorTrajectoriesRevision: Int = 0
         private set
-    var vectorGuideSnapEnabled: Boolean = false
-    var guideToolSyncEnabled: Boolean = true
-    private var guideToolSyncDepth: Int = 0
-    private var lastGuidePatchUndoToken: Long = 0L
-    private var lastGuidePatchKey: String? = null
-    private var lastGuidePatchTimeMs: Long = 0L
-    private val guidePatchCoalesceWindowMs: Long = 600L
-    val guideSnapConfig = GuideSnapConfig()
-    val rulerGuides = mutableListOf<RulerGuide>()
-    var guideOverlayRevision: Int = 0
+    var vectorTrajectorySnapEnabled: Boolean = false
+    var trajectoryToolSyncEnabled: Boolean = true
+    private var trajectoryToolSyncDepth: Int = 0
+    private var lastTrajectoryPatchUndoToken: Long = 0L
+    private var lastTrajectoryPatchKey: String? = null
+    private var lastTrajectoryPatchTimeMs: Long = 0L
+    private val trajectoryPatchCoalesceWindowMs: Long = 600L
+    val trajectorySnapConfig = TrajectorySnapConfig()
+    val rulerTrajectories = mutableListOf<RulerTrajectory>()
+    var trajectoryOverlayRevision: Int = 0
         private set
-    val vectorGuideController = VectorGuideController(this)
-    private var copiedGuidePaint: GuidePaintStyle? = null
-    val hasCopiedGuideAppearance get() = copiedGuidePaint != null
-    var lastGuideBrush: GuideAppearance? = null
+    val vectorTrajectoryController = VectorTrajectoryController(this)
+    private var copiedTrajectoryPaint: TrajectoryPaintStyle? = null
+    val hasCopiedTrajectoryAppearance get() = copiedTrajectoryPaint != null
+    var lastTrajectoryBrush: TrajectoryAppearance? = null
         private set
 
-    internal inline fun <T> withoutGuideToolSync(block: () -> T): T {
-        guideToolSyncDepth++
+    internal inline fun <T> restoringBrush(block: () -> T): T = withoutTrajectoryToolSync(block)
+
+    internal inline fun <T> withoutTrajectoryToolSync(block: () -> T): T {
+        trajectoryToolSyncDepth++
         try {
             return block()
         } finally {
-            guideToolSyncDepth--
+            trajectoryToolSyncDepth--
         }
     }
 
-    fun endGuideToolGesture() {
-        lastGuidePatchKey = null
-        lastGuidePatchUndoToken = 0L
-        lastGuidePatchTimeMs = 0L
+    fun endTrajectoryToolGesture() {
+        lastTrajectoryPatchKey = null
+        lastTrajectoryPatchUndoToken = 0L
+        lastTrajectoryPatchTimeMs = 0L
     }
 
-    fun exitGuideMode() {
-        endGuideToolGesture()
-        vectorGuideController.onCancel()
-        vectorGuideController.finishAdjustment(false)
-        vectorGuideController.tool = VectorGuideTool.NONE
-        vectorGuideController.penGuideId = null
-        selectVectorGuide(null)
+    fun exitTrajectoryMode() {
+        endTrajectoryToolGesture()
+        vectorTrajectoryController.onCancel()
+        vectorTrajectoryController.finishAdjustment(false)
+        vectorTrajectoryController.tool = VectorTrajectoryTool.NONE
+        vectorTrajectoryController.penTrajectoryId = null
+        selectVectorTrajectory(null)
     }
 
-    private fun syncEditorFromGuide(guide: VectorGuideObject) {
-        // Guides render with the editor's live brush; selecting one never replaces the user's tool.
+    private fun syncEditorFromTrajectory(trajectory: VectorTrajectoryObject) {
+        // Trajectories render with the editor's live brush; selecting one never replaces the user's tool.
     }
 
-    internal fun onRasterToolChanged(patch: GuideToolPatch) {
-        // Kept for call-site compatibility. Guides no longer store or follow a per-guide brush.
+    internal fun onRasterToolChanged(patch: TrajectoryToolPatch) {
+        // Kept for call-site compatibility. Trajectories no longer store or follow a per-trajectory brush.
     }
 
-    fun notifyGuideOverlayChanged() {
-        guideOverlayRevision++
-        vectorGuidesRevision++
+    fun notifyTrajectoryOverlayChanged() {
+        trajectoryOverlayRevision++
+        vectorTrajectoriesRevision++
     }
 
-    fun addRulerGuide(axis: RulerGuideAxis, position: Float): RulerGuide {
-        val g = RulerGuide(axis = axis, position = position)
-        rulerGuides.add(g)
-        notifyGuideOverlayChanged()
+    fun addRulerTrajectory(axis: RulerTrajectoryAxis, position: Float): RulerTrajectory {
+        val g = RulerTrajectory(axis = axis, position = position)
+        rulerTrajectories.add(g)
+        notifyTrajectoryOverlayChanged()
         return g
     }
 
-    fun removeRulerGuide(id: String) {
-        if (rulerGuides.removeAll { it.id == id }) {
-            notifyGuideOverlayChanged()
+    fun removeRulerTrajectory(id: String) {
+        if (rulerTrajectories.removeAll { it.id == id }) {
+            notifyTrajectoryOverlayChanged()
         }
     }
 
-    fun clearRulerGuides() {
-        if (rulerGuides.isNotEmpty()) {
-            rulerGuides.clear()
-            notifyGuideOverlayChanged()
+    fun clearRulerTrajectories() {
+        if (rulerTrajectories.isNotEmpty()) {
+            rulerTrajectories.clear()
+            notifyTrajectoryOverlayChanged()
         }
     }
 
@@ -583,7 +904,7 @@ class EsenhoEngine(
 
     fun selectWasmBrush(id: String): Boolean {
         val def = wasmBrushCatalog.firstOrNull { it.id == id } ?: return false
-        withoutGuideToolSync {
+        withoutTrajectoryToolSync {
             endCurveStroke()
             rememberProceduralToolState()
             selectedPreset = null
@@ -650,8 +971,8 @@ class EsenhoEngine(
     fun selectJsBrush(id: String): Boolean {
         val def = jsBrushCatalog.firstOrNull { it.id == id } ?: return false
         val model = modelFor("js:$id") ?: return false
-        val wasTopLevel = guideToolSyncDepth == 0
-        val ok = withoutGuideToolSync {
+        val wasTopLevel = trajectoryToolSyncDepth == 0
+        val ok = withoutTrajectoryToolSync {
             if (selectDefaultPreset(model)) true
             else {
                 activateJsBrush(def, proceduralToolStates[model.id] ?: storageManager.loadFavoriteToolState(model.id), null)
@@ -659,15 +980,15 @@ class EsenhoEngine(
             }
         }
         if (ok && wasTopLevel) {
-            GuideAppearance.capture(this)?.let { captured ->
+            TrajectoryAppearance.capture(this)?.let { captured ->
                 val hasColor = selectedPreset?.color?.startsWith("#") == true
-                onRasterToolChanged(GuideToolPatch.FullBrush(captured, applyColor = hasColor))
+                onRasterToolChanged(TrajectoryToolPatch.FullBrush(captured, applyColor = hasColor))
             }
         }
         return ok
     }
 
-    /** Activate a guide snapshot without adding it to the user's catalog. */
+    /** Activate a trajectory snapshot without adding it to the user's catalog. */
     internal fun selectCapturedBrush(preset: BrushPresetModel, script: JsProceduralBrushDef?): Boolean {
         if (script != null) {
             activateJsBrush(script, preset.pluginState, preset.editableCopy())
@@ -696,7 +1017,7 @@ class EsenhoEngine(
     }
 
     private fun activateJsBrush(def: JsProceduralBrushDef, saved: JSONObject?, preset: BrushPresetModel?) {
-        withoutGuideToolSync {
+        withoutTrajectoryToolSync {
             endCurveStroke()
             rememberProceduralToolState()
             selectedWasmBrush = null
@@ -744,12 +1065,12 @@ class EsenhoEngine(
         return true
     }
 
-    fun notifyVectorGuidesChanged() {
-        vectorGuidesRevision++
+    fun notifyVectorTrajectoriesChanged() {
+        vectorTrajectoriesRevision++
     }
 
-    fun selectedVectorGuide(): VectorGuideObject? =
-        vectorGuides.firstOrNull { it.id == selectedVectorGuideId }
+    fun selectedVectorTrajectory(): VectorTrajectoryObject? =
+        vectorTrajectories.firstOrNull { it.id == selectedVectorTrajectoryId }
 
     fun availableTextFonts(): List<String> = VectorFont.availableFamilies()
 
@@ -769,7 +1090,7 @@ class EsenhoEngine(
         style: String = "normal",
     ): List<List<Pair<Float, Float>>> = VectorFont.outline(text, size, family, weight, style)
 
-    fun addTextVectorGuide(
+    fun addTextVectorTrajectory(
         text: String,
         size: Float = 48f,
         family: String = "sans",
@@ -777,68 +1098,81 @@ class EsenhoEngine(
         style: String = "normal",
         x: Float = width * 0.25f,
         y: Float = height * 0.5f,
-    ): VectorGuideObject? {
+    ): VectorTrajectoryObject? {
         val rawContours = VectorFont.outline(text, size, family, weight, style)
         if (rawContours.isEmpty()) return null
         val contours = rawContours.mapNotNull { pts ->
             if (pts.size < 3) null
-            else VectorGuideContour(
-                pts.map { (px, py) -> VectorGuideNode(x + px, y + py) }.toMutableList(),
+            else VectorTrajectoryContour(
+                pts.map { (px, py) -> VectorTrajectoryNode(x + px, y + py) }.toMutableList(),
                 closed = true,
             )
         }
         if (contours.isEmpty()) return null
-        val guide = VectorGuideObject(
+        val trajectory = VectorTrajectoryObject(
             name = "Texto: ${text.take(16)}",
             closed = true,
             evenOdd = true,
             nodes = contours.first().nodes,
             subPaths = contours.drop(1).toMutableList(),
-            applyMode = VectorGuideApplyMode.SOLID_FILL,
+            applyMode = VectorTrajectoryApplyMode.SOLID_FILL,
         )
-        return addVectorGuide(guide)
+        return addVectorTrajectory(trajectory)
     }
 
-    private data class VectorGuideEdit(
+    private data class VectorTrajectoryEdit(
         val serial: Long,
         val paintedLayer: Int?,
-        val before: List<VectorGuideObject>,
+        val before: List<VectorTrajectoryObject>,
         val beforeSelectedId: String?,
-        var after: List<VectorGuideObject>,
+        var after: List<VectorTrajectoryObject>,
         var afterSelectedId: String?,
         val beforeFolderMembership: Map<String, List<String>>,
         var afterFolderMembership: Map<String, List<String>>,
         val beforeSelectedIds: List<String>,
         val afterSelectedIds: List<String>,
     )
-    private val vectorGuideHistory = mutableMapOf<Long, VectorGuideEdit>()
-    private val redoVectorGuideTokens = mutableSetOf<Long>()
+    private val vectorTrajectoryHistory = mutableMapOf<Long, VectorTrajectoryEdit>()
+    private val redoVectorTrajectoryTokens = mutableSetOf<Long>()
     private val redoGroupEditTokens = mutableSetOf<Long>()
 
-    private fun captureVectorGuideState(): VectorGuideSnapshot {
-        val snapGuides = ArrayList<VectorGuideObject>(vectorGuides.size)
-        for (i in vectorGuides.indices) snapGuides.add(vectorGuides[i].historySnapshot())
-        return VectorGuideSnapshot(snapGuides, selectedVectorGuideId, selectedVectorGuideIds.toList())
+    private fun captureVectorTrajectoryState(): VectorTrajectorySnapshot {
+        val snapTrajectories = ArrayList<VectorTrajectoryObject>(vectorTrajectories.size)
+        for (i in vectorTrajectories.indices) snapTrajectories.add(vectorTrajectories[i].historySnapshot())
+        return VectorTrajectorySnapshot(snapTrajectories, selectedVectorTrajectoryId, selectedVectorTrajectoryIds.toList())
     }
 
-    private fun captureVectorGuideFolderMembership(): Map<String, List<String>> =
-        rasterLayerGroups.mapValues { it.value.vectorGuideIds.toList() }
+    private fun captureVectorTrajectoryFolderMembership(): Map<String, List<String>> =
+        rasterLayerGroups.mapValues { it.value.vectorTrajectoryIds.toList() }
 
-    internal fun recordVectorGuideEdit(
-        before: VectorGuideSnapshot,
-        beforeFolderMembership: Map<String, List<String>> = captureVectorGuideFolderMembership(),
+    internal fun recordVectorTrajectoryEdit(
+        before: VectorTrajectorySnapshot,
+        beforeFolderMembership: Map<String, List<String>> = captureVectorTrajectoryFolderMembership(),
         token: Long = pushUndoSnapshot(),
         paintedLayer: Int? = null,
         beforeSelectedIds: List<String> = before.selectedIds,
-    ) {
-        val after = captureVectorGuideState()
-        val afterFolderMembership = captureVectorGuideFolderMembership()
+    ): Boolean {
+        try {
+            check(token!=0L) { "Não foi possível criar o histórico" }
+            syncTrajectoryObjects()
+        } catch(failure:RuntimeException) {
+            if(token!=0L) EsenhoNativeBridge.nativeCancelStroke()
+            pendingTrajectoryInk.clear();trajectoryReplacementSources.clear();trajectoryInsertionAnchors.clear()
+            vectorTrajectories.clear();vectorTrajectories.addAll(before.trajectories.map { it.deepCopy() })
+            selectedVectorTrajectoryId=before.selectedId;selectedVectorTrajectoryIds.clear();selectedVectorTrajectoryIds.addAll(before.selectedIds)
+            rasterLayerGroups.values.forEach { group -> group.vectorTrajectoryIds.clear();group.vectorTrajectoryIds.addAll(beforeFolderMembership[group.id].orEmpty()) }
+            strokeObjectsLoadWarning=failure.message ?: "Não foi possível atualizar o objeto gravado"
+            vectorTrajectoriesRevision++
+            return false
+        }
+        val after = captureVectorTrajectoryState()
+        val afterFolderMembership = captureVectorTrajectoryFolderMembership()
         if (token != 0L) {
-            vectorGuideHistory[token] = VectorGuideEdit(
+            vectorTrajectoryHistory[token] = VectorTrajectoryEdit(
                 undoSnapshotSerial, paintedLayer,
-                before.guides,
+                before.trajectories,
                 before.selectedId,
-                after.guides,
+                after.trajectories,
                 after.selectedId,
                 beforeFolderMembership,
                 afterFolderMembership,
@@ -846,231 +1180,248 @@ class EsenhoEngine(
                 after.selectedIds,
             )
         }
+        return true
     }
 
-    internal fun beginVectorGuideUndoSnapshot(): VectorGuideSnapshot =
-        captureVectorGuideState()
+    internal fun beginVectorTrajectoryUndoSnapshot(): VectorTrajectorySnapshot =
+        captureVectorTrajectoryState()
 
-    private fun restoreVectorGuideHistory(token: Long, redo: Boolean): Boolean {
-        val edit = vectorGuideHistory[token] ?: return false
-        if (redo) redoVectorGuideTokens.remove(token) else redoVectorGuideTokens.add(token)
+    private fun restoreVectorTrajectoryHistory(token: Long, redo: Boolean): Boolean {
+        val edit = vectorTrajectoryHistory[token] ?: return false
+        if (redo) redoVectorTrajectoryTokens.remove(token) else redoVectorTrajectoryTokens.add(token)
         val targetList = if (redo) edit.after else edit.before
         val targetSel = if (redo) edit.afterSelectedId else edit.beforeSelectedId
-        vectorGuides.clear()
-        val guideIdSet = HashSet<String>(targetList.size * 2)
+        vectorTrajectories.clear()
+        val trajectoryIdSet = HashSet<String>(targetList.size * 2)
         for (i in targetList.indices) {
             val restored = targetList[i].deepCopy()
-            vectorGuides.add(restored)
-            guideIdSet.add(restored.id)
+            vectorTrajectories.add(restored)
+            trajectoryIdSet.add(restored.id)
         }
         val targetFolderMembership = if (redo) edit.afterFolderMembership else edit.beforeFolderMembership
         rasterLayerGroups.values.forEach { group ->
-            val ids = targetFolderMembership[group.id] ?: group.vectorGuideIds
-            group.vectorGuideIds.clear()
-            ids.forEach { id -> if (id in guideIdSet) group.vectorGuideIds.add(id) }
+            val ids = targetFolderMembership[group.id] ?: group.vectorTrajectoryIds
+            group.vectorTrajectoryIds.clear()
+            ids.forEach { id -> if (id in trajectoryIdSet) group.vectorTrajectoryIds.add(id) }
         }
-        val previousSelectedId = selectedVectorGuideId
-        val previousSelectedAppearance = selectedVectorGuide()?.appearance
-        selectedVectorGuideId = targetSel
-        selectedVectorGuideIds.clear()
+        val previousSelectedId = selectedVectorTrajectoryId
+        val previousSelectedAppearance = selectedVectorTrajectory()?.appearance
+        selectedVectorTrajectoryId = targetSel
+        selectedVectorTrajectoryIds.clear()
         val targetSelectedIds = if (redo) edit.afterSelectedIds else edit.beforeSelectedIds
-        targetSelectedIds.forEach { id -> if (id in guideIdSet) selectedVectorGuideIds.add(id) }
-        targetSel?.let { selectedVectorGuideIds.add(it) }
+        targetSelectedIds.forEach { id -> if (id in trajectoryIdSet) selectedVectorTrajectoryIds.add(id) }
+        targetSel?.let { selectedVectorTrajectoryIds.add(it) }
         edit.paintedLayer?.let { captureCurrentFrame(it) }
-        vectorGuideController.penGuideId = null
-        vectorGuideController.selectedNodeIndex = -1
-        vectorGuideController.selectedNodeIndices.clear()
-        endGuideToolGesture()
-        if (selectedVectorGuideIds.size == 1) {
-            selectedVectorGuide()?.let { restored ->
+        vectorTrajectoryController.penTrajectoryId = null
+        vectorTrajectoryController.selectedNodeIndex = -1
+        vectorTrajectoryController.selectedNodeIndices.clear()
+        endTrajectoryToolGesture()
+        if (selectedVectorTrajectoryIds.size == 1) {
+            selectedVectorTrajectory()?.let { restored ->
                 if (restored.id != previousSelectedId || restored.appearance != previousSelectedAppearance) {
                     // Selection never writes into the editor brush.
                 }
             }
         }
-        vectorGuidesRevision++
+        vectorTrajectoriesRevision++
         return true
     }
 
-    fun addVectorGuide(guide: VectorGuideObject): VectorGuideObject {
-        val before = captureVectorGuideState()
-        vectorGuides.add(guide)
-        selectedVectorGuideIds.clear()
-        selectedVectorGuideIds.add(guide.id)
-        selectedVectorGuideId = guide.id
-        rememberGuideBrush(guide)
-        recordVectorGuideEdit(before)
-        vectorGuidesRevision++
-        return guide
+    fun addVectorTrajectory(trajectory: VectorTrajectoryObject): VectorTrajectoryObject {
+        val before = captureVectorTrajectoryState()
+        vectorTrajectories.add(trajectory)
+        trajectoryLayers.putIfAbsent(trajectory.id,activeLayerIndex)
+        selectedVectorTrajectoryIds.clear()
+        selectedVectorTrajectoryIds.add(trajectory.id)
+        selectedVectorTrajectoryId = trajectory.id
+        rememberTrajectoryBrush(trajectory)
+        recordVectorTrajectoryEdit(before)
+        vectorTrajectoriesRevision++
+        return trajectory
     }
 
-    fun isVectorGuideSelected(id: String): Boolean =
-        id == selectedVectorGuideId || id in selectedVectorGuideIds
+    fun isVectorTrajectorySelected(id: String): Boolean =
+        id == selectedVectorTrajectoryId || id in selectedVectorTrajectoryIds
 
-    fun selectedVectorGuides(): List<VectorGuideObject> =
-        vectorGuides.filter { isVectorGuideSelected(it.id) }
+    fun selectedVectorTrajectories(): List<VectorTrajectoryObject> =
+        vectorTrajectories.filter { isVectorTrajectorySelected(it.id) }
 
-    fun selectVectorGuide(id: String?, additive: Boolean = false) {
-        if (selectedVectorGuideId != id || additive) vectorGuideController.cancelPendingEdit()
-        endGuideToolGesture()
+    fun selectVectorTrajectory(id: String?, additive: Boolean = false) {
+        if (selectedVectorTrajectoryId != id || additive) vectorTrajectoryController.cancelPendingEdit()
+        endTrajectoryToolGesture()
         if (!additive) {
-            if (selectedVectorGuideId != id) {
-                vectorGuideController.selectedNodeIndices.clear()
-                vectorGuideController.selectedNodeIndex = -1
+            if (selectedVectorTrajectoryId != id) {
+                vectorTrajectoryController.selectedNodeIndices.clear()
+                vectorTrajectoryController.selectedNodeIndex = -1
             }
-            selectedVectorGuideIds.clear()
-            if (id != null) selectedVectorGuideIds.add(id)
-            selectedVectorGuideId = id
+            selectedVectorTrajectoryIds.clear()
+            if (id != null) selectedVectorTrajectoryIds.add(id)
+            selectedVectorTrajectoryId = id
         } else if (id != null) {
-            if (!selectedVectorGuideIds.remove(id)) {
-                selectedVectorGuideIds.add(id)
-                selectedVectorGuideId = id
+            if (!selectedVectorTrajectoryIds.remove(id)) {
+                selectedVectorTrajectoryIds.add(id)
+                selectedVectorTrajectoryId = id
             } else {
-                selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
+                selectedVectorTrajectoryId = selectedVectorTrajectoryIds.lastOrNull()
             }
-            vectorGuideController.selectedNodeIndices.clear()
-            vectorGuideController.selectedNodeIndex = -1
+            vectorTrajectoryController.selectedNodeIndices.clear()
+            vectorTrajectoryController.selectedNodeIndex = -1
         }
-        vectorGuidesRevision++
+        vectorTrajectoriesRevision++
     }
 
-    fun selectVectorGuides(ids: Collection<String>, additive: Boolean = false) {
-        vectorGuideController.cancelPendingEdit()
-        endGuideToolGesture()
+    fun selectVectorTrajectories(ids: Collection<String>, additive: Boolean = false) {
+        vectorTrajectoryController.cancelPendingEdit()
+        endTrajectoryToolGesture()
         val idSet = ids.toSet()
-        val validIds = vectorGuides.filter { it.id in idSet }.map { it.id }
+        val validIds = vectorTrajectories.filter { it.id in idSet }.map { it.id }
         if (!additive) {
-            selectedVectorGuideIds.clear()
-            selectedVectorGuideIds.addAll(validIds)
+            selectedVectorTrajectoryIds.clear()
+            selectedVectorTrajectoryIds.addAll(validIds)
         } else {
             for (id in validIds) {
-                if (id !in selectedVectorGuideIds) selectedVectorGuideIds.add(id)
+                if (id !in selectedVectorTrajectoryIds) selectedVectorTrajectoryIds.add(id)
             }
         }
-        selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
-        vectorGuideController.selectedNodeIndices.clear()
-        vectorGuideController.selectedNodeIndex = -1
-        vectorGuidesRevision++
+        selectedVectorTrajectoryId = selectedVectorTrajectoryIds.lastOrNull()
+        vectorTrajectoryController.selectedNodeIndices.clear()
+        vectorTrajectoryController.selectedNodeIndex = -1
+        vectorTrajectoriesRevision++
     }
 
-    fun toggleAllVectorGuidesVisible() {
-        if (vectorGuides.isEmpty()) return
-        val target = vectorGuides.none { it.visible }
-        vectorGuides.forEach { it.visible = target }
-        vectorGuidesRevision++
+    fun toggleAllVectorTrajectoriesVisible() {
+        if (vectorTrajectories.isEmpty()) return
+        val before=captureVectorTrajectoryState()
+        val target = vectorTrajectories.none { it.visible }
+        vectorTrajectories.forEach { it.visible = target }
+        recordVectorTrajectoryEdit(before)
+        vectorTrajectoriesRevision++
     }
 
-    fun removeVectorGuide(id: String): Boolean {
-        val before = captureVectorGuideState()
-        val beforeFolderMembership = captureVectorGuideFolderMembership()
-        val removed = vectorGuides.removeAll { it.id == id }
+    fun removeVectorTrajectory(id: String): Boolean {
+        val before = captureVectorTrajectoryState()
+        val beforeFolderMembership = captureVectorTrajectoryFolderMembership()
+        val removed = vectorTrajectories.removeAll { it.id == id }
         if (removed) {
-            rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
-            selectedVectorGuideIds.remove(id)
-            if (selectedVectorGuideId == id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull() ?: vectorGuides.lastOrNull()?.id
-            recordVectorGuideEdit(before, beforeFolderMembership)
-            vectorGuidesRevision++
+            rasterLayerGroups.values.forEach { it.vectorTrajectoryIds.remove(id) }
+            selectedVectorTrajectoryIds.remove(id)
+            if (selectedVectorTrajectoryId == id) selectedVectorTrajectoryId = selectedVectorTrajectoryIds.lastOrNull() ?: vectorTrajectories.lastOrNull()?.id
+            recordVectorTrajectoryEdit(before, beforeFolderMembership)
+            vectorTrajectoriesRevision++
         }
         return removed
     }
 
-    internal fun replaceVectorGuideParts(originals: List<VectorGuideObject>, parts: List<VectorGuideObject>) {
-        val before = captureVectorGuideState()
-        val selectedBefore = selectedVectorGuides().map { it.id }
-        val folders = captureVectorGuideFolderMembership()
+    internal fun replaceVectorTrajectoryParts(originals: List<VectorTrajectoryObject>, parts: List<VectorTrajectoryObject>) {
+        val before = captureVectorTrajectoryState()
+        val selectedBefore = selectedVectorTrajectories().map { it.id }
+        val folders = captureVectorTrajectoryFolderMembership()
         val ids = originals.map { it.id }.toSet()
         val primary = originals.first()
-        val position = vectorGuides.takeWhile { it !== primary }.count { it.id !in ids }
-        vectorGuides.removeAll { it.id in ids }
-        vectorGuides.addAll(position, parts)
+        val sourceLayer=trajectoryLayer(primary.id)
+        val sourceHadInk=strokeIndexForTrajectory(primary.id)?.let { idx -> recordedStrokes(sourceLayer).find { it.index==idx }?.inkless==false } ?: false
+        parts.forEach { trajectoryLayers[it.id]=sourceLayer;if(sourceHadInk) pendingTrajectoryInk.add(it.id) }
+        parts.firstOrNull()?.let { trajectoryReplacementSources[it.id]=primary.id }
+        parts.zipWithNext().forEach { (previous, next) -> trajectoryInsertionAnchors[next.id] = previous.id }
+        val position = vectorTrajectories.takeWhile { it !== primary }.count { it.id !in ids }
+        vectorTrajectories.removeAll { it.id in ids }
+        vectorTrajectories.addAll(position, parts)
         rasterLayerGroups.values.forEach { group ->
-            val previous = group.vectorGuideIds.toList()
-            group.vectorGuideIds.clear()
+            val previous = group.vectorTrajectoryIds.toList()
+            group.vectorTrajectoryIds.clear()
             previous.forEach { id ->
-                if (id == primary.id) group.vectorGuideIds.addAll(parts.map { it.id })
-                else if (id !in ids) group.vectorGuideIds.add(id)
+                if (id == primary.id) group.vectorTrajectoryIds.addAll(parts.map { it.id })
+                else if (id !in ids) group.vectorTrajectoryIds.add(id)
             }
         }
-        selectedVectorGuideIds.clear()
-        selectedVectorGuideId = parts.firstOrNull()?.id
-        selectedVectorGuideId?.let { selectedVectorGuideIds.add(it) }
-        vectorGuideController.penGuideId = null
-        vectorGuideController.selectedNodeIndex = -1
-        vectorGuideController.selectedNodeIndices.clear()
-        recordVectorGuideEdit(before, folders, beforeSelectedIds = selectedBefore)
-        notifyVectorGuidesChanged()
+        selectedVectorTrajectoryIds.clear()
+        selectedVectorTrajectoryId = parts.firstOrNull()?.id
+        selectedVectorTrajectoryId?.let { selectedVectorTrajectoryIds.add(it) }
+        vectorTrajectoryController.penTrajectoryId = null
+        vectorTrajectoryController.selectedNodeIndex = -1
+        vectorTrajectoryController.selectedNodeIndices.clear()
+        recordVectorTrajectoryEdit(before, folders, beforeSelectedIds = selectedBefore)
+        notifyVectorTrajectoriesChanged()
     }
 
-    fun duplicateVectorGuide(id: String): VectorGuideObject? {
-        val src = vectorGuides.firstOrNull { it.id == id } ?: return null
+    fun duplicateVectorTrajectory(id: String): VectorTrajectoryObject? {
+        val src = vectorTrajectories.firstOrNull { it.id == id } ?: return null
         val copy = src.deepCopy().copy(
             id = java.util.UUID.randomUUID().toString(),
             name = "${src.name} Cópia",
         )
-        return addVectorGuide(copy)
+        val sourceLayer=trajectoryLayer(src.id)
+        val hadInk=strokeIndexForTrajectory(src.id)?.let { idx -> recordedStrokes(sourceLayer).find { it.index==idx }?.inkless==false } ?: false
+        if(hadInk) pendingTrajectoryInk.add(copy.id)
+        trajectoryLayers[copy.id]=sourceLayer
+        return addVectorTrajectory(copy)
     }
 
-    fun renameVectorGuide(id: String, name: String) {
-        val guide = vectorGuides.firstOrNull { it.id == id } ?: return
+    fun renameVectorTrajectory(id: String, name: String) {
+        val trajectory = vectorTrajectories.firstOrNull { it.id == id } ?: return
         val normalized = name.trim()
-        if (normalized.isEmpty() || guide.name == normalized) return
-        val before = captureVectorGuideState()
-        guide.name = normalized
-        recordVectorGuideEdit(before)
-        vectorGuidesRevision++
+        if (normalized.isEmpty() || trajectory.name == normalized) return
+        val before = captureVectorTrajectoryState()
+        trajectory.name = normalized
+        recordVectorTrajectoryEdit(before)
+        vectorTrajectoriesRevision++
     }
 
-    fun toggleVectorGuideVisible(id: String) {
-        val g = vectorGuides.firstOrNull { it.id == id } ?: return
+    fun toggleVectorTrajectoryVisible(id: String) {
+        val g = vectorTrajectories.firstOrNull { it.id == id } ?: return
+        val before=captureVectorTrajectoryState()
         g.visible = !g.visible
-        vectorGuidesRevision++
+        recordVectorTrajectoryEdit(before)
+        vectorTrajectoriesRevision++
     }
 
-    fun toggleVectorGuideLocked(id: String) {
-        val g = vectorGuides.firstOrNull { it.id == id } ?: return
+    fun toggleVectorTrajectoryLocked(id: String) {
+        val g = vectorTrajectories.firstOrNull { it.id == id } ?: return
+        val before=captureVectorTrajectoryState()
         g.locked = !g.locked
-        vectorGuidesRevision++
+        recordVectorTrajectoryEdit(before)
+        vectorTrajectoriesRevision++
     }
 
-    fun toggleVectorGuideGeometryLocked(id: String) {
-        if (vectorGuides.firstOrNull { it.id == id }?.locked != false) return
-        vectorGuideController.onCancel()
-        vectorGuideController.finishAdjustment(false)
-        val guide = vectorGuides.firstOrNull { it.id == id } ?: return
-        val before = captureVectorGuideState()
-        guide.geometryLocked = !guide.geometryLocked
-        if (vectorGuideController.penGuideId == id) vectorGuideController.finishPen()
-        vectorGuideController.clearNodeSelection()
-        recordVectorGuideEdit(before)
-        notifyVectorGuidesChanged()
+    fun toggleVectorTrajectoryGeometryLocked(id: String) {
+        if (vectorTrajectories.firstOrNull { it.id == id }?.locked != false) return
+        vectorTrajectoryController.onCancel()
+        vectorTrajectoryController.finishAdjustment(false)
+        val trajectory = vectorTrajectories.firstOrNull { it.id == id } ?: return
+        val before = captureVectorTrajectoryState()
+        trajectory.geometryLocked = !trajectory.geometryLocked
+        if (vectorTrajectoryController.penTrajectoryId == id) vectorTrajectoryController.finishPen()
+        vectorTrajectoryController.clearNodeSelection()
+        recordVectorTrajectoryEdit(before)
+        notifyVectorTrajectoriesChanged()
     }
 
-    fun copyGuideAppearance(id: String): Boolean {
-        val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
-        val style = guide.appearance ?: return false
-        if (!guide.supportsAppearance || (!style.hasBrush && guide.applyMode != VectorGuideApplyMode.SOLID_FILL)) return false
-        copiedGuidePaint = GuidePaintStyle(
-            guide.applyMode,
-            guide.fillConfig,
+    fun copyTrajectoryAppearance(id: String): Boolean {
+        val trajectory = vectorTrajectories.firstOrNull { it.id == id } ?: return false
+        val style = trajectory.appearance ?: return false
+        if (!trajectory.supportsAppearance || (!style.hasBrush && trajectory.applyMode != VectorTrajectoryApplyMode.SOLID_FILL)) return false
+        copiedTrajectoryPaint = TrajectoryPaintStyle(
+            trajectory.applyMode,
+            trajectory.fillConfig,
             style.copy(params = style.params.toList(), curves = style.curves.toList(), pluginParams = style.pluginParams.toList()),
         )
-        notifyVectorGuidesChanged()
+        notifyVectorTrajectoriesChanged()
         return true
     }
 
-    private fun guideForPaintAction(id: String): VectorGuideObject? {
-        if (vectorGuides.firstOrNull { it.id == id }?.locked != false) return null
-        vectorGuideController.onCancel()
-        vectorGuideController.finishAdjustment(false)
-        return vectorGuides.firstOrNull { it.id == id }
+    private fun trajectoryForPaintAction(id: String): VectorTrajectoryObject? {
+        if (vectorTrajectories.firstOrNull { it.id == id }?.locked != false) return null
+        vectorTrajectoryController.onCancel()
+        vectorTrajectoryController.finishAdjustment(false)
+        return vectorTrajectories.firstOrNull { it.id == id }
     }
 
-    fun pasteGuideAppearance(id: String): Boolean {
-        val paint = copiedGuidePaint ?: return false
-        val guide = guideForPaintAction(id) ?: return false
-        if (guide.applyMode == paint.mode && guide.fillConfig == paint.fill && guide.appearance == paint.appearance) return false
-        setGuidePaint(
-            guide,
+    fun pasteTrajectoryAppearance(id: String): Boolean {
+        val paint = copiedTrajectoryPaint ?: return false
+        val trajectory = trajectoryForPaintAction(id) ?: return false
+        if (trajectory.applyMode == paint.mode && trajectory.fillConfig == paint.fill && trajectory.appearance == paint.appearance) return false
+        setTrajectoryPaint(
+            trajectory,
             mode = paint.mode,
             fill = paint.fill,
             style = paint.appearance.copy(
@@ -1079,37 +1430,37 @@ class EsenhoEngine(
                 pluginParams = paint.appearance.pluginParams.toList(),
             ),
         )
-        if (selectedVectorGuideIds.size == 1 && selectedVectorGuideId == guide.id) {
-            syncEditorFromGuide(guide)
+        if (selectedVectorTrajectoryIds.size == 1 && selectedVectorTrajectoryId == trajectory.id) {
+            syncEditorFromTrajectory(trajectory)
         }
         return true
     }
 
-    fun reapplyLastGuideBrush(id: String): Boolean {
-        val brush = lastGuideBrush ?: return false
-        val guide = guideForPaintAction(id) ?: return false
-        if (!guide.usesBrushAppearance) return false
+    fun reapplyLastTrajectoryBrush(id: String): Boolean {
+        val brush = lastTrajectoryBrush ?: return false
+        val trajectory = trajectoryForPaintAction(id) ?: return false
+        if (!trajectory.usesBrushAppearance) return false
         val style = brush.copy(
-            reversed = guide.appearance?.reversed ?: false,
-            scaleWidth = guide.appearance?.scaleWidth ?: false,
+            reversed = trajectory.appearance?.reversed ?: false,
+            scaleWidth = trajectory.appearance?.scaleWidth ?: false,
         )
-        if (guide.appearance == style) return false
-        setGuideAppearance(guide, style)
-        if (selectedVectorGuideIds.size == 1 && selectedVectorGuideId == guide.id) {
-            syncEditorFromGuide(guide)
+        if (trajectory.appearance == style) return false
+        setTrajectoryAppearance(trajectory, style)
+        if (selectedVectorTrajectoryIds.size == 1 && selectedVectorTrajectoryId == trajectory.id) {
+            syncEditorFromTrajectory(trajectory)
         }
         return true
     }
 
-    private fun rememberGuideBrush(guide: VectorGuideObject) {
-        val s = guide.appearance ?: return
-        if (guide.usesBrushAppearance && s.hasBrush) {
-            lastGuideBrush = s.copy(params = s.params.toList(), curves = s.curves.toList(), pluginParams = s.pluginParams.toList())
+    private fun rememberTrajectoryBrush(trajectory: VectorTrajectoryObject) {
+        val s = trajectory.appearance ?: return
+        if (trajectory.usesBrushAppearance && s.hasBrush) {
+            lastTrajectoryBrush = s.copy(params = s.params.toList(), curves = s.curves.toList(), pluginParams = s.pluginParams.toList())
         }
     }
 
-    fun updateVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit) {
-        val g = vectorGuides.firstOrNull { it.id == id } ?: return
+    fun updateVectorTrajectory(id: String, mutate: (VectorTrajectoryObject) -> Unit) {
+        val g = vectorTrajectories.firstOrNull { it.id == id } ?: return
         val protected = if (!g.geometryEditable) g.copy(nodes = g.nodes.mapTo(mutableListOf()) { it.copy() },
             subPaths = g.subPaths.mapTo(mutableListOf()) { it.copy(nodes = it.nodes.mapTo(mutableListOf()) { n -> n.copy() }) }) else null
         val previous = g.stroke?.let { g.nodes.map { n -> n.copy() } }
@@ -1122,77 +1473,77 @@ class EsenhoEngine(
             g.evenOdd = protected.evenOdd
         }
         g.invalidateGeometry(edited = closed != g.closed || previous != g.nodes)
-        vectorGuidesRevision++
+        vectorTrajectoriesRevision++
     }
 
-    fun editVectorGuide(id: String, mutate: (VectorGuideObject) -> Unit): Boolean {
-        val g = vectorGuides.firstOrNull { it.id == id } ?: return false
+    fun editVectorTrajectory(id: String, mutate: (VectorTrajectoryObject) -> Unit): Boolean {
+        val g = vectorTrajectories.firstOrNull { it.id == id } ?: return false
         if (!g.geometryEditable) return false
-        val before = captureVectorGuideState()
-        updateVectorGuide(id, mutate)
-        recordVectorGuideEdit(before)
+        val before = captureVectorTrajectoryState()
+        updateVectorTrajectory(id, mutate)
+        recordVectorTrajectoryEdit(before)
         return true
     }
 
-    fun combineVectorGuides(ids: List<String>, op: VectorGuideBooleanOp): VectorGuideObject? {
-        val targets = ids.mapNotNull { id -> vectorGuides.firstOrNull { it.id == id } }
-        val combined = VectorGuideObject.combineBoolean(targets, op) ?: return null
+    fun combineVectorTrajectories(ids: List<String>, op: VectorTrajectoryBooleanOp): VectorTrajectoryObject? {
+        val targets = ids.mapNotNull { id -> vectorTrajectories.firstOrNull { it.id == id } }
+        val combined = VectorTrajectoryObject.combineBoolean(targets, op) ?: return null
         val source = targets.firstOrNull()
         if (source != null) {
             combined.applyMode = source.applyMode
             combined.fillConfig = source.fillConfig
             combined.lensConfig = source.lensConfig
         }
-        return addVectorGuide(combined)
+        return addVectorTrajectory(combined)
     }
 
-    fun setGuidePaint(
-        guide: VectorGuideObject,
-        mode: VectorGuideApplyMode = guide.applyMode,
-        fill: VectorGuideFillConfig = guide.fillConfig,
-        style: GuideAppearance? = null,
+    fun setTrajectoryPaint(
+        trajectory: VectorTrajectoryObject,
+        mode: VectorTrajectoryApplyMode = trajectory.applyMode,
+        fill: VectorTrajectoryFillConfig = trajectory.fillConfig,
+        style: TrajectoryAppearance? = null,
     ) {
-        if (guide.locked || vectorGuides.none { it === guide }) return
-        if (guide.applyMode == mode && guide.fillConfig == fill &&
-            (style == null || guide.appearance == style)) return
-        val before = captureVectorGuideState()
-        guide.applyMode = mode
-        guide.fillConfig = fill
-        if (style != null) guide.appearance = style
-        guide.pendingLegacyToolMode = null
-        rememberGuideBrush(guide)
-        recordVectorGuideEdit(before)
-        vectorGuidesRevision++
+        if (trajectory.locked || vectorTrajectories.none { it === trajectory }) return
+        if (trajectory.applyMode == mode && trajectory.fillConfig == fill &&
+            (style == null || trajectory.appearance == style)) return
+        val before = captureVectorTrajectoryState()
+        trajectory.applyMode = mode
+        trajectory.fillConfig = fill
+        if (style != null) trajectory.appearance = style
+        trajectory.pendingLegacyToolMode = null
+        rememberTrajectoryBrush(trajectory)
+        recordVectorTrajectoryEdit(before)
+        vectorTrajectoriesRevision++
     }
 
-    fun setGuideAppearance(guide: VectorGuideObject, style: GuideAppearance) = setGuidePaint(guide, style = style)
+    fun setTrajectoryAppearance(trajectory: VectorTrajectoryObject, style: TrajectoryAppearance) = setTrajectoryPaint(trajectory, style = style)
 
-    fun updateSelectedGuideAppearance(change: GuideAppearanceChange): Int {
-        vectorGuideController.onCancel()
-        vectorGuideController.finishAdjustment(false)
-        val updates = selectedVectorGuides().filter { !it.locked }.mapNotNull { guide ->
-            val solid = guide.applyMode == VectorGuideApplyMode.SOLID_FILL
-            if (!solid && !guide.usesBrushAppearance) return@mapNotNull null
-            val existing = guide.appearance?.takeIf { solid || it.hasBrush }
-            val style = existing ?: if (solid) GuideAppearance.solid(this) else GuideAppearance.capture(this)
+    fun updateSelectedTrajectoryAppearance(change: TrajectoryAppearanceChange): Int {
+        vectorTrajectoryController.onCancel()
+        vectorTrajectoryController.finishAdjustment(false)
+        val updates = selectedVectorTrajectories().filter { !it.locked }.mapNotNull { trajectory ->
+            val solid = trajectory.applyMode == VectorTrajectoryApplyMode.SOLID_FILL
+            if (!solid && !trajectory.usesBrushAppearance) return@mapNotNull null
+            val existing = trajectory.appearance?.takeIf { solid || it.hasBrush }
+            val style = existing ?: if (solid) TrajectoryAppearance.solid(this) else TrajectoryAppearance.capture(this)
             val next = style?.let { change.apply(it, !solid) } ?: return@mapNotNull null
-            if (guide.appearance == next) null else guide to next
+            if (trajectory.appearance == next) null else trajectory to next
         }
         if (updates.isEmpty()) return 0
-        val before = captureVectorGuideState()
-        val selectedBefore = selectedVectorGuides().map { it.id }
-        updates.forEach { (guide, style) ->
-            guide.appearance = style
-            guide.pendingLegacyToolMode = null
-            rememberGuideBrush(guide)
+        val before = captureVectorTrajectoryState()
+        val selectedBefore = selectedVectorTrajectories().map { it.id }
+        updates.forEach { (trajectory, style) ->
+            trajectory.appearance = style
+            trajectory.pendingLegacyToolMode = null
+            rememberTrajectoryBrush(trajectory)
         }
-        recordVectorGuideEdit(before, beforeSelectedIds = selectedBefore)
-        notifyVectorGuidesChanged()
+        recordVectorTrajectoryEdit(before, beforeSelectedIds = selectedBefore)
+        notifyVectorTrajectoriesChanged()
         return updates.size
     }
 
-    internal fun guideAsset(name: String, custom: String, texture: Boolean): Int {
-        if (custom.isBlank()) return EsenhoNativeBridge.nativeGuideAsset(name, texture)
+    internal fun trajectoryAsset(name: String, custom: String, texture: Boolean): Int {
+        if (custom.isBlank()) return EsenhoNativeBridge.nativeTrajectoryAsset(name, texture)
         return customBrushAssetSlots[custom] ?: storageManager.loadCustomBrushAsset(custom)?.let { image ->
             try {
                 EsenhoNativeBridge.nativeCreateBrushAsset(image).takeIf { it >= 0 }?.also { customBrushAssetSlots[custom] = it }
@@ -1200,115 +1551,79 @@ class EsenhoEngine(
         } ?: if (texture) -1 else 0
     }
 
-    internal fun currentGuideAppearance(guide: VectorGuideObject): GuideAppearance? =
-        when (guide.applyMode) {
-            VectorGuideApplyMode.LENS_FILTER -> null
-            VectorGuideApplyMode.SOLID_FILL -> GuideAppearance.solid(this)
-            VectorGuideApplyMode.STROKE, VectorGuideApplyMode.BRUSH_FILL ->
-                GuideAppearance.capture(this)?.copy(
+    internal fun currentTrajectoryAppearance(trajectory: VectorTrajectoryObject): TrajectoryAppearance? =
+        when (trajectory.applyMode) {
+            VectorTrajectoryApplyMode.LENS_FILTER -> null
+            VectorTrajectoryApplyMode.SOLID_FILL -> TrajectoryAppearance.solid(this)
+            VectorTrajectoryApplyMode.STROKE, VectorTrajectoryApplyMode.BRUSH_FILL ->
+                TrajectoryAppearance.capture(this)?.copy(
                     seed = 0,
-                    reversed = vectorGuideController.applyReversed,
-                    scaleWidth = vectorGuideController.applyScaleWidth,
+                    reversed = vectorTrajectoryController.applyReversed,
+                    scaleWidth = vectorTrajectoryController.applyScaleWidth,
                 )
         }
 
-    fun applyVectorGuide(id: String, keepGuide: Boolean = true): Boolean {
-        val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
-        if (guide.applyMode == VectorGuideApplyMode.LENS_FILTER) {
-            val ok = VectorGuideApplicator.applyToActiveLayer(this, guide)
-            if (ok && !keepGuide) removeVectorGuide(id)
-            return ok
+    fun applyVectorTrajectory(id: String, keepTrajectory: Boolean = true): Boolean =
+        applyTrajectoryTargets(listOf(id),keepTrajectory)
+
+    fun applySelectedVectorTrajectories(keepTrajectory: Boolean = true): Boolean =
+        applyTrajectoryTargets(selectedVectorTrajectories().map { it.id },keepTrajectory)
+
+    private fun applyTrajectoryTargets(ids: List<String>, keepSource: Boolean): Boolean {
+        if(!editableStrokes || isStrokeActive || transformState!=null || selectionActive) return false
+        val sources=ids.mapNotNull { id -> vectorTrajectories.firstOrNull { it.id==id && !it.locked } }
+        if(sources.isEmpty() || sources.any { trajectoryLayer(it.id)!=activeLayerIndex }) return false
+        val before=captureVectorTrajectoryState();val folders=captureVectorTrajectoryFolderMembership()
+        val token=pushUndoSnapshot();if(token==0L) return false
+        val applied=mutableListOf<VectorTrajectoryObject>()
+        for(source in sources) {
+            val target=if(keepSource) source.deepCopy().copy(id=java.util.UUID.randomUUID().toString(),name="${source.name} · tinta") else source
+            if(keepSource) {
+                vectorTrajectories.add(target);trajectoryLayers[target.id]=activeLayerIndex
+                rasterLayerGroups.values.filter { source.id in it.vectorTrajectoryIds }.forEach { it.vectorTrajectoryIds.add(target.id) }
+            }
+            val style=if(target.applyMode==VectorTrajectoryApplyMode.LENS_FILTER) null else currentTrajectoryAppearance(target)
+            if(!recordTrajectoryApplication(target,style,target.stroke?.settings?.dynamics ?: vectorTrajectoryController.drawSettings.dynamics)) {
+                EsenhoNativeBridge.nativeCancelStroke();restoreTrajectoryProjection();return false
+            }
+            applied.add(target)
         }
-        if (guide.locked || layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
-        val style = currentGuideAppearance(guide) ?: return false
-        val before = captureVectorGuideState()
-        val folders = captureVectorGuideFolderMembership()
-        val token = pushUndoSnapshot()
-        if (token == 0L) return false
-        if (!guide.applyAppearanceToLayer(this, style, vectorGuideController.drawSettings.dynamics)) {
-            EsenhoNativeBridge.nativeCancelStroke()
-            return false
-        }
-        if (!keepGuide) {
-            vectorGuides.remove(guide)
-            rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(id) }
-            selectedVectorGuideIds.remove(id)
-            if (selectedVectorGuideId == id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
-        }
-        captureCurrentFrame()
-        recordVectorGuideEdit(before, folders, token, activeLayerIndex)
-        vectorGuidesRevision++
-        return true
+        selectedVectorTrajectoryIds.clear();selectedVectorTrajectoryIds.addAll(applied.map { it.id })
+        selectedVectorTrajectoryId=applied.lastOrNull()?.id
+        if(!recordVectorTrajectoryEdit(before,folders,token,activeLayerIndex)) return false
+        selectedStrokeIndex=applied.lastOrNull()?.let { strokeIndexForTrajectory(it.id) }
+        captureCurrentFrame();rasterBitmap();notifyVectorTrajectoriesChanged();return true
     }
 
-    fun applySelectedVectorGuides(keepGuide: Boolean = true): Boolean {
-        val targets = selectedVectorGuides()
-        if (targets.isEmpty()) return false
-        if (targets.size > 1 && targets.all { it.applyMode != VectorGuideApplyMode.LENS_FILTER }) {
-            if (layers.none { it.id == activeLayerIndex } || isStrokeActive) return false
-            val unlocked = targets.filter { !it.locked }
-            if (unlocked.isEmpty()) return false
-            val before = captureVectorGuideState()
-            val folders = captureVectorGuideFolderMembership()
-            val token = pushUndoSnapshot()
-            if (token == 0L) return false
-            var anyOk = false
-            for (guide in unlocked) {
-                val style = currentGuideAppearance(guide) ?: continue
-                if (!guide.applyAppearanceToLayer(this, style, vectorGuideController.drawSettings.dynamics)) continue
-                anyOk = true
-                if (!keepGuide) {
-                    vectorGuides.remove(guide)
-                    rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(guide.id) }
-                    selectedVectorGuideIds.remove(guide.id)
-                    if (selectedVectorGuideId == guide.id) selectedVectorGuideId = selectedVectorGuideIds.lastOrNull()
-                }
-            }
-            if (!anyOk) {
-                EsenhoNativeBridge.nativeCancelStroke()
-                return false
-            }
-            captureCurrentFrame()
-            recordVectorGuideEdit(before, folders, token, activeLayerIndex)
-            vectorGuidesRevision++
-            return true
-        }
-        var anyOk = false
-        for (g in targets) {
-            if (applyVectorGuide(g.id, keepGuide)) anyOk = true
-        }
-        return anyOk
-    }
-
-    fun combineSelectedGuidesCompound(): VectorGuideObject? {
-        val targets = selectedVectorGuides().filter { it.nodes.isNotEmpty() || it.subPaths.isNotEmpty() }
+    fun combineSelectedTrajectoriesCompound(): VectorTrajectoryObject? {
+        val targets = selectedVectorTrajectories().filter { it.nodes.isNotEmpty() || it.subPaths.isNotEmpty() }
         if (targets.size < 2) return null
-        val parts = mutableListOf<VectorGuideContour>()
+        val parts = mutableListOf<VectorTrajectoryContour>()
         for (g in targets) {
             if (g.nodes.isNotEmpty()) {
-                parts.add(VectorGuideContour(g.nodes.map { it.copy() }.toMutableList(), g.closed))
+                parts.add(VectorTrajectoryContour(g.nodes.map { it.copy() }.toMutableList(), g.closed))
             }
             for (sp in g.subPaths) {
                 if (sp.nodes.isNotEmpty()) {
-                    parts.add(VectorGuideContour(sp.nodes.map { it.copy() }.toMutableList(), sp.closed))
+                    parts.add(VectorTrajectoryContour(sp.nodes.map { it.copy() }.toMutableList(), sp.closed))
                 }
             }
         }
         if (parts.isEmpty()) return null
         val first = parts.first()
-        val combined = VectorGuideObject(
-            name = "Grupo ${vectorGuides.size + 1}",
+        val combined = VectorTrajectoryObject(
+            name = "Grupo ${vectorTrajectories.size + 1}",
             nodes = first.nodes,
             closed = first.closed,
             subPaths = parts.drop(1).toMutableList(),
             applyMode = targets.first().applyMode,
         )
-        return addVectorGuide(combined)
+        return addVectorTrajectory(combined)
     }
 
-    fun selectVectorGuideArea(id: String, op: SelectionOp): Boolean {
-        val guide = vectorGuides.firstOrNull { it.id == id } ?: return false
-        return VectorGuideApplicator.selectGuideArea(this, guide, op)
+    fun selectVectorTrajectoryArea(id: String, op: SelectionOp): Boolean {
+        val trajectory = vectorTrajectories.firstOrNull { it.id == id } ?: return false
+        return VectorTrajectoryApplicator.selectTrajectoryArea(this, trajectory, op)
     }
 
     // History / Undo / Redo
@@ -1552,7 +1867,7 @@ class EsenhoEngine(
             if (value == field) return
             field = value
             if (value == ToolMode.BRUSH || value == ToolMode.ERASER || value == ToolMode.SMUDGE || value == ToolMode.BLEND) {
-                onRasterToolChanged(GuideToolPatch.Tool(value))
+                onRasterToolChanged(TrajectoryToolPatch.Tool(value))
             }
         }
     var brushSize: Float = 14f
@@ -1565,7 +1880,7 @@ class EsenhoEngine(
             }
             EsenhoNativeBridge.nativeBrushSetSize(field)
             EsenhoNativeBridge.nativeBrushSetParam(1, field.toInt())
-            onRasterToolChanged(GuideToolPatch.Param(1, field.toInt()))
+            onRasterToolChanged(TrajectoryToolPatch.Param(1, field.toInt()))
         }
 
     var brushOpacity: Float = 1.0f
@@ -1577,7 +1892,7 @@ class EsenhoEngine(
             EsenhoNativeBridge.nativeBrushSetParam(2, opInt)
             EsenhoNativeBridge.nativeBrushSetProceduralOpacity(field)
             selectedPreset?.let { it.opacity = opInt }
-            onRasterToolChanged(GuideToolPatch.Param(2, opInt))
+            onRasterToolChanged(TrajectoryToolPatch.Param(2, opInt))
         }
 
     var brushHardness: Int = 75
@@ -1585,7 +1900,7 @@ class EsenhoEngine(
             field = value.coerceIn(0, 100)
             liveBrushSliderParams[3] = field
             EsenhoNativeBridge.nativeBrushSetParam(3, field)
-            onRasterToolChanged(GuideToolPatch.Param(3, field))
+            onRasterToolChanged(TrajectoryToolPatch.Param(3, field))
         }
 
     var brushSmooth: Int = 30
@@ -1594,7 +1909,7 @@ class EsenhoEngine(
             liveBrushSliderParams[19] = field
             selectedPreset?.smoothing = field
             EsenhoNativeBridge.nativeBrushSetParam(19, field)
-            onRasterToolChanged(GuideToolPatch.Param(19, field))
+            onRasterToolChanged(TrajectoryToolPatch.Param(19, field))
         }
 
     // Storage & Custom Palettes
@@ -1611,12 +1926,12 @@ class EsenhoEngine(
         set(value) {
             if (value == field) return
             field = value
-            if (guideToolSyncDepth == 0) {
+            if (trajectoryToolSyncDepth == 0) {
                 try {
                     storageManager.saveSessionState(selectedPreset?.id, activePaletteId, value)
                 } catch (_: Exception) {}
             }
-            onRasterToolChanged(GuideToolPatch.Color(value))
+            onRasterToolChanged(TrajectoryToolPatch.Color(value))
         }
 
     val recentColors = mutableListOf<Int>()
@@ -1662,29 +1977,29 @@ class EsenhoEngine(
     var pixelArtGrid: Boolean = false
     // The pixel art overlay follows the actual document pixel boundaries.
     var pixelArtGridStep: Int = 1
-    var guideSnapEnabled: Boolean = true
-    var snapToAllVisibleGuides: Boolean = false
-    val snapGuideIndices = mutableSetOf<Int>()
-    var guideCreationType: DrawingGuideType? = null
-    val canvasGuides = mutableListOf<CanvasGuide>()
-    var activeCanvasGuideIndex: Int = -1
+    var trajectorySnapEnabled: Boolean = true
+    var snapToAllVisibleTrajectories: Boolean = false
+    val snapTrajectoryIndices = mutableSetOf<Int>()
+    var trajectoryCreationType: DrawingTrajectoryType? = null
+    val canvasTrajectories = mutableListOf<CanvasTrajectory>()
+    var activeCanvasTrajectoryIndex: Int = -1
 
-    fun removeCanvasGuide(index: Int) {
-        if (index !in canvasGuides.indices) return
-        canvasGuides.removeAt(index)
-        val adjusted = snapGuideIndices.mapNotNull { selected ->
+    fun removeCanvasTrajectory(index: Int) {
+        if (index !in canvasTrajectories.indices) return
+        canvasTrajectories.removeAt(index)
+        val adjusted = snapTrajectoryIndices.mapNotNull { selected ->
             when {
                 selected == index -> null
                 selected > index -> selected - 1
                 else -> selected
             }
         }
-        snapGuideIndices.clear()
-        snapGuideIndices.addAll(adjusted)
-        activeCanvasGuideIndex = when {
-            activeCanvasGuideIndex == index -> canvasGuides.lastIndex
-            activeCanvasGuideIndex > index -> activeCanvasGuideIndex - 1
-            else -> activeCanvasGuideIndex
+        snapTrajectoryIndices.clear()
+        snapTrajectoryIndices.addAll(adjusted)
+        activeCanvasTrajectoryIndex = when {
+            activeCanvasTrajectoryIndex == index -> canvasTrajectories.lastIndex
+            activeCanvasTrajectoryIndex > index -> activeCanvasTrajectoryIndex - 1
+            else -> activeCanvasTrajectoryIndex
         }
     }
 
@@ -1929,16 +2244,18 @@ class EsenhoEngine(
         groupEdits.clear()
         redoGroupEditTokens.clear()
         rasterGroupOrder.clear()
-        canvasGuides.clear()
-        rulerGuides.clear()
-        vectorGuides.clear()
-        vectorGuideHistory.clear()
-        redoVectorGuideTokens.clear()
-        selectedVectorGuideId = null
-        vectorGuidesRevision++
-        snapGuideIndices.clear()
-        snapToAllVisibleGuides = false
-        activeCanvasGuideIndex = -1
+        canvasTrajectories.clear()
+        rulerTrajectories.clear()
+        vectorTrajectories.clear()
+        trajectoryLayers.clear()
+        pendingTrajectoryInk.clear();trajectoryReplacementSources.clear();trajectoryInsertionAnchors.clear()
+        vectorTrajectoryHistory.clear()
+        redoVectorTrajectoryTokens.clear()
+        selectedVectorTrajectoryId = null
+        vectorTrajectoriesRevision++
+        snapTrajectoryIndices.clear()
+        snapToAllVisibleTrajectories = false
+        activeCanvasTrajectoryIndex = -1
         nextRasterGroupId = 1
         currentAnimationTick = 0
         EsenhoNativeBridge.nativeInit(width, height)
@@ -2053,7 +2370,7 @@ class EsenhoEngine(
             if (cel.bitmap !== bitmap && !cel.bitmap.isRecycled) cel.bitmap.recycle()
             cel.bitmap = bitmap
         }
-        transformGuidesForCanvasResize(oldWidth, oldHeight, newWidth, newHeight, resample)
+        transformTrajectoriesForCanvasResize(oldWidth, oldHeight, newWidth, newHeight, resample)
         discardViewportBitmap()
         renderBitmap?.takeUnless { it.isRecycled }?.recycle()
         renderBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -2063,7 +2380,7 @@ class EsenhoEngine(
         return true
     }
 
-    private fun transformGuidesForCanvasResize(
+    private fun transformTrajectoriesForCanvasResize(
         oldWidth: Int,
         oldHeight: Int,
         newWidth: Int,
@@ -2077,9 +2394,9 @@ class EsenhoEngine(
         val dx = (newWidth - oldWidth) / 2f
         val dy = (newHeight - oldHeight) / 2f
 
-        if (vectorGuides.isNotEmpty()) {
-            vectorGuides.forEach { guide ->
-                guide.allNodes().forEach { node ->
+        if (vectorTrajectories.isNotEmpty()) {
+            vectorTrajectories.forEach { trajectory ->
+                trajectory.allNodes().forEach { node ->
                     if (resample) {
                         node.x *= sx
                         node.y *= sy
@@ -2092,26 +2409,26 @@ class EsenhoEngine(
                     }
                 }
                 if (resample) {
-                    guide.appearance = guide.appearance?.scaled(kotlin.math.sqrt(sx * sy))
-                    guide.fillConfig = guide.fillConfig.copy(
-                        spacing = (guide.fillConfig.spacing * avgScale).coerceIn(2f, 200f),
+                    trajectory.appearance = trajectory.appearance?.scaled(kotlin.math.sqrt(sx * sy))
+                    trajectory.fillConfig = trajectory.fillConfig.copy(
+                        spacing = (trajectory.fillConfig.spacing * avgScale).coerceIn(2f, 200f),
                     )
                 }
-                guide.invalidateGeometry()
+                trajectory.invalidateGeometry()
             }
-            notifyVectorGuidesChanged()
+            notifyVectorTrajectoriesChanged()
         }
 
-        if (canvasGuides.isNotEmpty()) {
-            for (i in canvasGuides.indices) {
-                val guide = canvasGuides[i]
-                val updatedPaths = guide.paths.map { path ->
+        if (canvasTrajectories.isNotEmpty()) {
+            for (i in canvasTrajectories.indices) {
+                val trajectory = canvasTrajectories[i]
+                val updatedPaths = trajectory.paths.map { path ->
                     path.map { pt ->
-                        if (resample) GuidePoint(pt.x * sx, pt.y * sy)
-                        else GuidePoint(pt.x + dx, pt.y + dy)
+                        if (resample) TrajectoryPoint(pt.x * sx, pt.y * sy)
+                        else TrajectoryPoint(pt.x + dx, pt.y + dy)
                     }
                 }
-                canvasGuides[i] = guide.copy(paths = updatedPaths)
+                canvasTrajectories[i] = trajectory.copy(paths = updatedPaths)
             }
         }
     }
@@ -2158,22 +2475,22 @@ class EsenhoEngine(
         val dx = -left.toFloat()
         val dy = -top.toFloat()
         if (dx != 0f || dy != 0f) {
-            vectorGuides.forEach { guide ->
-                guide.allNodes().forEach { it.move(dx, dy) }
-                guide.invalidateGeometry()
+            vectorTrajectories.forEach { trajectory ->
+                trajectory.allNodes().forEach { it.move(dx, dy) }
+                trajectory.invalidateGeometry()
             }
-            rulerGuides.forEach { rg ->
-                rg.position += if (rg.axis == RulerGuideAxis.HORIZONTAL) dy else dx
+            rulerTrajectories.forEach { rg ->
+                rg.position += if (rg.axis == RulerTrajectoryAxis.HORIZONTAL) dy else dx
             }
-            if (canvasGuides.isNotEmpty()) {
-                val shifted = canvasGuides.map { cg ->
-                    cg.copy(paths = cg.paths.map { path -> path.map { pt -> GuidePoint(pt.x + dx, pt.y + dy) } })
+            if (canvasTrajectories.isNotEmpty()) {
+                val shifted = canvasTrajectories.map { cg ->
+                    cg.copy(paths = cg.paths.map { path -> path.map { pt -> TrajectoryPoint(pt.x + dx, pt.y + dy) } })
                 }
-                canvasGuides.clear()
-                canvasGuides.addAll(shifted)
+                canvasTrajectories.clear()
+                canvasTrajectories.addAll(shifted)
             }
-            if (vectorGuides.isNotEmpty() || rulerGuides.isNotEmpty()) {
-                vectorGuidesRevision++
+            if (vectorTrajectories.isNotEmpty() || rulerTrajectories.isNotEmpty()) {
+                vectorTrajectoriesRevision++
             }
         }
         width = cropWidth
@@ -2222,8 +2539,8 @@ class EsenhoEngine(
     }
 
     fun selectPreset(sourcePreset: BrushPresetModel, restoreFavoriteState: Boolean = true) {
-        val wasTopLevel = guideToolSyncDepth == 0
-        val applied = withoutGuideToolSync {
+        val wasTopLevel = trajectoryToolSyncDepth == 0
+        val applied = withoutTrajectoryToolSync {
             endCurveStroke()
             rememberProceduralToolState()
             val saved = (if (restoreFavoriteState) storageManager.loadFavoriteToolState("preset:${sourcePreset.id}") else null)
@@ -2233,25 +2550,25 @@ class EsenhoEngine(
             val preset = saved?.let { BrushPresetModel.fromJson(it) } ?: sourcePreset.editableCopy()
             lastPresetByBrush[preset.engine] = preset.id
             preset.brushSnapshot?.let { snapshot ->
-                GuideAppearance.fromJson(snapshot).restoreBrush(this, preset)
-                return@withoutGuideToolSync preset
+                TrajectoryAppearance.fromJson(snapshot).restoreBrush(this, preset)
+                return@withoutTrajectoryToolSync preset
             }
             if (preset.pluginState != null) {
                 if (preset.engine.startsWith("js:")) {
-                    val def = jsBrushCatalog.find { "js:${it.id}" == preset.engine } ?: return@withoutGuideToolSync null
+                    val def = jsBrushCatalog.find { "js:${it.id}" == preset.engine } ?: return@withoutTrajectoryToolSync null
                     activateJsBrush(def, preset.pluginState, preset)
-                    return@withoutGuideToolSync preset
+                    return@withoutTrajectoryToolSync preset
                 }
-                val plugin = modelFor(preset.engine) ?: return@withoutGuideToolSync null
+                val plugin = modelFor(preset.engine) ?: return@withoutTrajectoryToolSync null
                 activateBrush(plugin, preset.pluginState, preset)
-                return@withoutGuideToolSync preset
+                return@withoutTrajectoryToolSync preset
             }
             applyStandardPreset(sourcePreset, preset)
             preset
         }
         if (applied != null && wasTopLevel) {
-            GuideAppearance.capture(this)?.let { captured ->
-                onRasterToolChanged(GuideToolPatch.FullBrush(captured, applyColor = applied.color.startsWith("#")))
+            TrajectoryAppearance.capture(this)?.let { captured ->
+                onRasterToolChanged(TrajectoryToolPatch.FullBrush(captured, applyColor = applied.color.startsWith("#")))
             }
         }
     }
@@ -2424,7 +2741,7 @@ class EsenhoEngine(
         preset.dynamicConfig.put("pressure_min", lower)
         preset.dynamicConfig.put("pressure_max", upper)
         syncPressureResponse(preset)
-        onRasterToolChanged(GuideToolPatch.Pressure(curve, lower, upper))
+        onRasterToolChanged(TrajectoryToolPatch.Pressure(curve, lower, upper))
     }
 
     fun setPresetParam(paramId: Int, value: Int) {
@@ -2437,12 +2754,12 @@ class EsenhoEngine(
             p?.realismConfig?.put(param.key, limited)
             liveBrushSliderParams[paramId] = limited
             EsenhoNativeBridge.nativeBrushSetParam(paramId, limited)
-            onRasterToolChanged(GuideToolPatch.Param(paramId, limited))
+            onRasterToolChanged(TrajectoryToolPatch.Param(paramId, limited))
             return
         }
         liveBrushSliderParams[paramId] = value
         if (p == null || selectedBrush != null) {
-            withoutGuideToolSync {
+            withoutTrajectoryToolSync {
                 when (paramId) {
                     1 -> brushSize = value.toFloat()
                     2 -> brushOpacity = value / 100f
@@ -2457,10 +2774,10 @@ class EsenhoEngine(
                 }
             }
             EsenhoNativeBridge.nativeBrushSetParam(paramId, value)
-            onRasterToolChanged(GuideToolPatch.Param(paramId, emittedValue))
+            onRasterToolChanged(TrajectoryToolPatch.Param(paramId, emittedValue))
             return
         }
-        withoutGuideToolSync {
+        withoutTrajectoryToolSync {
             when (paramId) {
                 1 -> brushSize = value.toFloat()
                 2 -> { p.opacity = value; brushOpacity = value / 100f }
@@ -2510,7 +2827,7 @@ class EsenhoEngine(
             }
         }
         EsenhoNativeBridge.nativeBrushSetParam(paramId, value)
-        onRasterToolChanged(GuideToolPatch.Param(paramId, value))
+        onRasterToolChanged(TrajectoryToolPatch.Param(paramId, value))
     }
 
     fun getPresetParam(paramId: Int): Int {
@@ -2637,9 +2954,9 @@ class EsenhoEngine(
     fun selectBrush(brush: BrushModel?) {
         if (brush == null) { selectBrushById("parametric"); return }
         if (brush.id.startsWith("js:")) { selectJsBrush(brush.id.removePrefix("js:")); return }
-        val wasTopLevel = guideToolSyncDepth == 0
-        withoutGuideToolSync {
-            if (selectDefaultPreset(brush)) return@withoutGuideToolSync
+        val wasTopLevel = trajectoryToolSyncDepth == 0
+        withoutTrajectoryToolSync {
+            if (selectDefaultPreset(brush)) return@withoutTrajectoryToolSync
             endCurveStroke()
             rememberProceduralToolState()
             val saved = brush.let { proceduralToolStates[it.id]
@@ -2647,15 +2964,15 @@ class EsenhoEngine(
             activateBrush(brush, saved, null)
         }
         if (wasTopLevel) {
-            GuideAppearance.capture(this)?.let { captured ->
+            TrajectoryAppearance.capture(this)?.let { captured ->
                 val hasColor = selectedPreset?.color?.startsWith("#") == true
-                onRasterToolChanged(GuideToolPatch.FullBrush(captured, applyColor = hasColor))
+                onRasterToolChanged(TrajectoryToolPatch.FullBrush(captured, applyColor = hasColor))
             }
         }
     }
 
     private fun activateBrush(brush: BrushModel?, saved: JSONObject?, preset: BrushPresetModel?) {
-        withoutGuideToolSync {
+        withoutTrajectoryToolSync {
             selectedWasmBrush = null
             val selected = brush?.withSettings(saved)
             selectedPreset = preset
@@ -2786,7 +3103,7 @@ class EsenhoEngine(
         )
     }
 
-    private fun captureCurrentBrushSnapshot(): JSONObject? = GuideAppearance.capture(this)?.copy(
+    private fun captureCurrentBrushSnapshot(): JSONObject? = TrajectoryAppearance.capture(this)?.copy(
         curves = brushCurves.bindings.mapNotNull { binding ->
             brushCurves.curves.firstOrNull { it.id == binding.curveId }?.let { binding to it }
         },
@@ -3012,7 +3329,7 @@ class EsenhoEngine(
             val script = selectedJsBrush
             if (script != null) script.params.put(param.id, param.currentVal)
             else EsenhoNativeBridge.nativeSetBrushParam(paramIdx, param.currentVal)
-            onRasterToolChanged(GuideToolPatch.PluginParam(b.id, param.id, param.currentVal))
+            onRasterToolChanged(TrajectoryToolPatch.PluginParam(b.id, param.id, param.currentVal))
         }
     }
 
@@ -3063,8 +3380,8 @@ class EsenhoEngine(
         layerBaseVisibility.keys.retainAll(layers.map { it.id }.toSet())
         val validLayerIds = layers.map { it.id }.toSet()
         rasterLayerGroups.values.forEach { group -> group.layerIds.retainAll(validLayerIds) }
-        val validGuideIds = vectorGuides.map { it.id }.toSet()
-        rasterLayerGroups.values.forEach { group -> group.vectorGuideIds.retainAll(validGuideIds) }
+        val validTrajectoryIds = vectorTrajectories.map { it.id }.toSet()
+        rasterLayerGroups.values.forEach { group -> group.vectorTrajectoryIds.retainAll(validTrajectoryIds) }
         rasterGroupOrder.retainAll(rasterLayerGroups.keys)
         rasterLayerGroups.values.forEach { group -> group.childGroupIds.retainAll(rasterLayerGroups.keys) }
         syncAnimationTracks(blankLayerId)
@@ -3077,7 +3394,7 @@ class EsenhoEngine(
             it.copy(
                 layerIds = it.layerIds.toMutableList(),
                 childGroupIds = it.childGroupIds.toMutableList(),
-                vectorGuideIds = it.vectorGuideIds.toMutableList(),
+                vectorTrajectoryIds = it.vectorTrajectoryIds.toMutableList(),
             )
         },
         rasterGroupOrder.toList(),
@@ -3093,6 +3410,7 @@ class EsenhoEngine(
             applyGroupState(before)
             throw failure
         }
+        syncTrajectoryObjects()
         val after = groupState()
         if(token != 0L) groupEdits[token] = GroupEdit(before,after,undoSnapshotSerial)
         return result
@@ -3112,7 +3430,7 @@ class EsenhoEngine(
             rasterLayerGroups[it.id] = it.copy(
                 layerIds = it.layerIds.toMutableList(),
                 childGroupIds = it.childGroupIds.toMutableList(),
-                vectorGuideIds = it.vectorGuideIds.toMutableList(),
+                vectorTrajectoryIds = it.vectorTrajectoryIds.toMutableList(),
             )
         }
         rasterGroupOrder.clear(); rasterGroupOrder.addAll(state.order)
@@ -3124,7 +3442,7 @@ class EsenhoEngine(
         }
         syncLayers()
         applyAnimationTick(currentAnimationTick,captureActive=false)
-        vectorGuidesRevision++
+        vectorTrajectoriesRevision++
     }
 
     fun createRasterLayerGroup(name: String? = null): RasterLayerGroup {
@@ -3162,25 +3480,27 @@ class EsenhoEngine(
         syncNativeLayerOrderFromRasterGroups()
     }
 
-    fun moveVectorGuideToRasterGroup(guideId: String, groupId: String?) {
-        if (vectorGuides.none { it.id == guideId }) return
-        rasterLayerGroups.values.forEach { it.vectorGuideIds.remove(guideId) }
-        if (groupId != null) rasterLayerGroups[groupId]?.vectorGuideIds?.add(guideId)
-        vectorGuidesRevision++
+    fun moveVectorTrajectoryToRasterGroup(trajectoryId: String, groupId: String?) {
+        if (vectorTrajectories.none { it.id == trajectoryId }) return
+        rasterLayerGroups.values.forEach { it.vectorTrajectoryIds.remove(trajectoryId) }
+        if (groupId != null) rasterLayerGroups[groupId]?.vectorTrajectoryIds?.add(trajectoryId)
+        syncTrajectoryObjects()
+        vectorTrajectoriesRevision++
     }
 
-    fun isVectorGuideGroupVisible(guideId: String): Boolean {
+    fun isVectorTrajectoryGroupVisible(trajectoryId: String): Boolean {
         if (rasterLayerGroups.isEmpty()) return true
-        val owner = rasterLayerGroups.values.firstOrNull { guideId in it.vectorGuideIds } ?: return true
+        val owner = rasterLayerGroups.values.firstOrNull { trajectoryId in it.vectorTrajectoryIds } ?: return true
         return isRasterGroupEffectivelyVisible(owner.id)
     }
 
-    // Callers already walking vectorGuides must not search the collection again for every id.
-    internal fun isVectorGuideVisible(guide: VectorGuideObject): Boolean =
-        guide.visible && isVectorGuideGroupVisible(guide.id)
+    // Callers already walking vectorTrajectories must not search the collection again for every id.
+    internal fun isVectorTrajectoryVisible(trajectory: VectorTrajectoryObject): Boolean =
+        trajectory.visible && isVectorTrajectoryGroupVisible(trajectory.id) &&
+            (layers.firstOrNull { it.id==trajectoryLayer(trajectory.id) }?.visible != false) && isRasterLayerGroupVisible(trajectoryLayer(trajectory.id))
 
-    fun isVectorGuideVisible(guideId: String): Boolean =
-        vectorGuides.firstOrNull { it.id == guideId }?.let { it.visible && isVectorGuideGroupVisible(guideId) } ?: false
+    fun isVectorTrajectoryVisible(trajectoryId: String): Boolean =
+        vectorTrajectories.firstOrNull { it.id == trajectoryId }?.let { isVectorTrajectoryVisible(it) } ?: false
 
     fun nestRasterLayerGroup(groupId: String, parentId: String?) {
         val group = rasterLayerGroups[groupId] ?: return
@@ -3267,13 +3587,14 @@ class EsenhoEngine(
         val group = rasterLayerGroups[id] ?: return
         group.visible = !group.visible
         applyRasterGroupVisibility(group.id)
-        vectorGuidesRevision++
+        syncTrajectoryObjects()
+        vectorTrajectoriesRevision++
     }
 
     fun deleteRasterLayerGroup(id: String) {
         val group = rasterLayerGroups.remove(id) ?: return
         val ungroupedLayers = group.layerIds.toList()
-        group.vectorGuideIds.clear()
+        group.vectorTrajectoryIds.clear()
         if (group.parentId == null) rasterGroupOrder.remove(id)
         else rasterLayerGroups[group.parentId]?.childGroupIds?.remove(id)
         group.childGroupIds.forEach { childId -> nestRasterLayerGroup(childId, group.parentId) }
@@ -3285,7 +3606,7 @@ class EsenhoEngine(
         }
         syncNativeLayerOrderFromRasterGroups()
         rasterBitmap()
-        vectorGuidesRevision++
+        vectorTrajectoriesRevision++
     }
 
     fun renameLayer(idx: Int, name: String) {
@@ -4698,12 +5019,12 @@ class EsenhoEngine(
         redoLayerMergeTokens.toList().forEach(::releaseLayerMergeHistory)
         redoLayerDeleteTokens.toList().forEach(::releaseLayerDeleteHistory)
         redoLayerAddTokens.toList().forEach(::releaseLayerAddHistory)
-        redoVectorGuideTokens.forEach { vectorGuideHistory.remove(it) }
-        redoVectorGuideTokens.clear()
+        redoVectorTrajectoryTokens.forEach { vectorTrajectoryHistory.remove(it) }
+        redoVectorTrajectoryTokens.clear()
         redoGroupEditTokens.forEach { groupEdits.remove(it) }
         redoGroupEditTokens.clear()
         undoSnapshotSerial++
-        vectorGuideHistory.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
+        vectorTrajectoryHistory.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
         groupEdits.entries.removeAll { undoSnapshotSerial - it.value.serial >= maxUndoSteps }
         layerResizeHistory.filterValues { undoSnapshotSerial - it.snapshotSerial >= maxUndoSteps }
             .keys.toList().forEach(::releaseResizeHistory)
@@ -5018,7 +5339,7 @@ class EsenhoEngine(
 
     fun undo(): Boolean {
         selectedStrokeIndex = null; strokeMoveMode = false
-        if (vectorGuideController.cancelPendingEdit()) return true
+        if (vectorTrajectoryController.cancelPendingEdit()) return true
         transformState?.let { state ->
             val changed = state.undo()
             if (changed) rasterBitmap()
@@ -5033,7 +5354,7 @@ class EsenhoEngine(
             !restoreLayerDeleteUndoSlot(pendingDelete)) return false
         val token = EsenhoNativeBridge.nativeUndo()
         if (token != 0L) {
-            if (!restoreVectorGuideHistory(token, redo = false) &&
+            if (!restoreVectorTrajectoryHistory(token, redo = false) &&
                 !restoreGroupEdit(token, redo = false) && !restoreLayerMergeHistory(token, redo = false) &&
                 !restoreLayerDeleteHistory(token, redo = false) &&
                 !restoreLayerAddHistory(token, redo = false) &&
@@ -5042,6 +5363,7 @@ class EsenhoEngine(
                 !restoreRasterLayerHistory(token, redo = false) &&
                 !restoreCelTimelineHistory(token, redo = false) &&
                 !restoreAnimationStructureHistory(token, redo = false)) captureCurrentFrame()
+            restoreTrajectoryProjection()
             rasterBitmap()
         }
         return token != 0L
@@ -5049,7 +5371,7 @@ class EsenhoEngine(
 
     fun redo(): Boolean {
         selectedStrokeIndex = null; strokeMoveMode = false
-        if (vectorGuideController.cancelPendingEdit()) return true
+        if (vectorTrajectoryController.cancelPendingEdit()) return true
         transformState?.let { state ->
             val changed = state.redo()
             if (changed) rasterBitmap()
@@ -5071,7 +5393,7 @@ class EsenhoEngine(
             !restoreLayerAddRedoSlot(pendingAdd)) return false
         val token = EsenhoNativeBridge.nativeRedo()
         if (token != 0L) {
-            if (!restoreVectorGuideHistory(token, redo = true) &&
+            if (!restoreVectorTrajectoryHistory(token, redo = true) &&
                 !restoreGroupEdit(token, redo = true) && !restoreLayerMergeHistory(token, redo = true) &&
                 !restoreLayerDeleteHistory(token, redo = true) &&
                 !restoreLayerAddHistory(token, redo = true) &&
@@ -5080,6 +5402,7 @@ class EsenhoEngine(
                 !restoreRasterLayerHistory(token, redo = true) &&
                 !restoreCelTimelineHistory(token, redo = true) &&
                 !restoreAnimationStructureHistory(token, redo = true)) captureCurrentFrame()
+            restoreTrajectoryProjection()
             rasterBitmap()
         }
         return token != 0L

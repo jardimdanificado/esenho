@@ -84,29 +84,29 @@ fun main(args: Array<String>) {
         runCliScript(args)
         return
     }
-    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--guide-ui-test", "--shelf-test", "--compact-bars-test", "--guide-menu-test", "--node-insertion-test", "--guide-drag-benchmark") }
+    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--trajectory-ui-test", "--shelf-test", "--compact-bars-test", "--trajectory-menu-test", "--node-insertion-test", "--trajectory-drag-benchmark") }
     if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
         failure.printStackTrace()
         kotlin.system.exitProcess(1)
     }
     if (args.contains("--node-insertion-test")) {
-        guideNodeInsertionTest(Context())
+        trajectoryNodeInsertionTest(Context())
         kotlin.system.exitProcess(0)
     }
-    if (args.contains("--guide-drag-benchmark")) {
-        guideDragBenchmark(Context())
+    if (args.contains("--trajectory-drag-benchmark")) {
+        trajectoryDragBenchmark(Context())
         kotlin.system.exitProcess(0)
     }
     if (args.contains("--smoke-test")) {
         smokeTest()
         kotlin.system.exitProcess(0)
     }
-    val guideTest = args.contains("--guide-ui-test")
-    val guideMenuTest = args.contains("--guide-menu-test")
+    val trajectoryTest = args.contains("--trajectory-ui-test")
+    val trajectoryMenuTest = args.contains("--trajectory-menu-test")
     val compactBarsTest = args.contains("--compact-bars-test")
-    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || guideTest || compactBarsTest || guideMenuTest
+    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || trajectoryTest || compactBarsTest || trajectoryMenuTest
     System.setProperty("esenho.uiSmoke", uiTest.toString())
-    if (uiTest && !guideTest) {
+    if (uiTest && !trajectoryTest) {
         // Every run starts from the compact default layout, not from the previous test leftovers.
         File(Context().filesDir, "esenho_workspace.json").delete()
         File(Context().filesDir, "esenho_session_state.json").delete()
@@ -129,13 +129,13 @@ fun main(args: Array<String>) {
         }
         CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides errors) {
             Window(onCloseRequest = ::exitApplication, title = "Esenho", state = state) {
-                if (guideMenuTest) {
+                if (trajectoryMenuTest) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
                         for (width in listOf(1000, 360)) {
                             state.size = androidx.compose.ui.unit.DpSize(width.dp, 900.dp)
                             kotlinx.coroutines.delay(700)
-                            exerciseGuideMenu(window, width.toString())
+                            exerciseTrajectoryMenu(window, width.toString())
                         }
                         exitApplication()
                     }
@@ -150,36 +150,36 @@ fun main(args: Array<String>) {
                         exerciseCompactBars(window, "narrow")
                         exitApplication()
                     }
-                } else if (guideTest) {
+                } else if (trajectoryTest) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
-                        exerciseGuideBrush(window)
-                        exerciseGuidePopupSections(window, "wide")
-                        exerciseGuideRefinement(window, "wide")
-                        exerciseGuideWidth(window, "wide")
-                        exerciseGuidePush(window, "wide")
-                        exerciseGuideRedraw(window, "wide")
-                        exerciseGuideTopology(window, "wide")
-                        exerciseGuidePicking(window, "wide")
-                        exerciseGuideDailyActions(window, "wide")
-                        exerciseGuideSelectionAppearance(window, "wide")
-                        exerciseGuideBehaviorPresets(window, "wide")
+                        exerciseTrajectoryBrush(window)
+                        exerciseTrajectoryPopupSections(window, "wide")
+                        exerciseTrajectoryRefinement(window, "wide")
+                        exerciseTrajectoryWidth(window, "wide")
+                        exerciseTrajectoryPush(window, "wide")
+                        exerciseTrajectoryRedraw(window, "wide")
+                        exerciseTrajectoryTopology(window, "wide")
+                        exerciseTrajectoryPicking(window, "wide")
+                        exerciseTrajectoryDailyActions(window, "wide")
+                        exerciseTrajectorySelectionAppearance(window, "wide")
+                        exerciseTrajectoryBehaviorPresets(window, "wide")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 900.dp)
                         kotlinx.coroutines.delay(900)
-                        exerciseGuidePopup(window, "narrow")
-                        exerciseGuidePopupSections(window, "narrow")
-                        exerciseGuideRefinement(window, "narrow")
-                        exerciseGuideWidth(window, "narrow")
-                        exerciseGuidePush(window, "narrow")
-                        exerciseGuideRedraw(window, "narrow")
-                        exerciseGuideTopology(window, "narrow")
-                        exerciseGuidePicking(window, "narrow")
-                        exerciseGuideDailyActions(window, "narrow")
-                        exerciseGuideSelectionAppearance(window, "narrow")
-                        exerciseGuideBehaviorPresets(window, "narrow")
+                        exerciseTrajectoryPopup(window, "narrow")
+                        exerciseTrajectoryPopupSections(window, "narrow")
+                        exerciseTrajectoryRefinement(window, "narrow")
+                        exerciseTrajectoryWidth(window, "narrow")
+                        exerciseTrajectoryPush(window, "narrow")
+                        exerciseTrajectoryRedraw(window, "narrow")
+                        exerciseTrajectoryTopology(window, "narrow")
+                        exerciseTrajectoryPicking(window, "narrow")
+                        exerciseTrajectoryDailyActions(window, "narrow")
+                        exerciseTrajectorySelectionAppearance(window, "narrow")
+                        exerciseTrajectoryBehaviorPresets(window, "narrow")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 520.dp)
                         kotlinx.coroutines.delay(900)
-                        exerciseGuidePopupSections(window, "short")
+                        exerciseTrajectoryPopupSections(window, "short")
                         exitApplication()
                     }
                 } else if (args.contains("--shelf-test")) {

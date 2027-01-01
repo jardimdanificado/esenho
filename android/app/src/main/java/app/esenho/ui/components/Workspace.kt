@@ -35,7 +35,7 @@ import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
 import app.esenho.nativeengine.MAX_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.MIN_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.ToolMode
-import app.esenho.nativeengine.VectorGuideTool
+import app.esenho.nativeengine.VectorTrajectoryTool
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -394,8 +394,8 @@ fun WorkspaceOverflowMenu(
     onEffects: () -> Unit,
     selectionBarVisible: Boolean = false,
     onToggleSelectionBar: () -> Unit = {},
-    guidesBarVisible: Boolean = false,
-    onToggleGuidesBar: () -> Unit = {},
+    trajectoriesBarVisible: Boolean = false,
+    onToggleTrajectoriesBar: () -> Unit = {},
     virtualMouseEnabled: Boolean = false,
     onToggleVirtualMouse: () -> Unit = {},
     largeHandles: Boolean = false,
@@ -641,7 +641,7 @@ fun WorkspaceOverflowMenu(
         HorizontalDivider()
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
-            Triple(if (guidesBarVisible) "Ocultar barra de guias" else "Mostrar barra de guias", guidesBarVisible, onToggleGuidesBar),
+            Triple(if (trajectoriesBarVisible) "Ocultar barra de trajetórias" else "Mostrar barra de trajetórias", trajectoriesBarVisible, onToggleTrajectoriesBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
         ).forEach { (label, visible, toggle) ->
@@ -772,7 +772,7 @@ fun EditorToolStrip(
     engine: EsenhoEngine,
     revision: Int,
     onTool: (ToolMode) -> Unit,
-    onGuideToolActivated: () -> Unit = {},
+    onTrajectoryToolActivated: () -> Unit = {},
     onActiveToolClick: () -> Unit = {},
     onChanged: () -> Unit,
 ) {
@@ -788,28 +788,28 @@ fun EditorToolStrip(
     var fontMenu by remember { mutableStateOf(false) }
     val fontFamilies = remember { engine.availableTextFonts() }
 
-    val vgCtrl = engine.vectorGuideController
-    val vgActive = vgCtrl.tool != VectorGuideTool.NONE
+    val vgCtrl = engine.vectorTrajectoryController
+    val vgActive = vgCtrl.tool != VectorTrajectoryTool.NONE
     val rasterTool = { tool: ToolMode ->
         ToolbarTool(tool.displayName, workspaceToolIcon(tool), !vgActive && engine.currentTool == tool) {
             if (!vgActive && engine.currentTool == tool) {
                 onActiveToolClick()
             } else {
-                vgCtrl.tool = VectorGuideTool.NONE
-                vgCtrl.penGuideId = null
+                vgCtrl.tool = VectorTrajectoryTool.NONE
+                vgCtrl.penTrajectoryId = null
                 onTool(tool)
             }
             onChanged()
         }
     }
-    fun toggleGuideTool(t: VectorGuideTool) {
+    fun toggleTrajectoryTool(t: VectorTrajectoryTool) {
         if (vgCtrl.tool == t) {
-            onGuideToolActivated()
+            onTrajectoryToolActivated()
             onActiveToolClick()
         } else {
             vgCtrl.tool = t
-            if (t != VectorGuideTool.PEN) vgCtrl.penGuideId = null
-            onGuideToolActivated()
+            if (t != VectorTrajectoryTool.PEN) vgCtrl.penTrajectoryId = null
+            onTrajectoryToolActivated()
         }
         onChanged()
     }
@@ -819,7 +819,7 @@ fun EditorToolStrip(
                 showTextDialog = false
                 textError = null
             },
-            title = { Text("Texto → Guia Vetorial") },
+            title = { Text("Texto → Trajetória Vetorial") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -869,7 +869,7 @@ fun EditorToolStrip(
                         return@TextButton
                     }
                     val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
-                    val created = engine.addTextVectorGuide(
+                    val created = engine.addTextVectorTrajectory(
                         textValue,
                         sz,
                         family = textFamily,
@@ -882,10 +882,10 @@ fun EditorToolStrip(
                     }
                     textError = null
                     showTextDialog = false
-                    vgCtrl.tool = VectorGuideTool.TRANSFORM
-                    onGuideToolActivated()
+                    vgCtrl.tool = VectorTrajectoryTool.TRANSFORM
+                    onTrajectoryToolActivated()
                     onChanged()
-                }) { Text("Criar Guia") }
+                }) { Text("Criar Trajetória") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -922,32 +922,32 @@ fun EditorToolStrip(
         ToolMode.TRANSFORM,
         ToolMode.PAN,
     ).map(rasterTool)
-    val guideShapes = listOf(
-        VectorGuideTool.LINE to Icons.Default.HorizontalRule,
-        VectorGuideTool.RECT to Icons.Default.CropSquare,
-        VectorGuideTool.ELLIPSE to Icons.Default.Circle,
-        VectorGuideTool.POLYGON to Icons.Default.Hexagon,
-        VectorGuideTool.STAR to Icons.Default.Star,
+    val trajectoryShapes = listOf(
+        VectorTrajectoryTool.LINE to Icons.Default.HorizontalRule,
+        VectorTrajectoryTool.RECT to Icons.Default.CropSquare,
+        VectorTrajectoryTool.ELLIPSE to Icons.Default.Circle,
+        VectorTrajectoryTool.POLYGON to Icons.Default.Hexagon,
+        VectorTrajectoryTool.STAR to Icons.Default.Star,
     ).map { (tool, icon) ->
         ToolbarTool(tool.label, icon, vgCtrl.tool == tool) {
             if (vgCtrl.tool == tool) {
-                onGuideToolActivated()
+                onTrajectoryToolActivated()
                 onActiveToolClick()
             } else {
                 vgCtrl.tool = tool
-                vgCtrl.penGuideId = null
-                onGuideToolActivated()
+                vgCtrl.penTrajectoryId = null
+                onTrajectoryToolActivated()
             }
             onChanged()
         }
     }
-    val guideTools = listOf(
-        Triple(VectorGuideTool.TRANSFORM, "Guia: Mover/Escalar/Rotacionar", GuideMoveIcon),
-        Triple(VectorGuideTool.NODES, "Guia: Editar Nós", NodeEditIcon),
-        Triple(VectorGuideTool.PEN, "Guia: Caneta Bézier", PenToolIcon),
-        Triple(VectorGuideTool.DRAW, "Guia: Traço Vetorial", Icons.Default.Brush),
+    val trajectoryTools = listOf(
+        Triple(VectorTrajectoryTool.TRANSFORM, "Trajetória: Mover/Escalar/Rotacionar", TrajectoryMoveIcon),
+        Triple(VectorTrajectoryTool.NODES, "Trajetória: Editar Nós", NodeEditIcon),
+        Triple(VectorTrajectoryTool.PEN, "Trajetória: Caneta Bézier", PenToolIcon),
+        Triple(VectorTrajectoryTool.DRAW, "Trajetória: Traço Vetorial", Icons.Default.Brush),
     ).map { (tool, label, icon) ->
-        ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleGuideTool(tool) }
+        ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleTrajectoryTool(tool) }
     }
     CompactBarSurface(
         Modifier.semantics { contentDescription = "Barra de ferramentas" },
@@ -960,17 +960,17 @@ fun EditorToolStrip(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,
         )
-        guideTools.forEach { tool ->
+        trajectoryTools.forEach { tool ->
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
-        EditorToolButton(false, "Guia: Texto", Icons.Default.Title) {
+        EditorToolButton(false, "Trajetória: Texto", Icons.Default.Title) {
             textError = null
             showTextDialog = true
         }
-        EditorToolButton(vgCtrl.tool == VectorGuideTool.REFINE, "Guia: Refinar", NodeRefineIcon) {
-            toggleGuideTool(VectorGuideTool.REFINE)
+        EditorToolButton(vgCtrl.tool == VectorTrajectoryTool.REFINE, "Trajetória: Refinar", NodeRefineIcon) {
+            toggleTrajectoryTool(VectorTrajectoryTool.REFINE)
         }
-        EditorToolDropdown("Guia: Formas", guideShapes, defaultLabel = VectorGuideTool.RECT.label)
+        EditorToolDropdown("Trajetória: Formas", trajectoryShapes, defaultLabel = VectorTrajectoryTool.RECT.label)
         VerticalDivider(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,

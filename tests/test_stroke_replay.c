@@ -8,6 +8,8 @@
 #include <time.h>
 #include "quadro_brush_context.h"
 #include "esenho_stroke_recorder.h"
+#include "esenho_portable_io.h"
+#include "esenho_plugins_registry.h"
 
 #define JNI(name) Java_app_esenho_nativeengine_EsenhoNativeBridge_##name
 extern void JNI(nativeInit)(JNIEnv *, jobject, jint, jint);
@@ -302,7 +304,7 @@ static void document_edits(const char *label,const char *paint,const char *top) 
     assert(roundtrip && n==n2 && !memcmp(portable,roundtrip,n)); free(roundtrip);
     /* Malformed/truncated/unknown-version imports leave the log untouched. */
     assert(!esenho_stroke_layer_import(3,portable,n-1));
-    portable[4]=99; assert(!esenho_stroke_layer_import(3,portable,n)); portable[4]=1;
+    portable[4]=99; assert(!esenho_stroke_layer_import(3,portable,n)); portable[4]=3;
     assert(esenho_stroke_recording_count()==3);
     assert(JNI(nativePushUndo)(NULL,NULL));
     assert(esenho_stroke_edit(1,1,0,0));
@@ -454,6 +456,183 @@ static void phase3_edits(const char *label,const char *paint,const char *top) {
 
 extern int32_t get_width(void);
 extern int32_t get_height(void);
+/* Phase 4: independent trajectory edits and constrained-object replay. */
+static void phase4_expect_layer(void) {
+    int target=w_layer_add(); empty_layer(target);
+    for(size_t i=0;i<esenho_stroke_recording_count();i++) assert(esenho_stroke_recording_replay(i,target));
+    memcpy(expected,w_layer_get_pixels(target),BYTES);
+    memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+    restore_cache(); w_layer_delete(target);
+}
+static void phase4_assert_maps(void) {
+    assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+    assert(!memcmp(expected_water,w_get_water_map(),PIXELS));
+    assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
+}
+static void phase4_history(const uint8_t *original,size_t n) {
+    phase4_assert_maps();
+    size_t saved_n; uint8_t *saved=esenho_stroke_layer_export(3,&saved_n); assert(saved);
+    assert(JNI(nativeUndo)(NULL,NULL));
+    assert(!memcmp(cache,w_layer_get_pixels(3),BYTES));
+    assert(!memcmp(cache_water,w_get_water_map(),PIXELS)); assert(!memcmp(cache_height,w_get_height_map(),PIXELS));
+    size_t undo_n; uint8_t *undo=esenho_stroke_layer_export(3,&undo_n);
+    assert(undo && undo_n==n && !memcmp(original,undo,n)); free(undo);
+    assert(JNI(nativeRedo)(NULL,NULL)); phase4_assert_maps();
+    esenho_stroke_recording_clear(); assert(esenho_stroke_layer_import(3,saved,saved_n));
+    esenho_stroke_layer_select(3);
+    size_t round_n; uint8_t *round=esenho_stroke_layer_export(3,&round_n);
+    assert(round && round_n==saved_n && !memcmp(round,saved,round_n)); free(round);
+    assert(esenho_stroke_edit(0,0,0,0)); phase4_assert_maps();
+    free(saved);
+}
+static void phase4_edits(const char *label,const char *paint,const char *top) {
+    /* An inkless stroke remains in order but contributes no ink/materials; later wet/smudge reruns. */
+    document_fixture(paint,top);
+    size_t n; uint8_t *original=esenho_stroke_layer_export(3,&n); assert(original && original[4]==3);
+    esenho_stroke_object_t *m=(esenho_stroke_object_t*)esenho_stroke_recording_get(1);
+    m->inkless=1;
+    phase4_expect_layer();
+    assert(esenho_stroke_layer_import(3,original,n));
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_set_ink(1,0,NULL,0,0)==1);
+    assert(esenho_stroke_recording_count()==3 && esenho_stroke_recording_get(1)->inkless);
+    assert(esenho_stroke_recording_get(1)->sample_count==15);
+    phase4_history(original,n); free(original);
+    printf("%s ink off: skip-ink reference, maps, history and EESO v3 round-trip identical\n",label);
+
+    /* Move each of first/interior/last samples, including adjacent previous endpoint. */
+    const int nodes[]={0,7,14};
+    for(size_t c=0;c<3;c++) {
+        document_fixture(paint,top); original=esenho_stroke_layer_export(3,&n); assert(original);
+        int node=nodes[c]; float dx=6.25f,dy=-9.5f;
+        m=(esenho_stroke_object_t*)esenho_stroke_recording_get(1);
+        m->samples[node].x0+=dx; m->samples[node].y0+=dy;
+        if(node==0) { m->samples[0].x1+=dx; m->samples[0].y1+=dy; }
+        if((size_t)node+1<m->sample_count) { m->samples[node+1].x1+=dx; m->samples[node+1].y1+=dy; }
+        phase4_expect_layer(); assert(esenho_stroke_layer_import(3,original,n));
+        assert(JNI(nativePushUndo)(NULL,NULL));
+        assert(esenho_stroke_edit_object(1,ESENHO_EDIT_NODE,dx,dy,node)==1);
+        phase4_history(original,n); free(original);
+    }
+    printf("%s first/middle/last node: independently moved samples, maps, history and round-trip identical\n",label);
+
+    /* Trajectory -> recorded ink uses current brush snapshots, current color and baked dynamics. */
+    document_fixture(paint,top);
+    assert(esenho_stroke_set_ink(1,0,NULL,0,0)==1); cache_layer();
+    original=esenho_stroke_layer_export(3,&n); assert(original && original[4]==3);
+    configure(top);
+    void *current=malloc(w_brush_snapshot_size()); assert(current); w_brush_snapshot_capture(current);
+    m=(esenho_stroke_object_t*)esenho_stroke_recording_get(1);
+    const esenho_stroke_object_t *donor=esenho_stroke_recording_get(2);
+    char tool_id[192]; strcpy(tool_id,donor->tool_id);
+    float path[15*4];
+    for(int i=0;i<15;i++) {
+        path[i*4]=12+i*6.5f; path[i*4+1]=28+8*w_sinf(i*.4f);
+        path[i*4+2]=.2f+i*.045f; path[i*4+3]=.4f+i*.06f;
+        esenho_stroke_sample_t *p=&m->samples[i];
+        memcpy(p->core,current,w_brush_snapshot_size()); p->host=donor->samples[0].host;
+        p->x0=path[i*4]; p->y0=path[i*4+1];
+        p->x1=path[(i?i-1:i)*4]; p->y1=path[(i?i-1:i)*4+1];
+        p->color=0xffba4291; p->eraser=0; p->tilt_x=p->tilt_y=0;
+        p->pressure=(int)lroundf(path[i*4+2]*1000);
+        p->event_ns=p->render_ns=1000000000LL+i*8000000LL;
+        reference_params(p,path[i*4+3],1);
+    }
+    m->inkless=0;
+    strcpy(m->brush_id,donor->brush_id); strcpy(m->tool_id,donor->tool_id);
+    m->surface=donor->surface; m->alpha_lock=donor->alpha_lock;
+    phase4_expect_layer(); assert(esenho_stroke_layer_import(3,original,n));
+    configure(top); w_brush_snapshot_restore(current,1);
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_set_ink(1,1,path,15,0xffba4291)==1);
+    assert(!esenho_stroke_recording_get(1)->inkless);
+    assert(!strcmp(esenho_stroke_recording_get(1)->tool_id,tool_id));
+    phase4_history(original,n); free(original); free(current);
+    printf("%s ink on: independent current-brush/color/pressure/width replay, maps, history and round-trip identical\n",label);
+
+    /* Inkless samples survive raster checkpoints and support the same object edits. */
+    float trajectory[]={10,20,.5f,1,60,40,.7f,1};
+    int added=esenho_stroke_trajectory_add(3,trajectory,2,-1,NULL); assert(added>=0);
+    assert(esenho_stroke_recording_get(added)->sample_count==2);
+    w_layer_get_pixels(3)[0]^=0xff;
+    uint8_t *saved=esenho_stroke_layer_export(3,&n); assert(saved && saved[4]==3);
+    assert(!esenho_stroke_recording_get(added)->limitations);
+    assert(!esenho_stroke_layer_import(3,saved,n-1));
+    assert(esenho_stroke_edit_object(added,ESENHO_EDIT_NODE,1,1,0)==added);
+    assert(esenho_stroke_recording_get(added)->samples[0].x0==11);
+    assert(esenho_stroke_edit_object(added,ESENHO_EDIT_MOVE,2,3,0)==added);
+    assert(esenho_stroke_edit_object(added,ESENHO_EDIT_DUPLICATE,0,0,0)==added+1);
+    assert(esenho_stroke_recording_get(added+1)->inkless);
+    assert(esenho_stroke_edit_object(added+1,ESENHO_EDIT_DELETE,0,0,0)==-2);
+    assert(esenho_stroke_layer_import(3,saved,n));
+    assert(esenho_stroke_edit_object(added,ESENHO_EDIT_NODE,1,1,-1)==-1);
+    float invalid_path[]={10,20,.5f,1,NAN,40,.7f,1};
+    assert(esenho_stroke_set_ink(added,1,invalid_path,2,0xff123456)==-1);
+    size_t refused_n; uint8_t *refused=esenho_stroke_layer_export(3,&refused_n);
+    assert(refused && refused_n==n && !memcmp(saved,refused,n)); free(refused);
+    select_brush("rigger"); invalid_path[4]=60;
+    assert(esenho_stroke_set_ink(added,1,invalid_path,2,0xff123456)==-1);
+    refused=esenho_stroke_layer_export(3,&refused_n);
+    assert(refused && refused_n==n && !memcmp(saved,refused,n)); free(refused);
+    assert(esenho_stroke_edit_object(added,ESENHO_EDIT_DELETE,0,0,0)==-2); free(saved);
+}
+
+/* Real old EESO layouts assembled independently from the v3 object body. */
+static void phase4_old_payloads(const char *paint) {
+    esenho_stroke_recording_clear(); empty_layer(3); configure(paint);
+    stroke(0xff765432,40,0,0); cache_layer();
+    size_t n; uint8_t *current=esenho_stroke_layer_export(3,&n); assert(current && current[4]==3);
+    const size_t at=28+PIXELS*8; /* header/base/material maps/object count */
+    assert(n>at+4);
+    uint8_t *v1=malloc(n-4); assert(v1);
+    memcpy(v1,current,at); v1[4]=1; memcpy(v1+at,current+at+4,n-at-4);
+    assert(esenho_stroke_layer_import(3,v1,n-4));
+    size_t round_n; uint8_t *round=esenho_stroke_layer_export(3,&round_n);
+    assert(round && round_n==n && !memcmp(round,current,n)); free(round); free(v1);
+    for(int empty=0;empty<2;empty++) {
+        ep_io old={0}; ep_data(&old,current,at); old.data[4]=2;
+        char id[]="legacy-path"; ep_string(&old,id,sizeof(id));
+        char json[]="{\"id\":\"legacy-path\",\"closed\":false,\"nodes\":[{\"x\":10,\"y\":20},{\"x\":60,\"y\":40}]}";
+        ep_u32(&old,strlen(json)); ep_data(&old,json,strlen(json));
+        if(empty) {
+            ep_io body={.data=current+at+4,.size=n-at-4,.reading=1};
+            char brush[128],tool[192]; ep_string(&body,brush,sizeof(brush)); ep_string(&body,tool,sizeof(tool));
+            size_t body_n=body.pos+48;
+            ep_data(&old,current+at+4,body_n);
+            memset(old.data+old.pos-4,0,4); /* v2 standalone geometry has no ink samples. */
+        } else ep_data(&old,current+at+4,n-at-4);
+        assert(!old.failed && esenho_stroke_layer_import(3,old.data,old.pos));
+        const esenho_stroke_object_t *s=esenho_stroke_recording_get(0);
+        assert(s && !strcmp(s->legacy_json,json));
+        assert(esenho_stroke_layer_export(3,&round_n)==NULL); /* Never silently write old model. */
+        float path[]={10,20,.4f,1,60,40,.8f,1};
+        float times[]={0,73.5f};
+        assert(esenho_stroke_trajectory_add(3,path,2,0,times)==0);
+        s=esenho_stroke_recording_get(0);
+        assert(s->inkless && !s->legacy_json && !s->legacy_id[0] && s->sample_count==2);
+        assert(s->samples[1].event_ns-s->samples[0].event_ns==73500000LL);
+        round=esenho_stroke_layer_export(3,&round_n); assert(round && round[4]==3);
+        assert(esenho_stroke_layer_import(3,round,round_n)); free(round); free(old.data);
+    }
+    free(current);
+    puts("EESO v1/v2 migration: sample-backed and geometry-only legacy objects become EESO3 inkless strokes");
+}
+
+static void phase4_legacy_node(const char *paint) {
+    esenho_stroke_recording_clear(); empty_layer(3); configure(paint);
+    stroke(0xff765432,40,0,0); select_brush("particle_spray");
+    stroke(0xffbc3421,45,1,0); cache_layer();
+    size_t n; uint8_t *original=esenho_stroke_layer_export(3,&n); assert(original);
+    esenho_stroke_object_t *s=(esenho_stroke_object_t*)esenho_stroke_recording_get(1);
+    s->samples[7].x1+=5; s->samples[7].y1-=6;
+    s->samples[8].x0+=5; s->samples[8].y0-=6;
+    phase4_expect_layer(); assert(esenho_stroke_layer_import(3,original,n));
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_NODE,5,-6,7)==1);
+    phase4_history(original,n); free(original);
+    puts("Particle Spray node: legacy endpoint ordering, deterministic timing, maps, history and round-trip identical");
+}
+
 static void first_stroke_history(const char *wet) {
     esenho_stroke_recording_clear(); esenho_stroke_recording_enable(1);
     empty_layer(3); configure(wet);
@@ -494,6 +673,25 @@ static void replay_benchmark(const char *spec) {
         assert(esenho_stroke_layer_import(3,baseline,n)); esenho_stroke_layer_select(3);
         assert(esenho_stroke_edit_object(31,actions[i],actions[i]==ESENHO_EDIT_ORDER?1:1.2f,.75f,0xff45ab91)>=0);
         printf("Phase 3 benchmark %s: %dx%d, %zu replayed objects, %.3f ms\n",names[i],get_width(),get_height(),esenho_stroke_recording_count(),JNI(nativeStrokeReplayMillis)(NULL,NULL));
+    }
+    for(int action=0;action<3;action++) {
+        memcpy(w_layer_get_pixels(3),bitmap,pixels*4);
+        assert(esenho_stroke_layer_import(3,baseline,n)); esenho_stroke_layer_select(3);
+        if(action==0) assert(esenho_stroke_set_ink(31,0,NULL,0,0)==31);
+        if(action==1) assert(esenho_stroke_edit_object(31,ESENHO_EDIT_NODE,3,-2,7)==31);
+        if(action==2) {
+            float path[15*4]; const esenho_stroke_object_t *s=esenho_stroke_recording_get(31);
+            for(int j=0;j<15;j++) {
+                path[j*4]=s->samples[j].x0; path[j*4+1]=s->samples[j].y0;
+                path[j*4+2]=s->samples[j].pressure/1000.f; path[j*4+3]=1;
+            }
+            assert(esenho_stroke_set_ink(31,0,NULL,0,0)==31);
+            configure(spec);
+            assert(esenho_stroke_set_ink(31,1,path,15,0xff45ab91)==31);
+        }
+        printf("Phase 4 benchmark %s: %dx%d, %d ink objects / %d samples, %.3f ms\n",
+            action==0?"ink-off":action==1?"node":"ink-on",get_width(),get_height(),
+            action==0?63:64,action==0?945:960,JNI(nativeStrokeReplayMillis)(NULL,NULL));
     }
     free(bitmap); free(baseline);
 }
@@ -601,13 +799,265 @@ static void portable_process(const char *path,int writing,const char *paint,cons
         assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
         puts("Cold-process portable load/delete: identical pixels/material maps with reordered asset slots");
     }
+    if(writing) {
+        document_fixture(paint,wet);
+        assert(esenho_stroke_set_ink(1,0,NULL,0,0)==1);
+        assert(esenho_stroke_edit_object(2,ESENHO_EDIT_NODE,2,-3,7)==2);
+        size_t n; uint8_t *data=esenho_stroke_layer_export(3,&n); assert(data && data[4]==3);
+        uint32_t len=(uint32_t)n;
+        assert(fwrite(&len,4,1,file)==1 && fwrite(data,1,n,file)==n); free(data);
+        assert(fwrite(w_layer_get_pixels(3),1,BYTES,file)==BYTES);
+        assert(fwrite(w_get_water_map(),1,PIXELS,file)==PIXELS);
+        assert(fwrite(w_get_height_map(),1,PIXELS,file)==PIXELS);
+    } else {
+        uint32_t n; assert(fread(&n,4,1,file)==1 && n<1000000);
+        uint8_t *data=malloc(n); assert(data && fread(data,1,n,file)==n);
+        assert(fread(expected,1,BYTES,file)==BYTES);
+        assert(fread(expected_water,1,PIXELS,file)==PIXELS);
+        assert(fread(expected_height,1,PIXELS,file)==PIXELS);
+        memcpy(w_layer_get_pixels(3),expected,BYTES);
+        assert(esenho_stroke_layer_import(3,data,n)); esenho_stroke_layer_select(3);
+        assert(esenho_stroke_recording_get(1)->inkless);
+        assert(esenho_stroke_recording_get(1)->sample_count==15);
+        size_t round_n; uint8_t *round=esenho_stroke_layer_export(3,&round_n);
+        assert(round && n==round_n && !memcmp(round,data,n)); free(round); free(data);
+        assert(esenho_stroke_edit(0,0,0,0)); phase4_assert_maps();
+        puts("Cold-process inkless trajectory + moved nodes: EESO v3 bytes, pixels and material maps identical");
+    }
     fclose(file);
 }
 
+static void phase4_original_appearance(const char *paint,const char *other) {
+    esenho_stroke_recording_clear(); empty_layer(3); configure(paint);
+    stroke(0xff4279ab,40,0,1);
+    assert(esenho_stroke_object_metadata_set(0,"original-appearance","{\"id\":\"original-appearance\",\"useNativeAppearance\":true}"));
+    const esenho_stroke_object_t *source=esenho_stroke_recording_get(0);
+    size_t count=source->sample_count; float *path=malloc(count*4*sizeof(float)); assert(path);
+    for(size_t i=0;i<count;i++) {
+        path[i*4]=source->samples[i].x0+6; path[i*4+1]=source->samples[i].y0-4;
+        path[i*4+2]=source->samples[i].pressure/1000.f; path[i*4+3]=1;
+    }
+    cache_layer(); size_t n; uint8_t *original=esenho_stroke_layer_export(3,&n); assert(original);
+    assert(esenho_stroke_edit_object(0,ESENHO_EDIT_MOVE,6,-4,0)==0);
+    memcpy(expected,w_layer_get_pixels(3),BYTES); memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+    restore_cache(); assert(esenho_stroke_layer_import(3,original,n));
+    configure(other); JNI(nativeBrushSetSize)(NULL,NULL,99); JNI(nativeBrushSetParam)(NULL,NULL,2,12);
+    assert(JNI(nativePushUndo)(NULL,NULL)); assert(esenho_stroke_path_set(0,path,count));
+    phase4_assert_maps();
+    assert(!strcmp(esenho_stroke_recording_get(0)->brush_id,"parametric"));
+    assert(JNI(nativeUndo)(NULL,NULL) && !memcmp(cache,w_layer_get_pixels(3),BYTES));
+    assert(JNI(nativeRedo)(NULL,NULL)); phase4_assert_maps();
+    free(path); free(original);
+    puts("Original per-sample appearance survives attaching curves and geometry resampling after active brush changes");
+}
+
+static void phase4_native_paints(const char *paint) {
+    const float points[]={10,20,600,0,60,25,800,1,60,25,800,2,20,60,700,0,100,65,500,1,100,65,500,2};
+    const int changes[]={0,1,12,0,2,80,0,4,70,0,5,12,0,15,0,0,39,1,0,40,1,3,1,18,3,5,200};
+    uint32_t base[PIXELS]; uint8_t water[PIXELS],height[PIXELS];
+    for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++) {
+        int i=y*WIDTH+x; base[i]=0xff000000u|((x*2)<<16)|((y*2)<<8)|(x+y); water[i]=(x+y)%24; height[i]=(x*3+y)%20;
+    }
+    int checked=0,segment=0,legacy=0;
+    for(int k=0;k<native_get_brush_count();k++) {
+        const native_brush_t *brush=native_get_brush(k);
+        if(!brush || (!brush->render_segment && !brush->render_dab)) continue;
+        esenho_stroke_recording_clear(); esenho_stroke_recording_enable(1); empty_layer(3); configure(paint);
+        memcpy(w_layer_get_pixels(3),base,BYTES); memcpy(w_get_water_map(),water,PIXELS); memcpy(w_get_height_map(),height,PIXELS);
+        select_brush(brush->id);
+        float path[]={10,20,1,1,100,65,1,1};
+        assert(esenho_stroke_trajectory_add(3,path,2,-1,NULL)==0);
+        if(!esenho_stroke_paint_set(0,points,6,changes,sizeof(changes)/sizeof(*changes),0xff123456,1234,0,0)) {
+            fprintf(stderr,"Prepared native brush refused: %s\n",brush->id); assert(0);
+        }
+        assert(esenho_stroke_recording_get(0)->prepared);
+        memcpy(expected,w_layer_get_pixels(3),BYTES); memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+        size_t n; uint8_t *saved=esenho_stroke_layer_export(3,&n); assert(saved && saved[4]==4);
+        int target=w_layer_add(); empty_layer(target);
+        memcpy(w_layer_get_pixels(target),base,BYTES); memcpy(w_get_water_map(),water,PIXELS); memcpy(w_get_height_map(),height,PIXELS);
+        assert(esenho_stroke_recording_replay(0,target));
+        if(memcmp(expected,w_layer_get_pixels(target),BYTES) || memcmp(expected_water,w_get_water_map(),PIXELS) || memcmp(expected_height,w_get_height_map(),PIXELS)) {
+            fprintf(stderr,"Prepared native replay mismatch: %s\n",brush->id); assert(0);
+        }
+        w_layer_select(3); w_layer_delete(target);
+        memcpy(w_layer_get_pixels(3),expected,BYTES); memcpy(w_get_water_map(),expected_water,PIXELS); memcpy(w_get_height_map(),expected_height,PIXELS);
+        assert(esenho_stroke_layer_import(3,saved,n)); free(saved);
+        assert(esenho_stroke_edit_object(0,ESENHO_EDIT_MOVE,0,0,0)==0); phase4_assert_maps();
+        if(brush->render_segment) segment++; else legacy++;
+        checked++;
+    }
+    printf("Prepared native kernel matrix: %d isolated kernels (%d segment, %d dab), full RGBA/water/height fresh replay and v4 reload passed\n",checked,segment,legacy);
+}
+
+extern void JNI(nativeBrushSetProceduralSpacing)(JNIEnv*,jobject,jfloat);
+static void phase4_prepared_paint(const char *paint) {
+    const float points[]={10,20,600,0,60,25,800,1,60,25,800,2,20,60,700,0,100,65,500,1,100,65,500,2};
+    const int changes[]={0,1,8,0,2,100,0,5,5,1,1,18,3,1,5,3,2,50};
+    esenho_stroke_recording_clear(); empty_layer(3); configure(paint);
+    JNI(nativeSetStrokeReplay)(NULL,NULL,1); JNI(nativeSetSurface)(NULL,NULL,0);
+    JNI(nativeBrushSetProceduralSpacing)(NULL,NULL,.05f);
+    JNI(nativeBrushSetParam)(NULL,NULL,5,5);
+    for(int i=0;i<6;i++) {
+        if(i==0 || i==3) {
+            w_brush_set_seed(1234);
+            JNI(nativeBrushSetSize)(NULL,NULL,i==0?8:5);
+            JNI(nativeBrushSetParam)(NULL,NULL,2,i==0?100:50);
+            JNI(nativeBrushSetProceduralOpacity)(NULL,NULL,i==0?1:.5f);
+        }
+        if(i==1) JNI(nativeBrushSetSize)(NULL,NULL,18);
+        const float *v=points+i*4,*previous=i && v[3]!=0?points+(i-1)*4:v;
+        JNI(nativeStrokeExt)(NULL,NULL,(int)v[3],v[0],v[1],previous[0],previous[1],0xff123456,0,(int)v[2],0,0);
+    }
+    memcpy(expected,w_layer_get_pixels(3),BYTES);
+    memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+    esenho_stroke_recording_clear(); empty_layer(3); configure(paint);
+    float path[]={10,20,1,1,100,65,1,1};
+    assert(esenho_stroke_trajectory_add(3,path,2,-1,NULL)==0);
+    assert(esenho_stroke_object_metadata_set(0,"compound-paint","{\"id\":\"compound-paint\",\"applyMode\":\"BRUSH_FILL\"}"));
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_paint_set(0,points,6,changes,sizeof(changes)/sizeof(*changes),0xff123456,1234,0,0));
+    phase4_assert_maps();
+    size_t n; uint8_t *saved=esenho_stroke_layer_export(3,&n); assert(saved && saved[4]==4);
+    assert(esenho_stroke_layer_import(3,saved,n));
+    assert(esenho_stroke_edit_object(0,ESENHO_EDIT_MOVE,0,0,0)==0); phase4_assert_maps();
+    assert(JNI(nativeUndo)(NULL,NULL)); for(int i=0;i<PIXELS;i++) assert(!w_layer_get_pixels(3)[i]);
+    assert(JNI(nativeRedo)(NULL,NULL)); phase4_assert_maps();
+    /* A wide brush can spill beyond a hatch centerline. Polygon clipping applies
+     * to color AND material changes and survives a fresh ordered replay. */
+    float clip[]={30,0,50,0,50,HEIGHT,30,HEIGHT}; uint32_t end[]={4};
+    assert(esenho_stroke_region_set(0,clip,4,end,1,0,4,0,NULL,0,0));
+    for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++) {
+        int at=y*WIDTH+x;
+        assert(w_layer_get_pixels(3)[at]==(x>=30 && x<50?expected[at]:0));
+        assert(w_get_water_map()[at]==(x>=30 && x<50?expected_water[at]:0));
+        assert(w_get_height_map()[at]==(x>=30 && x<50?expected_height[at]:0));
+    }
+    memcpy(edited,w_layer_get_pixels(3),BYTES);
+    assert(esenho_stroke_edit_object(0,ESENHO_EDIT_MOVE,0,0,0)==0); assert(!memcmp(edited,w_layer_get_pixels(3),BYTES));
+    free(saved);
+    puts("Prepared compound paint: independent live-stroke reference, per-sample appearance, multiple contours, hatch clipping, v4 reload and history passed");
+}
+
+static int reference_region_contains(const float *xy,const uint32_t *ends,int contours,int even_odd,float x,float y) {
+    int winding=0,parity=0,start=0;
+    for(int c=0;c<contours;c++) {
+        int end=ends[c];
+        for(int i=start,j=end-1;i<end;j=i++) {
+            float ax=xy[j*2],ay=xy[j*2+1],bx=xy[i*2],by=xy[i*2+1];
+            if((ay>y)!=(by>y) && ax+(y-ay)*(bx-ax)/(by-ay)>x) { winding+=by>ay?1:-1; parity^=1; }
+        }
+        start=end;
+    }
+    return even_odd?parity:winding!=0;
+}
+static void phase4_fractional_regions(const char *paint) {
+    const float xy[]={9.2f,7.7f,105.4f,22.1f,48.8f,86.3f,30.4f,30.2f,55.5f,30.4f,45.9f,60.6f};
+    const uint32_t ends[]={3,6}; float path[]={9.2f,7.7f,1,1,105.4f,22.1f,1,1,48.8f,86.3f,1,1};
+    esenho_stroke_recording_clear(); empty_layer(3); configure(paint);
+    assert(esenho_stroke_trajectory_add(3,path,3,-1,NULL)==0);
+    for(int even=0;even<=1;even++) {
+        assert(esenho_stroke_region_set(0,xy,6,ends,2,even,2,0xff112233,NULL,0,0));
+        for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++) {
+            int coverage=0;
+            for(int sy=0;sy<4;sy++) for(int sx=0;sx<4;sx++) coverage+=reference_region_contains(xy,ends,2,even,x+(sx+.5f)/4,y+(sy+.5f)/4);
+            uint32_t alpha=255u*coverage/16,expected_pixel=alpha?(alpha<<24)|0x112233u:0;
+            assert(w_layer_get_pixels(3)[y*WIDTH+x]==expected_pixel);
+        }
+    }
+    puts("Fractional compound fill: independent point-in-polygon coverage matches scanline rasterization for winding/even-odd paths");
+}
+
+extern jboolean JNI(nativeApplyFilter)(JNIEnv*,jobject,jstring,jint,jint);
+static void phase4_regions(const char *paint,const char *wet) {
+    esenho_stroke_recording_clear(); esenho_stroke_recording_enable(1); empty_layer(3); configure(paint);
+    float path[]={10,10,1,1,80,10,1,1,80,80,1,1,10,80,1,1,10,10,1,1};
+    float xy[]={10,10,80,10,80,80,10,80,30,30,50,30,50,50,30,50};
+    uint32_t ends[]={4,8};
+    assert(esenho_stroke_trajectory_add(3,path,5,-1,NULL)==0);
+    const char *json="{\"id\":\"filled-area\",\"closed\":true,\"appearance\":{\"color\":123},\"dynamics\":{\"pressure\":\"SPEED\"},\"widthProfile\":[[0,0.5],[1,1]],\"folderId\":\"objects\"}";
+    assert(esenho_stroke_object_metadata_set(0,"filled-area",json));
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_region_set(0,xy,8,ends,2,1,2,0xff112233,NULL,0,0));
+    for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++) {
+        int inside=x>=10 && x<80 && y>=10 && y<80 && !(x>=30 && x<50 && y>=30 && y<50);
+        assert(w_layer_get_pixels(3)[y*WIDTH+x]==(inside?0xff112233u:0));
+        assert(!w_get_water_map()[y*WIDTH+x] && !w_get_height_map()[y*WIDTH+x]);
+    }
+    memcpy(edited,w_layer_get_pixels(3),BYTES);
+    size_t n; uint8_t *filled=esenho_stroke_layer_export(3,&n); assert(filled && filled[4]==4);
+    assert(esenho_stroke_layer_import(3,filled,n));
+    size_t rn; uint8_t *round=esenho_stroke_layer_export(3,&rn); assert(round && rn==n && !memcmp(round,filled,n)); free(round);
+    assert(!strcmp(esenho_stroke_recording_get(0)->object_json,json));
+    assert(JNI(nativeUndo)(NULL,NULL));
+    for(int i=0;i<PIXELS;i++) assert(!w_layer_get_pixels(3)[i]);
+    assert(!strcmp(esenho_stroke_recording_get(0)->object_json,json));
+    assert(JNI(nativeRedo)(NULL,NULL)); assert(!memcmp(edited,w_layer_get_pixels(3),BYTES));
+    assert(!esenho_stroke_region_set(0,xy,8,ends,2,1,3,0,"missing-filter",1,2));
+    uint32_t invalid_ends[]={4,9};
+    assert(!esenho_stroke_region_set(0,xy,8,invalid_ends,2,1,2,0,NULL,0,0));
+    assert(!esenho_stroke_object_metadata_set(0,"bad id",json));
+    round=esenho_stroke_layer_export(3,&rn); assert(round && rn==n && !memcmp(round,filled,n)); free(round); free(filled);
+
+    /* Neighborhood filters run on the entire ordered input, then composite only
+     * the editable area. Pixels outside the area contribute to the blur. */
+    float lens_xy[]={8,8,65,8,65,63,8,63,25,25,40,25,40,45,25,45};
+    assert(esenho_stroke_trajectory_add(3,path,5,-1,NULL)==1);
+    assert(esenho_stroke_object_metadata_set(1,"lens-area","{\"id\":\"lens-area\",\"applyMode\":\"LENS_FILTER\"}"));
+    memcpy(before,w_layer_get_pixels(3),BYTES);
+    assert(JNI(nativeApplyFilter)(&test_env,NULL,(jstring)"blur",60,0));
+    memcpy(expected,w_layer_get_pixels(3),BYTES); memcpy(w_layer_get_pixels(3),before,BYTES);
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_region_set(1,lens_xy,8,ends,2,1,3,0,"blur",60,0));
+    for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++) {
+        int at=y*WIDTH+x,inside=x>=8 && x<65 && y>=8 && y<63 && !(x>=25 && x<40 && y>=25 && y<45);
+        assert(w_layer_get_pixels(3)[at]==(inside?expected[at]:before[at]));
+    }
+    memcpy(edited,w_layer_get_pixels(3),BYTES);
+    assert(JNI(nativeUndo)(NULL,NULL) && !memcmp(before,w_layer_get_pixels(3),BYTES));
+    assert(JNI(nativeRedo)(NULL,NULL) && !memcmp(edited,w_layer_get_pixels(3),BYTES));
+    assert(esenho_stroke_object_visible_set(1,0)); assert(!memcmp(before,w_layer_get_pixels(3),BYTES));
+    assert(esenho_stroke_object_visible_set(1,1)); assert(!memcmp(edited,w_layer_get_pixels(3),BYTES));
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_MOVE,3,2,0)==1);
+    assert(esenho_stroke_recording_get(1)->region_xy[0]==11 && esenho_stroke_recording_get(1)->region_xy[1]==10);
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_MOVE,-3,-2,0)==1);
+    assert(!memcmp(edited,w_layer_get_pixels(3),BYTES));
+    assert(esenho_stroke_edit_object(0,ESENHO_EDIT_RECOLOR,0,0,0xffaabbcc)==0);
+    assert(memcmp(edited,w_layer_get_pixels(3),BYTES));
+    configure(wet); stroke(0xff557799,45,0,0);
+    cache_layer(); phase4_expect_layer(); phase4_assert_maps();
+    size_t saved_n; uint8_t *saved=esenho_stroke_layer_export(3,&saved_n); assert(saved && saved[4]==4);
+    assert(esenho_stroke_layer_import(3,saved,saved_n));
+    assert(esenho_stroke_edit_object(0,ESENHO_EDIT_MOVE,0,0,0)==0); phase4_assert_maps(); free(saved);
+    int copy=esenho_stroke_edit_object(0,ESENHO_EDIT_DUPLICATE,0,0,0); assert(copy==1);
+    assert(strcmp(esenho_stroke_recording_get(0)->object_id,esenho_stroke_recording_get(1)->object_id));
+    assert(esenho_stroke_recording_get(0)->region_xy!=esenho_stroke_recording_get(1)->region_xy);
+    assert(esenho_stroke_recording_get(0)->object_json!=esenho_stroke_recording_get(1)->object_json);
+    assert(esenho_stroke_edit_object(copy,ESENHO_EDIT_DELETE,0,0,0)==-2); phase4_assert_maps();
+    /* Alpha lock is captured when materializing, including transparent boundary
+     * neighbors of an alpha-changing filter. */
+    cache_layer();
+    int locked=esenho_stroke_trajectory_add(3,path,5,-1,NULL); assert(locked>=0);
+    w_layer_set_alpha_lock(3,1);
+    assert(esenho_stroke_region_set(locked,xy,8,ends,2,1,3,0,"blur",75,0));
+    for(int i=0;i<PIXELS;i++) assert((w_layer_get_pixels(3)[i]&0xff000000u)==(cache[i]&0xff000000u));
+    assert(esenho_stroke_region_set(locked,xy,8,ends,2,1,2,0xffabcdef,NULL,0,0));
+    for(int i=0;i<PIXELS;i++) assert((w_layer_get_pixels(3)[i]&0xff000000u)==(cache[i]&0xff000000u));
+    w_layer_set_alpha_lock(3,0);
+    puts("Recorded compound fill/lens: independent pixels, full-neighborhood blur, holes, visibility, edits, later wet replay, metadata, v4 reload, refusal and undo/redo passed");
+}
+
 int main(int argc, char **argv) {
+    setvbuf(stdout,NULL,_IONBF,0);
     assert(argc == 5 || argc == 6 || argc == 7); /* HB, smudge, realism preset, watercolor catalog snapshots. */
-    JNI(nativeInit)(NULL, NULL, argc==6?1024:WIDTH, argc==6?768:HEIGHT);
+    const int benchmark=argc==6 && !strcmp(argv[5],"--benchmark");
+    JNI(nativeInit)(NULL, NULL, benchmark?1024:WIDTH, benchmark?768:HEIGHT);
     w_vector_set_recording(0);
+    if(argc==6 && !strcmp(argv[5],"--object-features")) {
+        phase4_regions(argv[1],argv[4]); phase4_fractional_regions(argv[1]);
+        phase4_prepared_paint(argv[1]); phase4_native_paints(argv[1]);
+        phase4_original_appearance(argv[1],argv[2]); phase4_original_appearance(argv[4],argv[2]);
+        return 0;
+    }
     if(argc==6) { replay_benchmark(argv[1]); return 0; }
     if(argc==7) { portable_process(argv[6],!strcmp(argv[5],"--write-portable"),argv[1],argv[4]); return 0; }
     proof("HB Pencil", argv[1], argv[1], 0, 0);
@@ -622,7 +1072,18 @@ int main(int argc, char **argv) {
     phase3_edits("Pencil",argv[1],argv[1]);
     phase3_edits("Smudge",argv[1],argv[2]);
     phase3_edits("Wet pigment",argv[4],argv[4]);
+    phase4_edits("Pencil",argv[1],argv[1]);
+    phase4_edits("Smudge",argv[1],argv[2]);
+    phase4_edits("Wet pigment",argv[4],argv[4]);
+    phase4_legacy_node(argv[1]);
+    phase4_old_payloads(argv[1]);
     first_stroke_history(argv[4]);
+    phase4_regions(argv[1],argv[4]);
+    phase4_fractional_regions(argv[1]);
+    phase4_prepared_paint(argv[1]);
+    phase4_native_paints(argv[1]);
+    phase4_original_appearance(argv[1],argv[2]);
+    phase4_original_appearance(argv[4],argv[2]);
     replay_benchmark(argv[1]);
     base_and_layers(argv[4]);
     layer_lifecycle(argv[4]);

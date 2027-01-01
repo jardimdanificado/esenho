@@ -260,14 +260,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
     // Default to the compact layout: the canvas keeps the space, the bars open on demand.
     var selectionBarVisible by remember { mutableStateOf(false) }
-    var guidesBarVisible by remember {
-        mutableStateOf(workspacePreferences.getBoolean("guides_bar_visible", false))
+    var trajectoriesBarVisible by remember {
+        mutableStateOf(workspacePreferences.getBoolean("trajectories_bar_visible", false))
     }
-    var guideOptionsRequest by remember { mutableIntStateOf(0) }
-    fun showGuidesBar(visible: Boolean, persist: Boolean = false) {
-        guidesBarVisible = visible
-        if (!visible) guideOptionsRequest = 0
-        if (persist) workspacePreferences.edit().putBoolean("guides_bar_visible", visible).apply()
+    var trajectoryOptionsRequest by remember { mutableIntStateOf(0) }
+    fun showTrajectoriesBar(visible: Boolean, persist: Boolean = false) {
+        trajectoriesBarVisible = visible
+        if (!visible) trajectoryOptionsRequest = 0
+        if (persist) workspacePreferences.edit().putBoolean("trajectories_bar_visible", visible).apply()
     }
     var brushSectionRequest by remember { mutableStateOf<BrushSection?>(null) }
     // Keep the legacy shelf preference as the default for the color strip.
@@ -438,8 +438,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun chooseTool(mode: ToolMode) {
         showSelectMenu = false
         toolMenuCategory = null
-        engine.vectorGuideController.tool = VectorGuideTool.NONE
-        engine.vectorGuideController.penGuideId = null
+        engine.vectorTrajectoryController.tool = VectorTrajectoryTool.NONE
+        engine.vectorTrajectoryController.penTrajectoryId = null
         if (mode.name.startsWith("SELECT_") || mode == ToolMode.LASSO_FILL) {
             if (autoClosePanels) activePopups = emptySet()
             selectionBarVisible = true
@@ -622,8 +622,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState()
             }
             "selectAll" -> {
-                val vg = engine.vectorGuideController
-                if (vg.tool == VectorGuideTool.NODES && vg.activeGuide() != null) {
+                val vg = engine.vectorTrajectoryController
+                if (vg.tool == VectorTrajectoryTool.NODES && vg.activeTrajectory() != null) {
                     vg.selectAllNodes()
                 } else {
                     engine.selectAll()
@@ -632,8 +632,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState(false)
             }
             "clearSelection" -> {
-                val vg = engine.vectorGuideController
-                if (vg.tool == VectorGuideTool.NODES && (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)) {
+                val vg = engine.vectorTrajectoryController
+                if (vg.tool == VectorTrajectoryTool.NODES && (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)) {
                     vg.clearNodeSelection()
                 } else {
                     engine.clearSelection()
@@ -645,10 +645,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState(false)
             }
             "deleteSelected" -> {
-                val vg = engine.vectorGuideController
+                val vg = engine.vectorTrajectoryController
                 val hasSelectedNode =
-                    (vg.tool == VectorGuideTool.NODES || vg.tool == VectorGuideTool.PEN) &&
-                        vg.activeGuide() != null &&
+                    (vg.tool == VectorTrajectoryTool.NODES || vg.tool == VectorTrajectoryTool.PEN) &&
+                        vg.activeTrajectory() != null &&
                         (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)
                 when {
                     hasSelectedNode -> {
@@ -817,12 +817,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
 
     fun openActiveToolOptions() {
-        val activeGuideTool = engine.vectorGuideController.tool
+        val activeTrajectoryTool = engine.vectorTrajectoryController.tool
         when {
-            activeGuideTool != VectorGuideTool.NONE -> {
+            activeTrajectoryTool != VectorTrajectoryTool.NONE -> {
                 if (autoClosePanels) activePopups = emptySet()
-                showGuidesBar(true, persist = true)
-                guideOptionsRequest++
+                showTrajectoriesBar(true, persist = true)
+                trajectoryOptionsRequest++
             }
             isTransformActive || currentTool == ToolMode.TRANSFORM -> {
                 if (!isTransformActive) chooseTool(ToolMode.TRANSFORM)
@@ -1063,33 +1063,33 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onClose = { selectionBarVisible = false },
                         )
                     }
-                    val guideTool = engine.vectorGuideController.tool
-                    val selectedGuide = engine.selectedVectorGuide()
-                    LaunchedEffect(guideTool, selectedGuide?.id) {
-                        if (guideTool != VectorGuideTool.NONE || selectedGuide != null) showGuidesBar(true)
+                    val trajectoryTool = engine.vectorTrajectoryController.tool
+                    val selectedTrajectory = engine.selectedVectorTrajectory()
+                    LaunchedEffect(trajectoryTool, selectedTrajectory?.id) {
+                        if (trajectoryTool != VectorTrajectoryTool.NONE || selectedTrajectory != null) showTrajectoriesBar(true)
                     }
-                    if (guidesBarVisible) {
-                        VectorGuideCompactBar(
+                    if (trajectoriesBarVisible) {
+                        VectorTrajectoryCompactBar(
                             engine = engine,
-                            guide = selectedGuide,
+                            trajectory = selectedTrajectory,
                             onChanged = { refreshState(false) },
                             onClose = {
-                                engine.exitGuideMode()
-                                showGuidesBar(false, persist = true)
+                                engine.exitTrajectoryMode()
+                                showTrajectoriesBar(false, persist = true)
                                 refreshState(false)
                             },
                             onConvertedToSelection = {
-                                engine.vectorGuideController.tool = VectorGuideTool.NONE
-                                engine.selectVectorGuide(null)
+                                engine.vectorTrajectoryController.tool = VectorTrajectoryTool.NONE
+                                engine.selectVectorTrajectory(null)
                                 if (autoClosePanels) {
                                     activePopups = emptySet()
-                                    showGuidesBar(false)
+                                    showTrajectoriesBar(false)
                                 }
                                 selectionBarVisible = true
                                 refreshState(false)
                             },
                             revision = engineRevision,
-                            optionsRequest = guideOptionsRequest,
+                            optionsRequest = trajectoryOptionsRequest,
                         )
                     }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
@@ -1156,10 +1156,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 LayersPopupAnchor(WorkspacePopup.LAYERS in activePopups)
                             }
                             Box {
-                                val activeGuideTool = engine.vectorGuideController.tool
+                                val activeTrajectoryTool = engine.vectorTrajectoryController.tool
                                 val activeToolName = when {
                                     isTransformActive -> ToolMode.TRANSFORM.displayName
-                                    activeGuideTool != VectorGuideTool.NONE -> "Guia: ${activeGuideTool.label}"
+                                    activeTrajectoryTool != VectorTrajectoryTool.NONE -> "Trajetória: ${activeTrajectoryTool.label}"
                                     else -> currentTool.displayName
                                 }
                                 WorkspaceOverflowMenu(
@@ -1174,8 +1174,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
                                     selectionBarVisible = selectionBarVisible,
                                     onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
-                                    guidesBarVisible = guidesBarVisible,
-                                    onToggleGuidesBar = { showGuidesBar(!guidesBarVisible, persist = true) },
+                                    trajectoriesBarVisible = trajectoriesBarVisible,
+                                    onToggleTrajectoriesBar = { showTrajectoriesBar(!trajectoriesBarVisible, persist = true) },
                                     virtualMouseEnabled = virtualMouseEnabled,
                                     onToggleVirtualMouse = { virtualMouseEnabled = !virtualMouseEnabled; canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled },
                                     largeHandles = largeHandles,
@@ -1223,7 +1223,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engine,
                         engineRevision,
                         onTool = { chooseTool(it) },
-                        onGuideToolActivated = { showGuidesBar(true) },
+                        onTrajectoryToolActivated = { showTrajectoriesBar(true) },
                         onActiveToolClick = ::openActiveToolOptions,
                     ) { refreshState(false) }
                     if (swatchesBarVisible) WorkspaceQuickShelf(

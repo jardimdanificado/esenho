@@ -156,21 +156,24 @@ fun smokeTest() {
     mergeSmokeTest(context)
     interactionRegressionTest(context)
     brushWaterTest(engine)
-    guideAppearanceTest(engine)
-    guideAllBrushesTest(engine)
+    trajectoryAppearanceTest(engine)
+    trajectoryAllBrushesTest(engine)
+    trajectoryModelFeaturesTest()
+    trajectoryMigrationTest(engine)
+    trajectorySnapTest(context)
     strokeObjectsTest(engine)
-    guideStrokeTest(engine)
-    guideDynamicsTest(engine)
-    guideRefinementTest(engine)
-    guideWidthTest(engine)
-    guidePushTest(engine)
-    guideRedrawTest(engine)
-    guideTopologyTest(engine)
-    guidePickingTest(engine)
-    guideSegmentDragTest(engine)
-    guideDailyActionsTest(engine)
-    guideSelectionAppearanceTest(engine)
-    guideBehaviorPresetTest(engine)
+    trajectoryStrokeTest(engine)
+    trajectoryDynamicsTest(engine)
+    trajectoryRefinementTest(engine)
+    trajectoryWidthTest(engine)
+    trajectoryPushTest(engine)
+    trajectoryRedrawTest(engine)
+    trajectoryTopologyTest(engine)
+    trajectoryPickingTest(engine)
+    trajectorySegmentDragTest(engine)
+    trajectoryDailyActionsTest(engine)
+    trajectorySelectionAppearanceTest(engine)
+    trajectoryBehaviorPresetTest(engine)
     themeSmokeTest(context)
     scriptEngineSmokeTest(context)
     wasmPluginSmokeTest(context)
@@ -180,22 +183,22 @@ fun smokeTest() {
     )
 }
 
-private fun guideAppearanceTest(engine: EsenhoEngine) {
+private fun trajectoryAppearanceTest(engine: EsenhoEngine) {
     engine.createDocument(200, 160, Color.TRANSPARENT)
-    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Guia").put("id", "guide-test")), false)
-    engine.selectVectorGuide(null)
+    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Trajetória").put("id", "trajectory-test")), false)
+    engine.selectVectorTrajectory(null)
     engine.brushSize = 8f
     engine.brushOpacity = .51f
     engine.currentColor = 0xffdf3445.toInt()
-    val ctrl = engine.vectorGuideController
+    val ctrl = engine.vectorTrajectoryController
     ctrl.continueStroke = true
     ctrl.joinRadius = 18f
-    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.tool = VectorTrajectoryTool.DRAW
     ctrl.onDown(42f, 45f, .6f, 1f)
     ctrl.onMove(94f, 53f, .85f)
     ctrl.onUp(145f, 45f)
-    val guide = checkNotNull(engine.selectedVectorGuide())
-    check(guide.appearance == null) { "A new guide must not capture its own brush" }
+    val trajectory = checkNotNull(engine.selectedVectorTrajectory())
+    check(trajectory.appearance == null) { "A new trajectory must not capture its own brush" }
     val token = EsenhoNativeBridge.nativePeekUndoToken()
     val layer = engine.activeLayerIndex
     fun pixels() = engine.getRenderBitmap()!!.let { bmp ->
@@ -206,115 +209,115 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     check(token == EsenhoNativeBridge.nativePeekUndoToken() && engine.activeLayerIndex == layer)
     val sizeBefore = engine.brushSize
     val colorBefore = engine.currentColor
-    engine.selectVectorGuide(guide.id)
+    engine.selectVectorTrajectory(trajectory.id)
     check(engine.brushSize == sizeBefore && engine.currentColor == colorBefore) {
-        "Selecting a guide replaced the editor brush"
+        "Selecting a trajectory replaced the editor brush"
     }
-    check(engine.applyVectorGuide(guide.id))
+    check(engine.applyVectorTrajectory(trajectory.id))
     val applied = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(layer, applied))
     val expected = pixels()
     check(!expected.contentEquals(emptyCanvas))
     check(engine.undo() && pixels().contentEquals(emptyCanvas))
-    check(engine.applyVectorGuide(guide.id))
+    check(engine.applyVectorTrajectory(trajectory.id))
     val raster = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, raster))
-    check(applied.rgbaBuffer == raster.rgbaBuffer) { "Guide apply is not deterministic" }
+    check(applied.rgbaBuffer == raster.rgbaBuffer) { "Trajectory apply is not deterministic" }
     check(engine.undo())
     engine.currentColor = 0xff2f7fff.toInt()
-    check(engine.applyVectorGuide(guide.id))
-    check(!pixels().contentEquals(expected)) { "Guide apply ignored the editor's current color" }
+    check(engine.applyVectorTrajectory(trajectory.id))
+    check(!pixels().contentEquals(expected)) { "Trajectory apply ignored the editor's current color" }
     check(engine.undo() && pixels().contentEquals(emptyCanvas))
-    engine.selectVectorGuide(null)
+    engine.selectVectorTrajectory(null)
     check(engine.selectPresetById("pencil"))
     engine.currentColor = 0xff45ff00.toInt()
     ctrl.showAuxiliaries = false
     check(pixels().contentEquals(emptyCanvas))
-    engine.updateVectorGuide(guide.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
+    engine.updateVectorTrajectory(trajectory.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
     val file = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, file.inputStream())
-    check(engine.vectorGuides.single().appearance == null) { "Guide loaded with a stale private brush" }
+    check(engine.vectorTrajectories.single().appearance == null) { "Trajectory loaded with a stale private brush" }
     val png = ByteArrayOutputStream().also { check(engine.getRenderBitmap()!!.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     val decoded = checkNotNull(BitmapFactory.decodeStream(png.toByteArray().inputStream()))
     val exported = IntArray(200 * 160)
     decoded.getPixels(exported, 0, 200, 0, 0, 200, 160)
-    check(exported.contentEquals(emptyCanvas)) { "Unapplied guide leaked into PNG export" }
-    val movedGuide = engine.vectorGuides.single()
-    val duplicate = checkNotNull(engine.duplicateVectorGuide(movedGuide.id))
+    check(exported.contentEquals(emptyCanvas)) { "Unapplied trajectory leaked into PNG export" }
+    val movedTrajectory = engine.vectorTrajectories.single()
+    val duplicate = checkNotNull(engine.duplicateVectorTrajectory(movedTrajectory.id))
     check(duplicate.appearance == null)
-    engine.removeVectorGuide(duplicate.id)
+    engine.removeVectorTrajectory(duplicate.id)
     EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 1)
-    check(!engine.applyVectorGuide(movedGuide.id))
+    check(!engine.applyVectorTrajectory(movedTrajectory.id))
     EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 0)
-    check(engine.applyVectorGuide(movedGuide.id))
+    check(engine.applyVectorTrajectory(movedTrajectory.id))
     val baked = pixels()
     check(baked[45 * 200 + 42] == emptyCanvas[45 * 200 + 42] && baked[100 * 200 + 42] != emptyCanvas[100 * 200 + 42])
     check(engine.undo() && pixels().contentEquals(emptyCanvas))
     check(engine.redo() && pixels().contentEquals(baked))
-    println("Guide appearance: live brush/color apply, isolated edits, project, clean export and undo/redo passed")
+    println("Trajectory appearance: live brush/color apply, isolated edits, project, clean export and undo/redo passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
     engine.currentColor = 0x80bd6030.toInt()
     engine.brushOpacity = .5f
-    val ring = VectorGuideObject.rectangle(100f, 80f, 120f, 100f).apply {
+    val ring = VectorTrajectoryObject.rectangle(100f, 80f, 120f, 100f).apply {
         evenOdd = true
-        subPaths.add(VectorGuideContour(VectorGuideObject.rectangle(100f, 80f, 40f, 40f).nodes, true))
-        applyMode = VectorGuideApplyMode.SOLID_FILL
+        subPaths.add(VectorTrajectoryContour(VectorTrajectoryObject.rectangle(100f, 80f, 40f, 40f).nodes, true))
+        applyMode = VectorTrajectoryApplyMode.SOLID_FILL
     }
-    engine.addVectorGuide(ring)
-    fun current() = engine.vectorGuides.single()
+    engine.addVectorTrajectory(ring)
+    fun current() = engine.vectorTrajectories.single()
     fun checkApply() {
         val base = pixels()
-        check(engine.applyVectorGuide(current().id))
+        check(engine.applyVectorTrajectory(current().id))
         val after = pixels()
         check(!after.contentEquals(base))
         check(engine.undo() && pixels().contentEquals(base))
         check(engine.redo() && pixels().contentEquals(after) && engine.undo())
     }
-    check(engine.applyVectorGuide(current().id))
+    check(engine.applyVectorTrajectory(current().id))
     val fillApplied = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, fillApplied))
     check(fillApplied.getPixel(50, 40) ushr 24 == 64 && fillApplied.getPixel(100, 80) == 0)
     check(engine.undo())
-    val hatch = VectorGuideFillConfig(spacing = 18f, angleDeg = 0f, jitter = .5f, seed = 985, overshoot = 6f)
-    val baseStyle = checkNotNull(GuideAppearance.capture(engine))
+    val hatch = VectorTrajectoryFillConfig(spacing = 18f, angleDeg = 0f, jitter = .5f, seed = 985, overshoot = 6f)
+    val baseStyle = checkNotNull(TrajectoryAppearance.capture(engine))
     val style = baseStyle.copy(params = baseStyle.params.toMutableList().apply { set(1, 14) })
     engine.currentColor = 0xff19568b.toInt()
     engine.brushOpacity = 1f
     engine.brushSize = 14f
-    engine.setGuidePaint(current(), VectorGuideApplyMode.BRUSH_FILL, hatch)
+    engine.setTrajectoryPaint(current(), VectorTrajectoryApplyMode.BRUSH_FILL, hatch)
     val clean = engine.rasterBitmap()!!.let { bmp -> IntArray(200 * 160).also { bmp.getPixels(it, 0, 200, 0, 0, 200, 160) } }
     fun outsideChanged(values: IntArray) = values.indices.any { i ->
         val x = i % 200
         val y = i / 200
         (x !in 40..159 || y !in 30..129 || (x in 80..119 && y in 60..99)) && values[i] != clean[i]
     }
-    check(engine.applyVectorGuide(current().id))
+    check(engine.applyVectorTrajectory(current().id))
     val clipped = pixels()
     check(!outsideChanged(clipped) && !clipped.contentEquals(clean))
     check(engine.undo())
-    engine.setGuidePaint(current(), fill = hatch.copy(autoClip = false))
-    check(engine.applyVectorGuide(current().id))
+    engine.setTrajectoryPaint(current(), fill = hatch.copy(autoClip = false))
+    check(engine.applyVectorTrajectory(current().id))
     check(outsideChanged(pixels())) { "Unclipped tips did not extend past the hatch boundary" }
     check(engine.undo() && engine.undo())
     checkApply()
     val original = current()
-    val copy = checkNotNull(engine.duplicateVectorGuide(original.id))
+    val copy = checkNotNull(engine.duplicateVectorTrajectory(original.id))
     check(original.previewFillLines() == copy.previewFillLines())
-    engine.setGuidePaint(copy, fill = hatch.copy(seed = 123))
+    engine.setTrajectoryPaint(copy, fill = hatch.copy(seed = 123))
     check(original.previewFillLines() != copy.previewFillLines())
-    engine.setGuidePaint(copy, fill = hatch.copy(spacing = 30f))
+    engine.setTrajectoryPaint(copy, fill = hatch.copy(spacing = 30f))
     check(original.previewFillLines().size != copy.previewFillLines().size)
-    engine.toggleVectorGuideVisible(copy.id)
+    engine.toggleVectorTrajectoryVisible(copy.id)
     val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
     EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
-    check(engine.vectorGuides.first { it.id == copy.id }.fillConfig.spacing == 30f)
-    engine.removeVectorGuide(copy.id)
+    check(engine.vectorTrajectories.first { it.id == copy.id }.fillConfig.spacing == 30f)
+    engine.removeVectorTrajectory(copy.id)
     val custom = hatch.copy(pattern = BrushFillPattern.CUSTOM_JS,
         customScript = "return [[[50 + Math.random() * 15, 50], [145, 100]]];")
-    engine.setGuidePaint(current(), fill = custom)
+    engine.setTrajectoryPaint(current(), fill = custom)
     val randomLines = current().previewFillLines()
-    check(randomLines.isNotEmpty() && randomLines == VectorGuideObject.fromJson(current().toJson()).previewFillLines())
+    check(randomLines.isNotEmpty() && randomLines == VectorTrajectoryObject.fromJson(current().toJson()).previewFillLines())
     check(engine.undo() && current().fillConfig == hatch)
     for (pattern in BrushFillPattern.entries) {
         if (pattern == BrushFillPattern.CUSTOM_WASM) continue
@@ -328,18 +331,18 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     val emptyWasm = current().copy(fillConfig = hatch.copy(pattern = BrushFillPattern.CUSTOM_WASM, customWasmBase64 = ""))
     check(emptyWasm.previewFillLines().isEmpty() && !emptyWasm.applyAppearanceToLayer(engine))
     for (dotPattern in listOf(BrushFillPattern.DOT_GRID, BrushFillPattern.STIPPLING)) {
-        val dotGuide = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
-        check(dotGuide.previewFillLines().any { it.isNotEmpty() }) { "Missing dots for $dotPattern" }
+        val dotTrajectory = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
+        check(dotTrajectory.previewFillLines().any { it.isNotEmpty() }) { "Missing dots for $dotPattern" }
     }
-    println("Guide fills: holes, clipping, seed, spacing, duplicate, reload, fill geometry and raster application passed")
+    println("Trajectory fills: holes, clipping, seed, spacing, duplicate, reload, fill geometry and raster application passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
-    engine.guideSnapConfig.snapEnabled = false
+    engine.trajectorySnapConfig.snapEnabled = false
     val curve = SavedBrushCurve("width", "Width", listOf(0f to 0f, 1f to 1f), "linear")
-    val binding = BrushParameterCurve(BrushCurveTarget(1, "Size", 1f, 100f), curve.id, "guide_progress", low = .1f)
+    val binding = BrushParameterCurve(BrushCurveTarget(1, "Size", 1f, 100f), curve.id, "trajectory_progress", low = .1f)
     val taper = style.copy(curves = listOf(binding to curve), scaleWidth = true)
-    val line = engine.addVectorGuide(VectorGuideObject(closed = false, appearance = taper,
-        nodes = mutableListOf(VectorGuideNode(60f, 60f), VectorGuideNode(120f, 60f))))
+    val line = engine.addVectorTrajectory(VectorTrajectoryObject(closed = false, appearance = taper,
+        nodes = mutableListOf(VectorTrajectoryNode(60f, 60f), VectorTrajectoryNode(120f, 60f))))
     fun thickness(x: Int): Int {
         check(current().applyAppearanceToLayer(engine))
         val bmp = Bitmap(200, 160)
@@ -350,10 +353,10 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
         return count
     }
     check(thickness(65) < thickness(115))
-    engine.setGuideAppearance(line, taper.copy(reversed = true))
+    engine.setTrajectoryAppearance(line, taper.copy(reversed = true))
     check(thickness(65) > thickness(115))
-    check(VectorGuideObject.fromJson(line.toJson()).appearance == line.appearance)
-    ctrl.tool = VectorGuideTool.TRANSFORM
+    check(VectorTrajectoryObject.fromJson(line.toJson()).appearance == line.appearance)
+    ctrl.tool = VectorTrajectoryTool.TRANSFORM
     ctrl.showAuxiliaries = true // Scaling uses the visible corner handle.
     ctrl.selectedNodeIndices.clear()
     ctrl.onDown(120f, 60f, 1f, 1f)
@@ -364,11 +367,11 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     ctrl.onDown(120f, 60f, 1f, 1f)
     ctrl.onUp(180f, 60f)
     check(current().appearance!!.params[1] == 28 && engine.undo() && current().appearance!!.params[1] == 14)
-    ctrl.tool = VectorGuideTool.DRAW
+    ctrl.tool = VectorTrajectoryTool.DRAW
     ctrl.onDown(60f, 60f, 1f, 1f)
     ctrl.onUp(35f, 60f)
     check(current().nodes.map { it.x } == listOf(35f, 60f, 120f) && current().appearance!!.reversed)
-    ctrl.tool = VectorGuideTool.PEN
+    ctrl.tool = VectorTrajectoryTool.PEN
     ctrl.onDown(35f, 60f, 1f, 1f)
     ctrl.onUp(35f, 60f)
     ctrl.onDown(10f, 60f, 1f, 1f)
@@ -376,7 +379,7 @@ private fun guideAppearanceTest(engine: EsenhoEngine) {
     ctrl.onUp(5f, 60f)
     check(current().nodes.map { it.x } == listOf(10f, 35f, 60f, 120f) && current().nodes.first().inX == 5f)
     check(thickness(15) > thickness(115))
-    println("Guide direction: taper, endpoint continuation, scaling, cancellation and undo passed")
+    println("Trajectory direction: taper, endpoint continuation, scaling, cancellation and undo passed")
 }
 
 private fun brushWaterTest(engine: EsenhoEngine) {
@@ -727,38 +730,38 @@ private fun scriptEngineSmokeTest(context: Context) {
             esenho.transform.fit(0.05);
             assert(esenho.transform.commit(), "transform.commit failed");
 
-            // Vector guides, Skia booleans, fill & JS pattern, rulers
-            const g1 = esenho.guides.rectangle(50, 50, 50, 50, { name: "G1", mode: "BRUSH_FILL", fill: { pattern: "PARALLEL", spacing: 10 } });
-            const g2 = esenho.guides.ellipse(70, 50, 25, 25, { name: "G2" });
-            const fillLines = esenho.guides.generateFill(g1.id);
-            assert(fillLines.length > 0, "guides.generateFill empty");
-            const jsPat = esenho.guides.evalJsPattern(g1.id, { script: "return [[[40,40],[60,60]]];", autoClip: true });
-            assert(!jsPat.error && jsPat.polylines.length > 0, "guides.evalJsPattern failed: " + jsPat.error);
-            const merged = esenho.guides.combine([g1.id, g2.id], "UNION");
-            assert(merged && merged.nodes.length >= 3, "guides.combine failed");
-            assert(esenho.guides.apply(merged.id, true), "guides.apply failed");
-            const r = esenho.guides.addRuler("HORIZONTAL", 32);
-            assert(esenho.guides.rulers().length === 1, "addRuler failed");
-            esenho.guides.removeRuler(r.id);
-            esenho.guides.clearRulers();
+            // Vector trajectories, Skia booleans, fill & JS pattern, rulers
+            const g1 = esenho.trajectories.rectangle(50, 50, 50, 50, { name: "G1", mode: "BRUSH_FILL", fill: { pattern: "PARALLEL", spacing: 10 } });
+            const g2 = esenho.trajectories.ellipse(70, 50, 25, 25, { name: "G2" });
+            const fillLines = esenho.trajectories.generateFill(g1.id);
+            assert(fillLines.length > 0, "trajectories.generateFill empty");
+            const jsPat = esenho.trajectories.evalJsPattern(g1.id, { script: "return [[[40,40],[60,60]]];", autoClip: true });
+            assert(!jsPat.error && jsPat.polylines.length > 0, "trajectories.evalJsPattern failed: " + jsPat.error);
+            const merged = esenho.trajectories.combine([g1.id, g2.id], "UNION");
+            assert(merged && merged.nodes.length >= 3, "trajectories.combine failed");
+            assert(esenho.trajectories.apply(merged.id, true), "trajectories.apply failed");
+            const r = esenho.trajectories.addRuler("HORIZONTAL", 32);
+            assert(esenho.trajectories.rulers().length === 1, "addRuler failed");
+            esenho.trajectories.removeRuler(r.id);
+            esenho.trajectories.clearRulers();
 
-            // Granular guide node editing + undo/redo
-            const gn = esenho.guides.rectangle(40, 40, 20, 20, { name: "Editable" });
+            // Granular trajectory node editing + undo/redo
+            const gn = esenho.trajectories.rectangle(40, 40, 20, 20, { name: "Editable" });
             const origX = gn.nodes[0].x;
-            const movedNode = esenho.guides.nodeUpdate(gn.id, 0, { x: origX + 10, type: "SMOOTH", outX: origX + 20, outY: 30 });
-            assert(Math.abs(movedNode.nodes[0].x - (origX + 10)) < 0.01 && movedNode.nodes[0].type === "SMOOTH", "guides.nodeUpdate failed");
+            const movedNode = esenho.trajectories.nodeUpdate(gn.id, 0, { x: origX + 10, type: "SMOOTH", outX: origX + 20, outY: 30 });
+            assert(Math.abs(movedNode.nodes[0].x - (origX + 10)) < 0.01 && movedNode.nodes[0].type === "SMOOTH", "trajectories.nodeUpdate failed");
             assert(esenho.history.undo(), "undo nodeUpdate failed");
-            assert(Math.abs(esenho.guides.get(gn.id).nodes[0].x - origX) < 0.01, "undo did not restore node position");
+            assert(Math.abs(esenho.trajectories.get(gn.id).nodes[0].x - origX) < 0.01, "undo did not restore node position");
             assert(esenho.history.redo(), "redo nodeUpdate failed");
-            const withExtra = esenho.guides.nodeInsert(gn.id, 1, { x: 40, y: 20, type: "LINEAR" });
-            assert(withExtra.nodes.length === 5, "guides.nodeInsert failed");
-            const afterRemove = esenho.guides.nodeRemove(gn.id, 1);
-            assert(afterRemove.nodes.length === 4, "guides.nodeRemove failed");
-            const opened = esenho.guides.setClosed(gn.id, false);
-            assert(opened.closed === false, "guides.setClosed failed");
-            const shifted = esenho.guides.move(gn.id, 5, -3);
-            assert(Math.abs(shifted.nodes[0].x - (origX + 15)) < 0.01, "guides.move failed");
-            esenho.guides.remove(gn.id);
+            const withExtra = esenho.trajectories.nodeInsert(gn.id, 1, { x: 40, y: 20, type: "LINEAR" });
+            assert(withExtra.nodes.length === 5, "trajectories.nodeInsert failed");
+            const afterRemove = esenho.trajectories.nodeRemove(gn.id, 1);
+            assert(afterRemove.nodes.length === 4, "trajectories.nodeRemove failed");
+            const opened = esenho.trajectories.setClosed(gn.id, false);
+            assert(opened.closed === false, "trajectories.setClosed failed");
+            const shifted = esenho.trajectories.move(gn.id, 5, -3);
+            assert(Math.abs(shifted.nodes[0].x - (origX + 15)) < 0.01, "trajectories.move failed");
+            esenho.trajectories.remove(gn.id);
 
             // Raw pixels (read/write + exact transparent overwrite + blend)
             esenho.pixels.set(4, 4, "#FFFF0000", { layerId: l2 });
@@ -788,17 +791,17 @@ private fun scriptEngineSmokeTest(context: Context) {
                 }
                 assert(maxEdge < 12, "text.outline('O') has unflattened segment: " + maxEdge);
             }
-            const tg = esenho.text.addGuide({ text: "Hi", size: 24, x: 16, y: 64 });
-            assert(tg && tg.nodes.length >= 3, "text.addGuide failed");
-            assert(tg.applyMode === "SOLID_FILL" && tg.evenOdd === true, "text.addGuide must default to SOLID_FILL with evenOdd");
-            const og = esenho.text.addGuide({ text: "O", size: 64, x: 16, y: 96 });
-            assert(og && og.subPaths.length >= 1 && og.evenOdd === true && og.applyMode === "SOLID_FILL", "text.addGuide('O') hole lost");
+            const tg = esenho.text.addTrajectory({ text: "Hi", size: 24, x: 16, y: 64 });
+            assert(tg && tg.nodes.length >= 3, "text.addTrajectory failed");
+            assert(tg.applyMode === "SOLID_FILL" && tg.evenOdd === true, "text.addTrajectory must default to SOLID_FILL with evenOdd");
+            const og = esenho.text.addTrajectory({ text: "O", size: 64, x: 16, y: 96 });
+            assert(og && og.subPaths.length >= 1 && og.evenOdd === true && og.applyMode === "SOLID_FILL", "text.addTrajectory('O') hole lost");
 
             // Groups
             const grp = esenho.groups.create("GrupoScript");
             esenho.groups.rename(grp.id, "GrupoJS");
             esenho.groups.moveLayer(l2, grp.id);
-            esenho.groups.moveGuide(merged.id, grp.id);
+            esenho.groups.moveTrajectory(merged.id, grp.id);
             esenho.groups.toggleVisible(grp.id);
             assert(esenho.groups.list().length === 1, "groups.list failed");
             esenho.groups.delete(grp.id);
@@ -829,11 +832,11 @@ private fun scriptEngineSmokeTest(context: Context) {
             assert(esenho.jsBrush.delete(jb.id), "jsBrush.delete failed");
 
             // I/O (PNG, JPEG, WEBP, SVG, layer export, image import, .esenho project round-trip)
-            const svgPath = "${tempDir.absolutePath}/guides.svg";
-            const svgRes = esenho.io.exportGuidesSvg(svgPath, false);
-            assert(svgRes.guideCount >= 2, "exportGuidesSvg missing guides: " + svgRes.guideCount);
-            const svgObj = esenho.guides.toSvg(false);
-            assert(svgObj.svg.includes("<svg") && svgObj.svg.includes("fill-rule=\"evenodd\"") && svgObj.svg.includes("</svg>"), "guides.toSvg invalid");
+            const svgPath = "${tempDir.absolutePath}/trajectories.svg";
+            const svgRes = esenho.io.exportTrajectoriesSvg(svgPath, false);
+            assert(svgRes.trajectoryCount >= 2, "exportTrajectoriesSvg missing trajectories: " + svgRes.trajectoryCount);
+            const svgObj = esenho.trajectories.toSvg(false);
+            assert(svgObj.svg.includes("<svg") && svgObj.svg.includes("fill-rule=\"evenodd\"") && svgObj.svg.includes("</svg>"), "trajectories.toSvg invalid");
             esenho.io.savePng("$pngPath");
             esenho.io.exportImage("$jpgPath", "JPEG", 90);
             esenho.io.exportImage("$webpPath", "WEBP", 90);
@@ -868,14 +871,14 @@ private fun scriptEngineSmokeTest(context: Context) {
         check(result.ok) { "EsenhoScriptEngine smoke test failed: ${result.error}" }
         val out = org.json.JSONObject(checkNotNull(result.outputJson) { "Missing script output" })
         check(out.getInt("loadedWidth") == 128)
-        check(java.io.File(tempDir, "guides.svg").length() > 0L) { "exportGuidesSvg wrote empty file" }
+        check(java.io.File(tempDir, "trajectories.svg").length() > 0L) { "exportTrajectoriesSvg wrote empty file" }
         check(java.io.File(pngPath).length() > 0L) { "savePng wrote empty file" }
         check(java.io.File(jpgPath).length() > 0L) { "exportImage JPEG wrote empty file" }
         check(java.io.File(webpPath).length() > 0L) { "exportImage WEBP wrote empty file" }
         check(java.io.File(layerPngPath).length() > 0L) { "saveLayerPng wrote empty file" }
         check(java.io.File(layerJpgPath).length() > 0L) { "exportLayer JPEG wrote empty file" }
         check(java.io.File(projectPath).length() > 0L) { "saveProject wrote empty file" }
-        println("Desktop script engine: ${out.getInt("commands")} commands, pixels, node edits, PNG/JPEG/WEBP, guides, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
+        println("Desktop script engine: ${out.getInt("commands")} commands, pixels, node edits, PNG/JPEG/WEBP, trajectories, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
     } finally {
         tempDir.deleteRecursively()
     }
@@ -1099,8 +1102,8 @@ private fun wasmPatternSmokeTest(context: Context) {
             const info = esenho.wasmPattern.inspect("$goodPath");
             assert(info.id === "diag_hatch" && info.title === "Hachura WASM", "inspect mismatch: " + JSON.stringify(info));
 
-            const g = esenho.guides.rectangle(80, 60, 80, 60, { name: "PatGuide", mode: "BRUSH_FILL" });
-            const evalRes = esenho.guides.evalWasmPattern(g.id, { path: "$goodPath", autoClip: true });
+            const g = esenho.trajectories.rectangle(80, 60, 80, 60, { name: "PatTrajectory", mode: "BRUSH_FILL" });
+            const evalRes = esenho.trajectories.evalWasmPattern(g.id, { path: "$goodPath", autoClip: true });
             assert(!evalRes.error && evalRes.polylines.length > 0, "evalWasmPattern failed: " + evalRes.error);
             for (const poly of evalRes.polylines) {
               for (const pt of poly) {
@@ -1109,24 +1112,24 @@ private fun wasmPatternSmokeTest(context: Context) {
               }
             }
 
-            const updated = esenho.wasmPattern.applyToGuide(g.id, "$goodPath", { spacing: 10, seed: 77, autoClip: true });
+            const updated = esenho.wasmPattern.applyToTrajectory(g.id, "$goodPath", { spacing: 10, seed: 77, autoClip: true });
             assert(updated.fillConfig.pattern === "CUSTOM_WASM", "pattern not set");
             assert(updated.fillConfig.customWasmName === "Hachura WASM", "name not set");
             assert(updated.fillConfig.spacing === 10 && updated.fillConfig.seed === 77, "fill params not set");
 
-            const lines = esenho.guides.generateFill(g.id);
+            const lines = esenho.trajectories.generateFill(g.id);
             assert(lines.length === evalRes.polylines.length || lines.length > 0, "generateFill empty");
             esenho.brush.setColor("#FF112233");
             esenho.brush.setSize(4);
-            assert(esenho.guides.apply(g.id, true), "guides.apply CUSTOM_WASM failed");
+            assert(esenho.trajectories.apply(g.id, true), "trajectories.apply CUSTOM_WASM failed");
             const px = esenho.pixels.readRect(40, 30, 80, 60).pixels;
             assert(px.some(p => (p >>> 24) > 0), "CUSTOM_WASM apply did not paint pixels");
 
-            const b64Err = esenho.guides.evalWasmPattern(g.id, { wasmBase64: "!!!bad!!!" });
+            const b64Err = esenho.trajectories.evalWasmPattern(g.id, { wasmBase64: "!!!bad!!!" });
             assert(!!b64Err.error, "invalid base64 should return error");
-            const errCodeRes = esenho.guides.evalWasmPattern(g.id, { path: "$errPath" });
+            const errCodeRes = esenho.trajectories.evalWasmPattern(g.id, { path: "$errPath" });
             assert(errCodeRes.error && errCodeRes.error.includes("-7"), "negative return should fail: " + JSON.stringify(errCodeRes));
-            const ovRes = esenho.guides.evalWasmPattern(g.id, { path: "$overflowPath" });
+            const ovRes = esenho.trajectories.evalWasmPattern(g.id, { path: "$overflowPath" });
             assert(!!ovRes.error, "overflow heap_base should fail");
 
             let badSigThrew = false;
@@ -1134,7 +1137,7 @@ private fun wasmPatternSmokeTest(context: Context) {
             assert(badSigThrew, "bad signature should throw");
 
             let missingThrew = false;
-            try { esenho.wasmPattern.applyToGuide(g.id, "/nonexistent/pattern.wasm"); } catch (e) { missingThrew = true; }
+            try { esenho.wasmPattern.applyToTrajectory(g.id, "/nonexistent/pattern.wasm"); } catch (e) { missingThrew = true; }
             assert(missingThrew, "missing wasm file should throw");
 
             esenho.output({ ok: true, lines: lines.length });
@@ -1143,11 +1146,11 @@ private fun wasmPatternSmokeTest(context: Context) {
         check(res.ok) { "WASM pattern script test failed: ${res.error}" }
 
         // Verify .esenho project round-trip preserves embedded WASM pattern bytes and output.
-        val gBefore = engine.vectorGuides.first { it.name == "PatGuide" }
+        val gBefore = engine.vectorTrajectories.first { it.name == "PatTrajectory" }
         val linesBefore = gBefore.previewFillLines()
         val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
         EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
-        val gAfter = engine.vectorGuides.first { it.name == "PatGuide" }
+        val gAfter = engine.vectorTrajectories.first { it.name == "PatTrajectory" }
         check(gAfter.fillConfig.pattern == BrushFillPattern.CUSTOM_WASM)
         check(gAfter.fillConfig.customWasmBase64 == gBefore.fillConfig.customWasmBase64)
         check(gAfter.previewFillLines() == linesBefore)

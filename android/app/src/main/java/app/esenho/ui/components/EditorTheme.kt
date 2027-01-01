@@ -43,7 +43,7 @@ enum class ThemeColorRole(
     PRIMARY_CONTAINER("primary_container", ThemeColorGroup.ACCENTS, "Fundo de seleção", "Ferramenta, camada ou item selecionado"),
     ON_PRIMARY_CONTAINER("on_primary_container", ThemeColorGroup.ACCENTS, "Texto na seleção", "Texto e ícones do item selecionado"),
     SECONDARY("secondary", ThemeColorGroup.ACCENTS, "Destaque secundário", "Realce secundário e strings no código"),
-    TERTIARY("tertiary", ThemeColorGroup.ACCENTS, "Destaque terciário", "Guias, grade e ações auxiliares"),
+    TERTIARY("tertiary", ThemeColorGroup.ACCENTS, "Destaque terciário", "Trajetórias, grade e ações auxiliares"),
     ERROR("error", ThemeColorGroup.ACCENTS, "Erro e alerta", "Mensagens de erro e ações destrutivas"),
 }
 

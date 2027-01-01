@@ -78,16 +78,16 @@ internal class BrushCurveRuntime(private val engine: EsenhoEngine) {
         inputs.begin(x, y, pressure, tiltX.toFloat(), tiltY.toFloat(), lastEventAt)
         lastPressure = pressure; lastTiltX = tiltX; lastTiltY = tiltY
     }
-    fun setGuideMetrics(
+    fun setTrajectoryMetrics(
         progress: Float,
         lineIndexNorm: Float,
         totalLength: Float,
         curvature: Float,
         boundsX: Float,
         boundsY: Float,
-    ) = inputs.setGuideMetrics(progress, lineIndexNorm, totalLength, curvature, boundsX, boundsY)
+    ) = inputs.setTrajectoryMetrics(progress, lineIndexNorm, totalLength, curvature, boundsX, boundsY)
 
-    fun clearGuideMetrics() = inputs.clearGuideMetrics()
+    fun clearTrajectoryMetrics() = inputs.clearTrajectoryMetrics()
 
     fun event(x: Float, y: Float, pressure: Float, tiltX: Int, tiltY: Int) {
         if (!active) return

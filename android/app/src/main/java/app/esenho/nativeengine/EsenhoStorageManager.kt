@@ -132,16 +132,16 @@ class EsenhoStorageManager(private val context: Context) {
 
     // ── Custom Presets Persistence ──
 
-    private val guideBehaviorPresetsFile get() = File(context.filesDir, "esenho_guide_behavior_presets.json")
+    private val trajectoryBehaviorPresetsFile get() = File(context.filesDir, "esenho_trajectory_behavior_presets.json")
 
-    fun saveGuideBehaviorPresets(presets: List<GuideBehaviorPreset>): Boolean =
-        atomicWrite(guideBehaviorPresetsFile, JSONArray(presets.filterNot { it.isBuiltIn }.map { it.toJson() }).toString())
+    fun saveTrajectoryBehaviorPresets(presets: List<TrajectoryBehaviorPreset>): Boolean =
+        atomicWrite(trajectoryBehaviorPresetsFile, JSONArray(presets.filterNot { it.isBuiltIn }.map { it.toJson() }).toString())
 
-    fun loadGuideBehaviorPresets(): List<GuideBehaviorPreset> {
-        val content = safeRead(guideBehaviorPresetsFile) ?: return emptyList()
+    fun loadTrajectoryBehaviorPresets(): List<TrajectoryBehaviorPreset> {
+        val content = safeRead(trajectoryBehaviorPresetsFile) ?: safeRead(File(context.filesDir, "esenho_guide_behavior_presets.json")) ?: return emptyList()
         val array = runCatching { JSONArray(content) }.getOrNull() ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
-            runCatching { GuideBehaviorPreset.fromJson(array.getJSONObject(index)) }.getOrNull()
+            runCatching { TrajectoryBehaviorPreset.fromJson(array.getJSONObject(index)) }.getOrNull()
         }.filterNot { it.isBuiltIn }.distinctBy { it.id }
     }
 

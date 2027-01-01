@@ -42,16 +42,16 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "layers" -> openPopup(WorkspacePopup.LAYERS)
-            "guideBrush" -> {
-                engine.vectorGuideController.tool = VectorGuideTool.DRAW
+            "trajectoryBrush" -> {
+                engine.vectorTrajectoryController.tool = VectorTrajectoryTool.DRAW
                 if (autoClosePanels) activePopups = emptySet()
-                showGuidesBar(true)
+                showTrajectoriesBar(true)
                 refreshState(false)
             }
-            "guideRefine" -> {
-                engine.vectorGuideController.tool = VectorGuideTool.REFINE
+            "trajectoryRefine" -> {
+                engine.vectorTrajectoryController.tool = VectorTrajectoryTool.REFINE
                 if (autoClosePanels) activePopups = emptySet()
-                showGuidesBar(true)
+                showTrajectoriesBar(true)
                 refreshState(false)
             }
             "layersBar" -> {
@@ -63,7 +63,7 @@ for src in base.rglob('*'):
                     activePopups = emptySet()
                     quickSlidersOpen = false
                 }
-                showGuidesBar(true)
+                showTrajectoriesBar(true)
                 refreshState(false)
             }
             "selectionBar" -> {
@@ -126,7 +126,7 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; showGuidesBar(false); refreshState(false) }
+            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; showTrajectoriesBar(false); refreshState(false) }
             "quickParams" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {

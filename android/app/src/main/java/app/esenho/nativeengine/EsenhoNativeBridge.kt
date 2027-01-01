@@ -24,6 +24,20 @@ object EsenhoNativeBridge {
     external fun nativeStrokeObjectsList(layer: Int): String
     external fun nativeStrokeObjectModify(index: Int, action: Int, a: Float, b: Float, color: Int): Int
     external fun nativeStrokeObjectEdit(index: Int, remove: Boolean, dx: Float, dy: Float): Boolean
+    external fun nativeStrokeObjectSamples(index: Int): FloatArray?
+    external fun nativeStrokeSetInk(index: Int, ink: Boolean, path: FloatArray?, color: Int): Int
+    external fun nativeStrokeTrajectoryAdd(layer: Int, path: FloatArray, replaceIndex: Int, times: FloatArray? = null): Int
+    external fun nativeStrokeLegacyData(index: Int): String?
+    external fun nativeStrokeObjectVisibleSet(index: Int, visible: Boolean): Boolean
+    external fun nativeStrokeObjectAppearance(index: Int): String?
+    external fun nativeStrokeObjectMetadata(index: Int): String?
+    external fun nativeStrokeObjectMetadataSet(index: Int, id: String, json: String): Boolean
+    external fun nativeStrokeRegionSet(index: Int, points: FloatArray, ends: IntArray, evenOdd: Boolean,
+        operation: Int, color: Int, filterId: String?, p1: Int, p2: Int): Boolean
+    external fun nativeStrokePathSet(index: Int, path: FloatArray): Boolean
+    external fun nativeStrokePaintSet(index: Int, points: FloatArray, changes: IntArray, color: Int,
+        seed: Int, surface: Int, eraser: Boolean): Boolean
+
     external fun nativeStrokeReplayMillis(): Double
     external fun nativeStrokeExt(
         state: Int,
@@ -51,15 +65,16 @@ object EsenhoNativeBridge {
     external fun nativeCompactUndoToRect(token: Long, x0: Int, y0: Int, x1: Int, y1: Int): Boolean
     external fun nativeStrokeDirtyRect(): IntArray?
 
-    // Brush Selection & Dynamic Parameters
-    external fun nativeGetBrushCount(): Int
-    external fun nativeBrushPreview(color: Int): IntArray?
-    external fun nativeGuideAsset(key: String, texture: Boolean): Int
-    external fun nativeGuideStroke(bitmap: Bitmap, color: Int, seed: Int, surface: Int,
+    external fun nativeTrajectoryAsset(key: String, texture: Boolean): Int
+    external fun nativeTrajectoryStroke(bitmap: Bitmap, color: Int, seed: Int, surface: Int,
         brushId: String, jsSource: String?, jsParams: String?, jsSpacing: Float, jsParamNames: Array<String>,
         points: FloatArray, changes: IntArray, applyX: Int, applyY: Int, clip: Boolean,
         replace: Boolean, clipMask: Bitmap?, eraser: Boolean, brushType: Int): Boolean
-    external fun nativeApplyGuideFill(bitmap: Bitmap, color: Int, x: Int, y: Int): Boolean
+    external fun nativeApplyTrajectoryFill(bitmap: Bitmap, color: Int, x: Int, y: Int): Boolean
+
+    // Brush Selection & Dynamic Parameters
+    external fun nativeGetBrushCount(): Int
+    external fun nativeBrushPreview(color: Int): IntArray?
     external fun nativeJsBrushBegin(source: ByteArray, params: ByteArray, spacing: Float): ByteArray?
     external fun nativeJsBrushSegment(phase: Int, x: Float, y: Float, pressure: Float, tiltX: Int, tiltY: Int,
         color: Int, eraser: Boolean): ByteArray?

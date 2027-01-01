@@ -3,6 +3,7 @@ package app.esenho.ui.components
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoEngine.StrokeEdit
 import app.esenho.nativeengine.EsenhoNativeBridge
+import app.esenho.nativeengine.VectorTrajectoryTool
 import kotlin.math.roundToInt
 
 /** Non-modal panel: sliders preview bounds only; one replay/history entry on release. */
@@ -31,6 +33,12 @@ fun StrokeObjectPanel(engine: EsenhoEngine, revision: Int, onUpdated: () -> Unit
     val layer = engine.activeLayerIndex
     val rows = remember(revision, layer) { engine.recordedStrokes() }
     val selected = rows.find { it.index == engine.selectedStrokeIndex }
+    val trajectory = engine.vectorTrajectories.find { it.id == selected?.objectId }
+    val groups = engine.rasterLayerGroups.values.toList()
+    var folderMenu by remember { mutableStateOf(false) }
+    var folderFilter by remember(layer) { mutableStateOf<String?>(null) }
+    val visibleRows = rows.filter { stroke -> folderFilter == null ||
+        engine.rasterLayerGroups[folderFilter]?.vectorTrajectoryIds?.contains(stroke.objectId) == true }
     val context = LocalContext.current
     var showColors by remember { mutableStateOf(false) }
     var scale by remember(selected?.index, revision) { mutableFloatStateOf(1f) }
@@ -56,28 +64,48 @@ fun StrokeObjectPanel(engine: EsenhoEngine, revision: Int, onUpdated: () -> Unit
         onDismiss = { showColors = false; onUpdated() },
     )
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-        EditorPanelHeader("Pinceladas · ${rows.size}", onDismiss)
+        EditorPanelHeader("Pinceladas da camada · ${rows.size}", onDismiss)
         Text(engine.layers.find { it.id == layer }?.name ?: "Camada ativa", style = MaterialTheme.typography.labelMedium)
         engine.strokeObjectsLoadWarning?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         Text("Selecione e arraste na tela para mover. Ordem: primeira → última no replay.",
             style = MaterialTheme.typography.bodySmall)
         if (rows.isEmpty()) Text("Nenhuma pincelada gravada nesta camada.")
+        if (groups.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                FilterChip(folderFilter == null, { folderFilter = null }, { Text("Todas") })
+                groups.forEach { group ->
+                    FilterChip(folderFilter == group.id, { folderFilter = group.id }, { Text(group.name) },
+                        leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(16.dp)) })
+                }
+            }
+        }
         LazyColumn(Modifier.heightIn(max = 144.dp).weight(1f, fill = false)) {
-            itemsIndexed(rows, key = { _, stroke -> stroke.index }) { rowIndex, stroke ->
+            itemsIndexed(visibleRows, key = { _, stroke -> stroke.index }) { _, stroke ->
+                val rowIndex = rows.indexOfFirst { it.index == stroke.index }
+                val objectPath = engine.vectorTrajectories.find { it.id == stroke.objectId }
+                val folder = groups.firstOrNull { stroke.objectId in it.vectorTrajectoryIds }
+                val rowSelected = selected?.index == stroke.index
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .background(if (selected?.index == stroke.index) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .background(if (rowSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                     .clickable(enabled = stroke.flags == 0 && engine.editableStrokes) {
                         engine.selectedStrokeIndex = stroke.index
-                        engine.strokeMoveMode = true
+                        engine.selectVectorTrajectory(objectPath?.id)
+                        engine.strokeMoveMode = objectPath == null
+                        if (objectPath != null) engine.vectorTrajectoryController.tool = VectorTrajectoryTool.TRANSFORM
                         onUpdated()
                     }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (stroke.eraser) Icon(Icons.Default.CleaningServices, "Borracha", Modifier.size(24.dp))
+                    if (stroke.inkless) Icon(Icons.Default.Timeline, "Trajetória sem tinta", Modifier.size(24.dp))
+                    else if (stroke.eraser) Icon(Icons.Default.CleaningServices, "Borracha", Modifier.size(24.dp))
                     else Box(Modifier.size(24.dp).background(Color(stroke.color)))
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                        Text("${rowIndex + 1}. ${stroke.name}", maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                        Text("${rowIndex + 1}. ${objectPath?.name ?: stroke.name}", maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+                        folder?.let { Text("Pasta: ${it.name}", style = MaterialTheme.typography.labelSmall) }
+                        if (stroke.operation == 2) Text("Preenchimento", style = MaterialTheme.typography.labelSmall)
+                        if (stroke.operation == 3) Text("Lente", style = MaterialTheme.typography.labelSmall)
+                        if (stroke.inkless) Text("Trajetória · sem tinta", style = MaterialTheme.typography.labelSmall)
                         if (stroke.flags != 0) Text("Consolidada na base · não editável", style = MaterialTheme.typography.labelSmall)
                     }
-                    if (selected?.index == stroke.index) Icon(Icons.Default.Check, "Selecionada")
+                    if (rowSelected) Icon(Icons.Default.Check, "Selecionada")
                 }
             }
         }
@@ -86,6 +114,89 @@ fun StrokeObjectPanel(engine: EsenhoEngine, revision: Int, onUpdated: () -> Unit
         val position = editableRows.indexOfFirst { it.index == selected?.index }
         Column(Modifier.weight(2f, fill = false).verticalScroll(rememberScrollState())) {
             if (selected != null) Text(selected.name, style = MaterialTheme.typography.titleSmall)
+            if (selected != null) {
+                Row {
+                    OutlinedButton(onClick = {
+                        val path = engine.ensureStrokeTrajectory(selected.index)
+                        if (path != null) {
+                            engine.selectVectorTrajectory(path.id)
+                            engine.strokeMoveMode = false
+                            engine.vectorTrajectoryController.tool = VectorTrajectoryTool.NODES
+                        }
+                        onUpdated()
+                    }, enabled = editable, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Edit, null); Text("Trajetória e aparência")
+                    }
+                    Box {
+                        IconButton(onClick = { folderMenu = true }, enabled = editable, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.CreateNewFolder, "Organizar em pasta")
+                        }
+                        DropdownMenu(folderMenu, { folderMenu = false }) {
+                            fun move(groupId: String?) {
+                                val path = engine.ensureStrokeTrajectory(selected.index)
+                                if (path != null) engine.editRasterGroups { engine.moveVectorTrajectoryToRasterGroup(path.id, groupId) }
+                                folderMenu = false; onUpdated()
+                            }
+                            DropdownMenuItem({ Text("Sem pasta") }, { move(null) })
+                            groups.forEach { group -> DropdownMenuItem({ Text(group.name) }, { move(group.id) }) }
+                            DropdownMenuItem({ Text("Nova pasta") }, {
+                                val path = engine.ensureStrokeTrajectory(selected.index)
+                                if (path != null) engine.editRasterGroups {
+                                    val group = engine.createRasterLayerGroup()
+                                    engine.moveVectorTrajectoryToRasterGroup(path.id, group.id)
+                                }
+                                folderMenu = false; onUpdated()
+                            })
+                        }
+                    }
+                }
+            }
+            if (trajectory != null) VectorTrajectoryInspector(engine, trajectory, onUpdated)
+            OutlinedButton(onClick = {
+                if (!engine.setSelectedStrokeInk(selected?.inkless == true))
+                    Toast.makeText(context, "Não foi possível aplicar tinta. Use um pincel compatível e mantenha a camada de origem ativa.", Toast.LENGTH_LONG).show()
+                onUpdated()
+            }, enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Default.Brush, null); Spacer(Modifier.width(8.dp))
+                Text(if (selected?.inkless == true) "Aplicar tinta com pincel atual" else "Sem tinta · usar como trajetória")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(engine.vectorTrajectorySnapEnabled, { engine.vectorTrajectorySnapEnabled = it; onUpdated() })
+                Text("Encaixar nas trajetórias visíveis")
+            }
+            if (selected?.inkless == true && trajectory == null) {
+                Text("Dinâmica ao aplicar tinta", style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(onClick = {
+                    val modes = app.esenho.nativeengine.StrokePressure.entries
+                    engine.trajectoryDynamics = engine.trajectoryDynamics.copy(pressure = modes[(engine.trajectoryDynamics.pressure.ordinal + 1) % modes.size])
+                    onUpdated()
+                }) { Text("Pressão: ${engine.trajectoryDynamics.pressure.label}") }
+                if (engine.trajectoryDynamics.pressure == app.esenho.nativeengine.StrokePressure.FIXED) {
+                    Text("Pressão fixa: ${(engine.trajectoryDynamics.fixed * 100).roundToInt()}%")
+                    Slider(engine.trajectoryDynamics.fixed, {
+                        engine.trajectoryDynamics = engine.trajectoryDynamics.copy(fixed = it); onUpdated()
+                    })
+                }
+                OutlinedButton(onClick = {
+                    val profiles = app.esenho.nativeengine.StrokeProfile.entries
+                    engine.trajectoryDynamics = engine.trajectoryDynamics.copy(profile = profiles[(engine.trajectoryDynamics.profile.ordinal + 1) % profiles.size])
+                    onUpdated()
+                }) { Text("Largura: ${engine.trajectoryDynamics.profile.label}") }
+            }
+            OutlinedButton(onClick = {
+                if (trajectory != null) {
+                    engine.selectVectorTrajectory(trajectory.id)
+                    engine.strokeMoveMode = false
+                    engine.vectorTrajectoryController.tool = VectorTrajectoryTool.NODES
+                } else {
+                    engine.strokeNodeMode = !engine.strokeNodeMode
+                    engine.strokeMoveMode = true
+                }
+                onUpdated()
+            }, enabled = editable, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Default.Edit, null); Spacer(Modifier.width(8.dp))
+                Text(if (engine.strokeNodeMode) "Mover pincelada na tela" else "Editar nós da pincelada")
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { edit(StrokeEdit.DELETE) }, enabled = editable, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Delete, "Excluir pincelada") }
                 IconButton(onClick = { edit(StrokeEdit.MOVE, -1f) }, enabled = editable, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.ArrowBack, "Mover 1 px à esquerda") }

@@ -2516,7 +2516,7 @@ static wframebuffer_t brush_image(int slot) {
     return (wframebuffer_t){layers[slot].pixels, layers[slot].width, layers[slot].height};
 }
 
-int w_apply_guide_ink(const wframebuffer_t *ink, int x, int y) {
+int w_apply_trajectory_ink(const wframebuffer_t *ink, int x, int y) {
     wframebuffer_t dst = brush_image(active_layer);
     if (!dst.pixels || x < 0 || y < 0 || x > dst.width - ink->width || y > dst.height - ink->height) return 0;
     int locked = layers[active_layer].alpha_lock, painted = 0;
@@ -2536,7 +2536,7 @@ int w_apply_guide_ink(const wframebuffer_t *ink, int x, int y) {
     return painted;
 }
 
-int w_apply_guide_result(const wframebuffer_t *result, int x, int y) {
+int w_apply_trajectory_result(const wframebuffer_t *result, int x, int y) {
     wframebuffer_t dst = brush_image(active_layer);
     if (!dst.pixels || x < 0 || y < 0 || x > dst.width - result->width || y > dst.height - result->height) return 0;
     int locked = layers[active_layer].alpha_lock, changed = 0;

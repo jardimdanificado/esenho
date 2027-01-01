@@ -60,7 +60,7 @@ fun CanvasResizeDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "O novo tamanho é aplicado a todas as camadas, cels, vetores e guias.",
+                    "O novo tamanho é aplicado a todas as camadas, cels, vetores e trajetórias.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(
@@ -149,7 +149,7 @@ fun CanvasResizeDialog(
                     )
                 }
                 Text(
-                    if (resample) "Redimensiona proporcionalmente camadas, cels, vetores e guias."
+                    if (resample) "Redimensiona proporcionalmente camadas, cels, vetores e trajetórias."
                     else "Mantém os pixels e centraliza o conteúdo no novo canvas.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -28,9 +28,8 @@ object EsenhoProjectIO {
         val parentId: String?,
         val layerOrders: List<Int>,
         val childGroupIds: List<String>,
-        val vectorGuideIds: List<String>,
+        val strokeObjectIds: List<String>,
     )
-    data class GuideSnapshot(val type: DrawingGuideType, val paths: List<List<GuidePoint>>)
     data class Snapshot(
         val width: Int,
         val height: Int,
@@ -38,23 +37,20 @@ object EsenhoProjectIO {
         val layers: List<LayerSnapshot>,
         val rasterGroups: List<GroupSnapshot>,
         val rasterGroupOrder: List<String>,
-        val guides: List<GuideSnapshot>,
-        val snapAllVisibleGuides: Boolean,
-        val snapGuideIndices: List<Int>,
         val selectionOp: SelectionOp,
         val wandTolerance: Int,
         val wandContiguous: Boolean,
         val transformMode: TransformState.Mode,
         val transformInterpolation: TransformState.Interpolation,
         val transformLockAspect: Boolean,
-        val vectorGuides: List<org.json.JSONObject> = emptyList(),
-        val selectedVectorGuideId: String? = null,
-        val rulerGuides: List<org.json.JSONObject> = emptyList(),
-        val guideSnapConfig: org.json.JSONObject? = null,
         val editableStrokes: Boolean = true,
+        val trajectorySnapConfig: org.json.JSONObject? = null,
+        val selectedTrajectoryId: String? = null,
+        val trajectorySnapEnabled: Boolean = true,
     )
 
     fun capture(engine: EsenhoEngine): Snapshot {
+        engine.syncTrajectoryObjects()
         val activeTransform = engine.transformState
         val transformedLayerId = if (activeTransform != null) engine.activeLayerIndex else null
         val layers = mutableListOf<LayerSnapshot>()
@@ -68,7 +64,7 @@ object EsenhoProjectIO {
                     activeTransform?.drawTransformedBitmapExact(canvas)
                 }
                 layers += LayerSnapshot(layer.name, bitmap, layer.opacity, layer.visible, layer.blendMode.id, layer.alphaLock, layer.clipping,
-                    if (!engine.editableStrokes || layer.id == transformedLayerId) null else
+                    if (layer.id == transformedLayerId) null else
                         checkNotNull(EsenhoNativeBridge.nativeStrokeObjectsExport(layer.id)) { "Não foi possível salvar as pinceladas" })
             }
             val drawingLayers = engine.layers.filter { it.id >= 3 }
@@ -81,7 +77,7 @@ object EsenhoProjectIO {
                     group.parentId,
                     group.layerIds.mapNotNull { layerId -> drawingLayers.indexOfFirst { it.id == layerId }.takeIf { it >= 0 } },
                     group.childGroupIds.toList(),
-                    group.vectorGuideIds.toList(),
+                    group.vectorTrajectoryIds.toList(),
                 )
             }
             return Snapshot(
@@ -91,20 +87,16 @@ object EsenhoProjectIO {
                 layers,
                 groups,
                 engine.rasterGroupOrder.toList(),
-                engine.canvasGuides.map { GuideSnapshot(it.type, it.paths) },
-                engine.snapToAllVisibleGuides,
-                engine.snapGuideIndices.toList(),
                 engine.selectionOp,
                 engine.wandTolerance,
                 engine.wandContiguous,
                 activeTransform?.mode ?: engine.transformModePreference,
                 engine.transformInterpolation,
                 engine.transformLockAspect,
-                engine.vectorGuides.map { it.toJson() },
-                engine.selectedVectorGuideId,
-                engine.rulerGuides.map { it.toJson() },
-                engine.guideSnapConfig.toJson(),
                 engine.editableStrokes,
+                engine.trajectorySnapConfig.toJson(),
+                engine.selectedVectorTrajectoryId,
+                engine.vectorTrajectorySnapEnabled,
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
@@ -131,7 +123,7 @@ object EsenhoProjectIO {
         snapshot.layers.forEach { layer ->
             layersJson.put(org.json.JSONObject().put("name", layer.name).put("opacity", layer.opacity).put("visible", layer.visible)
                 .put("blend", layer.blend).put("alphaLock", layer.alphaLock).put("clipping", layer.clipping)
-                .put("strokeObjectsVersion", 1).put("strokeObjectsFlattened", layer.strokeObjects == null))
+                .put("strokeObjectsVersion", layer.strokeObjects?.getOrNull(4)?.toInt() ?: 1).put("strokeObjectsFlattened", layer.strokeObjects == null))
         }
         val groupsJson = org.json.JSONArray()
         snapshot.rasterGroups.forEach { group ->
@@ -143,19 +135,9 @@ object EsenhoProjectIO {
                 .put("parentId", group.parentId)
                 .put("layerOrders", org.json.JSONArray(group.layerOrders))
                 .put("childGroupIds", org.json.JSONArray(group.childGroupIds))
-                .put("vectorGuideIds", org.json.JSONArray(group.vectorGuideIds)))
+                .put("strokeObjectIds", org.json.JSONArray(group.strokeObjectIds)))
         }
-        val guidesJson = org.json.JSONArray()
-        snapshot.guides.forEach { guide ->
-            val paths = org.json.JSONArray()
-            guide.paths.forEach { path ->
-                val points = org.json.JSONArray()
-                path.forEach { point -> points.put(org.json.JSONArray().put(point.x).put(point.y)) }
-                paths.put(points)
-            }
-            guidesJson.put(org.json.JSONObject().put("type", guide.type.name).put("paths", paths))
-        }
-        val metadata = org.json.JSONObject().put("format", 10).put("width", snapshot.width).put("height", snapshot.height)
+        val metadata = org.json.JSONObject().put("format", 11).put("width", snapshot.width).put("height", snapshot.height)
             .put("active", snapshot.active).put("layers", layersJson)
             .put("editableStrokes", snapshot.editableStrokes)
             .put("rasterGroups", groupsJson).put("rasterGroupOrder", org.json.JSONArray(snapshot.rasterGroupOrder))
@@ -165,9 +147,9 @@ object EsenhoProjectIO {
             .put("transformMode", snapshot.transformMode.name)
             .put("transformInterpolation", snapshot.transformInterpolation.name)
             .put("transformLockAspect", snapshot.transformLockAspect)
-            .put("vectorGuides", org.json.JSONArray().also { arr -> snapshot.vectorGuides.forEach { arr.put(it) } })
-            .apply { if (snapshot.selectedVectorGuideId != null) put("selectedVectorGuideId", snapshot.selectedVectorGuideId) }
-            .apply { if (snapshot.guideSnapConfig != null) put("guideSnapConfig", snapshot.guideSnapConfig) }
+            .put("trajectorySnapConfig",snapshot.trajectorySnapConfig)
+            .put("selectedTrajectoryId",snapshot.selectedTrajectoryId)
+            .put("trajectorySnapEnabled",snapshot.trajectorySnapEnabled)
         zip.putNextEntry(ZipEntry("project.json"))
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
@@ -205,7 +187,7 @@ object EsenhoProjectIO {
         val meta = entries["project.json"] ?: error("Arquivo de projeto inválido")
         val json = org.json.JSONObject(meta.toString(Charsets.UTF_8))
         val format = json.optInt("format", 1)
-        require(format in 1..10) { "Versão de projeto não suportada" }
+        require(format in 1..11) { "Versão de projeto não suportada" }
         val width = json.getInt("width").coerceIn(1, 8192)
         val height = json.getInt("height").coerceIn(1, 8192)
         val savedLayers = json.getJSONArray("layers")
@@ -213,114 +195,6 @@ object EsenhoProjectIO {
 
         engine.initEngine(width, height)
         engine.setEditableStrokes(json.optBoolean("editableStrokes", true))
-        engine.canvasGuides.clear()
-        engine.guideSnapConfig.reset()
-        engine.guideSnapConfig.applyFromJson(json.optJSONObject("guideSnapConfig"))
-        engine.rulerGuides.clear()
-        val rulerGuidesArr = json.optJSONArray("rulerGuides")
-        if (rulerGuidesArr != null) {
-            repeat(rulerGuidesArr.length()) { idx ->
-                val obj = rulerGuidesArr.optJSONObject(idx) ?: return@repeat
-                runCatching { RulerGuide.fromJson(obj) }.getOrNull()?.let { engine.rulerGuides.add(it) }
-            }
-        }
-        val vectorGuidesArr = json.optJSONArray("vectorGuides")
-        if (vectorGuidesArr != null) {
-            repeat(vectorGuidesArr.length()) { idx ->
-                val obj = vectorGuidesArr.optJSONObject(idx) ?: return@repeat
-                runCatching { VectorGuideObject.fromJson(obj) }.getOrNull()?.let { engine.vectorGuides.add(it) }
-            }
-            val selId = json.optString("selectedVectorGuideId", "")
-            if (selId.isNotEmpty() && engine.vectorGuides.any { it.id == selId }) {
-                engine.selectVectorGuide(selId)
-            } else {
-                engine.selectVectorGuide(engine.vectorGuides.lastOrNull()?.id)
-            }
-        }
-        if (format in 1..9) {
-            val guides = json.optJSONArray("guides") ?: org.json.JSONArray()
-            repeat(guides.length()) guideLoop@ { index ->
-                val guide = guides.optJSONObject(index) ?: return@guideLoop
-                if (format >= 6) {
-                    val type = runCatching { DrawingGuideType.valueOf(guide.optString("type")) }.getOrNull() ?: return@guideLoop
-                    val pathsJson = guide.optJSONArray("paths") ?: return@guideLoop
-                    val paths = mutableListOf<List<GuidePoint>>()
-                    repeat(pathsJson.length()) pathLoop@ { pathIndex ->
-                        val pointJson = pathsJson.optJSONArray(pathIndex) ?: return@pathLoop
-                        val points = mutableListOf<GuidePoint>()
-                        repeat(pointJson.length()) pointLoop@ { pointIndex ->
-                            val pair = pointJson.optJSONArray(pointIndex) ?: return@pointLoop
-                            if (pair.length() >= 2) {
-                                val x = pair.optDouble(0, -1.0).toFloat()
-                                val y = pair.optDouble(1, -1.0).toFloat()
-                                if (x in 0f..width.toFloat() && y in 0f..height.toFloat()) points += GuidePoint(x, y)
-                            }
-                        }
-                        if (points.size >= 2) paths += points
-                    }
-                    if (paths.isNotEmpty()) engine.canvasGuides += CanvasGuide(type, paths)
-                } else {
-                    val vertical = guide.optString("orientation") == "VERTICAL"
-                    val position = guide.optDouble("position", -1.0).toFloat()
-                    val limit = if (vertical) width else height
-                    if (position in 0f..limit.toFloat()) {
-                        val points = if (vertical) listOf(GuidePoint(position, 0f), GuidePoint(position, height.toFloat()))
-                            else listOf(GuidePoint(0f, position), GuidePoint(width.toFloat(), position))
-                        engine.canvasGuides += CanvasGuide(DrawingGuideType.LINE, listOf(points))
-                    }
-                }
-            }
-            engine.activeCanvasGuideIndex = engine.canvasGuides.lastIndex
-            engine.snapToAllVisibleGuides = format >= 7 && json.optBoolean("snapAllVisibleGuides", false)
-            engine.snapGuideIndices.clear()
-            if (format >= 7) {
-                val selected = json.optJSONArray("snapGuideIndices") ?: org.json.JSONArray()
-                repeat(selected.length()) { selectedIndex ->
-                    val guideIndex = selected.optInt(selectedIndex, -1)
-                    if (guideIndex in engine.canvasGuides.indices) engine.snapGuideIndices += guideIndex
-                }
-            } else if (engine.activeCanvasGuideIndex >= 0) {
-                engine.snapGuideIndices += engine.activeCanvasGuideIndex
-            }
-            val guideIndices = engine.snapGuideIndices.toSet()
-            val snapCanvasGuides = engine.snapToAllVisibleGuides || guideIndices.isNotEmpty()
-            engine.canvasGuides.forEachIndexed { index, canvasGuide ->
-                val contours = canvasGuide.paths.mapNotNull { path ->
-                    path.takeIf { it.size >= 2 }?.map { VectorGuideNode(it.x, it.y, type = VectorGuideNodeType.LINEAR) }
-                }
-                if (contours.isNotEmpty()) {
-                    val closed = canvasGuide.type == DrawingGuideType.ELLIPSE || canvasGuide.type == DrawingGuideType.SPHERE
-                    engine.vectorGuides += VectorGuideObject(
-                        name = "Guia ${canvasGuide.type.name.lowercase().replaceFirstChar { it.uppercase() }} ${index + 1}",
-                        closed = closed,
-                        nodes = contours.first().toMutableList(),
-                        subPaths = contours.drop(1).map { VectorGuideContour(it.toMutableList(), closed) }.toMutableList(),
-                    )
-                }
-            }
-            engine.rulerGuides.forEachIndexed { index, ruler ->
-                val nodes = if (ruler.axis == RulerGuideAxis.HORIZONTAL) {
-                    mutableListOf(
-                        VectorGuideNode(0f, ruler.position, type = VectorGuideNodeType.LINEAR),
-                        VectorGuideNode(width.toFloat(), ruler.position, type = VectorGuideNodeType.LINEAR),
-                    )
-                } else {
-                    mutableListOf(
-                        VectorGuideNode(ruler.position, 0f, type = VectorGuideNodeType.LINEAR),
-                        VectorGuideNode(ruler.position, height.toFloat(), type = VectorGuideNodeType.LINEAR),
-                    )
-                }
-                engine.vectorGuides += VectorGuideObject(name = "Régua ${index + 1}", closed = false, nodes = nodes)
-            }
-            if (snapCanvasGuides || engine.rulerGuides.isNotEmpty()) engine.vectorGuideSnapEnabled = true
-            engine.canvasGuides.clear()
-            engine.snapGuideIndices.clear()
-            engine.snapToAllVisibleGuides = false
-            engine.activeCanvasGuideIndex = -1
-            engine.rulerGuides.clear()
-            engine.guideSnapConfig.showRulers = false
-            engine.guideSnapConfig.snapToRulerGuides = false
-        }
         engine.layerNames.clear()
         engine.transformInterpolation = runCatching {
             TransformState.Interpolation.valueOf(json.optString("transformInterpolation", "NEAREST"))
@@ -356,10 +230,10 @@ object EsenhoProjectIO {
                 EsenhoNativeBridge.nativeLayerSetClipping(layer.id, if (item.optBoolean("clipping")) 1 else 0)
             }
         }
-        if (engine.editableStrokes) layerList.forEachIndexed { index, layer ->
+        layerList.forEachIndexed { index, layer ->
             val item = savedLayers.getJSONObject(index)
             val data = entries["strokes/$index.eeso"]
-            if ((data != null && (item.optInt("strokeObjectsVersion", 1) != 1 ||
+            if ((data != null && (item.optInt("strokeObjectsVersion", 1) !in 1..4 ||
                     !EsenhoNativeBridge.nativeStrokeObjectsImport(layer.id, data))) ||
                 (data == null && item.has("strokeObjectsVersion") && !item.optBoolean("strokeObjectsFlattened", true))) {
                 engine.strokeObjectsLoadWarning = "Algumas pinceladas foram consolidadas: dados incompatíveis ou inválidos. A imagem foi preservada."
@@ -367,6 +241,7 @@ object EsenhoProjectIO {
         }
         layerList.getOrNull(json.optInt("active", 0).coerceIn(layerList.indices))?.let { EsenhoNativeBridge.nativeLayerSelect(it.id) }
         engine.syncLayers()
+        LegacyTrajectoryMigration.load(engine, json)
         engine.animationTracks.values.flatMap { it.frames }.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         engine.animationTracks.clear()
         val drawingLayers = engine.layers.filter { it.id >= 3 }
@@ -391,11 +266,8 @@ object EsenhoProjectIO {
             val groupJson = groupsJson.optJSONObject(groupIndex) ?: return@repeat
             val id = groupJson.optString("id", "raster_group_${groupIndex + 1}")
             val group = engine.rasterLayerGroups[id] ?: return@repeat
-            val guideIds = groupJson.optJSONArray("vectorGuideIds") ?: org.json.JSONArray()
-            repeat(guideIds.length()) { guideIndex ->
-                guideIds.optString(guideIndex).takeIf { id -> engine.vectorGuides.any { it.id == id } }
-                    ?.let { group.vectorGuideIds.add(it) }
-            }
+            val objectIds = groupJson.optJSONArray("strokeObjectIds") ?: groupJson.optJSONArray("vectorGuideIds") ?: org.json.JSONArray()
+            repeat(objectIds.length()) { i -> objectIds.optString(i).takeIf { id -> engine.vectorTrajectories.any { it.id == id } }?.let { group.vectorTrajectoryIds.add(it) } }
             group.parentId = groupJson.optString("parentId").takeIf { it.isNotEmpty() && it != "null" }
             val childIds = groupJson.optJSONArray("childGroupIds") ?: org.json.JSONArray()
             repeat(childIds.length()) { childIndex ->
@@ -408,6 +280,7 @@ object EsenhoProjectIO {
         } else {
             engine.rasterLayerGroups.values.filter { it.parentId == null }.forEach { engine.rasterGroupOrder.add(it.id) }
         }
+        engine.restoreTrajectoryProjection()
         engine.selectionOp = runCatching {
             SelectionOp.valueOf(json.optString("selectionOp", SelectionOp.REPLACE.name))
         }.getOrDefault(SelectionOp.REPLACE)

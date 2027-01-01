@@ -47,11 +47,13 @@ val BRUSH_CURVE_INPUT_IDS: List<String> = listOf(
     "pressure", "speed", "distance", "time", "tilt", "direction", "noise",
     "pos_x", "pos_y", "radial_center",
     "color_r", "color_g", "color_b", "color_a", "color_luma",
-    "guide_progress", "guide_index", "guide_length", "guide_curvature",
-    "guide_bounds_x", "guide_bounds_y",
+    "trajectory_progress", "trajectory_index", "trajectory_length", "trajectory_curvature",
+    "trajectory_bounds_x", "trajectory_bounds_y",
 )
 
-private val BRUSH_CURVE_INPUT_SET: Set<String> = BRUSH_CURVE_INPUT_IDS.toSet()
+// Old saved bindings remain valid; new UI/script catalogs use trajectory names.
+private val BRUSH_CURVE_INPUT_SET: Set<String> = BRUSH_CURVE_INPUT_IDS.toSet() +
+    BRUSH_CURVE_INPUT_IDS.filter { it.startsWith("trajectory_") }.map { it.replaceFirst("trajectory_", "guide_") }
 
 data class BrushParameterCurve(
     val target: BrushCurveTarget,
@@ -65,7 +67,7 @@ data class BrushParameterCurve(
 ) {
     init {
         require(scale.isFinite() && scale > 0 && low.isFinite() && high.isFinite())
-        require(input in BRUSH_CURVE_INPUT_SET)
+        require(input in BRUSH_CURVE_INPUT_SET) { "Unknown brush curve input: $input" }
     }
     fun toJson() = JSONObject().put("target", target.toJson()).put("curveId", curveId).put("input", input)
         .put("scale", scale).put("repeat", repeat).put("low", low).put("high", high).put("enabled", enabled)

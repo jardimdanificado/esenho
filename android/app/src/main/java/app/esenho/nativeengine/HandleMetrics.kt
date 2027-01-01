@@ -39,7 +39,7 @@ object HandleMetrics {
     const val TRANSFORM_HIT_DP = 18f
     const val TRANSFORM_DOT_DP = 8f
     const val TRANSFORM_ROT_OFFSET_DP = 36f
-    const val GUIDE_HIT_DP = 8f
-    const val GUIDE_AUTO_CLOSE_DP = 28f
-    const val GUIDE_AUTO_CLOSE_SEAM_SPACING_DP = 8f
+    const val TRAJECTORY_HIT_DP = 8f
+    const val TRAJECTORY_AUTO_CLOSE_DP = 28f
+    const val TRAJECTORY_AUTO_CLOSE_SEAM_SPACING_DP = 8f
 }

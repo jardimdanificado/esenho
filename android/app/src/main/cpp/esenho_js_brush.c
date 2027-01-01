@@ -125,7 +125,7 @@ typedef struct {
     double deadline, last_time;
     float x, y, spacing, carry;
     int budget;
-    int guide;
+    int trajectory;
     uint32_t random_state;
     char error[512];
 } js_brush_t;
@@ -147,7 +147,7 @@ static uint32_t swap_rb(uint32_t p) {
     return (p & 0xff00ff00u) | ((p & 255) << 16) | ((p >> 16) & 255);
 }
 
-static double guide_random_value(js_brush_t *b) {
+static double trajectory_random_value(js_brush_t *b) {
     uint32_t x = b->random_state ? b->random_state : 0x87654321u;
     x ^= x << 13;
     x ^= x >> 17;
@@ -155,10 +155,10 @@ static double guide_random_value(js_brush_t *b) {
     return b->random_state / 4294967296.0;
 }
 
-static JSValue guide_random(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+static JSValue trajectory_random(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
     js_brush_t *b = JS_GetContextOpaque(js);
     if (--b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
-    return JS_NewFloat64(js, guide_random_value(b));
+    return JS_NewFloat64(js, trajectory_random_value(b));
 }
 
 enum { PIXEL, BLEND, CIRCLE, LINE, READ, WATER, HEIGHT, TIP, TEXTURE, RANDOM, CONTACT, DUAL };
@@ -249,7 +249,7 @@ static JSValue surface_op(JSContext *js, JSValueConst self, int argc, JSValueCon
     js_brush_t *b = JS_GetContextOpaque(js);
     w_brush_context_t *c = b->segment;
     if (!c || --b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
-    if (op == RANDOM) return JS_NewFloat64(js, b->guide ? guide_random_value(b) : w_brush_random(c) / 4294967296.0);
+    if (op == RANDOM) return JS_NewFloat64(js, b->trajectory ? trajectory_random_value(b) : w_brush_random(c) / 4294967296.0);
     int color_arg = op == LINE ? 5 : op == CIRCLE ? 3 : 2;
     if (argc < color_arg + (op <= LINE)) return JS_ThrowTypeError(js, "Missing brush arguments");
     double a[5];
@@ -983,7 +983,7 @@ static JSValue set_random_state_op(JSContext *js, JSValueConst self, int argc, J
     if (!c || argc < 1) return JS_ThrowTypeError(js, "setRandomState(uint32)");
     uint32_t state;
     if (JS_ToUint32(js, &state, args[0])) return JS_EXCEPTION;
-    if (b->guide) b->random_state = state;
+    if (b->trajectory) b->random_state = state;
     c->random_state = state;
     JS_SetPropertyStr(js, b->surface, "randomState", JS_NewUint32(js, state));
     return JS_UNDEFINED;
@@ -1041,11 +1041,11 @@ static void open_brush(js_brush_t *b, const char *code, const char *params, floa
     b->spacing = fminf(b->limits.max_spacing, fmaxf(b->limits.min_spacing, spacing));
     JS_SetContextOpaque(js, b);
     JS_SetInterruptHandler(b->rt, expired, b);
-    if (b->guide) {
+    if (b->trajectory) {
         JSValue global = JS_GetGlobalObject(js);
         JSValue math = JS_GetPropertyStr(js, global, "Math");
         int result = JS_IsException(math) ? -1 : JS_SetPropertyStr(js, math, "random",
-            JS_NewCFunction(js, guide_random, "random", 0));
+            JS_NewCFunction(js, trajectory_random, "random", 0));
         JS_FreeValue(js, math);
         JS_FreeValue(js, global);
         if (result < 0) return exception_text(b);
@@ -1208,7 +1208,7 @@ static int sync_surface_fields(js_brush_t *b, float tx, float ty, int copy) {
     FIELD("maxSpacing", b->limits.max_spacing);
 #undef FIELD
     JS_SetPropertyStr(js, s, "hasClipMask", JS_NewBool(js, c->clip_mask != NULL));
-    JS_SetPropertyStr(js, s, "randomState", JS_NewUint32(js, b->guide ? b->random_state : c->random_state));
+    JS_SetPropertyStr(js, s, "randomState", JS_NewUint32(js, b->trajectory ? b->random_state : c->random_state));
     JS_SetPropertyStr(js, s, "realismEnabled", JS_NewBool(js, c->realism_enabled != 0));
     JS_SetPropertyStr(js, s, "realismCoverageEnabled", JS_NewBool(js, c->realism_coverage_enabled != 0));
     sync_config_obj(js, b->config_obj, c->config);
@@ -1316,19 +1316,19 @@ static int set_param(js_brush_t *b, const char *name, int value) {
     return !b->error[0];
 }
 
-typedef struct guide_parameter {
+typedef struct trajectory_parameter {
     char *name;
     int value;
-    struct guide_parameter *next;
-} guide_parameter_t;
+    struct trajectory_parameter *next;
+} trajectory_parameter_t;
 
 typedef struct {
     js_brush_t vm;
     char *source, *params;
     float spacing;
     uint32_t seed, contours;
-    guide_parameter_t *overrides;
-} guide_brush_t;
+    trajectory_parameter_t *overrides;
+} trajectory_brush_t;
 
 static char *copy_text(const char *text) {
     size_t bytes = strlen(text) + 1;
@@ -1337,16 +1337,16 @@ static char *copy_text(const char *text) {
     return copy;
 }
 
-static void open_guide_vm(guide_brush_t *g) {
-    g->vm.guide = 1;
+static void open_trajectory_vm(trajectory_brush_t *g) {
+    g->vm.trajectory = 1;
     g->vm.random_state = g->seed + g->contours;
     open_brush(&g->vm, g->source, g->params, g->spacing);
-    for (guide_parameter_t *p = g->overrides; p && !g->vm.error[0]; p = p->next)
+    for (trajectory_parameter_t *p = g->overrides; p && !g->vm.error[0]; p = p->next)
         set_param(&g->vm, p->name, p->value);
 }
 
-void *esenho_js_guide_open(const char *source, const char *params, float spacing, uint32_t seed) {
-    guide_brush_t *g = calloc(1, sizeof(*g));
+void *esenho_js_trajectory_open(const char *source, const char *params, float spacing, uint32_t seed) {
+    trajectory_brush_t *g = calloc(1, sizeof(*g));
     if (!g) return NULL;
     g->spacing = spacing;
     g->seed = seed;
@@ -1358,17 +1358,17 @@ void *esenho_js_guide_open(const char *source, const char *params, float spacing
         g->params = copy_text(params);
         if (!g->source || !g->params)
             snprintf(g->vm.error, sizeof(g->vm.error), "Sem memoria para o pincel");
-        else open_guide_vm(g);
+        else open_trajectory_vm(g);
     }
     return g;
 }
 
-int esenho_js_guide_set_param(void *handle, const char *name, int value) {
-    guide_brush_t *g = handle;
+int esenho_js_trajectory_set_param(void *handle, const char *name, int value) {
+    trajectory_brush_t *g = handle;
     if (!g || !g->vm.js || g->vm.error[0]) return 0;
     if (!name) g->spacing = fminf(g->vm.limits.max_spacing, fmaxf(g->vm.limits.min_spacing, value * .01f));
     else {
-        guide_parameter_t *p = g->overrides;
+        trajectory_parameter_t *p = g->overrides;
         while (p && strcmp(p->name, name)) p = p->next;
         if (!p) {
             p = calloc(1, sizeof(*p));
@@ -1386,13 +1386,13 @@ int esenho_js_guide_set_param(void *handle, const char *name, int value) {
     return set_param(&g->vm, name, value);
 }
 
-int esenho_js_guide_render(void *handle, w_brush_context_t *context) {
-    guide_brush_t *g = handle;
+int esenho_js_trajectory_render(void *handle, w_brush_context_t *context) {
+    trajectory_brush_t *g = handle;
     if (!g || !g->vm.js || g->vm.error[0]) return 0;
     if (!context->phase) {
         if (g->contours) {
             close_brush(&g->vm);
-            open_guide_vm(g);
+            open_trajectory_vm(g);
             if (g->vm.error[0]) return 0;
         }
         g->contours++;
@@ -1401,17 +1401,17 @@ int esenho_js_guide_render(void *handle, w_brush_context_t *context) {
     return !g->vm.error[0];
 }
 
-const char *esenho_js_guide_error(void *handle) {
-    guide_brush_t *g = handle;
+const char *esenho_js_trajectory_error(void *handle) {
+    trajectory_brush_t *g = handle;
     return g ? g->vm.error : "Sem memoria para o pincel";
 }
 
-void esenho_js_guide_close(void *handle) {
-    guide_brush_t *g = handle;
+void esenho_js_trajectory_close(void *handle) {
+    trajectory_brush_t *g = handle;
     if (!g) return;
     close_brush(&g->vm);
     while (g->overrides) {
-        guide_parameter_t *p = g->overrides;
+        trajectory_parameter_t *p = g->overrides;
         g->overrides = p->next;
         free(p->name);
         free(p);

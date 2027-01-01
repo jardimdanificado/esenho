@@ -375,7 +375,7 @@ extern int32_t w_shape_find_or_create(const char *name);
 extern int32_t w_texture_find_or_create(const char *name);
 extern void brush_parametric_render_segment(w_brush_context_t *ctx);
 
-JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideAsset(
+JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeTrajectoryAsset(
         JNIEnv *env, jobject thiz, jstring key, jboolean texture) {
     const char *name = (*env)->GetStringUTFChars(env, key, NULL);
     if (!name) return -1;
@@ -384,7 +384,7 @@ JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGui
     return slot;
 }
 
-JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyGuideFill(
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeApplyTrajectoryFill(
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint x, jint y) {
     AndroidBitmapInfo info;
     void *pixels = NULL;
@@ -394,14 +394,14 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     // Keep the path coverage but restore the exact straight color, even at low alpha.
     for (size_t i = 0; i < (size_t)info.width * info.height; i++)
         ink.pixels[i] = (ink.pixels[i] & 0xff000000u) | (color & 0xffffffu);
-    int ok = w_apply_guide_ink(&ink, x, y);
+    int ok = w_apply_trajectory_ink(&ink, x, y);
     AndroidBitmap_unlockPixels(env, bitmap);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-typedef struct { float x, y, pressure, carry; } guide_dab_state_t;
+typedef struct { float x, y, pressure, carry; } trajectory_dab_state_t;
 
-static void guide_legacy_dab(const native_brush_t *b, w_brush_context_t *c,
+static void trajectory_legacy_dab(const native_brush_t *b, w_brush_context_t *c,
         float x, float y, float radius, float pressure, float angle) {
     if (b->set_context) b->set_context(0, 0, 0, c->height, c->config->opacity * c->config->flow / 10000.f);
     b->render_dab(c->target.pixels, c->target.width, c->target.height, x, y, radius,
@@ -410,7 +410,7 @@ static void guide_legacy_dab(const native_brush_t *b, w_brush_context_t *c,
         brush_accepts(b, "speed") ? c->speed : 0, c->color, c->eraser);
 }
 
-static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, guide_dab_state_t *last) {
+static void trajectory_legacy_segment(const native_brush_t *b, w_brush_context_t *c, trajectory_dab_state_t *last) {
     if (c->phase == 2) { if (b->stroke_end) b->stroke_end(); return; }
     if (!c->phase && b->stroke_begin) b->stroke_begin(c->x, c->y,
         brush_accepts(b, "pressure") ? c->pressure : 1, 0, 0, c->color, c->eraser);
@@ -436,7 +436,7 @@ static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, 
     for (int y = y0; y <= y1; y++)
         memcpy(c->scratch + y*w+x0, c->target.pixels + y*w+x0, (x1-x0+1)*sizeof(uint32_t));
     if (!c->phase) {
-        guide_legacy_dab(b, c, c->x, c->y, radius, c->pressure, 0);
+        trajectory_legacy_dab(b, c, c->x, c->y, radius, c->pressure, 0);
         last->carry = 0.0f;
     } else {
         int steps = (int)(total / step);
@@ -447,7 +447,7 @@ static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, 
             float t = pos / distance;
             if (t < 0.0f) t = 0.0f;
             if (t > 1.0f) t = 1.0f;
-            guide_legacy_dab(b, c, last->x + dx*t, last->y + dy*t, radius,
+            trajectory_legacy_dab(b, c, last->x + dx*t, last->y + dy*t, radius,
                 last->pressure + (c->pressure-last->pressure)*t, c->direction_deg);
         }
         last->carry = total - (float)steps * step;
@@ -464,7 +464,7 @@ static void guide_legacy_segment(const native_brush_t *b, w_brush_context_t *c, 
 
 // Points are x, y, mapped pressure (milli), phase. Parameter changes are
 // (point index, parameter id, value), including initial settings at index 0.
-JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeGuideStroke(
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeTrajectoryStroke(
         JNIEnv *env, jobject thiz, jobject bitmap, jint color, jint seed, jint surface,
         jstring brush_id, jstring js_source, jstring js_params, jfloat js_spacing, jobjectArray js_names,
         jfloatArray points, jintArray changes, jint apply_x, jint apply_y, jboolean clip,
@@ -478,19 +478,19 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     int len = (*env)->GetArrayLength(env, points), count = (*env)->GetArrayLength(env, changes);
     if (!len || len % 4 || count % 3 || n > INT32_MAX / 6) return JNI_FALSE;
     const char *id = brush_id ? (*env)->GetStringUTFChars(env, brush_id, NULL) : NULL;
-    const native_brush_t *b = native_find_guide_brush(id ? id : "parametric");
+    const native_brush_t *b = native_find_trajectory_brush(id ? id : "parametric");
     if (id) (*env)->ReleaseStringUTFChars(env, brush_id, id);
     char *source = js_source ? esenho_js_utf8(env, js_source) : NULL;
     char *settings = js_params ? esenho_js_utf8(env, js_params) : NULL;
-    void *js = source ? esenho_js_guide_open(source, settings, js_spacing, seed) : NULL;
+    void *js = source ? esenho_js_trajectory_open(source, settings, js_spacing, seed) : NULL;
     free(settings); free(source);
-    if ((js_source && !js) || (js && *esenho_js_guide_error(js)) || (!b && !js)) { esenho_js_guide_close(js); return JNI_FALSE; }
+    if ((js_source && !js) || (js && *esenho_js_trajectory_error(js)) || (!b && !js)) { esenho_js_trajectory_close(js); return JNI_FALSE; }
     int segment = !js && b->render_segment != NULL, legacy = !js && !segment;
     size_t work_words = segment ? 4 : legacy ? 1 : 0;
     size_t total_words = work_words;
     size_t map_bytes = (segment ? 3 : 2) + (clip ? 1 : 0);
     uint32_t *aux = calloc(n, total_words*sizeof(uint32_t) + map_bytes);
-    if (!aux) { esenho_js_guide_close(js); return JNI_FALSE; }
+    if (!aux) { esenho_js_trajectory_close(js); return JNI_FALSE; }
     jfloat *p = (*env)->GetFloatArrayElements(env, points, NULL);
     jint *params = p ? (*env)->GetIntArrayElements(env, changes, NULL) : NULL;
     void *pixels = NULL;
@@ -538,7 +538,7 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
     };
     if (js) c.color = (color & 0xff00ff00u) | ((color & 255) << 16) | ((color >> 16) & 255);
     int next = 0;
-    guide_dab_state_t last = {0};
+    trajectory_dab_state_t last = {0};
     for (int i = 0; i < len; i += 4) {
         while (next < count && params[next] == i / 4) {
             int id = params[next+1], value = params[next+2];
@@ -549,14 +549,14 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
                     jstring key = js_names && slot < (*env)->GetArrayLength(env, js_names) ?
                         (*env)->GetObjectArrayElement(env, js_names, slot) : NULL;
                     char *name = key ? esenho_js_utf8(env, key) : NULL;
-                    int valid = esenho_js_guide_set_param(js, name, value);
+                    int valid = esenho_js_trajectory_set_param(js, name, value);
                     free(name);
                     if (key) (*env)->DeleteLocalRef(env, key);
                     if (!valid) goto unlock;
                 } else if (b->set_param) b->set_param(slot, value);
                 continue;
             }
-            if (js && id == W_PARAM_SPACING && !esenho_js_guide_set_param(js, NULL, value)) goto unlock;
+            if (js && id == W_PARAM_SPACING && !esenho_js_trajectory_set_param(js, NULL, value)) goto unlock;
             if (id == W_PARAM_SHAPE) {
                 c.tip = (wframebuffer_t){w_layer_get_pixels(value), w_layer_get_width(value), w_layer_get_height(value)};
             }
@@ -582,9 +582,9 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
         c.speed = c.dt ? distance/c.dt : 0;
         c.direction_deg = distance ? atan2f(dy,dx)*57.2957795f : c.direction_deg;
         c.distance += distance; c.elapsed += c.dt;
-        if (js) { if (!esenho_js_guide_render(js, &c)) goto unlock; }
+        if (js) { if (!esenho_js_trajectory_render(js, &c)) goto unlock; }
         else if (b->render_segment) b->render_segment(&c);
-        else if (b->render_dab) guide_legacy_segment(b, &c, &last);
+        else if (b->render_dab) trajectory_legacy_segment(b, &c, &last);
         else goto unlock;
         c.previous_x = c.x; c.previous_y = c.y;
     }
@@ -600,14 +600,14 @@ JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativ
             ink[i] = (ink[i] & 0xffffffu) | (a << 24);
         }
     }
-    if (!(replace ? w_apply_guide_result(&c.target, apply_x, apply_y) : w_apply_guide_ink(&c.target, apply_x, apply_y))) goto unlock;
+    if (!(replace ? w_apply_trajectory_result(&c.target, apply_x, apply_y) : w_apply_trajectory_ink(&c.target, apply_x, apply_y))) goto unlock;
     ok = JNI_TRUE;
 unlock:
     if (b && b->set_context) b->set_context(0, 0, 0, NULL, 1);
     AndroidBitmap_unlockPixels(env, bitmap);
 finish:
     esenho_surface = previous_surface;
-    esenho_js_guide_close(js);
+    esenho_js_trajectory_close(js);
     if (params) (*env)->ReleaseIntArrayElements(env, changes, params, JNI_ABORT);
     if (p) (*env)->ReleaseFloatArrayElements(env, points, p, JNI_ABORT);
     free(aux);
@@ -775,7 +775,7 @@ static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count,
     stack[*count].pixels = buf;
     esenho_stroke_layer_prepare(active);
     stack[*count].object_bytes=0;
-    stack[*count].objects=esenho_stroke_recording_enabled() ?
+    stack[*count].objects=(esenho_stroke_recording_enabled() || esenho_stroke_recording_count()) ?
         esenho_stroke_layer_export(active,&stack[*count].object_bytes) : NULL;
     esenho_stroke_layer_select(w_layer_get_active());
     (*count)++;
@@ -794,7 +794,7 @@ static int restore_snapshot_region(layer_snapshot_t *snap) {
     uint32_t *dst = w_layer_get_pixels(snap->layer_idx);
     if (!dst || layer_w <= 0 || layer_h <= 0 || snap->x < 0 || snap->y < 0 ||
         snap->x + snap->width > layer_w || snap->y + snap->height > layer_h) return 0;
-    // Guide-only edits use the same undo stack and often restore identical pixels.
+    // Object-only edits can restore geometry while leaving pixels identical.
     int first = snap->height, last = -1;
     size_t bytes = (size_t)snap->width * sizeof(uint32_t);
     for (int row = 0; row < snap->height; ++row) {
@@ -805,7 +805,7 @@ static int restore_snapshot_region(layer_snapshot_t *snap) {
         if (row < first) first = row;
         last = row;
     }
-    if (esenho_stroke_recording_enabled() &&
+    if ((esenho_stroke_recording_enabled() || snap->objects || esenho_stroke_recording_count()) &&
         (!snap->objects || !esenho_stroke_layer_import(snap->layer_idx,snap->objects,snap->object_bytes)))
         esenho_stroke_layer_forget(snap->layer_idx);
     if (last >= first)
@@ -2191,3 +2191,53 @@ void esenho_wasm_get_host(esenho_wasm_host_t *out) {
 
 /* Private bridge state stays private; the removable shadow recorder lives here. */
 #include "esenho_stroke_recorder_impl.h"
+
+/* Read the portable first effective brush snapshot without changing editor state.
+ * The numeric field map follows core snapshot v1; the version is checked first. */
+JNIEXPORT jstring JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectAppearance(
+        JNIEnv *env, jobject self, jint index) {
+    const esenho_stroke_object_t *s=index<0?NULL:esenho_stroke_recording_get((size_t)index);
+    if(!s || !s->sample_count || !s->samples[0].core) return NULL;
+    const esenho_stroke_sample_t *sample=&s->samples[0];
+    uint8_t portable[1024]; size_t bytes=w_brush_snapshot_export(sample->core,portable,sizeof(portable));
+    if(!bytes || bytes>sizeof(portable)) return NULL;
+    ep_io io={.data=portable,.size=bytes,.reading=1};
+    if(ep_u32(&io,0)!=1) return NULL;
+    static const int ids[]={15,1,2,3,4,5,6,7,8,10,11,12,9,13,16,17,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,36,37,38,39,40,41,42,50,51,52,53,54,55,56,57};
+    int params[78]={0};
+    for(size_t i=0;i<sizeof(ids)/sizeof(ids[0]);i++) params[ids[i]]=ep_i32(&io,0);
+    ep_u32(&io,0); ep_i32(&io,0); ep_i32(&io,0);
+    for(int i=0;i<20;i++) params[58+i]=ep_i32(&io,0);
+    for(int i=0;i<11;i++) ep_u32(&io,0); /* material floats/seed/started */
+    char assets[3][64]={{0}};
+    for(int i=0;i<3;i++) ep_string(&io,assets[i],sizeof(assets[i]));
+    if(io.failed) return NULL;
+    if(strcmp(s->brush_id,"classic") && strcmp(s->brush_id,"parametric")) {
+        params[1]=(int)lroundf(sample->host.size);
+        params[2]=(int)lroundf(sample->host.opacity*100);
+        params[4]=(int)lroundf(sample->host.flow*100);
+        params[5]=(int)lroundf(sample->host.spacing*100);
+    }
+    char output[8192]; size_t at=0;
+    at+=snprintf(output+at,sizeof(output)-at,"{\"brush\":\"%s\",\"color\":%d,\"surface\":%d,\"seed\":%u,\"pressureMin\":%d,\"pressureMax\":%d,\"pressureCurve\":\"",
+        s->brush_id,sample->color,s->surface,s->seed,sample->host.pressure_min,sample->host.pressure_max);
+    static const char *curves[]={"linear","soft","hard","s-curve"};
+    if(sample->host.pressure_curve==4) at+=snprintf(output+at,sizeof(output)-at,"%.8g",sample->host.gamma);
+    else at+=snprintf(output+at,sizeof(output)-at,"%s",curves[sample->host.pressure_curve>=0 && sample->host.pressure_curve<4?sample->host.pressure_curve:0]);
+    at+=snprintf(output+at,sizeof(output)-at,"\",\"eraser\":%s,\"assets\":[",sample->eraser?"true":"false");
+    for(int i=0;i<3;i++) {
+        at+=snprintf(output+at,sizeof(output)-at,"%s\"",i?",":"");
+        for(const unsigned char *p=(unsigned char*)assets[i];*p;p++) {
+            if(*p=='"' || *p=='\\') output[at++]='\\';
+            if(*p<32 || *p>=127) at+=snprintf(output+at,sizeof(output)-at,"\\u%04x",*p);
+            else output[at++]=(char)*p;
+        }
+        output[at++]='"';
+    }
+    at+=snprintf(output+at,sizeof(output)-at,"],\"params\":[");
+    for(int i=0;i<78;i++) at+=snprintf(output+at,sizeof(output)-at,"%s%d",i?",":"",params[i]);
+    at+=snprintf(output+at,sizeof(output)-at,"],\"pluginParams\":[");
+    for(int i=0;i<sample->host.param_count && i<ESENHO_STROKE_MAX_PARAMS;i++) at+=snprintf(output+at,sizeof(output)-at,"%s%d",i?",":"",sample->host.params[i]);
+    snprintf(output+at,sizeof(output)-at,"]}");
+    return (*env)->NewStringUTF(env,output);
+}

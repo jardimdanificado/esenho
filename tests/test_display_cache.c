@@ -87,9 +87,9 @@ int main(void) {
     check_edit();
     uint32_t ink[] = {0x809922aa, 0xffcc7744};
     wframebuffer_t tile = {ink, 2, 1};
-    assert(w_apply_guide_ink(&tile, 93, 62));
+    assert(w_apply_trajectory_ink(&tile, 93, 62));
     check_edit();
-    assert(w_apply_guide_result(&tile, 4, 8));
+    assert(w_apply_trajectory_result(&tile, 4, 8));
     check_edit();
     w_layer_flip_h(3);
     check_edit();

@@ -5,9 +5,9 @@ public final class BrushCurveInputs {
     private float x, y, dabX, dabY, pressure, tilt, direction, speed, distance;
     private float canvasWidth = 1f, canvasHeight = 1f;
     private float colorR = 0f, colorG = 0f, colorB = 0f, colorA = 1f;
-    private float guideProgress = 0f, guideIndex = 0f, guideLength = 0f, guideCurvature = 0f;
-    private float guideBoundsX = 0f, guideBoundsY = 0f;
-    private boolean hasGuide = false;
+    private float trajectoryProgress = 0f, trajectoryIndex = 0f, trajectoryLength = 0f, trajectoryCurvature = 0f;
+    private float trajectoryBoundsX = 0f, trajectoryBoundsY = 0f;
+    private boolean hasTrajectory = false;
     private double startedAt, lastAt, elapsed;
     private int strokeSeed;
     private boolean hasDab;
@@ -21,7 +21,7 @@ public final class BrushCurveInputs {
         this.colorB = (argb & 0xFF) / 255f;
     }
 
-    public void setGuideMetrics(
+    public void setTrajectoryMetrics(
         float progress,
         float lineIndexNorm,
         float totalLength,
@@ -29,23 +29,23 @@ public final class BrushCurveInputs {
         float boundsX,
         float boundsY
     ) {
-        this.hasGuide = true;
-        this.guideProgress = clamp(progress);
-        this.guideIndex = clamp(lineIndexNorm);
-        this.guideLength = Math.max(0f, totalLength);
-        this.guideCurvature = clamp(curvature);
-        this.guideBoundsX = clamp(boundsX);
-        this.guideBoundsY = clamp(boundsY);
+        this.hasTrajectory = true;
+        this.trajectoryProgress = clamp(progress);
+        this.trajectoryIndex = clamp(lineIndexNorm);
+        this.trajectoryLength = Math.max(0f, totalLength);
+        this.trajectoryCurvature = clamp(curvature);
+        this.trajectoryBoundsX = clamp(boundsX);
+        this.trajectoryBoundsY = clamp(boundsY);
     }
 
-    public void clearGuideMetrics() {
-        this.hasGuide = false;
-        this.guideProgress = 0f;
-        this.guideIndex = 0f;
-        this.guideLength = 0f;
-        this.guideCurvature = 0f;
-        this.guideBoundsX = 0f;
-        this.guideBoundsY = 0f;
+    public void clearTrajectoryMetrics() {
+        this.hasTrajectory = false;
+        this.trajectoryProgress = 0f;
+        this.trajectoryIndex = 0f;
+        this.trajectoryLength = 0f;
+        this.trajectoryCurvature = 0f;
+        this.trajectoryBoundsX = 0f;
+        this.trajectoryBoundsY = 0f;
     }
 
     public void begin(float x, float y, float pressure, float tiltX, float tiltY, double seconds) {
@@ -91,12 +91,18 @@ public final class BrushCurveInputs {
             case "color_b": return colorB;
             case "color_a": return colorA;
             case "color_luma": return clamp(0.2126f * colorR + 0.7152f * colorG + 0.0722f * colorB);
-            case "guide_progress": return hasGuide ? guideProgress : phase(distance / scale, repeat);
-            case "guide_index": return hasGuide ? guideIndex : 0f;
-            case "guide_length": return hasGuide ? clamp(guideLength / scale) : clamp(distance / scale);
-            case "guide_curvature": return hasGuide ? guideCurvature : 0f;
-            case "guide_bounds_x": return hasGuide ? guideBoundsX : phase(dabX / canvasWidth, repeat);
-            case "guide_bounds_y": return hasGuide ? guideBoundsY : phase(dabY / canvasHeight, repeat);
+            case "guide_progress":
+            case "trajectory_progress": return hasTrajectory ? trajectoryProgress : phase(distance / scale, repeat);
+            case "guide_index":
+            case "trajectory_index": return hasTrajectory ? trajectoryIndex : 0f;
+            case "guide_length":
+            case "trajectory_length": return hasTrajectory ? clamp(trajectoryLength / scale) : clamp(distance / scale);
+            case "guide_curvature":
+            case "trajectory_curvature": return hasTrajectory ? trajectoryCurvature : 0f;
+            case "guide_bounds_x":
+            case "trajectory_bounds_x": return hasTrajectory ? trajectoryBoundsX : phase(dabX / canvasWidth, repeat);
+            case "guide_bounds_y":
+            case "trajectory_bounds_y": return hasTrajectory ? trajectoryBoundsY : phase(dabY / canvasHeight, repeat);
             case "noise": {
                 float p=distance/scale;
                 int i=(int)Math.floor(p);

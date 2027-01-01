@@ -14,26 +14,26 @@ import app.esenho.nativeengine.DEFAULT_JS_BRUSH_CODE
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoNativeBridge
 import app.esenho.nativeengine.EsenhoProjectIO
-import app.esenho.nativeengine.GuideAppearance
+import app.esenho.nativeengine.TrajectoryAppearance
 import app.esenho.nativeengine.JsProceduralBrushDef
 import app.esenho.nativeengine.LayerBlendMode
-import app.esenho.nativeengine.RulerGuideAxis
+import app.esenho.nativeengine.RulerTrajectoryAxis
 import app.esenho.nativeengine.SavedBrushCurve
 import app.esenho.nativeengine.SelectionOp
 import app.esenho.nativeengine.SymmetryMode
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.TransformState
-import app.esenho.nativeengine.VectorGuideApplicator
-import app.esenho.nativeengine.VectorGuideApplyMode
-import app.esenho.nativeengine.VectorGuideBooleanOp
-import app.esenho.nativeengine.VectorGuideFillConfig
-import app.esenho.nativeengine.VectorGuideJsPattern
-import app.esenho.nativeengine.VectorGuideSvgExporter
-import app.esenho.nativeengine.VectorGuideWasmPattern
-import app.esenho.nativeengine.VectorGuideLensConfig
-import app.esenho.nativeengine.VectorGuideNode
-import app.esenho.nativeengine.VectorGuideNodeType
-import app.esenho.nativeengine.VectorGuideObject
+import app.esenho.nativeengine.VectorTrajectoryApplicator
+import app.esenho.nativeengine.VectorTrajectoryApplyMode
+import app.esenho.nativeengine.VectorTrajectoryBooleanOp
+import app.esenho.nativeengine.VectorTrajectoryFillConfig
+import app.esenho.nativeengine.VectorTrajectoryJsPattern
+import app.esenho.nativeengine.VectorTrajectorySvgExporter
+import app.esenho.nativeengine.VectorTrajectoryWasmPattern
+import app.esenho.nativeengine.VectorTrajectoryLensConfig
+import app.esenho.nativeengine.VectorTrajectoryNode
+import app.esenho.nativeengine.VectorTrajectoryNodeType
+import app.esenho.nativeengine.VectorTrajectoryObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -195,40 +195,40 @@ object EsenhoScriptEngine {
       cancel: () => call("transform.cancel"),
     },
 
-    guides: {
-      list: () => call("guides.list"),
-      get: (id) => call("guides.get", { id }),
-      selected: () => call("guides.selected"),
-      select: (id, additive) => call("guides.select", { id, additive }),
-      add: (guide) => call("guides.add", { guide }),
-      rectangle: (cx, cy, width, height, opts) => call("guides.rectangle", Object.assign({}, opts || {}, { cx, cy, width, height })),
-      ellipse: (cx, cy, rx, ry, opts) => call("guides.ellipse", Object.assign({}, opts || {}, { cx, cy, rx, ry })),
-      polygon: (cx, cy, radius, sides, opts) => call("guides.polygon", Object.assign({}, opts || {}, { cx, cy, radius, sides })),
-      star: (cx, cy, outerR, innerR, points, opts) => call("guides.star", Object.assign({}, opts || {}, { cx, cy, outerR, innerR, points })),
-      remove: (id) => call("guides.remove", { id }),
-      duplicate: (id) => call("guides.duplicate", { id }),
-      rename: (id, name) => call("guides.rename", { id, name }),
-      setVisible: (id, visible) => call("guides.setVisible", { id, visible }),
-      setLocked: (id, locked) => call("guides.setLocked", { id, locked }),
-      setPaint: (id, opts) => call("guides.setPaint", Object.assign({}, opts || {}, { id })),
-      generateFill: (id) => call("guides.generateFill", { id }),
-      combine: (ids, op) => call("guides.combine", { ids, op }),
-      compound: () => call("guides.compound"),
-      selectArea: (id, op) => call("guides.selectArea", { id, op }),
-      apply: (id, keepGuide) => call("guides.apply", { id, keepGuide }),
-      applySelected: (keepGuide) => call("guides.applySelected", { keepGuide }),
-      evalJsPattern: (id, opts) => call("guides.evalJsPattern", Object.assign({}, opts || {}, { id })),
-      evalWasmPattern: (id, opts) => call("guides.evalWasmPattern", Object.assign({}, opts || {}, { id })),
-      rulers: () => call("guides.rulers"),
-      addRuler: (axis, position) => call("guides.addRuler", { axis, position }),
-      removeRuler: (id) => call("guides.removeRuler", { id }),
-      clearRulers: () => call("guides.clearRulers"),
-      nodeUpdate: (id, index, patch, subPathIndex) => call("guides.nodeUpdate", { id, index, patch, subPathIndex }),
-      nodeInsert: (id, index, node, subPathIndex) => call("guides.nodeInsert", { id, index, node, subPathIndex }),
-      nodeRemove: (id, index, subPathIndex) => call("guides.nodeRemove", { id, index, subPathIndex }),
-      setClosed: (id, closed) => call("guides.setClosed", { id, closed }),
-      move: (id, dx, dy) => call("guides.move", { id, dx, dy }),
-      toSvg: (selectedOnly) => call("guides.toSvg", { selectedOnly: !!selectedOnly }),
+    trajectories: {
+      list: () => call("trajectories.list"),
+      get: (id) => call("trajectories.get", { id }),
+      selected: () => call("trajectories.selected"),
+      select: (id, additive) => call("trajectories.select", { id, additive }),
+      add: (trajectory) => call("trajectories.add", { trajectory }),
+      rectangle: (cx, cy, width, height, opts) => call("trajectories.rectangle", Object.assign({}, opts || {}, { cx, cy, width, height })),
+      ellipse: (cx, cy, rx, ry, opts) => call("trajectories.ellipse", Object.assign({}, opts || {}, { cx, cy, rx, ry })),
+      polygon: (cx, cy, radius, sides, opts) => call("trajectories.polygon", Object.assign({}, opts || {}, { cx, cy, radius, sides })),
+      star: (cx, cy, outerR, innerR, points, opts) => call("trajectories.star", Object.assign({}, opts || {}, { cx, cy, outerR, innerR, points })),
+      remove: (id) => call("trajectories.remove", { id }),
+      duplicate: (id) => call("trajectories.duplicate", { id }),
+      rename: (id, name) => call("trajectories.rename", { id, name }),
+      setVisible: (id, visible) => call("trajectories.setVisible", { id, visible }),
+      setLocked: (id, locked) => call("trajectories.setLocked", { id, locked }),
+      setPaint: (id, opts) => call("trajectories.setPaint", Object.assign({}, opts || {}, { id })),
+      generateFill: (id) => call("trajectories.generateFill", { id }),
+      combine: (ids, op) => call("trajectories.combine", { ids, op }),
+      compound: () => call("trajectories.compound"),
+      selectArea: (id, op) => call("trajectories.selectArea", { id, op }),
+      apply: (id, keepTrajectory) => call("trajectories.apply", { id, keepTrajectory }),
+      applySelected: (keepTrajectory) => call("trajectories.applySelected", { keepTrajectory }),
+      evalJsPattern: (id, opts) => call("trajectories.evalJsPattern", Object.assign({}, opts || {}, { id })),
+      evalWasmPattern: (id, opts) => call("trajectories.evalWasmPattern", Object.assign({}, opts || {}, { id })),
+      rulers: () => call("trajectories.rulers"),
+      addRuler: (axis, position) => call("trajectories.addRuler", { axis, position }),
+      removeRuler: (id) => call("trajectories.removeRuler", { id }),
+      clearRulers: () => call("trajectories.clearRulers"),
+      nodeUpdate: (id, index, patch, subPathIndex) => call("trajectories.nodeUpdate", { id, index, patch, subPathIndex }),
+      nodeInsert: (id, index, node, subPathIndex) => call("trajectories.nodeInsert", { id, index, node, subPathIndex }),
+      nodeRemove: (id, index, subPathIndex) => call("trajectories.nodeRemove", { id, index, subPathIndex }),
+      setClosed: (id, closed) => call("trajectories.setClosed", { id, closed }),
+      move: (id, dx, dy) => call("trajectories.move", { id, dx, dy }),
+      toSvg: (selectedOnly) => call("trajectories.toSvg", { selectedOnly: !!selectedOnly }),
     },
 
     pixels: {
@@ -242,7 +242,7 @@ object EsenhoScriptEngine {
       fonts: () => call("text.fonts"),
       measure: (text, opts) => call("text.measure", Object.assign({}, opts || {}, { text })),
       outline: (text, opts) => call("text.outline", Object.assign({}, opts || {}, { text })),
-      addGuide: (opts) => call("text.addGuide", opts),
+      addTrajectory: (opts) => call("text.addTrajectory", opts),
     },
 
     clipboard: {
@@ -258,7 +258,7 @@ object EsenhoScriptEngine {
       rename: (id, name) => call("groups.rename", { id, name }),
       move: (id, delta) => call("groups.move", { id, delta }),
       moveLayer: (layerId, groupId) => call("groups.moveLayer", { layerId, groupId }),
-      moveGuide: (guideId, groupId) => call("groups.moveGuide", { guideId, groupId }),
+      moveTrajectory: (trajectoryId, groupId) => call("groups.moveTrajectory", { trajectoryId, groupId }),
       nest: (groupId, parentId) => call("groups.nest", { groupId, parentId }),
       toggleVisible: (id) => call("groups.toggleVisible", { id }),
       delete: (id) => call("groups.delete", { id }),
@@ -307,7 +307,7 @@ object EsenhoScriptEngine {
 
     wasmPattern: {
       inspect: (path) => call("wasmPattern.inspect", { path }),
-      applyToGuide: (id, path, opts) => call("wasmPattern.applyToGuide", Object.assign({}, opts || {}, { id, path })),
+      applyToTrajectory: (id, path, opts) => call("wasmPattern.applyToTrajectory", Object.assign({}, opts || {}, { id, path })),
     },
 
     water: {
@@ -321,7 +321,7 @@ object EsenhoScriptEngine {
       exportImage: (path, format, quality) => call("io.exportImage", { path, format, quality }),
       exportLayer: (path, layerId, format, quality) => call("io.exportLayer", { path, layerId, format, quality }),
       loadImageToLayer: (path, addNewLayer) => call("io.loadImageToLayer", { path, addNewLayer }),
-      exportGuidesSvg: (path, selectedOnly) => call("io.exportGuidesSvg", { path, selectedOnly: !!selectedOnly }),
+      exportTrajectoriesSvg: (path, selectedOnly) => call("io.exportTrajectoriesSvg", { path, selectedOnly: !!selectedOnly }),
       saveProject: (path) => call("io.saveProject", { path }),
       loadProject: (path) => call("io.loadProject", { path }),
     },
@@ -900,58 +900,58 @@ object EsenhoScriptEngine {
             map["transform.commit"] = { engine.commitTransform(); true }
             map["transform.cancel"] = { engine.cancelTransform(); true }
 
-            // Vector guides & rulers
-            map["guides.list"] = {
-                JSONArray().also { arr -> engine.vectorGuides.forEach { arr.put(it.toJson()) } }
+            // Vector trajectories & rulers
+            map["trajectories.list"] = {
+                JSONArray().also { arr -> engine.vectorTrajectories.forEach { arr.put(it.toJson()) } }
             }
-            map["guides.get"] = { args -> requireGuide(args.getString("id")).toJson() }
-            map["guides.selected"] = {
-                JSONArray().also { arr -> engine.selectedVectorGuides().forEach { arr.put(it.toJson()) } }
+            map["trajectories.get"] = { args -> requireTrajectory(args.getString("id")).toJson() }
+            map["trajectories.selected"] = {
+                JSONArray().also { arr -> engine.selectedVectorTrajectories().forEach { arr.put(it.toJson()) } }
             }
-            map["guides.select"] = { args ->
+            map["trajectories.select"] = { args ->
                 val id = if (hasValue(args, "id")) args.getString("id") else null
-                engine.selectVectorGuide(id, args.optBoolean("additive", false))
-                engine.selectedVectorGuideId
+                engine.selectVectorTrajectory(id, args.optBoolean("additive", false))
+                engine.selectedVectorTrajectoryId
             }
-            map["guides.add"] = { args ->
-                val guide = VectorGuideObject.fromJson(args.getJSONObject("guide"))
-                engine.addVectorGuide(guide).toJson()
+            map["trajectories.add"] = { args ->
+                val trajectory = VectorTrajectoryObject.fromJson(args.getJSONObject("trajectory"))
+                engine.addVectorTrajectory(trajectory).toJson()
             }
-            map["guides.rectangle"] = { args ->
-                val guide = VectorGuideObject.rectangle(
+            map["trajectories.rectangle"] = { args ->
+                val trajectory = VectorTrajectoryObject.rectangle(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("width").toFloat(),
                     args.getDouble("height").toFloat(),
                     args.optString("name", "Retângulo"),
                 )
-                configureNewGuide(guide, args)
-                engine.addVectorGuide(guide).toJson()
+                configureNewTrajectory(trajectory, args)
+                engine.addVectorTrajectory(trajectory).toJson()
             }
-            map["guides.ellipse"] = { args ->
-                val guide = VectorGuideObject.ellipse(
+            map["trajectories.ellipse"] = { args ->
+                val trajectory = VectorTrajectoryObject.ellipse(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("rx").toFloat(),
                     args.getDouble("ry").toFloat(),
                     args.optString("name", "Elipse"),
                 )
-                configureNewGuide(guide, args)
-                engine.addVectorGuide(guide).toJson()
+                configureNewTrajectory(trajectory, args)
+                engine.addVectorTrajectory(trajectory).toJson()
             }
-            map["guides.polygon"] = { args ->
-                val guide = VectorGuideObject.polygon(
+            map["trajectories.polygon"] = { args ->
+                val trajectory = VectorTrajectoryObject.polygon(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("radius").toFloat(),
                     args.optInt("sides", 6),
                     args.optString("name", "Polígono"),
                 )
-                configureNewGuide(guide, args)
-                engine.addVectorGuide(guide).toJson()
+                configureNewTrajectory(trajectory, args)
+                engine.addVectorTrajectory(trajectory).toJson()
             }
-            map["guides.star"] = { args ->
-                val guide = VectorGuideObject.star(
+            map["trajectories.star"] = { args ->
+                val trajectory = VectorTrajectoryObject.star(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("outerR").toFloat(),
@@ -959,108 +959,108 @@ object EsenhoScriptEngine {
                     args.optInt("points", 5),
                     args.optString("name", "Estrela"),
                 )
-                configureNewGuide(guide, args)
-                engine.addVectorGuide(guide).toJson()
+                configureNewTrajectory(trajectory, args)
+                engine.addVectorTrajectory(trajectory).toJson()
             }
-            map["guides.remove"] = { args -> engine.removeVectorGuide(args.getString("id")) }
-            map["guides.duplicate"] = { args -> engine.duplicateVectorGuide(args.getString("id"))?.toJson() }
-            map["guides.rename"] = { args ->
-                engine.renameVectorGuide(args.getString("id"), args.getString("name"))
+            map["trajectories.remove"] = { args -> engine.removeVectorTrajectory(args.getString("id")) }
+            map["trajectories.duplicate"] = { args -> engine.duplicateVectorTrajectory(args.getString("id"))?.toJson() }
+            map["trajectories.rename"] = { args ->
+                engine.renameVectorTrajectory(args.getString("id"), args.getString("name"))
                 true
             }
-            map["guides.setVisible"] = { args ->
-                val g = requireGuide(args.getString("id"))
+            map["trajectories.setVisible"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
                 val target = args.getBoolean("visible")
-                if (g.visible != target) engine.toggleVectorGuideVisible(g.id)
+                if (g.visible != target) engine.toggleVectorTrajectoryVisible(g.id)
                 g.visible
             }
-            map["guides.setLocked"] = { args ->
-                val g = requireGuide(args.getString("id"))
+            map["trajectories.setLocked"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
                 val target = args.getBoolean("locked")
-                if (g.locked != target) engine.toggleVectorGuideLocked(g.id)
+                if (g.locked != target) engine.toggleVectorTrajectoryLocked(g.id)
                 g.locked
             }
-            map["guides.setPaint"] = { args ->
-                val g = requireGuide(args.getString("id"))
-                val mode = if (hasValue(args, "mode")) parseGuideMode(args.getString("mode")) else g.applyMode
-                val fill = if (hasValue(args, "fill")) VectorGuideFillConfig.fromJson(args.getJSONObject("fill")) else g.fillConfig
-                val style = if (hasValue(args, "appearance")) GuideAppearance.fromJson(args.getJSONObject("appearance")) else g.appearance
+            map["trajectories.setPaint"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
+                val mode = if (hasValue(args, "mode")) parseTrajectoryMode(args.getString("mode")) else g.applyMode
+                val fill = if (hasValue(args, "fill")) VectorTrajectoryFillConfig.fromJson(args.getJSONObject("fill")) else g.fillConfig
+                val style = if (hasValue(args, "appearance")) TrajectoryAppearance.fromJson(args.getJSONObject("appearance")) else g.appearance
                 if (hasValue(args, "lens")) {
-                    engine.updateVectorGuide(g.id) { it.lensConfig = VectorGuideLensConfig.fromJson(args.getJSONObject("lens")) }
+                    engine.updateVectorTrajectory(g.id) { it.lensConfig = VectorTrajectoryLensConfig.fromJson(args.getJSONObject("lens")) }
                 }
-                engine.setGuidePaint(g, mode = mode, fill = fill, style = style)
+                engine.setTrajectoryPaint(g, mode = mode, fill = fill, style = style)
                 g.toJson()
             }
-            map["guides.generateFill"] = { args ->
-                val g = requireGuide(args.getString("id"))
-                polylinesToJson(VectorGuideApplicator.generateFillPolylines(g))
+            map["trajectories.generateFill"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
+                polylinesToJson(VectorTrajectoryApplicator.generateFillPolylines(g))
             }
-            map["guides.combine"] = { args ->
+            map["trajectories.combine"] = { args ->
                 val idsArr = args.getJSONArray("ids")
                 val ids = List(idsArr.length()) { idsArr.getString(it) }
                 val op = parseBooleanOp(args.getString("op"))
-                engine.combineVectorGuides(ids, op)?.toJson()
+                engine.combineVectorTrajectories(ids, op)?.toJson()
             }
-            map["guides.compound"] = { engine.combineSelectedGuidesCompound()?.toJson() }
-            map["guides.selectArea"] = { args ->
-                engine.selectVectorGuideArea(args.getString("id"), parseSelectionOp(args.opt("op"), SelectionOp.REPLACE))
+            map["trajectories.compound"] = { engine.combineSelectedTrajectoriesCompound()?.toJson() }
+            map["trajectories.selectArea"] = { args ->
+                engine.selectVectorTrajectoryArea(args.getString("id"), parseSelectionOp(args.opt("op"), SelectionOp.REPLACE))
             }
-            map["guides.apply"] = { args ->
-                engine.applyVectorGuide(args.getString("id"), args.optBoolean("keepGuide", true))
+            map["trajectories.apply"] = { args ->
+                engine.applyVectorTrajectory(args.getString("id"), args.optBoolean("keepTrajectory", true))
             }
-            map["guides.applySelected"] = { args ->
-                engine.applySelectedVectorGuides(args.optBoolean("keepGuide", true))
+            map["trajectories.applySelected"] = { args ->
+                engine.applySelectedVectorTrajectories(args.optBoolean("keepTrajectory", true))
             }
-            map["guides.evalJsPattern"] = { args ->
-                val g = requireGuide(args.getString("id"))
+            map["trajectories.evalJsPattern"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
                 val script = if (hasValue(args, "script")) args.getString("script") else null
                 val autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else null
                 val timeoutMs = args.optLong("timeoutMs", 350L)
-                val res = VectorGuideJsPattern.evaluate(g, script, autoClip, timeoutMs)
+                val res = VectorTrajectoryJsPattern.evaluate(g, script, autoClip, timeoutMs)
                 JSONObject()
                     .put("polylines", polylinesToJson(res.polylines))
                     .put("error", res.error ?: JSONObject.NULL)
             }
-            map["guides.evalWasmPattern"] = { args ->
-                val g = requireGuide(args.getString("id"))
+            map["trajectories.evalWasmPattern"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
                 val autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else null
                 val res = when {
                     hasValue(args, "path") -> {
                         val file = File(args.getString("path"))
                         require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
-                        VectorGuideWasmPattern.evaluate(g, file.readBytes(), autoClip)
+                        VectorTrajectoryWasmPattern.evaluate(g, file.readBytes(), autoClip)
                     }
                     hasValue(args, "wasmBase64") -> {
-                        val (decoded, err) = VectorGuideWasmPattern.decodeBase64(args.getString("wasmBase64"))
+                        val (decoded, err) = VectorTrajectoryWasmPattern.decodeBase64(args.getString("wasmBase64"))
                         if (decoded == null) {
-                            VectorGuideJsPattern.EvalResult(emptyList(), err ?: "Base64 WASM inválido")
+                            VectorTrajectoryJsPattern.EvalResult(emptyList(), err ?: "Base64 WASM inválido")
                         } else {
-                            VectorGuideWasmPattern.evaluate(g, decoded, autoClip)
+                            VectorTrajectoryWasmPattern.evaluate(g, decoded, autoClip)
                         }
                     }
-                    else -> VectorGuideWasmPattern.evaluate(g, null, autoClip)
+                    else -> VectorTrajectoryWasmPattern.evaluate(g, null, autoClip)
                 }
                 JSONObject()
                     .put("polylines", polylinesToJson(res.polylines))
                     .put("error", res.error ?: JSONObject.NULL)
             }
-            map["guides.rulers"] = {
-                JSONArray().also { arr -> engine.rulerGuides.forEach { arr.put(it.toJson()) } }
+            map["trajectories.rulers"] = {
+                JSONArray().also { arr -> engine.rulerTrajectories.forEach { arr.put(it.toJson()) } }
             }
-            map["guides.addRuler"] = { args ->
-                val axis = RulerGuideAxis.valueOf(args.getString("axis").uppercase())
-                engine.addRulerGuide(axis, args.getDouble("position").toFloat()).toJson()
+            map["trajectories.addRuler"] = { args ->
+                val axis = RulerTrajectoryAxis.valueOf(args.getString("axis").uppercase())
+                engine.addRulerTrajectory(axis, args.getDouble("position").toFloat()).toJson()
             }
-            map["guides.removeRuler"] = { args -> engine.removeRulerGuide(args.getString("id")); true }
-            map["guides.clearRulers"] = { engine.clearRulerGuides(); true }
-            map["guides.nodeUpdate"] = { args ->
+            map["trajectories.removeRuler"] = { args -> engine.removeRulerTrajectory(args.getString("id")); true }
+            map["trajectories.clearRulers"] = { engine.clearRulerTrajectories(); true }
+            map["trajectories.nodeUpdate"] = { args ->
                 val id = args.getString("id")
                 val index = args.getInt("index")
                 val patch = args.getJSONObject("patch")
                 val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
-                val guide = requireGuide(id)
-                val ok = engine.editVectorGuide(id) { g ->
-                    val nodes = guideContourNodes(g, subPathIndex)
+                val trajectory = requireTrajectory(id)
+                val ok = engine.editVectorTrajectory(id) { g ->
+                    val nodes = trajectoryContourNodes(g, subPathIndex)
                     require(index in nodes.indices) { "Índice de nó inválido: $index" }
                     val node = nodes[index]
                     val movedX = hasValue(patch, "x")
@@ -1081,7 +1081,7 @@ object EsenhoScriptEngine {
                     if (hasValue(patch, "outX")) node.outX = patch.getDouble("outX").toFloat()
                     if (hasValue(patch, "outY")) node.outY = patch.getDouble("outY").toFloat()
                     if (hasValue(patch, "type")) {
-                        node.type = VectorGuideNodeType.valueOf(patch.getString("type").uppercase())
+                        node.type = VectorTrajectoryNodeType.valueOf(patch.getString("type").uppercase())
                     }
                     if (movedIn || movedOut || hasValue(patch, "type")) {
                         val moved = when {
@@ -1092,61 +1092,61 @@ object EsenhoScriptEngine {
                         node.balanceHandles(moved)
                     }
                 }
-                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
-                guide.toJson()
+                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
+                trajectory.toJson()
             }
-            map["guides.nodeInsert"] = { args ->
+            map["trajectories.nodeInsert"] = { args ->
                 val id = args.getString("id")
                 val rawIndex = args.getInt("index")
-                val node = VectorGuideNode.fromJson(args.getJSONObject("node"))
+                val node = VectorTrajectoryNode.fromJson(args.getJSONObject("node"))
                 val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
-                val guide = requireGuide(id)
-                val ok = engine.editVectorGuide(id) { g ->
-                    val nodes = guideContourNodes(g, subPathIndex)
+                val trajectory = requireTrajectory(id)
+                val ok = engine.editVectorTrajectory(id) { g ->
+                    val nodes = trajectoryContourNodes(g, subPathIndex)
                     val insertAt = rawIndex.coerceIn(0, nodes.size)
                     nodes.add(insertAt, node)
                 }
-                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
-                guide.toJson()
+                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
+                trajectory.toJson()
             }
-            map["guides.nodeRemove"] = { args ->
+            map["trajectories.nodeRemove"] = { args ->
                 val id = args.getString("id")
                 val index = args.getInt("index")
                 val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
-                val guide = requireGuide(id)
-                val ok = engine.editVectorGuide(id) { g ->
-                    val nodes = guideContourNodes(g, subPathIndex)
+                val trajectory = requireTrajectory(id)
+                val ok = engine.editVectorTrajectory(id) { g ->
+                    val nodes = trajectoryContourNodes(g, subPathIndex)
                     require(index in nodes.indices) { "Índice de nó inválido: $index" }
                     val isClosed = if (subPathIndex >= 0) g.subPaths[subPathIndex].closed else g.closed
                     val minNodes = if (isClosed) 3 else 2
                     require(nodes.size > minNodes) { "Contorno precisa de ao menos $minNodes nós" }
                     nodes.removeAt(index)
                 }
-                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
-                guide.toJson()
+                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
+                trajectory.toJson()
             }
-            map["guides.setClosed"] = { args ->
+            map["trajectories.setClosed"] = { args ->
                 val id = args.getString("id")
                 val closed = args.getBoolean("closed")
-                val guide = requireGuide(id)
-                val ok = engine.editVectorGuide(id) { g ->
-                    if (closed) require(g.nodes.size >= 3) { "Guia fechada precisa de ao menos 3 nós" }
+                val trajectory = requireTrajectory(id)
+                val ok = engine.editVectorTrajectory(id) { g ->
+                    if (closed) require(g.nodes.size >= 3) { "Trajetória fechada precisa de ao menos 3 nós" }
                     g.closed = closed
                 }
-                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
-                guide.toJson()
+                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
+                trajectory.toJson()
             }
-            map["guides.move"] = { args ->
+            map["trajectories.move"] = { args ->
                 val id = args.getString("id")
                 val dx = args.getDouble("dx").toFloat()
                 val dy = args.getDouble("dy").toFloat()
-                val guide = requireGuide(id)
-                val ok = engine.editVectorGuide(id) { g ->
+                val trajectory = requireTrajectory(id)
+                val ok = engine.editVectorTrajectory(id) { g ->
                     g.nodes.forEach { it.move(dx, dy) }
                     g.subPaths.forEach { sp -> sp.nodes.forEach { it.move(dx, dy) } }
                 }
-                check(ok) { "Guia bloqueada para edição de geometria: ${guide.id}" }
-                guide.toJson()
+                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
+                trajectory.toJson()
             }
 
             // Raw pixels (straight ARGB integers, matching Bitmap.getPixels / setPixels)
@@ -1229,8 +1229,8 @@ object EsenhoScriptEngine {
                     }
                 }
             }
-            map["text.addGuide"] = { args ->
-                engine.addTextVectorGuide(
+            map["text.addTrajectory"] = { args ->
+                engine.addTextVectorTrajectory(
                     text = args.getString("text"),
                     size = args.optDouble("size", 48.0).toFloat(),
                     family = args.optString("family", "sans"),
@@ -1260,7 +1260,7 @@ object EsenhoScriptEngine {
                                 .put("parentId", g.parentId ?: JSONObject.NULL)
                                 .put("layerIds", JSONArray(g.layerIds))
                                 .put("childGroupIds", JSONArray(g.childGroupIds))
-                                .put("vectorGuideIds", JSONArray(g.vectorGuideIds))
+                                .put("vectorTrajectoryIds", JSONArray(g.vectorTrajectoryIds))
                         )
                     }
                 }
@@ -1282,9 +1282,9 @@ object EsenhoScriptEngine {
                 engine.moveLayerToRasterGroup(args.getInt("layerId"), groupId)
                 true
             }
-            map["groups.moveGuide"] = { args ->
+            map["groups.moveTrajectory"] = { args ->
                 val groupId = if (hasValue(args, "groupId")) args.getString("groupId") else null
-                engine.moveVectorGuideToRasterGroup(args.getString("guideId"), groupId)
+                engine.moveVectorTrajectoryToRasterGroup(args.getString("trajectoryId"), groupId)
                 true
             }
             map["groups.nest"] = { args ->
@@ -1428,16 +1428,16 @@ object EsenhoScriptEngine {
             map["wasmPattern.inspect"] = { args ->
                 val file = File(args.getString("path"))
                 require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
-                val obj = VectorGuideWasmPattern.inspect(file.readBytes())
+                val obj = VectorTrajectoryWasmPattern.inspect(file.readBytes())
                 if (obj.has("error")) throw IllegalArgumentException(obj.getString("error"))
                 obj
             }
-            map["wasmPattern.applyToGuide"] = { args ->
-                val g = requireGuide(args.getString("id"))
+            map["wasmPattern.applyToTrajectory"] = { args ->
+                val g = requireTrajectory(args.getString("id"))
                 val file = File(args.getString("path"))
                 require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
                 val bytes = file.readBytes()
-                val info = VectorGuideWasmPattern.inspect(bytes)
+                val info = VectorTrajectoryWasmPattern.inspect(bytes)
                 if (info.has("error")) throw IllegalArgumentException(info.getString("error"))
                 val label = if (hasValue(args, "name")) args.getString("name") else (
                     info.optString("title").takeIf { it.isNotBlank() }
@@ -1453,10 +1453,10 @@ object EsenhoScriptEngine {
                     jitter = if (hasValue(args, "jitter")) args.getDouble("jitter").toFloat().coerceIn(0f, 1f) else base.jitter,
                     seed = if (hasValue(args, "seed")) args.getInt("seed") else base.seed,
                     autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else base.autoClip,
-                    customWasmBase64 = VectorGuideWasmPattern.encodeBase64(bytes),
+                    customWasmBase64 = VectorTrajectoryWasmPattern.encodeBase64(bytes),
                     customWasmName = label,
                 )
-                engine.setGuidePaint(g, mode = VectorGuideApplyMode.BRUSH_FILL, fill = nextFill)
+                engine.setTrajectoryPaint(g, mode = VectorTrajectoryApplyMode.BRUSH_FILL, fill = nextFill)
                 g.toJson()
             }
 
@@ -1487,28 +1487,28 @@ object EsenhoScriptEngine {
                     bitmap.recycle()
                 }
             }
-            map["io.exportGuidesSvg"] = { args ->
+            map["io.exportTrajectoriesSvg"] = { args ->
                 val selectedOnly = args.optBoolean("selectedOnly", false)
-                val result = VectorGuideSvgExporter.export(
+                val result = VectorTrajectorySvgExporter.export(
                     engine,
-                    VectorGuideSvgExporter.ExportOptions(selectedOnly = selectedOnly),
+                    VectorTrajectorySvgExporter.ExportOptions(selectedOnly = selectedOnly),
                 )
                 val file = resolveOutputFile(args.getString("path"))
                 FileOutputStream(file).use { out -> out.write(result.svg.toByteArray(Charsets.UTF_8)) }
                 JSONObject()
                     .put("path", file.absolutePath)
-                    .put("guideCount", result.guideCount)
+                    .put("trajectoryCount", result.trajectoryCount)
                     .put("skippedCount", result.skippedCount)
             }
-            map["guides.toSvg"] = { args ->
+            map["trajectories.toSvg"] = { args ->
                 val selectedOnly = args.optBoolean("selectedOnly", false)
-                val result = VectorGuideSvgExporter.export(
+                val result = VectorTrajectorySvgExporter.export(
                     engine,
-                    VectorGuideSvgExporter.ExportOptions(selectedOnly = selectedOnly),
+                    VectorTrajectorySvgExporter.ExportOptions(selectedOnly = selectedOnly),
                 )
                 JSONObject()
                     .put("svg", result.svg)
-                    .put("guideCount", result.guideCount)
+                    .put("trajectoryCount", result.trajectoryCount)
                     .put("skippedCount", result.skippedCount)
             }
             map["io.saveProject"] = { args ->
@@ -1556,13 +1556,13 @@ object EsenhoScriptEngine {
             }
         }
 
-        private fun configureNewGuide(guide: VectorGuideObject, args: JSONObject) {
-            if (hasValue(args, "mode")) guide.applyMode = parseGuideMode(args.getString("mode"))
-            if (hasValue(args, "fill")) guide.fillConfig = VectorGuideFillConfig.fromJson(args.getJSONObject("fill"))
-            if (hasValue(args, "appearance")) guide.appearance = GuideAppearance.fromJson(args.getJSONObject("appearance"))
-            if (guide.applyMode == VectorGuideApplyMode.BRUSH_FILL && guide.fillConfig.pattern == BrushFillPattern.CUSTOM_JS &&
-                guide.fillConfig.customScript.isBlank()) {
-                guide.fillConfig = guide.fillConfig.copy(customScript = DEFAULT_CUSTOM_PATTERN_JS)
+        private fun configureNewTrajectory(trajectory: VectorTrajectoryObject, args: JSONObject) {
+            if (hasValue(args, "mode")) trajectory.applyMode = parseTrajectoryMode(args.getString("mode"))
+            if (hasValue(args, "fill")) trajectory.fillConfig = VectorTrajectoryFillConfig.fromJson(args.getJSONObject("fill"))
+            if (hasValue(args, "appearance")) trajectory.appearance = TrajectoryAppearance.fromJson(args.getJSONObject("appearance"))
+            if (trajectory.applyMode == VectorTrajectoryApplyMode.BRUSH_FILL && trajectory.fillConfig.pattern == BrushFillPattern.CUSTOM_JS &&
+                trajectory.fillConfig.customScript.isBlank()) {
+                trajectory.fillConfig = trajectory.fillConfig.copy(customScript = DEFAULT_CUSTOM_PATTERN_JS)
             }
         }
 
@@ -1574,7 +1574,7 @@ object EsenhoScriptEngine {
             .put("canUndo", engine.canUndo)
             .put("canRedo", engine.canRedo)
             .put("layerCount", engine.layers.size)
-            .put("guideCount", engine.vectorGuides.size)
+            .put("trajectoryCount", engine.vectorTrajectories.size)
             .put("filterCount", engine.filterCatalog.size)
             .put("brushCount", engine.brushCatalog.size)
             .put("presetCount", engine.presetCatalog.size)
@@ -1642,7 +1642,7 @@ object EsenhoScriptEngine {
         private fun optLayerId(args: JSONObject, key: String = "id"): Int =
             if (hasValue(args, key)) args.getInt(key) else engine.activeLayerIndex
 
-        private fun guideContourNodes(g: VectorGuideObject, subPathIndex: Int): MutableList<VectorGuideNode> =
+        private fun trajectoryContourNodes(g: VectorTrajectoryObject, subPathIndex: Int): MutableList<VectorTrajectoryNode> =
             if (subPathIndex < 0) g.nodes
             else {
                 require(subPathIndex in g.subPaths.indices) { "Subpath inválido: $subPathIndex" }
@@ -1735,9 +1735,9 @@ object EsenhoScriptEngine {
         private fun requireTransform(): TransformState =
             engine.transformState ?: throw IllegalStateException("Transformação não está ativa")
 
-        private fun requireGuide(id: String): VectorGuideObject =
-            engine.vectorGuides.firstOrNull { it.id == id }
-                ?: throw IllegalArgumentException("Guia não encontrada: $id")
+        private fun requireTrajectory(id: String): VectorTrajectoryObject =
+            engine.vectorTrajectories.firstOrNull { it.id == id }
+                ?: throw IllegalArgumentException("Trajetória não encontrada: $id")
 
         private fun resolveOutputFile(path: String): File {
             val file = File(path)
@@ -1848,15 +1848,15 @@ object EsenhoScriptEngine {
             TransformState.Interpolation.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: throw IllegalArgumentException("Interpolação inválida: $raw")
 
-        private fun parseGuideMode(raw: String): VectorGuideApplyMode =
-            VectorGuideApplyMode.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
-                ?: throw IllegalArgumentException("Modo de guia inválido: $raw")
+        private fun parseTrajectoryMode(raw: String): VectorTrajectoryApplyMode =
+            VectorTrajectoryApplyMode.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: throw IllegalArgumentException("Modo de trajetória inválido: $raw")
 
-        private fun parseBooleanOp(raw: String): VectorGuideBooleanOp =
-            VectorGuideBooleanOp.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        private fun parseBooleanOp(raw: String): VectorTrajectoryBooleanOp =
+            VectorTrajectoryBooleanOp.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: throw IllegalArgumentException("Operação booleana inválida: $raw")
 
-        private fun polylinesToJson(lines: List<List<VectorGuideApplicator.StrokePoint>>): JSONArray =
+        private fun polylinesToJson(lines: List<List<VectorTrajectoryApplicator.StrokePoint>>): JSONArray =
             JSONArray().also { arr ->
                 lines.forEach { line ->
                     arr.put(JSONArray().also { l ->
