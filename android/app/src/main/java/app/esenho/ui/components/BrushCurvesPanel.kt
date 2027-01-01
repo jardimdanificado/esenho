@@ -46,12 +46,12 @@ private val CURVE_INPUTS = listOf(
     "color_b" to "Canal Azul (B)",
     "color_a" to "Canal Alfa (A)",
     "color_luma" to "Luminância da cor",
-    "trajectory_progress" to "Trajetória: Progresso na linha",
-    "trajectory_index" to "Trajetória: Índice da linha/hatch",
-    "trajectory_length" to "Trajetória: Tamanho total da linha",
-    "trajectory_curvature" to "Trajetória: Curvatura local",
-    "trajectory_bounds_x" to "Trajetória: Posição X na trajetória",
-    "trajectory_bounds_y" to "Trajetória: Posição Y na trajetória",
+    "stroke_progress" to "Pincelada: Progresso na linha",
+    "stroke_index" to "Pincelada: Índice da linha/hatch",
+    "stroke_length" to "Pincelada: Tamanho total da linha",
+    "stroke_curvature" to "Pincelada: Curvatura local",
+    "stroke_bounds_x" to "Pincelada: Posição X na pincelada",
+    "stroke_bounds_y" to "Pincelada: Posição Y na pincelada",
 )
 private val CURVE_INTERPOLATIONS = listOf("smooth" to "Suave", "linear" to "Linear", "steps" to "Patamares")
 
@@ -166,9 +166,9 @@ fun BrushCurvesPanel(engine: EsenhoEngine, onChanged: () -> Unit, focusParameter
             scale = when (it) { "speed" -> 800f; "time" -> 2f; "noise" -> 60f; else -> 200f }
             repeat = it in setOf("time", "distance")
         }
-        if (input in setOf("speed", "distance", "time", "noise", "trajectory_length")) {
-            val range = when (input) { "speed" -> 50f..4000f; "time" -> .1f..20f; "noise" -> 5f..500f; "trajectory_length" -> 10f..4000f; else -> 10f..2000f }
-            val label = when (input) { "speed" -> "Velocidade para chegar a 100%"; "time" -> "Duração do ciclo"; "noise" -> "Comprimento do ruído"; "trajectory_length" -> "Comprimento para chegar a 100%"; else -> "Distância do ciclo" }
+        if (input in setOf("speed", "distance", "time", "noise", "stroke_length")) {
+            val range = when (input) { "speed" -> 50f..4000f; "time" -> .1f..20f; "noise" -> 5f..500f; "stroke_length" -> 10f..4000f; else -> 10f..2000f }
+            val label = when (input) { "speed" -> "Velocidade para chegar a 100%"; "time" -> "Duração do ciclo"; "noise" -> "Comprimento do ruído"; "stroke_length" -> "Comprimento para chegar a 100%"; else -> "Distância do ciclo" }
             val unit = when (input) { "speed" -> "px/s"; "time" -> "s"; else -> "px" }
             Text("$label: ${formatCurveNumber(scale)} $unit", style = MaterialTheme.typography.labelSmall)
             WorkspaceSlider(scale.coerceIn(range.start, range.endInclusive), { scale = it }, valueRange = range, modifier = Modifier.fillMaxWidth())

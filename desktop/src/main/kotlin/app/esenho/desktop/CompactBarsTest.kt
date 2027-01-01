@@ -2,13 +2,13 @@ package app.esenho.desktop
 
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.HandleMetrics
-import app.esenho.nativeengine.VectorTrajectoryTool
-import app.esenho.nativeengine.VectorTrajectoryObject
-import app.esenho.nativeengine.VectorTrajectoryNode
-import app.esenho.nativeengine.TrajectoryAppearance
-import app.esenho.nativeengine.TrajectoryRefineMode
-import app.esenho.nativeengine.TrajectoryRefineSettings
-import app.esenho.nativeengine.VectorTrajectoryApplyMode
+import app.esenho.nativeengine.StrokeTool
+import app.esenho.nativeengine.EditableStroke
+import app.esenho.nativeengine.StrokeNode
+import app.esenho.nativeengine.StrokeAppearance
+import app.esenho.nativeengine.StrokeRefineMode
+import app.esenho.nativeengine.StrokeRefineSettings
+import app.esenho.nativeengine.StrokeOperation
 import app.esenho.nativeengine.BrushFillPattern
 import app.esenho.nativeengine.ColorPaletteModel
 import java.awt.Component
@@ -25,8 +25,8 @@ import javax.accessibility.AccessibleContext
 import kotlinx.coroutines.delay
 import org.jetbrains.skiko.SkiaLayer
 
-/** Focused regression for the trajectory bar and the quick parameter strip. */
-internal suspend fun exerciseTrajectoryMenu(window: Window, name: String) {
+/** Focused regression for the stroke bar and the quick parameter strip. */
+internal suspend fun exerciseStrokeMenu(window: Window, name: String) {
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
     val command = checkNotNull(desktopUiTestCommand)
     val canvas = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
@@ -43,8 +43,8 @@ internal suspend fun exerciseTrajectoryMenu(window: Window, name: String) {
         check(bounds.maxX <= undo.x) { "$label must precede undo/redo: $bounds, $undo" }
     }
     check(undo.maxX <= redo.x) { "Redo must be the rightmost control" }
-    check(barControl(window) { it == "Gerenciador de trajetórias" } == null) {
-        "Quick parameters must not include the trajectory menu button"
+    check(barControl(window) { it == "Gerenciador de pinceladas" } == null) {
+        "Quick parameters must not include the stroke menu button"
     }
     val layers = checkNotNull(compactBarLabelBounds(window, "Gerenciador de camadas"))
     val moreButton = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
@@ -53,89 +53,90 @@ internal suspend fun exerciseTrajectoryMenu(window: Window, name: String) {
     }
     clickBarControl(window, "Gerenciador de camadas")
     assertBarVisible(window, "Adicionar camada")
-    check(barControl(window) { it == "Nova trajetória vetorial" } == null) {
-        "Layer manager must not contain trajectory controls"
+    check(barControl(window) { it == "Nova pincelada vetorial" } == null) {
+        "Layer manager must not contain stroke controls"
     }
     clickBarControl(window, "Gerenciador de camadas")
     command("compact")
-    val first = engine.addVectorTrajectory(VectorTrajectoryObject.rectangle(60f, 60f, 80f, 60f).apply {
-        this.name = "Trajetória teste A"
-        applyMode = VectorTrajectoryApplyMode.SOLID_FILL
-        appearance = TrajectoryAppearance.solid(engine).copy(color = 0xff185399.toInt())
+    val first = engine.addStroke(EditableStroke.rectangle(60f, 60f, 80f, 60f).apply {
+        this.name = "Pincelada teste A"
+        applyMode = StrokeOperation.SOLID_FILL
+        appearance = StrokeAppearance.solid(engine).copy(color = 0xff185399.toInt())
     })
-    engine.addVectorTrajectory(VectorTrajectoryObject.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Trajetória teste B" })
+    engine.addStroke(EditableStroke.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Pincelada teste B" })
     command("compact")
-    val bar = "Barra de propriedades da trajetória"
+    val bar = "Barra de propriedades da pincelada"
     assertBarVisible(window, bar)
-    check(barControl(window) { it == "Gerenciador de trajetórias" } == null)
-    clickBarControl(window, "Abrir grade de trajetórias")
-    assertBarVisible(window, "Trajetórias (2)")
-    clickBarControl(window, "1")
-    check(engine.selectedVectorTrajectoryId == first.id)
-    assertBarVisible(window, "1/2")
-    captureEditor(window, File("desktop/build/ui-trajectory-bar-$name.png"))
+    check(barControl(window) { it == "Gerenciador de pinceladas" } == null)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Pinceladas da camada")
+    assertBarVisible(window, "Pinceladas da camada · 2")
+    clickBarControl(window, "1. Pincelada teste A")
+    check(engine.selectedStrokeId == first.id)
+    clickBarControl(window, "Fechar Pinceladas da camada · 2")
+    check(barControl(window) { it == "Abrir grade de pinceladas" || it == "Aplicar na camada ativa" } == null)
+    captureEditor(window, File("desktop/build/ui-stroke-bar-$name.png"))
     assertUniformBar(window, bar, listOf(
-        "Abrir grade de trajetórias", "Parâmetros da trajetória", "Aplicar na camada ativa", "Duplicar trajetória",
-        "Ocultar trajetória", "Excluir trajetória", "Mais ações da trajetória",
+        "Operação do traço: Sólido", "Parâmetros do traço", "Duplicar pincelada",
+        "Ocultar pincelada", "Excluir pincelada", "Mais ações da pincelada",
     ))
     assertUniformBar(window, "Barra de parâmetros", listOf("Opções da interface"))
-    val trajectoryOverflow = checkNotNull(compactBarLabelBounds(window, "Mais ações da trajetória"))
+    val strokeOverflow = checkNotNull(compactBarLabelBounds(window, "Mais ações da pincelada"))
     val parameterOverflow = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
-    check(trajectoryOverflow.x == parameterOverflow.x && trajectoryOverflow.size == parameterOverflow.size) {
-        "Overflow buttons must align and have equal sizes. Trajectory=$trajectoryOverflow parameters=$parameterOverflow"
+    check(strokeOverflow.x == parameterOverflow.x && strokeOverflow.size == parameterOverflow.size) {
+        "Overflow buttons must align and have equal sizes. Stroke=$strokeOverflow parameters=$parameterOverflow"
     }
     check(barControl(window) { it.contains("alternar visualização") } == null)
-    val before = engine.rasterBitmap()!!.getPixel(60, 60)
-    clickBarControl(window, "Aplicar na camada ativa")
-    check(engine.rasterBitmap()!!.getPixel(60, 60) != before && engine.selectedVectorTrajectoryId == first.id)
-    clickBarControl(window, "Ocultar trajetória")
+    check(app.esenho.nativeengine.EsenhoNativeBridge.nativePickColor(60, 60, 0) != 0)
+    check(engine.recordedStrokes().size == 2) { "Shapes must already be inked editable strokes" }
+    clickBarControl(window, "Ocultar pincelada")
     check(!first.visible)
     leaveTools()
-    clickBarControl(window, "Mostrar trajetória")
+    clickBarControl(window, "Mostrar pincelada")
     check(first.visible)
     leaveTools()
-    clickBarControl(window, "Duplicar trajetória")
-    val copy = checkNotNull(engine.selectedVectorTrajectory())
-    check(copy.id != first.id && engine.vectorTrajectories.size == 3)
+    clickBarControl(window, "Duplicar pincelada")
+    val copy = checkNotNull(engine.selectedStroke())
+    check(copy.id != first.id && engine.editableStrokeObjects.size == 3)
     leaveTools()
-    clickBarControl(window, "Excluir trajetória")
-    check(engine.vectorTrajectories.size == 2 && engine.vectorTrajectories.none { it.id == copy.id })
-    clickBarControl(window, "Abrir grade de trajetórias")
-    clickBarControl(window, "1")
-    check(engine.selectedVectorTrajectoryId == first.id)
-    clickBarControl(window, "Parâmetros da trajetória")
-    assertBarVisible(window, "Modo de aplicação")
+    clickBarControl(window, "Excluir pincelada")
+    check(engine.editableStrokeObjects.size == 2 && engine.editableStrokeObjects.none { it.id == copy.id })
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Pinceladas da camada")
+    clickBarControl(window, "1. Pincelada teste A")
+    check(engine.selectedStrokeId == first.id)
+    clickBarControl(window, "Fechar Pinceladas da camada · 2")
+    clickBarControl(window, "Parâmetros do traço")
+    assertBarVisible(window, "Dinâmica desta pincelada")
     clickEditor(window, 2, 45)
     clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Ocultar barra de trajetórias")
+    clickBarControl(window, "Ocultar barra de pinceladas")
     check(barControl(window) { it == bar } == null)
     clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Mostrar barra de trajetórias")
-    clickBarControl(window, "Abrir grade de trajetórias")
-    assertBarVisible(window, "Multi")
-    clickEditor(window, 2, 45)
-    clickBarControl(window, "Mais ações da trajetória")
-    val menu = assertBarVisible(window, "Ocultar todas as trajetórias")
-    val anchor = checkNotNull(compactBarLabelBounds(window, "Ocultar todas as trajetórias"))
+    clickBarControl(window, "Mostrar barra de pinceladas")
+    check(barControl(window) { it == "Abrir grade de pinceladas" } == null)
+    clickBarControl(window, "Mais ações da pincelada")
+    val menu = assertBarVisible(window, "Ocultar todas as pinceladas")
+    val anchor = checkNotNull(compactBarLabelBounds(window, "Ocultar todas as pinceladas"))
     val target = barChildren(menu.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
     target.dispatchEvent(MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
         anchor.centerX.toInt(), anchor.centerY.toInt(), 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 20))
     delay(300)
-    clickBarControl(window, "Fechar barra de trajetórias")
-    check(engine.selectedVectorTrajectoryId == null && barControl(window) { it == bar } == null)
+    clickBarControl(window, "Fechar barra de pinceladas")
+    check(engine.selectedStrokeId == null && barControl(window) { it == bar } == null)
     leaveTools()
-    clickBarControl(window, "Trajetória: Traço Vetorial")
+    clickBarControl(window, "Pincelada: Desenhar")
     leaveTools()
-    check(engine.vectorTrajectoryController.tool == VectorTrajectoryTool.DRAW) { "Vector stroke tool did not activate" }
+    check(engine.strokeController.tool == StrokeTool.DRAW) { "Vector stroke tool did not activate" }
     assertBarVisible(window, bar)
-    check(barControl(window) { it == "Menu de trajetórias" } == null)
-    clickBarControl(window, "Trajetória: Traço Vetorial")
-    assertBarVisible(window, "Pincel vetorial")
+    check(barControl(window) { it == "Menu de pinceladas" } == null)
+    clickBarControl(window, "Pincelada: Desenhar")
+    assertBarVisible(window, "Parâmetros do traço")
     clickEditor(window, 2, 45)
-    exerciseTrajectoryContextBar(window, name)
-    engine.exitTrajectoryMode()
+    exerciseStrokeContextBar(window, name)
+    engine.exitStrokeMode()
     command("compact")
-    println("Trajectory controls ($name): quick parameters, trajectory grid, visibility, nodes and refinement passed")
+    println("Stroke controls ($name): quick parameters, stroke grid, visibility, nodes and refinement passed")
 }
 
 private data class BarControl(val owner: Window, val context: AccessibleContext)
@@ -386,53 +387,52 @@ private suspend fun exercisePinnedNumericValue(window: Window, name: String) {
     clickEditor(window, 2, 45)
 }
 
-/** Trajectory property bar exposes controls directly and scrolls horizontally when narrow. */
-private suspend fun exerciseTrajectoryContextBar(window: Window, name: String) {
+/** Stroke property bar exposes controls directly and scrolls horizontally when narrow. */
+private suspend fun exerciseStrokeContextBar(window: Window, name: String) {
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
-    val ctrl = engine.vectorTrajectoryController
+    val ctrl = engine.strokeController
     val command = checkNotNull(desktopUiTestCommand)
-    val savedTrajectories = engine.vectorTrajectories.toList()
-    val savedSelection = engine.selectedVectorTrajectories().map { it.id }
+    val savedStrokes = engine.editableStrokeObjects.toList()
+    val savedSelection = engine.selectedEditableStrokes().map { it.id }
     val savedRefineSettings = ctrl.refineSettings
-    val appearance = TrajectoryAppearance.capture(engine)
-    fun segment(label: String, x0: Float, x1: Float) = VectorTrajectoryObject(
+    val appearance = StrokeAppearance.capture(engine)
+    fun segment(label: String, x0: Float, x1: Float) = EditableStroke(
         name = label,
         closed = false,
         appearance = appearance,
-        nodes = mutableListOf(VectorTrajectoryNode(x0, 100f, .6f), VectorTrajectoryNode(x1, 100f, .6f)),
+        nodes = mutableListOf(StrokeNode(x0, 100f, .6f), StrokeNode(x1, 100f, .6f)),
     )
     val first = segment("Primeiro traço aberto com nome comprido", 30f, 110f)
     val second = segment("Segundo traço aberto com nome comprido", 180f, 280f)
     ctrl.onCancel()
-    engine.vectorTrajectories.clear()
-    engine.vectorTrajectories.add(first)
-    engine.selectVectorTrajectory(first.id)
-    command("trajectoryBrush")
-    ctrl.tool = VectorTrajectoryTool.NODES
-    check(ctrl.tool == VectorTrajectoryTool.NODES)
+    engine.editableStrokeObjects.clear()
+    engine.editableStrokeObjects.add(first)
+    engine.selectStroke(first.id)
+    command("strokeBrush")
+    ctrl.tool = StrokeTool.NODES
+    check(ctrl.tool == StrokeTool.NODES)
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
-        "Abrir grade de trajetórias",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        "Barra de propriedades da pincelada",
+        "Opções dos nós",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
-    check(barControl(window) { it == "Nova trajetória" } == null) { "Trajectory '+' button must be removed" }
-    check(barControl(window) { it == "Barra de trajetórias" } == null) { "Trajectory manager and properties bars must be unified into one bar" }
+    check(barControl(window) { it == "Nova pincelada" } == null) { "Stroke '+' button must be removed" }
+    check(barControl(window) { it == "Barra de pinceladas" } == null) { "Stroke manager and properties bars must be unified into one bar" }
     check(barControl(window) { it == "Grade" || it.startsWith("Grade (") } == null) { "Grid button must be an icon without 'Grade' text" }
     check(compactBarFamilyName(window, "Nós") == null) { "Nodes button must show icon + count, without 'Nós' text" }
-    check(barControl(window) { it == "Selecionar várias trajetórias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
-        "Multi-trajectory toggle belongs inside trajectory grid window, not on bar"
+    check(barControl(window) { it == "Selecionar várias pinceladas (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
+        "Multi-stroke selection is managed on the canvas and in the stroke list"
     }
-    check(barControl(window) { it == "Snap nas trajetórias" } == null) { "Snap nas trajetórias must live inside Grid & Snap popup" }
+    check(barControl(window) { it == "Snap nas pinceladas" } == null) { "Snap nas pinceladas must live inside Grid & Snap popup" }
     check(barControl(window) { it == "Somar nós" } == null) { "Multi-node toggle must live inside Opções dos nós" }
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
-    awaitBarControl(window, "Duplicar trajetória")
-    awaitBarControl(window, "Excluir trajetória")
-    assertUniformBar(window, "Barra de propriedades da trajetória", listOf(
-        "Abrir grade de trajetórias",
+    awaitBarControl(window, "Duplicar pincelada")
+    awaitBarControl(window, "Excluir pincelada")
+    assertUniformBar(window, "Barra de propriedades da pincelada", listOf(
         "Continuar desenhando path a partir do último nó",
         "Opções dos nós",
-        "Mais ações da trajetória",
+        "Mais ações da pincelada",
     ))
     val nodesButton = checkNotNull(barControl(window) { it == "Opções dos nós" })
     val expectedCount = first.nodes.size.toString()
@@ -444,79 +444,79 @@ private suspend fun exerciseTrajectoryContextBar(window: Window, name: String) {
     check(hasNodeCount) {
         "Nodes button must show node count '$expectedCount', name='${nodesButton.context.accessibleName}'"
     }
-    val trajectoryBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da trajetória"))
-    val pinnedMoreBounds = checkNotNull(compactBarLabelBounds(window, "Mais ações da trajetória"))
-    check(pinnedMoreBounds.x + pinnedMoreBounds.width >= trajectoryBarBounds.x + trajectoryBarBounds.width - 16) {
-        "Trajectory overflow menu must stay pinned to right edge: more=$pinnedMoreBounds bar=$trajectoryBarBounds"
+    val strokeBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da pincelada"))
+    val pinnedMoreBounds = checkNotNull(compactBarLabelBounds(window, "Mais ações da pincelada"))
+    check(pinnedMoreBounds.x + pinnedMoreBounds.width >= strokeBarBounds.x + strokeBarBounds.width - 16) {
+        "Stroke overflow menu must stay pinned to right edge: more=$pinnedMoreBounds bar=$strokeBarBounds"
     }
-    scrollBarToControl(window, "Barra de propriedades da trajetória", "Opções dos nós", rightBoundaryLabel = "Mais ações da trajetória")
+    scrollBarToControl(window, "Barra de propriedades da pincelada", "Opções dos nós", rightBoundaryLabel = "Mais ações da pincelada")
     clickBarControl(window, "Opções dos nós")
     assertBarVisible(window, "Seleção múltipla de nós")
     clickBarControl(window, "Selecionar todos os nós")
     check(ctrl.selectedNodeIndices.size == first.nodes.size)
-    captureEditor(window, File("desktop/build/ui-compact-trajectory-nodes-$name.png"))
+    captureEditor(window, File("desktop/build/ui-compact-stroke-nodes-$name.png"))
 
-    engine.vectorTrajectories.add(second)
-    engine.selectVectorTrajectory(first.id)
-    engine.selectVectorTrajectory(second.id, additive = true)
-    ctrl.refineSettings = TrajectoryRefineSettings(mode = TrajectoryRefineMode.JOIN, radius = 12f)
-    command("trajectoryRefine")
+    engine.editableStrokeObjects.add(second)
+    engine.selectStroke(first.id)
+    engine.selectStroke(second.id, additive = true)
+    ctrl.refineSettings = StrokeRefineSettings(mode = StrokeRefineMode.JOIN, radius = 12f)
+    command("strokeRefine")
     ctrl.onDown(110f, 100f, 1f, 1f)
     for (step in 1..12) ctrl.onMove(110f + 70f * step / 12f, 100f, 1f)
     ctrl.onUp(180f, 100f, 1f)
-    check(ctrl.hasPendingTopology) { "Trajectory join fixture did not produce a pending preview" }
-    command("trajectoryRefine")
-    assertUniformBar(window, "Barra de propriedades da trajetória", listOf(
+    check(ctrl.hasPendingTopology) { "Stroke join fixture did not produce a pending preview" }
+    command("strokeRefine")
+    assertUniformBar(window, "Barra de propriedades da pincelada", listOf(
         "Confirmar união", "Cancelar união",
     ))
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
+        "Barra de propriedades da pincelada",
         "Escolher aparência da união",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
-    assertUniformBar(window, "Barra de propriedades da trajetória", listOf("Escolher aparência da união"))
+    assertUniformBar(window, "Barra de propriedades da pincelada", listOf("Escolher aparência da união"))
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
-        "Parâmetros da seleção",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        "Barra de propriedades da pincelada",
+        "Parâmetros do traço",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
-        "Aplicar na camada ativa",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        "Barra de propriedades da pincelada",
+        "Parâmetros de pressão",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
-    for (control in listOf("Parâmetros da seleção", "Aplicar na camada ativa", "Mais ações da trajetória")) {
+    for (control in listOf("Parâmetros do traço", "Parâmetros de pressão", "Mais ações da pincelada")) {
         assertBarVisible(window, control)
     }
-    check(compactBarLabelBounds(window, "Mais ações da trajetória")?.x == pinnedMoreBounds.x) {
-        "Trajectory overflow menu moved while scrolling bar: before=$pinnedMoreBounds after=${compactBarLabelBounds(window, "Mais ações da trajetória")}"
+    check(compactBarLabelBounds(window, "Mais ações da pincelada")?.x == pinnedMoreBounds.x) {
+        "Stroke overflow menu moved while scrolling bar: before=$pinnedMoreBounds after=${compactBarLabelBounds(window, "Mais ações da pincelada")}"
     }
-    captureEditor(window, File("desktop/build/ui-compact-trajectory-join-$name.png"))
-    clickBarControl(window, "Mais ações da trajetória")
-    for (item in listOf("Ocultar linhas e nós", "Combinar em 1 trajetória", "Excluir (2) trajetórias")) {
+    captureEditor(window, File("desktop/build/ui-compact-stroke-join-$name.png"))
+    clickBarControl(window, "Mais ações da pincelada")
+    for (item in listOf("Ocultar linhas e nós", "Combinar em 1 pincelada", "Excluir (2) pinceladas")) {
         assertBarVisible(window, item)
     }
     clickEditor(window, 2, 45)
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
+        "Barra de propriedades da pincelada",
         "Cancelar união",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
     clickBarControl(window, "Cancelar união")
-    check(!ctrl.hasPendingTopology && engine.vectorTrajectories.map { it.id } == listOf(first.id, second.id)) {
+    check(!ctrl.hasPendingTopology && engine.editableStrokeObjects.map { it.id } == listOf(first.id, second.id)) {
         "Canceling the compact join preview changed the source paths"
     }
     ctrl.onCancel()
-    engine.vectorTrajectories.clear()
-    engine.vectorTrajectories.addAll(savedTrajectories)
-    engine.selectVectorTrajectory(savedSelection.firstOrNull())
-    savedSelection.drop(1).forEach { engine.selectVectorTrajectory(it, additive = true) }
+    engine.editableStrokeObjects.clear()
+    engine.editableStrokeObjects.addAll(savedStrokes)
+    engine.selectStroke(savedSelection.firstOrNull())
+    savedSelection.drop(1).forEach { engine.selectStroke(it, additive = true) }
     ctrl.refineSettings = savedRefineSettings
-    command("trajectoryBrush")
+    command("strokeBrush")
 }
 
 /** Exercises scrollable tool strip, exposed controls, top-bar manager popups, and swatches. */
@@ -532,20 +532,20 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("pinnedParams")
     delay(600)
 
-    // Exposed raster tools + trajectory tools sit immediately after raster; Selection/Shapes/utilities follow.
+    // Exposed raster tools + stroke tools sit immediately after raster; Selection/Shapes/utilities follow.
     assertUniformBar(window, "Barra de ferramentas", listOf(
         "Pincel", "Borracha", "Borrar (Smudge)", "Mesclar (Blend)", "Balde de Tinta", "Laço Preenchido",
-        "Trajetória: Mover/Escalar/Rotacionar", "Trajetória: Editar Nós",
+        "Pincelada: Mover/Escalar/Rotacionar", "Pincelada: Editar Nós",
     ))
-    scrollBarToControl(window, "Barra de ferramentas", "Trajetória: Texto")
+    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Texto")
     for (tool in listOf(
-        "Trajetória: Mover/Escalar/Rotacionar", "Trajetória: Editar Nós", "Trajetória: Caneta Bézier",
-        "Trajetória: Traço Vetorial", "Trajetória: Texto", "Trajetória: Refinar",
+        "Pincelada: Mover/Escalar/Rotacionar", "Pincelada: Editar Nós", "Pincelada: Caneta Bézier",
+        "Pincelada: Desenhar", "Pincelada: Texto", "Pincelada: Refinar",
     )) {
         assertBarVisible(window, tool)
     }
-    scrollBarToControl(window, "Barra de ferramentas", "Trajetória: Formas:", prefix = true)
-    assertBarVisible(window, "Trajetória: Formas:", prefix = true)
+    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Formas:", prefix = true)
+    assertBarVisible(window, "Pincelada: Formas:", prefix = true)
     scrollBarToControl(window, "Barra de ferramentas", "Mover Tela")
     for (tool in listOf(
         checkNotNull(compactBarFamilyName(window, "Seleção:")),
@@ -653,51 +653,40 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     delay(250)
 
     repeat(11) { engine.addLayer() }
-    engine.addVectorTrajectory(VectorTrajectoryObject.rectangle(160f, 120f, 120f, 80f))
+    engine.addStroke(EditableStroke.rectangle(160f, 120f, 120f, 80f))
     val targetLayer = engine.layers.last()
     command("managersBar")
     delay(350)
-    check(barControl(window) { it == "Barra de trajetórias" } == null) { "Separate trajectory manager bar must be unified with trajectory bar" }
-    assertBarVisible(window, "Barra de propriedades da trajetória")
+    check(barControl(window) { it == "Barra de pinceladas" } == null) { "Separate stroke manager bar must be unified with stroke bar" }
+    assertBarVisible(window, "Barra de propriedades da pincelada")
     assertUniformBar(
         window,
-        "Barra de propriedades da trajetória",
-        listOf("Abrir grade de trajetórias", "Mais ações da trajetória"),
+        "Barra de propriedades da pincelada",
+        listOf("Parâmetros do traço", "Mais ações da pincelada"),
     )
-    check(barControl(window) { it == "Nova trajetória" } == null) { "Trajectory '+' button must be removed" }
-    check(barControl(window) { it == "Selecionar várias trajetórias (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
-        "Multi-trajectory button must stay inside trajectory selection grid window"
+    check(barControl(window) { it == "Nova pincelada" } == null) { "Stroke '+' button must be removed" }
+    check(barControl(window) { it == "Selecionar várias pinceladas (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
+        "Multi-stroke controls must not introduce a second object list"
     }
-    val trajectoryPicker = checkNotNull(barControl(window) { it == "Abrir grade de trajetórias" })
-    val hasFraction = trajectoryPicker.context.accessibleName?.contains("1/1") == true ||
-        (0 until trajectoryPicker.context.accessibleChildrenCount).any {
-            trajectoryPicker.context.getAccessibleChild(it)?.accessibleContext?.accessibleName == "1/1"
-        } ||
-        barControl(window) { it == "1/1" } != null
-    check(hasFraction) {
-        "Trajectory picker must show fraction '1/1', name='${trajectoryPicker.context.accessibleName}'"
-    }
-    check(trajectoryPicker.context.accessibleName?.startsWith("Trajetória ") != true) {
-        "Trajectory picker must not show a 'Trajetória' prefix, name='${trajectoryPicker.context.accessibleName}'"
-    }
-    clickBarControl(window, "Abrir grade de trajetórias")
-    assertBarVisible(window, "Ocultar todas")
-    assertBarVisible(window, "Multi")
-    clickEditor(window, 2, 45)
-    clickBarControl(window, "Mais ações da trajetória")
-    for (item in listOf("Ocultar todas as trajetórias", "Ocultar linhas e nós", "Renomear trajetória")) {
+    check(barControl(window) { it == "Abrir grade de pinceladas" } == null)
+    clickBarControl(window, "Opções da interface")
+    clickBarControl(window, "Pinceladas da camada")
+    assertBarVisible(window, "Pinceladas da camada · 1")
+    clickBarControl(window, "Fechar Pinceladas da camada · 1")
+    clickBarControl(window, "Mais ações da pincelada")
+    for (item in listOf("Ocultar todas as pinceladas", "Ocultar linhas e nós", "Renomear pincelada")) {
         assertBarVisible(window, item)
     }
     clickEditor(window, 2, 45)
-    clickBarControl(window, "Mais ações da trajetória")
-    for (item in listOf("Ocultar todas as trajetórias", "Ocultar linhas e nós", "Renomear trajetória")) {
+    clickBarControl(window, "Mais ações da pincelada")
+    for (item in listOf("Ocultar todas as pinceladas", "Ocultar linhas e nós", "Renomear pincelada")) {
         assertBarVisible(window, item)
     }
     command("compact")
     delay(250)
     command("layersBar")
     delay(350)
-    assertBarVisible(window, "Camadas e trajetórias · ", prefix = true)
+    assertBarVisible(window, "Camadas · ", prefix = true)
     assertBarVisible(window, "Adicionar camada")
     assertBarVisible(window, "Duplicar camada")
     clickBarControl(window, "Ocultar ${targetLayer.name}")
@@ -719,29 +708,29 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     exerciseScrollableSwatches(window, name)
     exerciseWorkspacePopups(window, name)
 
-    scrollBarToControl(window, "Barra de ferramentas", "Trajetória: Formas:", prefix = true)
-    val trajectoryShapes = listOf("Linha" to VectorTrajectoryTool.LINE, "Retângulo" to VectorTrajectoryTool.RECT,
-        "Elipse" to VectorTrajectoryTool.ELLIPSE, "Polígono" to VectorTrajectoryTool.POLYGON, "Estrela" to VectorTrajectoryTool.STAR)
-    for (shape in trajectoryShapes) {
-        clickBarControl(window, "Trajetória: Formas:", prefix = true)
+    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Formas:", prefix = true)
+    val strokeShapes = listOf("Linha" to StrokeTool.LINE, "Retângulo" to StrokeTool.RECT,
+        "Elipse" to StrokeTool.ELLIPSE, "Polígono" to StrokeTool.POLYGON, "Estrela" to StrokeTool.STAR)
+    for (shape in strokeShapes) {
+        clickBarControl(window, "Pincelada: Formas:", prefix = true)
         clickBarControl(window, shape.first)
-        check(engine.vectorTrajectoryController.tool == shape.second) { "Trajectory shape ${shape.first} did not activate" }
+        check(engine.strokeController.tool == shape.second) { "Stroke shape ${shape.first} did not activate" }
     }
-    scrollBarToControl(window, "Barra de ferramentas", "Trajetória: Traço Vetorial")
-    clickBarControl(window, "Trajetória: Traço Vetorial")
-    check(engine.vectorTrajectoryController.tool == VectorTrajectoryTool.DRAW) {
-        "Expected DRAW after clicking Trajetória: Traço Vetorial, got ${engine.vectorTrajectoryController.tool}"
+    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Desenhar")
+    clickBarControl(window, "Pincelada: Desenhar")
+    check(engine.strokeController.tool == StrokeTool.DRAW) {
+        "Expected DRAW after clicking Traço: Traço Vetorial, got ${engine.strokeController.tool}"
     }
-    command("trajectoryBrush")
+    command("strokeBrush")
     delay(250)
-    assertBarVisible(window, "Parâmetros da trajetória")
-    check(barControl(window) { it == "Snap nas trajetórias" } == null) { "Snap nas trajetórias must live inside Grid & Snap popup" }
+    assertBarVisible(window, "Parâmetros do traço")
+    check(barControl(window) { it == "Snap nas pinceladas" } == null) { "Snap nas pinceladas must live inside Grid & Snap popup" }
     check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
-    check(!engine.trajectorySnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
+    check(!engine.strokeSnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
     command("compact")
     delay(250)
     clickBarControl(window, "Configurar Grid, Réguas e Snap")
-    for (label in listOf("Grid, Réguas & Snap", "Snap nas trajetórias", "Nós e alças grandes", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
+    for (label in listOf("Grid, Réguas & Snap", "Snap nas pinceladas", "Nós e alças grandes", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
         assertBarVisible(window, label)
     }
     check(!HandleMetrics.largeHandles)
@@ -751,11 +740,11 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(!HandleMetrics.largeHandles) { "Grid popup toggle did not disable large handles" }
     captureEditor(window, File("desktop/build/ui-compact-grid-$name.png"))
     clickBarControl(window, "Mostrar Grid")
-    check(engine.trajectorySnapConfig.showGrid)
+    check(engine.strokeSnapConfig.showGrid)
     clickBarControl(window, "Snap de Edição")
-    check(engine.trajectorySnapConfig.snapEnabled)
-    for (label in listOf("Passo do Grid", "Subdivisões", "Snap no Grid", "Snap nas Réguas",
-            "Smart Trajectories (outras trajetórias)", "Snap Angular (15°)", "Tolerância")) {
+    check(engine.strokeSnapConfig.snapEnabled)
+    for (label in listOf("Passo do Grid", "Subdivisões", "Snap no Grid",
+            "Alinhamento com outras pinceladas", "Snap Angular (15°)", "Tolerância")) {
         assertBarVisible(window, label)
     }
     captureEditor(window, File("desktop/build/ui-compact-grid-expanded-$name.png"))
@@ -763,66 +752,67 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     clickBarControl(window, "Mostrar Grid")
     command("compact")
     delay(250)
-    captureEditor(window, File("desktop/build/ui-compact-trajectories-$name.png"))
-    val trajectory = engine.addVectorTrajectory(VectorTrajectoryObject.rectangle(160f, 120f, 180f, 120f))
+    captureEditor(window, File("desktop/build/ui-compact-strokes-$name.png"))
+    val stroke = engine.addStroke(EditableStroke.rectangle(160f, 120f, 180f, 120f))
     engine.clearSelection()
     check(!engine.selectionActive)
-    command("trajectoryBrush")
+    command("strokeBrush")
     delay(250)
-    // Apply mode, hatch pattern and filter live inside Parâmetros da trajetória; apply and selection remain on bar.
-    check(barControl(window) { it == "Modo de aplicação" } == null) { "Apply mode must live inside Parâmetros da trajetória" }
+    // Operation edits repaint the same recorded stroke; hatch and lens settings stay editable.
+    check(barControl(window) { it == "Modo de aplicação" } == null) { "Apply mode must live inside Parâmetros da pincelada" }
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
-        "Parâmetros da trajetória",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        "Barra de propriedades da pincelada",
+        "Parâmetros do traço",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
-    clickBarControl(window, "Parâmetros da trajetória")
-    clickBarControl(window, "Modo de aplicação")
-    clickBarControl(window, VectorTrajectoryApplyMode.BRUSH_FILL.label)
-    check(engine.selectedVectorTrajectory()?.applyMode == VectorTrajectoryApplyMode.BRUSH_FILL)
+    clickBarControl(window, "Operação do traço: ${StrokeOperation.STROKE.label}")
+    clickBarControl(window, StrokeOperation.BRUSH_FILL.label)
+    clickBarControl(window, "Parâmetros do traço")
+    check(engine.selectedStroke()?.applyMode == StrokeOperation.BRUSH_FILL)
     clickBarControl(window, "Padrão de preenchimento")
     clickBarControl(window, BrushFillPattern.CROSSHATCH.label)
-    check(engine.selectedVectorTrajectory()?.fillConfig?.pattern == BrushFillPattern.CROSSHATCH)
-    captureEditor(window, File("desktop/build/ui-compact-trajectory-paint-$name.png"))
+    check(engine.selectedStroke()?.fillConfig?.pattern == BrushFillPattern.CROSSHATCH)
+    captureEditor(window, File("desktop/build/ui-compact-stroke-paint-$name.png"))
     command("compact")
     delay(250)
-    command("trajectoryBrush")
+    command("strokeBrush")
     delay(250)
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
-        "Parâmetros da trajetória",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        "Barra de propriedades da pincelada",
+        "Parâmetros do traço",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
-    clickBarControl(window, "Parâmetros da trajetória")
-    clickBarControl(window, "Modo de aplicação")
-    clickBarControl(window, VectorTrajectoryApplyMode.LENS_FILTER.label)
-    check(engine.selectedVectorTrajectory()?.applyMode == VectorTrajectoryApplyMode.LENS_FILTER)
+    clickBarControl(window, "Operação do traço: ${StrokeOperation.BRUSH_FILL.label}")
+    clickBarControl(window, StrokeOperation.LENS_FILTER.label)
+    clickBarControl(window, "Parâmetros do traço")
+    check(engine.selectedStroke()?.applyMode == StrokeOperation.LENS_FILTER)
     val filter = engine.filterCatalog.take(2).last()
     clickBarControl(window, "Filtro da lente")
     clickBarControl(window, filter.title)
-    check(engine.selectedVectorTrajectory()?.lensConfig?.filterId == filter.id)
-    clickBarControl(window, "Modo de aplicação")
-    clickBarControl(window, VectorTrajectoryApplyMode.SOLID_FILL.label)
-    check(engine.selectedVectorTrajectory()?.applyMode == VectorTrajectoryApplyMode.SOLID_FILL)
+    check(engine.selectedStroke()?.lensConfig?.filterId == filter.id)
+    clickEditor(window, 2, 45)
+    clickBarControl(window, "Operação do traço: ${StrokeOperation.LENS_FILTER.label}")
+    clickBarControl(window, StrokeOperation.SOLID_FILL.label)
+    check(engine.selectedStroke()?.applyMode == StrokeOperation.SOLID_FILL)
     command("compact")
     delay(250)
-    command("trajectoryBrush")
+    command("strokeBrush")
     delay(250)
-    check(barControl(window) { it == "Seleção" } == null) { "Trajectory area selection button must be an icon without 'Seleção' text" }
+    check(barControl(window) { it == "Seleção" } == null) { "Stroke area selection button must be an icon without 'Seleção' text" }
     scrollBarToControl(
         window,
-        "Barra de propriedades da trajetória",
-        "Criar ou editar seleção a partir da área da trajetória",
-        rightBoundaryLabel = "Mais ações da trajetória",
+        "Barra de propriedades da pincelada",
+        "Criar ou editar seleção a partir da área da pincelada",
+        rightBoundaryLabel = "Mais ações da pincelada",
     )
-    clickBarControl(window, "Criar ou editar seleção a partir da área da trajetória")
+    clickBarControl(window, "Criar ou editar seleção a partir da área da pincelada")
     clickBarControl(window, "Selecionar área (Substituir)")
-    check(engine.selectionActive) { "Trajectory area action did not create a selection" }
-    check(engine.vectorTrajectories.any { it.id == trajectory.id }) { "Trajectory conversion removed the source trajectory" }
-    captureEditor(window, File("desktop/build/ui-compact-trajectory-selection-$name.png"))
-    exerciseTrajectoryContextBar(window, name)
+    check(engine.selectionActive) { "Stroke area action did not create a selection" }
+    check(engine.editableStrokeObjects.any { it.id == stroke.id }) { "Stroke conversion removed the source stroke" }
+    captureEditor(window, File("desktop/build/ui-compact-stroke-selection-$name.png"))
+    exerciseStrokeContextBar(window, name)
     command("brush")
     println("Desktop compact bars ($name): scrollable tools, exposed controls, top-bar manager popups, scrollable swatches and numeric parameters passed")
 }
@@ -861,12 +851,12 @@ private suspend fun exerciseWorkspacePopups(window: Window, name: String) {
 
     desktopUiTestCommand?.invoke("layersBar")
     delay(250)
-    assertBarVisible(window, "Camadas e trajetórias · ", prefix = true)
+    assertBarVisible(window, "Camadas · ", prefix = true)
     assertBarVisible(window, "Barra de parâmetros")
     captureEditor(window, File("desktop/build/ui-compact-popup-layers-$name.png"))
     desktopUiTestCommand?.invoke("compact")
     delay(150)
-    check(compactBarFamilyName(window, "Camadas e trajetórias · ") == null) { "Layers popup did not dismiss" }
+    check(compactBarFamilyName(window, "Camadas · ") == null) { "Layers popup did not dismiss" }
 
     desktopUiTestCommand?.invoke("compact")
     delay(200)

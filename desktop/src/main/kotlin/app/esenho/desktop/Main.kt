@@ -84,29 +84,29 @@ fun main(args: Array<String>) {
         runCliScript(args)
         return
     }
-    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--trajectory-ui-test", "--shelf-test", "--compact-bars-test", "--trajectory-menu-test", "--node-insertion-test", "--trajectory-drag-benchmark") }
+    val automated = args.any { it in setOf("--smoke-test", "--ui-smoke-test", "--stroke-ui-test", "--shelf-test", "--compact-bars-test", "--stroke-menu-test", "--node-insertion-test", "--stroke-drag-benchmark") }
     if (automated) Thread.setDefaultUncaughtExceptionHandler { _, failure ->
         failure.printStackTrace()
         kotlin.system.exitProcess(1)
     }
     if (args.contains("--node-insertion-test")) {
-        trajectoryNodeInsertionTest(Context())
+        strokeNodeInsertionTest(Context())
         kotlin.system.exitProcess(0)
     }
-    if (args.contains("--trajectory-drag-benchmark")) {
-        trajectoryDragBenchmark(Context())
+    if (args.contains("--stroke-drag-benchmark")) {
+        strokeDragBenchmark(Context())
         kotlin.system.exitProcess(0)
     }
     if (args.contains("--smoke-test")) {
         smokeTest()
         kotlin.system.exitProcess(0)
     }
-    val trajectoryTest = args.contains("--trajectory-ui-test")
-    val trajectoryMenuTest = args.contains("--trajectory-menu-test")
+    val strokeTest = args.contains("--stroke-ui-test")
+    val strokeMenuTest = args.contains("--stroke-menu-test")
     val compactBarsTest = args.contains("--compact-bars-test")
-    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || trajectoryTest || compactBarsTest || trajectoryMenuTest
+    val uiTest = args.contains("--ui-smoke-test") || args.contains("--shelf-test") || strokeTest || compactBarsTest || strokeMenuTest
     System.setProperty("esenho.uiSmoke", uiTest.toString())
-    if (uiTest && !trajectoryTest) {
+    if (uiTest && !strokeTest) {
         // Every run starts from the compact default layout, not from the previous test leftovers.
         File(Context().filesDir, "esenho_workspace.json").delete()
         File(Context().filesDir, "esenho_session_state.json").delete()
@@ -129,13 +129,13 @@ fun main(args: Array<String>) {
         }
         CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides errors) {
             Window(onCloseRequest = ::exitApplication, title = "Esenho", state = state) {
-                if (trajectoryMenuTest) {
+                if (strokeMenuTest) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
                         for (width in listOf(1000, 360)) {
                             state.size = androidx.compose.ui.unit.DpSize(width.dp, 900.dp)
                             kotlinx.coroutines.delay(700)
-                            exerciseTrajectoryMenu(window, width.toString())
+                            exerciseStrokeMenu(window, width.toString())
                         }
                         exitApplication()
                     }
@@ -150,36 +150,36 @@ fun main(args: Array<String>) {
                         exerciseCompactBars(window, "narrow")
                         exitApplication()
                     }
-                } else if (trajectoryTest) {
+                } else if (strokeTest) {
                     LaunchedEffect(Unit) {
                         kotlinx.coroutines.delay(3000)
-                        exerciseTrajectoryBrush(window)
-                        exerciseTrajectoryPopupSections(window, "wide")
-                        exerciseTrajectoryRefinement(window, "wide")
-                        exerciseTrajectoryWidth(window, "wide")
-                        exerciseTrajectoryPush(window, "wide")
-                        exerciseTrajectoryRedraw(window, "wide")
-                        exerciseTrajectoryTopology(window, "wide")
-                        exerciseTrajectoryPicking(window, "wide")
-                        exerciseTrajectoryDailyActions(window, "wide")
-                        exerciseTrajectorySelectionAppearance(window, "wide")
-                        exerciseTrajectoryBehaviorPresets(window, "wide")
+                        exerciseStrokeBrush(window)
+                        exerciseStrokePopupSections(window, "wide")
+                        exerciseStrokeRefinement(window, "wide")
+                        exerciseStrokeWidth(window, "wide")
+                        exerciseStrokePush(window, "wide")
+                        exerciseStrokeRedraw(window, "wide")
+                        exerciseStrokeTopology(window, "wide")
+                        exerciseStrokePicking(window, "wide")
+                        exerciseStrokeDailyActions(window, "wide")
+                        exerciseStrokeSelectionAppearance(window, "wide")
+                        exerciseStrokeBehaviorPresets(window, "wide")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 900.dp)
                         kotlinx.coroutines.delay(900)
-                        exerciseTrajectoryPopup(window, "narrow")
-                        exerciseTrajectoryPopupSections(window, "narrow")
-                        exerciseTrajectoryRefinement(window, "narrow")
-                        exerciseTrajectoryWidth(window, "narrow")
-                        exerciseTrajectoryPush(window, "narrow")
-                        exerciseTrajectoryRedraw(window, "narrow")
-                        exerciseTrajectoryTopology(window, "narrow")
-                        exerciseTrajectoryPicking(window, "narrow")
-                        exerciseTrajectoryDailyActions(window, "narrow")
-                        exerciseTrajectorySelectionAppearance(window, "narrow")
-                        exerciseTrajectoryBehaviorPresets(window, "narrow")
+                        exerciseStrokePopup(window, "narrow")
+                        exerciseStrokePopupSections(window, "narrow")
+                        exerciseStrokeRefinement(window, "narrow")
+                        exerciseStrokeWidth(window, "narrow")
+                        exerciseStrokePush(window, "narrow")
+                        exerciseStrokeRedraw(window, "narrow")
+                        exerciseStrokeTopology(window, "narrow")
+                        exerciseStrokePicking(window, "narrow")
+                        exerciseStrokeDailyActions(window, "narrow")
+                        exerciseStrokeSelectionAppearance(window, "narrow")
+                        exerciseStrokeBehaviorPresets(window, "narrow")
                         state.size = androidx.compose.ui.unit.DpSize(560.dp, 520.dp)
                         kotlinx.coroutines.delay(900)
-                        exerciseTrajectoryPopupSections(window, "short")
+                        exerciseStrokePopupSections(window, "short")
                         exitApplication()
                     }
                 } else if (args.contains("--shelf-test")) {

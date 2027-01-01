@@ -17,14 +17,14 @@ Token-economic reference for Esenho scripting (**189 commands**), JS brushes, WA
   - `symmetry`: `OFF(0),MIRROR_X(1),MIRROR_Y(2),QUAD(3),RADIAL(4)`
   - `op` (selection): `REPLACE(0),ADD(1),SUB(2),INTERSECT(3)`
   - `transform.mode`: `SCALE,DISTORT,PERSPECTIVE,SKEW` | `interpolation`: `NEAREST,BILINEAR` | `handle`: `NONE,TOP_LEFT,TOP,TOP_RIGHT,RIGHT,BOTTOM_RIGHT,BOTTOM,BOTTOM_LEFT,LEFT,ROTATION,BODY`
-  - `guide.mode`: `STROKE,BRUSH_FILL,SOLID_FILL,LENS_FILTER` | `boolean.op`: `UNION,SUBTRACT,INTERSECT,EXCLUDE` | `node.type`: `CORNER,SMOOTH,SYMMETRIC,LINEAR` | `ruler.axis`: `HORIZONTAL,VERTICAL` | `export`: `PNG,JPEG/JPG,WEBP`
+  - `stroke.mode`: `STROKE,BRUSH_FILL,SOLID_FILL,LENS_FILTER` | `boolean.op`: `UNION,SUBTRACT,INTERSECT,EXCLUDE` | `node.type`: `CORNER,SMOOTH,SYMMETRIC,LINEAR` | `ruler.axis`: `HORIZONTAL,VERTICAL` | `export`: `PNG,JPEG/JPG,WEBP`
 - **Critical gotchas:**
   - `esenho.curves.save(curve)` returns **boolean `true`**, NOT `{id}`! Pass explicit `id` if calling `curves.bind({ curveId })`.
   - `esenho.selection.feather(r)` is a **binary `0/1` box majority filter** (`r` clamped `1..16`, `src/quadro.c:3862-3889`), NOT soft alpha! `selection.fill` paints flat hard-edged/octagonal shapes. For soft glows use concentric translucent brush strokes or radial alpha via `pixels.writeRect(..., { blend: true })` (on a transparent layer or composited over `readRect`).
   - `esenho.canvas.create(w, h, bg)` paints `bg` on layer 0, leaving `activeLayer` transparent (`#00000000`) — fill your target layer explicitly before `readRect` compositing. (`esenho_jni.c` converts premultiplied `Bitmap` ↔ straight `quadro.c` RGBA cleanly at the JNI boundary.)
-  - `esenho.text.addGuide` / `text.outline`: `(x, y)` is the **AWT baseline** (`top ≈ y - 0.75*size`, `bottom ≈ y + 0.22*size`); use `y = top + size * 0.78` and `text.measure` to avoid top/bottom clipping. `outline()` returns **closed double-contour glyph borders** (curve segments sampled at endpoints only), NOT single-stroke cursive centerlines (`addGuide` sets `evenOdd: true`).
-  - `esenho.guides.setPaint(id, { mode: "SOLID_FILL" })`: set `brush.setColor(c)` BEFORE `setPaint`/`apply` (captured into `appearance.color`). Passing `{ fill }` **replaces** the entire `fillConfig` (no partial merge).
-  - `esenho.guides.apply(id)` accepts native or `jsBrush`, **NOT** `wasmBrush` (use `generateFill(id)` + `brush.stroke(poly)`).
+  - `esenho.text.addStroke` / `text.outline`: `(x, y)` is the **AWT baseline** (`top ≈ y - 0.75*size`, `bottom ≈ y + 0.22*size`); use `y = top + size * 0.78` and `text.measure` to avoid top/bottom clipping. `outline()` returns **closed double-contour glyph borders** (curve segments sampled at endpoints only), NOT single-stroke cursive centerlines (`addStroke` sets `evenOdd: true`).
+  - `esenho.strokes.setPaint(id, { mode: "SOLID_FILL" })`: set `brush.setColor(c)` BEFORE `setPaint`/`apply` (captured into `appearance.color`). Passing `{ fill }` **replaces** the entire `fillConfig` (no partial merge).
+  - Recorded editable strokes require native brushes; use `generateFill(id)` + `brush.stroke(poly)` for a WASM brush.
   - `esenho.jsBrush`: `brush.setSize(px)` sets **diameter**; callback `r` is `size * 0.5`. `s.strokeLine(..., w, ...)` takes full **width**; `s.fillCircle(..., r, ...)` takes **radius**. `renderSegment` gets NO auto-interpolation and NO auto-symmetry (unlike `renderDab`). Call `esenho.jsBrush.preview(id)` **once after `save()`**, never inside stroke loops (runtime errors aren't auto-rethrown, and repeated previews trigger `50ms` segment timeouts).
   - `s.pigmentMix(paint, other, t)`: Kubelka-Munk + cyan×yellow green boost; **preserves `paint`'s alpha byte** (including `0`!). Always pass opaque `0xFF...` RGB and apply alpha afterward. Blue+yellow -> green/olive; complementary pairs (blue+orange) cancel toward black.
   - JS helper math: never bit-shift hex strings (`"#FFF1C98B" >>> 16 === 0` yields pure black!). Parse hex strings to uint32 ARGB first.
@@ -39,21 +39,21 @@ Token-economic reference for Esenho scripting (**189 commands**), JS brushes, WA
 - **history (4):** `canUndo()`, `canRedo()`, `undo()`, `redo()`
 - **brush (22):** `info()`, `list()`, `presets()`, `select(id) -> bool`, `selectPreset(id) -> bool`, `selectBase()`, `reset()`, `setTool(tool)`, `setColor(c)`, `setSize(px)`, `setOpacity(0..1)`, `setHardness(int)`, `setSmooth(int)`, `setSymmetry(mode)`, `setShape(name)`, `setTexture(name)`, `setParam(id,val)`, `getParam(id)`, `setPluginParam(idx,val)`, `setPressure(curve="linear",min=0,max=100)`, `stroke(pts,opts?)` (`opts:{color?,tool?,eraser?}`, returns count), `strokeLine(x0,y0,x1,y1,opts?)` (`opts:{steps?=16,pressure?=0.85,tiltX?,tiltY?,color?,tool?,eraser?}`)
 - **curves (8):** `inputs() -> 21 ids`, `list()`, `bindings()`, `save({id?,name,interpolation?,points:[[x,y],...]}) -> bool`, `delete(id) -> bool`, `bind({target:{id,name,min,max,kind,options?,owner?},curveId,input?,scale?=200,repeat?=false,low?=0,high?=1,enabled?=true}) -> bool`, `unbind(targetId) -> bool`, `reset() -> bool`
-  - 21 inputs: `pressure,speed,distance,time,tilt,direction,noise,pos_x,pos_y,radial_center,color_r,color_g,color_b,color_a,color_luma,guide_progress,guide_index,guide_length,guide_curvature,guide_bounds_x,guide_bounds_y`
+  - 21 inputs: `pressure,speed,distance,time,tilt,direction,noise,pos_x,pos_y,radial_center,color_r,color_g,color_b,color_a,color_luma,stroke_progress,stroke_index,stroke_length,stroke_curvature,stroke_bounds_x,stroke_bounds_y`
 - **filters (2):** `list()`, `apply(id,p1?,p2?) -> bool`
 - **selection (12):** `info() -> {active,hasMask,bounds:{x,y,w,h}|null}`, `rect(x,y,w,h,op?)`, `ellipse(cx,cy,rx,ry,op?)`, `lasso(pts,op?)`, `brushMask(pts,radius,op?)`, `wand(x,y,tol?,contiguous?,op?)`, `all(op?)`, `clear()`, `invert()`, `feather(radius)`, `clearPixels()`, `fill(color?) -> bool`
 - **transform (17):** `info()`, `begin(selectionOnly?=false) -> bool`, `setMode(mode)`, `setInterpolation(interp)`, `setLockAspect(bool)`, `translate(dx,dy)`, `scale(sx,sy,px?,py?)`, `rotate(deg,px?,py?)`, `moveHandle(handle,dx,dy,opts?)` (`{lockAspect?,freeCorner?}`), `flipH()`, `flipV()`, `rotate90()`, `reset()`, `center()`, `fit(margin?=0.05)`, `commit()`, `cancel()`
-- **guides (32):** `list()`, `get(id)`, `selected()`, `select(id|null,additive?)`, `add(guideObj)`, `rectangle(cx,cy,w,h,opts?)`, `ellipse(cx,cy,rx,ry,opts?)`, `polygon(cx,cy,r,sides?=6,opts?)`, `star(cx,cy,outerR,innerR,pts?=5,opts?)`, `remove(id)`, `duplicate(id) -> g|null`, `rename(id,name)`, `setVisible(id,bool)`, `setLocked(id,bool)`, `setPaint(id,{mode?,fill?,appearance?,lens?})`, `generateFill(id) -> [[[x,y,p]]]`, `combine(ids,op) -> g|null`, `compound() -> g|null`, `selectArea(id,op?)`, `apply(id,keep?=true) -> bool`, `applySelected(keep?=true) -> bool`, `evalJsPattern(id,{script?,autoClip?,timeoutMs?}) -> {polylines,error}`, `evalWasmPattern(id,{path?,wasmBase64?,autoClip?}) -> {polylines,error}`, `rulers()`, `addRuler(axis,pos)`, `removeRuler(id)`, `clearRulers()`, `nodeUpdate(id,idx,{x?,y?,pressure?,inX?,inY?,outX?,outY?,type?,moveHandles?},subPathIdx?)`, `nodeInsert(id,idx,nodeObj,subPathIdx?)`, `nodeRemove(id,idx,subPathIdx?)`, `setClosed(id,bool)`, `move(id,dx,dy)`
+- **strokes:** `list()`, `get(id)`, `selected()`, `select(id|null,additive?)`, `add(strokeObj)`, `rectangle(cx,cy,w,h,opts?)`, `ellipse(cx,cy,rx,ry,opts?)`, `polygon(cx,cy,r,sides?=6,opts?)`, `star(cx,cy,outerR,innerR,pts?=5,opts?)`, `remove(id)`, `duplicate(id) -> g|null`, `rename(id,name)`, `setVisible(id,bool)`, `setLocked(id,bool)`, `setPaint(id,{mode?,fill?,appearance?,lens?})`, `generateFill(id) -> [[[x,y,p]]]`, `combine(ids,op) -> g|null`, `compound() -> g|null`, `selectArea(id,op?)`, `updateBrush(id) -> bool`, `updateSelectedBrushes() -> bool`, `evalJsPattern(id,{script?,autoClip?,timeoutMs?}) -> {polylines,error}`, `evalWasmPattern(id,{path?,wasmBase64?,autoClip?}) -> {polylines,error}`, `rulers()`, `addRuler(axis,pos)`, `removeRuler(id)`, `clearRulers()`, `nodeUpdate(id,idx,{x?,y?,pressure?,inX?,inY?,outX?,outY?,type?,moveHandles?},subPathIdx?)`, `nodeInsert(id,idx,nodeObj,subPathIdx?)`, `nodeRemove(id,idx,subPathIdx?)`, `setClosed(id,bool)`, `move(id,dx,dy)`
 - **pixels (4):** `get(x,y,layerId?) -> {argb,hex,r,g,b,a}`, `set(x,y,color,{layerId?,blend?=false})`, `readRect(x,y,w,h,layerId?) -> {x,y,width,height,pixels}`, `writeRect(x,y,w,h,pixels,{layerId?,blend?=false})`
-- **text (4):** `fonts() -> string[]`, `measure(text,{size?,family?,weight?,style?})`, `outline(text,opts?) -> [[[x,y]]]`, `addGuide({text,size?,family?,weight?,style?,x?,y?}) -> g|null`
+- **text (4):** `fonts() -> string[]`, `measure(text,{size?,family?,weight?,style?})`, `outline(text,opts?) -> [[[x,y]]]`, `addStroke({text,size?,family?,weight?,style?,x?,y?}) -> g|null`
 - **clipboard (4):** `hasData()`, `copy()`, `cut()`, `paste()`
-- **groups (9):** `list()`, `create(name?) -> {id,name}`, `rename(id,name)`, `move(id,delta)`, `moveLayer(layerId,groupId|null)`, `moveGuide(guideId,groupId|null)`, `nest(groupId,parentId|null)`, `toggleVisible(id)`, `delete(id)`
+- **groups (9):** `list()`, `create(name?) -> {id,name}`, `rename(id,name)`, `move(id,delta)`, `moveLayer(layerId,groupId|null)`, `moveStroke(strokeId,groupId|null)`, `nest(groupId,parentId|null)`, `toggleVisible(id)`, `delete(id)`
 - **palettes (6):** `list()`, `active()`, `create(name) -> palObj`, `delete(id)`, `addColor(color,paletteId?)`, `removeColor(idx,paletteId?)`
 - **presets (5):** `list()`, `exportJson() -> str`, `importJson(json) -> obj`, `saveCustom(name,category?,replace?=false) -> obj`, `deleteCustom(id)`
 - **jsBrush (5):** `list()`, `save({id?,title?,code?,spacing?=0.12,params?}) -> def`, `select(id)`, `delete(id)`, `preview(id) -> {ok,error}` (`200x140`)
 - **wasmBrush (8):** `hasBackend()`, `list()`, `inspect(path)`, `loadFile(path,{manifest?}?) -> def`, `select(id)`, `delete(id)`, `setParam(idx,val)`, `preview(id) -> {ok,error,width,height}` (`320x88`)
 - **wasmFilter (2):** `inspect(path)`, `applyFile(path,p1?,p2?) -> bool`
-- **wasmPattern (2):** `inspect(path)`, `applyToGuide(id,path,{spacing?,angleDeg?,overshoot?,jitter?,seed?,autoClip?,name?}?) -> g`
+- **wasmPattern (2):** `inspect(path)`, `applyToStroke(id,path,{spacing?,angleDeg?,overshoot?,jitter?,seed?,autoClip?,name?}?) -> g`
 - **water (2):** `dry()`, `diffuse(steps?=1)`
 - **io (7):** `savePng(path)`, `saveLayerPng(path,layerId?)`, `exportImage(path,format?="PNG",quality?)`, `exportLayer(path,layerId?,format?,quality?)`, `loadImageToLayer(path,addNewLayer?=true) -> layerId`, `saveProject(path)`, `loadProject(path) -> canvasInfo`
 
@@ -68,9 +68,9 @@ Token-economic reference for Esenho scripting (**189 commands**), JS brushes, WA
 - Declare editor sliders in `params.$brush.params`: `[{id,label,type?("slider"|"toggle"|"select"|"color"),min,max,default,unit?,options?}]`. Other keys in `params` are read via `s.params`.
 - **`surface` (`s`) methods:**
   - Draw/read: `getPixel(x,y)`, `setPixel(x,y,c,a?)`, `blendPixel(x,y,c,a?)`, `fillCircle(x,y,r,c,a?,mode?,useCov?,usePig?)`, `strokeLine(x0,y0,x1,y1,w,c,a?,mode?,useCov?,usePig?)`, `blendDab(x,y,c,a?,mode?,useCov?,usePig?)`, `water(x,y,v?)`, `heightMap(x,y,v?)`, `tip(x,y)`, `dualTip(x,y)`, `texture(x,y)`, `contact(x,y)`, `clipMask(x,y)`, `random()`.
-  - Realism/blend: `coverageTag/Original/Mask/Subpixel(x,y,v?)`, `mixCoverage(a,b,t)`, `applyDabBlend(mode,src,dst)`, `pigmentMix(a,b,t)`, `realismNoise(x,y,seed?)`, `realismPressure(p,curve)`, `realismCoverage(u,v,dx,dy,x,y,moisture)`, `setMaterialState(obj)`, `setRandomState(u32)`, `setTrajectoryDeg(deg)`.
+  - Realism/blend: `coverageTag/Original/Mask/Subpixel(x,y,v?)`, `mixCoverage(a,b,t)`, `applyDabBlend(mode,src,dst)`, `pigmentMix(a,b,t)`, `realismNoise(x,y,seed?)`, `realismPressure(p,curve)`, `realismCoverage(u,v,dx,dy,x,y,moisture)`, `setMaterialState(obj)`, `setRandomState(u32)`, `setStrokeHeadingDeg(deg)`.
   - Batch TypedArray: `readRect(x,y,w,h,dst?,plane?="target") -> Uint32Array` (`target,tip,dualTip,texture,original,tags,subpixels,scratch`); `writeRect(x,y,w,h,src,plane?="target",mode?="replace",useCov?,usePig?)` (`mode: replace|blend|dab|coverage|0..5`); `readMapRect(x,y,w,h,dst?,plane?="water") -> Uint8Array` (`water,height,mask,clip`); `writeMapRect(x,y,w,h,src,plane?="water")`; `snapshotToScratch(x,y,w,h)`; `readScratch/writeScratch`.
-  - Props: `width,height,tipWidth/Height,dualTipWidth/Height,textureWidth/Height,scratchPixels,clipX/Y/Width/Height,hasClipMask,previousX/Y,tiltX/Y,distance,elapsed,dt,directionDeg,trajectoryDeg,speed,phase,pressureMilli,eraser,alphaLocked,surfaceId,copy,coverageGeneration,randomState,budgetRemaining,minStepPx,minSpacing,maxSpacing,realismEnabled,realismCoverageEnabled,params,config,materialState,realism[20]`.
+  - Props: `width,height,tipWidth/Height,dualTipWidth/Height,textureWidth/Height,scratchPixels,clipX/Y/Width/Height,hasClipMask,previousX/Y,tiltX/Y,distance,elapsed,dt,directionDeg,strokeHeadingDeg,speed,phase,pressureMilli,eraser,alphaLocked,surfaceId,copy,coverageGeneration,randomState,budgetRemaining,minStepPx,minSpacing,maxSpacing,realismEnabled,realismCoverageEnabled,params,config,materialState,realism[20]`.
 
 ## 5. WASM Plugins (`wasm3`, freestanding `wasm32`, **0 imports**)
 - Compile flags: `clang --target=wasm32 -O2 -ffreestanding -nostdlib -mno-simd128 -fno-math-errno -ffp-contract=off -Wl,--no-entry -Wl,--gc-sections` + `-Wl,--export-if-defined=<sym>`. Never import libc/libm/memcpy/memset (use explicit loops).
@@ -90,7 +90,7 @@ Token-economic reference for Esenho scripting (**189 commands**), JS brushes, WA
 - **Surfaces (10):** 0:ORIGINAL, 1:BRISTOL, 2:SULFITE, 3:KRAFT, 4:NEWSPRINT, 5:PASTEL_PAPER, 6:COTTON, 7:LINEN, 8:CARDBOARD, 9:WOOD
 - **Palettes (5):** classic, skin, cyberpunk, pastel, manga
 - **Curves (9):** curve_linear, curve_soft, curve_firm, curve_s, curve_pulse, curve_wave, curve_steps, curve_valley, curve_inverse
-- **Guide behavior presets (6):** guide:builtin:sketch, guide:builtin:outline, guide:builtin:uniform, guide:builtin:tips, guide:builtin:speed, guide:builtin:closed
+- **Stroke behavior presets (6):** stroke:builtin:sketch, stroke:builtin:outline, stroke:builtin:uniform, stroke:builtin:tips, stroke:builtin:speed, stroke:builtin:closed
 
 ## 7. Verified Micro-Recipes
 ### Safe color parsing, baseline text & soft radial glow (no `selection.feather`)
@@ -106,10 +106,10 @@ function parseArgb(c) {
 function drawLabel(text, x, topY, size, color, align = "left") {
   const w = align === "left" ? 0 : esenho.text.measure(text, { size });
   const lx = align === "center" ? x - w * 0.5 : align === "right" ? x - w : x;
-  const g = esenho.text.addGuide({ text, size, x: lx, y: topY + size * 0.78 });
+  const g = esenho.text.addStroke({ text, size, x: lx, y: topY + size * 0.78 });
   esenho.brush.setColor(color);
-  esenho.guides.setPaint(g.id, { mode: "SOLID_FILL" });
-  esenho.guides.apply(g.id, false);
+  esenho.strokes.setPaint(g.id, { mode: "SOLID_FILL" });
+// Stroke creation and edits update the recorded operation automatically.
 }
 function paintRadialGlow(layerId, cx, cy, rad, color, maxA = 0.85) {
   const { width: cw, height: ch } = esenho.canvas.info();

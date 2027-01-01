@@ -85,10 +85,10 @@ ${implementation}
 `;
 
   writeIfChanged(path.join(cppGenDir, 'brushes', `brush_${name}.c`), wrapperContent);
-  // Trajectorys replay in private kernel instances, including legacy static state.
-  const trajectoryWrapper = wrapperContent.replace(/\bbrush_/g, 'trajectory_brush_') +
-    `\n#include "quadro_brush_plugin.h"\nvoid trajectory_brush_${name}_seed(uint32_t seed) { w_brush_srand(seed); }\n`;
-  writeIfChanged(path.join(cppGenDir, 'brushes', `trajectory_${name}.c`), trajectoryWrapper);
+  // Strokes replay in private kernel instances, including legacy static state.
+  const strokeWrapper = wrapperContent.replace(/\bbrush_/g, 'stroke_brush_') +
+    `\n#include "quadro_brush_plugin.h"\nvoid stroke_brush_${name}_seed(uint32_t seed) { w_brush_srand(seed); }\n`;
+  writeIfChanged(path.join(cppGenDir, 'brushes', `stroke_${name}.c`), strokeWrapper);
 
   const params = (info.params || []).map(p => ({ ...p, id: p.id || p.name || p.label }));
   if (new Set(params.map(p => p.id)).size !== params.length) throw Error(`Duplicate parameter ID: ${name}`);
@@ -366,7 +366,7 @@ typedef struct {
 int native_get_brush_count(void);
 const native_brush_t *native_get_brush(int idx);
 const native_brush_t *native_find_brush(const char *id);
-const native_brush_t *native_find_trajectory_brush(const char *id);
+const native_brush_t *native_find_stroke_brush(const char *id);
 
 int native_get_filter_count(void);
 const native_filter_t *native_get_filter(int idx);
@@ -462,18 +462,18 @@ const native_filter_t *native_find_filter(const char *id) {
 }
 `;
 
-const trajectoryDeclarations = regC.slice(regC.indexOf('// Forward declarations for brushes'),
-  regC.indexOf('// Forward declarations for filters')).replace(/\bbrush_/g, 'trajectory_brush_');
-const trajectoryTable = regC.slice(regC.indexOf('static const native_brush_t s_brushes[]'),
-  regC.indexOf('static const native_filter_t s_filters[]')).replace('s_brushes[]', 's_trajectory_brushes[]')
-  .replace(/\bbrush_/g, 'trajectory_brush_')
+const strokeDeclarations = regC.slice(regC.indexOf('// Forward declarations for brushes'),
+  regC.indexOf('// Forward declarations for filters')).replace(/\bbrush_/g, 'stroke_brush_');
+const strokeTable = regC.slice(regC.indexOf('static const native_brush_t s_brushes[]'),
+  regC.indexOf('static const native_filter_t s_filters[]')).replace('s_brushes[]', 's_stroke_brushes[]')
+  .replace(/\bbrush_/g, 'stroke_brush_')
   .replace(/(    \{\n        "([^"]+)"[\s\S]*?)(\n    \},)/g,
-    (_, body, id, end) => `${body},\n        .set_seed = trajectory_brush_${id}_seed${end}`);
-regC += `\n${trajectoryDeclarations}\n${brushEntries.map(b => `extern void trajectory_brush_${b.cId}_seed(uint32_t seed);`).join('\n')}\n${trajectoryTable}
-const native_brush_t *native_find_trajectory_brush(const char *id) {
+    (_, body, id, end) => `${body},\n        .set_seed = stroke_brush_${id}_seed${end}`);
+regC += `\n${strokeDeclarations}\n${brushEntries.map(b => `extern void stroke_brush_${b.cId}_seed(uint32_t seed);`).join('\n')}\n${strokeTable}
+const native_brush_t *native_find_stroke_brush(const char *id) {
     if (!id) return 0;
     for (int i = 0; i < native_get_brush_count(); i++)
-        if (!strcmp(s_trajectory_brushes[i].id, id)) return &s_trajectory_brushes[i];
+        if (!strcmp(s_stroke_brushes[i].id, id)) return &s_stroke_brushes[i];
     return 0;
 }\n`;
 writeIfChanged(path.join(cppGenDir, 'esenho_plugins_registry.c'), regC);

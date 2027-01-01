@@ -947,7 +947,7 @@
     {
       "id": "dry_ink",
       "name": "Dry Ink",
-      "desc": "Textured dry brush ink with bristle scrape tooth and trajectory tracking",
+      "desc": "Textured dry brush ink with bristle scrape tooth and stroke tracking",
       "category": "ink",
       "shape": "dry_brush",
       "shape_id": 0,
@@ -2872,7 +2872,7 @@
     {
       "id": "tree_bark_brush",
       "name": "Tree Bark Grain",
-      "desc": "Rough organic furrowed tree bark grain with trajectory tracking",
+      "desc": "Rough organic furrowed tree bark grain with stroke tracking",
       "category": "texture",
       "shape": "dry_brush",
       "shape_id": 0,

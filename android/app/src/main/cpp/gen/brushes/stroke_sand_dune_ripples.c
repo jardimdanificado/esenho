@@ -1,0 +1,13 @@
+/* Auto-generated wrapper for sand_dune_ripples */
+#define w_brush_get_info stroke_brush_sand_dune_ripples_get_info
+#define w_brush_get_inputs stroke_brush_sand_dune_ripples_get_inputs
+#define w_brush_init stroke_brush_sand_dune_ripples_init
+#define w_brush_set_param stroke_brush_sand_dune_ripples_set_param
+#define w_brush_stroke_begin stroke_brush_sand_dune_ripples_stroke_begin
+#define w_brush_stroke_end stroke_brush_sand_dune_ripples_stroke_end
+#define w_brush_render_dab stroke_brush_sand_dune_ripples_render_dab
+
+#include "sand_dune_ripples.c"
+
+#include "quadro_brush_plugin.h"
+void stroke_brush_sand_dune_ripples_seed(uint32_t seed) { w_brush_srand(seed); }

@@ -156,24 +156,24 @@ fun smokeTest() {
     mergeSmokeTest(context)
     interactionRegressionTest(context)
     brushWaterTest(engine)
-    trajectoryAppearanceTest(engine)
-    trajectoryAllBrushesTest(engine)
-    trajectoryModelFeaturesTest()
-    trajectoryMigrationTest(engine)
-    trajectorySnapTest(context)
+    strokeAppearanceTest(engine)
+    strokeAllBrushesTest(engine)
+    strokeModelFeaturesTest()
+    strokeMigrationTest(engine)
+    strokeSnapTest(context)
     strokeObjectsTest(engine)
-    trajectoryStrokeTest(engine)
-    trajectoryDynamicsTest(engine)
-    trajectoryRefinementTest(engine)
-    trajectoryWidthTest(engine)
-    trajectoryPushTest(engine)
-    trajectoryRedrawTest(engine)
-    trajectoryTopologyTest(engine)
-    trajectoryPickingTest(engine)
-    trajectorySegmentDragTest(engine)
-    trajectoryDailyActionsTest(engine)
-    trajectorySelectionAppearanceTest(engine)
-    trajectoryBehaviorPresetTest(engine)
+    strokeSourceTest(engine)
+    strokeInputDynamicsTest(engine)
+    strokeRefinementTest(engine)
+    strokeWidthTest(engine)
+    strokePushTest(engine)
+    strokeRedrawTest(engine)
+    strokeTopologyTest(engine)
+    strokePickingTest(engine)
+    strokeSegmentDragTest(engine)
+    strokeDailyActionsTest(engine)
+    strokeSelectionAppearanceTest(engine)
+    strokeBehaviorPresetTest(engine)
     themeSmokeTest(context)
     scriptEngineSmokeTest(context)
     wasmPluginSmokeTest(context)
@@ -183,141 +183,133 @@ fun smokeTest() {
     )
 }
 
-private fun trajectoryAppearanceTest(engine: EsenhoEngine) {
+private fun strokeAppearanceTest(engine: EsenhoEngine) {
     engine.createDocument(200, 160, Color.TRANSPARENT)
-    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Trajetória").put("id", "trajectory-test")), false)
-    engine.selectVectorTrajectory(null)
+    engine.selectPreset(BrushPresetModel.fromJson(org.json.JSONObject().put("name", "Traço").put("id", "stroke-test")), false)
+    engine.selectStroke(null)
     engine.brushSize = 8f
     engine.brushOpacity = .51f
     engine.currentColor = 0xffdf3445.toInt()
-    val ctrl = engine.vectorTrajectoryController
+    val ctrl = engine.strokeController
     ctrl.continueStroke = true
     ctrl.joinRadius = 18f
-    ctrl.tool = VectorTrajectoryTool.DRAW
+    ctrl.tool = StrokeTool.DRAW
     ctrl.onDown(42f, 45f, .6f, 1f)
     ctrl.onMove(94f, 53f, .85f)
     ctrl.onUp(145f, 45f)
-    val trajectory = checkNotNull(engine.selectedVectorTrajectory())
-    check(trajectory.appearance == null) { "A new trajectory must not capture its own brush" }
+    val stroke = checkNotNull(engine.selectedStroke())
+    val recordedStyle = checkNotNull(stroke.appearance)
+    check(recordedStyle.color == 0xffdf3445.toInt() && engine.recordedStrokes().single().objectId == stroke.id)
     val token = EsenhoNativeBridge.nativePeekUndoToken()
     val layer = engine.activeLayerIndex
     fun pixels() = engine.getRenderBitmap()!!.let { bmp ->
         IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
     }
-    val emptyCanvas = pixels()
-    check(EsenhoNativeBridge.nativePickColor(42, 45, 0) == 0)
+    val drawn = pixels()
+    check(EsenhoNativeBridge.nativePickColor(42, 45, 0) != 0)
     check(token == EsenhoNativeBridge.nativePeekUndoToken() && engine.activeLayerIndex == layer)
+    check(engine.undo())
+    val emptyCanvas = pixels()
+    check(!drawn.contentEquals(emptyCanvas) && engine.recordedStrokes().isEmpty())
+    check(engine.redo() && pixels().contentEquals(drawn))
     val sizeBefore = engine.brushSize
     val colorBefore = engine.currentColor
-    engine.selectVectorTrajectory(trajectory.id)
-    check(engine.brushSize == sizeBefore && engine.currentColor == colorBefore) {
-        "Selecting a trajectory replaced the editor brush"
-    }
-    check(engine.applyVectorTrajectory(trajectory.id))
-    val applied = Bitmap(200, 160)
-    check(EsenhoNativeBridge.nativeLayerGetBitmap(layer, applied))
-    val expected = pixels()
-    check(!expected.contentEquals(emptyCanvas))
-    check(engine.undo() && pixels().contentEquals(emptyCanvas))
-    check(engine.applyVectorTrajectory(trajectory.id))
-    val raster = Bitmap(200, 160)
-    check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, raster))
-    check(applied.rgbaBuffer == raster.rgbaBuffer) { "Trajectory apply is not deterministic" }
-    check(engine.undo())
+    engine.selectStroke(stroke.id)
+    check(engine.brushSize == sizeBefore && engine.currentColor == colorBefore)
     engine.currentColor = 0xff2f7fff.toInt()
-    check(engine.applyVectorTrajectory(trajectory.id))
-    check(!pixels().contentEquals(expected)) { "Trajectory apply ignored the editor's current color" }
-    check(engine.undo() && pixels().contentEquals(emptyCanvas))
-    engine.selectVectorTrajectory(null)
+    check(pixels().contentEquals(drawn)) { "Editor color changed a recorded stroke" }
+    check(engine.updateStrokeFromCurrentBrush(stroke.id))
+    val recolored = pixels()
+    check(engine.recordedStrokes().size == 1 && !recolored.contentEquals(drawn))
+    check(engine.undo() && pixels().contentEquals(drawn))
+    check(engine.redo() && pixels().contentEquals(recolored))
+    engine.selectStroke(null)
     check(engine.selectPresetById("pencil"))
     engine.currentColor = 0xff45ff00.toInt()
     ctrl.showAuxiliaries = false
-    check(pixels().contentEquals(emptyCanvas))
-    engine.updateVectorTrajectory(trajectory.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
+    check(pixels().contentEquals(recolored))
+    engine.updateStroke(stroke.id) { g -> g.nodes.forEach { it.move(0f, 55f) } }
+    val moved = pixels()
+    check(!moved.contentEquals(recolored))
+    val retained = checkNotNull(engine.editableStrokeObjects.single().appearance)
     val file = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, file.inputStream())
-    check(engine.vectorTrajectories.single().appearance == null) { "Trajectory loaded with a stale private brush" }
+    check(engine.editableStrokeObjects.single().appearance == retained && pixels().contentEquals(moved))
     val png = ByteArrayOutputStream().also { check(engine.getRenderBitmap()!!.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     val decoded = checkNotNull(BitmapFactory.decodeStream(png.toByteArray().inputStream()))
     val exported = IntArray(200 * 160)
     decoded.getPixels(exported, 0, 200, 0, 0, 200, 160)
-    check(exported.contentEquals(emptyCanvas)) { "Unapplied trajectory leaked into PNG export" }
-    val movedTrajectory = engine.vectorTrajectories.single()
-    val duplicate = checkNotNull(engine.duplicateVectorTrajectory(movedTrajectory.id))
-    check(duplicate.appearance == null)
-    engine.removeVectorTrajectory(duplicate.id)
-    EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 1)
-    check(!engine.applyVectorTrajectory(movedTrajectory.id))
-    EsenhoNativeBridge.nativeLayerSetAlphaLock(engine.activeLayerIndex, 0)
-    check(engine.applyVectorTrajectory(movedTrajectory.id))
-    val baked = pixels()
-    check(baked[45 * 200 + 42] == emptyCanvas[45 * 200 + 42] && baked[100 * 200 + 42] != emptyCanvas[100 * 200 + 42])
-    check(engine.undo() && pixels().contentEquals(emptyCanvas))
-    check(engine.redo() && pixels().contentEquals(baked))
-    println("Trajectory appearance: live brush/color apply, isolated edits, project, clean export and undo/redo passed")
+    check(exported.contentEquals(moved)) { "PNG export lost the recorded stroke" }
+    val movedStroke = engine.editableStrokeObjects.single()
+    val duplicate = checkNotNull(engine.duplicateStroke(movedStroke.id))
+    check(duplicate.appearance == retained && engine.recordedStrokes().size == 2)
+    engine.removeStroke(duplicate.id)
+    engine.toggleStrokeLocked(movedStroke.id)
+    val locked = pixels()
+    check(!engine.updateStrokeFromCurrentBrush(movedStroke.id) && pixels().contentEquals(locked))
+    engine.toggleStrokeLocked(movedStroke.id)
+    check(engine.updateStrokeFromCurrentBrush(movedStroke.id))
+    val edited = pixels()
+    check(engine.recordedStrokes().size == 1 && !edited.contentEquals(moved))
+    check(engine.undo() && pixels().contentEquals(moved))
+    check(engine.redo() && pixels().contentEquals(edited))
+    println("Stroke appearance: direct ink, stored brush/color, in-place edits, project/export and undo/redo passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
     engine.currentColor = 0x80bd6030.toInt()
     engine.brushOpacity = .5f
-    val ring = VectorTrajectoryObject.rectangle(100f, 80f, 120f, 100f).apply {
+    val ring = EditableStroke.rectangle(100f, 80f, 120f, 100f).apply {
         evenOdd = true
-        subPaths.add(VectorTrajectoryContour(VectorTrajectoryObject.rectangle(100f, 80f, 40f, 40f).nodes, true))
-        applyMode = VectorTrajectoryApplyMode.SOLID_FILL
+        subPaths.add(StrokeContour(EditableStroke.rectangle(100f, 80f, 40f, 40f).nodes, true))
+        applyMode = StrokeOperation.SOLID_FILL
     }
-    engine.addVectorTrajectory(ring)
-    fun current() = engine.vectorTrajectories.single()
-    fun checkApply() {
-        val base = pixels()
-        check(engine.applyVectorTrajectory(current().id))
-        val after = pixels()
-        check(!after.contentEquals(base))
-        check(engine.undo() && pixels().contentEquals(base))
-        check(engine.redo() && pixels().contentEquals(after) && engine.undo())
-    }
-    check(engine.applyVectorTrajectory(current().id))
+    val fillBase = pixels()
+    engine.addStroke(ring)
+    fun current() = engine.editableStrokeObjects.single()
+    check(engine.recordedStrokes().single().objectId == ring.id)
     val fillApplied = Bitmap(200, 160)
     check(EsenhoNativeBridge.nativeLayerGetBitmap(engine.activeLayerIndex, fillApplied))
     check(fillApplied.getPixel(50, 40) ushr 24 == 64 && fillApplied.getPixel(100, 80) == 0)
-    check(engine.undo())
-    val hatch = VectorTrajectoryFillConfig(spacing = 18f, angleDeg = 0f, jitter = .5f, seed = 985, overshoot = 6f)
-    val baseStyle = checkNotNull(TrajectoryAppearance.capture(engine))
+    val filled = pixels()
+    check(engine.undo() && pixels().contentEquals(fillBase))
+    check(engine.redo() && pixels().contentEquals(filled))
+    val hatch = StrokeFillConfig(spacing = 18f, angleDeg = 0f, jitter = .5f, seed = 985, overshoot = 6f)
+    val baseStyle = checkNotNull(StrokeAppearance.capture(engine))
     val style = baseStyle.copy(params = baseStyle.params.toMutableList().apply { set(1, 14) })
     engine.currentColor = 0xff19568b.toInt()
     engine.brushOpacity = 1f
     engine.brushSize = 14f
-    engine.setTrajectoryPaint(current(), VectorTrajectoryApplyMode.BRUSH_FILL, hatch)
-    val clean = engine.rasterBitmap()!!.let { bmp -> IntArray(200 * 160).also { bmp.getPixels(it, 0, 200, 0, 0, 200, 160) } }
+    val clean = pixels()
     fun outsideChanged(values: IntArray) = values.indices.any { i ->
         val x = i % 200
         val y = i / 200
         (x !in 40..159 || y !in 30..129 || (x in 80..119 && y in 60..99)) && values[i] != clean[i]
     }
-    check(engine.applyVectorTrajectory(current().id))
+    engine.setStrokePaint(current(), StrokeOperation.BRUSH_FILL, hatch)
     val clipped = pixels()
-    check(!outsideChanged(clipped) && !clipped.contentEquals(clean))
-    check(engine.undo())
-    engine.setTrajectoryPaint(current(), fill = hatch.copy(autoClip = false))
-    check(engine.applyVectorTrajectory(current().id))
+    check(engine.recordedStrokes().size == 1 && !outsideChanged(clipped) && !clipped.contentEquals(clean))
+    check(engine.undo() && pixels().contentEquals(clean))
+    check(engine.redo() && pixels().contentEquals(clipped))
+    engine.setStrokePaint(current(), fill = hatch.copy(autoClip = false))
     check(outsideChanged(pixels())) { "Unclipped tips did not extend past the hatch boundary" }
-    check(engine.undo() && engine.undo())
-    checkApply()
+    check(engine.undo() && pixels().contentEquals(clipped))
     val original = current()
-    val copy = checkNotNull(engine.duplicateVectorTrajectory(original.id))
+    val copy = checkNotNull(engine.duplicateStroke(original.id))
     check(original.previewFillLines() == copy.previewFillLines())
-    engine.setTrajectoryPaint(copy, fill = hatch.copy(seed = 123))
+    engine.setStrokePaint(copy, fill = hatch.copy(seed = 123))
     check(original.previewFillLines() != copy.previewFillLines())
-    engine.setTrajectoryPaint(copy, fill = hatch.copy(spacing = 30f))
+    engine.setStrokePaint(copy, fill = hatch.copy(spacing = 30f))
     check(original.previewFillLines().size != copy.previewFillLines().size)
-    engine.toggleVectorTrajectoryVisible(copy.id)
+    engine.toggleStrokeVisible(copy.id)
     val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
     EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
-    check(engine.vectorTrajectories.first { it.id == copy.id }.fillConfig.spacing == 30f)
-    engine.removeVectorTrajectory(copy.id)
+    check(engine.editableStrokeObjects.first { it.id == copy.id }.fillConfig.spacing == 30f)
+    engine.removeStroke(copy.id)
     val custom = hatch.copy(pattern = BrushFillPattern.CUSTOM_JS,
         customScript = "return [[[50 + Math.random() * 15, 50], [145, 100]]];")
-    engine.setTrajectoryPaint(current(), fill = custom)
+    engine.setStrokePaint(current(), fill = custom)
     val randomLines = current().previewFillLines()
-    check(randomLines.isNotEmpty() && randomLines == VectorTrajectoryObject.fromJson(current().toJson()).previewFillLines())
+    check(randomLines.isNotEmpty() && randomLines == EditableStroke.fromJson(current().toJson()).previewFillLines())
     check(engine.undo() && current().fillConfig == hatch)
     for (pattern in BrushFillPattern.entries) {
         if (pattern == BrushFillPattern.CUSTOM_WASM) continue
@@ -331,18 +323,18 @@ private fun trajectoryAppearanceTest(engine: EsenhoEngine) {
     val emptyWasm = current().copy(fillConfig = hatch.copy(pattern = BrushFillPattern.CUSTOM_WASM, customWasmBase64 = ""))
     check(emptyWasm.previewFillLines().isEmpty() && !emptyWasm.applyAppearanceToLayer(engine))
     for (dotPattern in listOf(BrushFillPattern.DOT_GRID, BrushFillPattern.STIPPLING)) {
-        val dotTrajectory = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
-        check(dotTrajectory.previewFillLines().any { it.isNotEmpty() }) { "Missing dots for $dotPattern" }
+        val dotStroke = current().copy(fillConfig = hatch.copy(pattern = dotPattern, spacing = 14f))
+        check(dotStroke.previewFillLines().any { it.isNotEmpty() }) { "Missing dots for $dotPattern" }
     }
-    println("Trajectory fills: holes, clipping, seed, spacing, duplicate, reload, fill geometry and raster application passed")
+    println("Stroke fills: holes, clipping, seed, spacing, duplicate, reload, fill geometry and raster application passed")
 
     engine.createDocument(200, 160, Color.TRANSPARENT)
-    engine.trajectorySnapConfig.snapEnabled = false
+    engine.strokeSnapConfig.snapEnabled = false
     val curve = SavedBrushCurve("width", "Width", listOf(0f to 0f, 1f to 1f), "linear")
-    val binding = BrushParameterCurve(BrushCurveTarget(1, "Size", 1f, 100f), curve.id, "trajectory_progress", low = .1f)
+    val binding = BrushParameterCurve(BrushCurveTarget(1, "Size", 1f, 100f), curve.id, "stroke_progress", low = .1f)
     val taper = style.copy(curves = listOf(binding to curve), scaleWidth = true)
-    val line = engine.addVectorTrajectory(VectorTrajectoryObject(closed = false, appearance = taper,
-        nodes = mutableListOf(VectorTrajectoryNode(60f, 60f), VectorTrajectoryNode(120f, 60f))))
+    val line = engine.addStroke(EditableStroke(closed = false, appearance = taper,
+        nodes = mutableListOf(StrokeNode(60f, 60f), StrokeNode(120f, 60f))))
     fun thickness(x: Int): Int {
         check(current().applyAppearanceToLayer(engine))
         val bmp = Bitmap(200, 160)
@@ -353,10 +345,10 @@ private fun trajectoryAppearanceTest(engine: EsenhoEngine) {
         return count
     }
     check(thickness(65) < thickness(115))
-    engine.setTrajectoryAppearance(line, taper.copy(reversed = true))
+    engine.setStrokeAppearance(line, taper.copy(reversed = true))
     check(thickness(65) > thickness(115))
-    check(VectorTrajectoryObject.fromJson(line.toJson()).appearance == line.appearance)
-    ctrl.tool = VectorTrajectoryTool.TRANSFORM
+    check(EditableStroke.fromJson(line.toJson()).appearance == line.appearance)
+    ctrl.tool = StrokeTool.TRANSFORM
     ctrl.showAuxiliaries = true // Scaling uses the visible corner handle.
     ctrl.selectedNodeIndices.clear()
     ctrl.onDown(120f, 60f, 1f, 1f)
@@ -367,11 +359,11 @@ private fun trajectoryAppearanceTest(engine: EsenhoEngine) {
     ctrl.onDown(120f, 60f, 1f, 1f)
     ctrl.onUp(180f, 60f)
     check(current().appearance!!.params[1] == 28 && engine.undo() && current().appearance!!.params[1] == 14)
-    ctrl.tool = VectorTrajectoryTool.DRAW
+    ctrl.tool = StrokeTool.DRAW
     ctrl.onDown(60f, 60f, 1f, 1f)
     ctrl.onUp(35f, 60f)
     check(current().nodes.map { it.x } == listOf(35f, 60f, 120f) && current().appearance!!.reversed)
-    ctrl.tool = VectorTrajectoryTool.PEN
+    ctrl.tool = StrokeTool.PEN
     ctrl.onDown(35f, 60f, 1f, 1f)
     ctrl.onUp(35f, 60f)
     ctrl.onDown(10f, 60f, 1f, 1f)
@@ -379,7 +371,7 @@ private fun trajectoryAppearanceTest(engine: EsenhoEngine) {
     ctrl.onUp(5f, 60f)
     check(current().nodes.map { it.x } == listOf(10f, 35f, 60f, 120f) && current().nodes.first().inX == 5f)
     check(thickness(15) > thickness(115))
-    println("Trajectory direction: taper, endpoint continuation, scaling, cancellation and undo passed")
+    println("Stroke direction: taper, endpoint continuation, scaling, cancellation and undo passed")
 }
 
 private fun brushWaterTest(engine: EsenhoEngine) {
@@ -730,38 +722,38 @@ private fun scriptEngineSmokeTest(context: Context) {
             esenho.transform.fit(0.05);
             assert(esenho.transform.commit(), "transform.commit failed");
 
-            // Vector trajectories, Skia booleans, fill & JS pattern, rulers
-            const g1 = esenho.trajectories.rectangle(50, 50, 50, 50, { name: "G1", mode: "BRUSH_FILL", fill: { pattern: "PARALLEL", spacing: 10 } });
-            const g2 = esenho.trajectories.ellipse(70, 50, 25, 25, { name: "G2" });
-            const fillLines = esenho.trajectories.generateFill(g1.id);
-            assert(fillLines.length > 0, "trajectories.generateFill empty");
-            const jsPat = esenho.trajectories.evalJsPattern(g1.id, { script: "return [[[40,40],[60,60]]];", autoClip: true });
-            assert(!jsPat.error && jsPat.polylines.length > 0, "trajectories.evalJsPattern failed: " + jsPat.error);
-            const merged = esenho.trajectories.combine([g1.id, g2.id], "UNION");
-            assert(merged && merged.nodes.length >= 3, "trajectories.combine failed");
-            assert(esenho.trajectories.apply(merged.id, true), "trajectories.apply failed");
-            const r = esenho.trajectories.addRuler("HORIZONTAL", 32);
-            assert(esenho.trajectories.rulers().length === 1, "addRuler failed");
-            esenho.trajectories.removeRuler(r.id);
-            esenho.trajectories.clearRulers();
+            // Inked stroke shapes, Skia booleans, fill & JS pattern
+            const g1 = esenho.strokes.rectangle(50, 50, 50, 50, { name: "G1", mode: "BRUSH_FILL", fill: { pattern: "PARALLEL", spacing: 10 } });
+            const g2 = esenho.strokes.ellipse(70, 50, 25, 25, { name: "G2" });
+            const fillLines = esenho.strokes.generateFill(g1.id);
+            assert(fillLines.length > 0, "strokes.generateFill empty");
+            const jsPat = esenho.strokes.evalJsPattern(g1.id, { script: "return [[[40,40],[60,60]]];", autoClip: true });
+            assert(!jsPat.error && jsPat.polylines.length > 0, "strokes.evalJsPattern failed: " + jsPat.error);
+            const merged = esenho.strokes.combine([g1.id, g2.id], "UNION");
+            assert(merged && merged.nodes.length >= 3, "strokes.combine failed");
+            assert(esenho.strokes.updateBrush(merged.id), "strokes.apply failed");
+            const axisStroke = esenho.strokes.add({ name: "Horizontal stroke", closed: false,
+              nodes: [{x: 0, y: 32}, {x: 200, y: 32}] });
+            assert(axisStroke && axisStroke.nodes.length === 2, "stroke geometry constraint source failed");
+            esenho.strokes.remove(axisStroke.id);
 
-            // Granular trajectory node editing + undo/redo
-            const gn = esenho.trajectories.rectangle(40, 40, 20, 20, { name: "Editable" });
+            // Granular stroke node editing + undo/redo
+            const gn = esenho.strokes.rectangle(40, 40, 20, 20, { name: "Editable" });
             const origX = gn.nodes[0].x;
-            const movedNode = esenho.trajectories.nodeUpdate(gn.id, 0, { x: origX + 10, type: "SMOOTH", outX: origX + 20, outY: 30 });
-            assert(Math.abs(movedNode.nodes[0].x - (origX + 10)) < 0.01 && movedNode.nodes[0].type === "SMOOTH", "trajectories.nodeUpdate failed");
+            const movedNode = esenho.strokes.nodeUpdate(gn.id, 0, { x: origX + 10, type: "SMOOTH", outX: origX + 20, outY: 30 });
+            assert(Math.abs(movedNode.nodes[0].x - (origX + 10)) < 0.01 && movedNode.nodes[0].type === "SMOOTH", "strokes.nodeUpdate failed");
             assert(esenho.history.undo(), "undo nodeUpdate failed");
-            assert(Math.abs(esenho.trajectories.get(gn.id).nodes[0].x - origX) < 0.01, "undo did not restore node position");
+            assert(Math.abs(esenho.strokes.get(gn.id).nodes[0].x - origX) < 0.01, "undo did not restore node position");
             assert(esenho.history.redo(), "redo nodeUpdate failed");
-            const withExtra = esenho.trajectories.nodeInsert(gn.id, 1, { x: 40, y: 20, type: "LINEAR" });
-            assert(withExtra.nodes.length === 5, "trajectories.nodeInsert failed");
-            const afterRemove = esenho.trajectories.nodeRemove(gn.id, 1);
-            assert(afterRemove.nodes.length === 4, "trajectories.nodeRemove failed");
-            const opened = esenho.trajectories.setClosed(gn.id, false);
-            assert(opened.closed === false, "trajectories.setClosed failed");
-            const shifted = esenho.trajectories.move(gn.id, 5, -3);
-            assert(Math.abs(shifted.nodes[0].x - (origX + 15)) < 0.01, "trajectories.move failed");
-            esenho.trajectories.remove(gn.id);
+            const withExtra = esenho.strokes.nodeInsert(gn.id, 1, { x: 40, y: 20, type: "LINEAR" });
+            assert(withExtra.nodes.length === 5, "strokes.nodeInsert failed");
+            const afterRemove = esenho.strokes.nodeRemove(gn.id, 1);
+            assert(afterRemove.nodes.length === 4, "strokes.nodeRemove failed");
+            const opened = esenho.strokes.setClosed(gn.id, false);
+            assert(opened.closed === false, "strokes.setClosed failed");
+            const shifted = esenho.strokes.move(gn.id, 5, -3);
+            assert(Math.abs(shifted.nodes[0].x - (origX + 15)) < 0.01, "strokes.move failed");
+            esenho.strokes.remove(gn.id);
 
             // Raw pixels (read/write + exact transparent overwrite + blend)
             esenho.pixels.set(4, 4, "#FFFF0000", { layerId: l2 });
@@ -791,17 +783,17 @@ private fun scriptEngineSmokeTest(context: Context) {
                 }
                 assert(maxEdge < 12, "text.outline('O') has unflattened segment: " + maxEdge);
             }
-            const tg = esenho.text.addTrajectory({ text: "Hi", size: 24, x: 16, y: 64 });
-            assert(tg && tg.nodes.length >= 3, "text.addTrajectory failed");
-            assert(tg.applyMode === "SOLID_FILL" && tg.evenOdd === true, "text.addTrajectory must default to SOLID_FILL with evenOdd");
-            const og = esenho.text.addTrajectory({ text: "O", size: 64, x: 16, y: 96 });
-            assert(og && og.subPaths.length >= 1 && og.evenOdd === true && og.applyMode === "SOLID_FILL", "text.addTrajectory('O') hole lost");
+            const tg = esenho.text.addStroke({ text: "Hi", size: 24, x: 16, y: 64 });
+            assert(tg && tg.nodes.length >= 3, "text.addStroke failed");
+            assert(tg.applyMode === "SOLID_FILL" && tg.evenOdd === true, "text.addStroke must default to SOLID_FILL with evenOdd");
+            const og = esenho.text.addStroke({ text: "O", size: 64, x: 16, y: 96 });
+            assert(og && og.subPaths.length >= 1 && og.evenOdd === true && og.applyMode === "SOLID_FILL", "text.addStroke('O') hole lost");
 
             // Groups
             const grp = esenho.groups.create("GrupoScript");
             esenho.groups.rename(grp.id, "GrupoJS");
             esenho.groups.moveLayer(l2, grp.id);
-            esenho.groups.moveTrajectory(merged.id, grp.id);
+            esenho.groups.moveStroke(merged.id, grp.id);
             esenho.groups.toggleVisible(grp.id);
             assert(esenho.groups.list().length === 1, "groups.list failed");
             esenho.groups.delete(grp.id);
@@ -832,11 +824,11 @@ private fun scriptEngineSmokeTest(context: Context) {
             assert(esenho.jsBrush.delete(jb.id), "jsBrush.delete failed");
 
             // I/O (PNG, JPEG, WEBP, SVG, layer export, image import, .esenho project round-trip)
-            const svgPath = "${tempDir.absolutePath}/trajectories.svg";
-            const svgRes = esenho.io.exportTrajectoriesSvg(svgPath, false);
-            assert(svgRes.trajectoryCount >= 2, "exportTrajectoriesSvg missing trajectories: " + svgRes.trajectoryCount);
-            const svgObj = esenho.trajectories.toSvg(false);
-            assert(svgObj.svg.includes("<svg") && svgObj.svg.includes("fill-rule=\"evenodd\"") && svgObj.svg.includes("</svg>"), "trajectories.toSvg invalid");
+            const svgPath = "${tempDir.absolutePath}/strokes.svg";
+            const svgRes = esenho.io.exportStrokesSvg(svgPath, false);
+            assert(svgRes.strokeCount >= 2, "exportStrokesSvg missing strokes: " + svgRes.strokeCount);
+            const svgObj = esenho.strokes.toSvg(false);
+            assert(svgObj.svg.includes("<svg") && svgObj.svg.includes("fill-rule=\"evenodd\"") && svgObj.svg.includes("</svg>"), "strokes.toSvg invalid");
             esenho.io.savePng("$pngPath");
             esenho.io.exportImage("$jpgPath", "JPEG", 90);
             esenho.io.exportImage("$webpPath", "WEBP", 90);
@@ -871,14 +863,14 @@ private fun scriptEngineSmokeTest(context: Context) {
         check(result.ok) { "EsenhoScriptEngine smoke test failed: ${result.error}" }
         val out = org.json.JSONObject(checkNotNull(result.outputJson) { "Missing script output" })
         check(out.getInt("loadedWidth") == 128)
-        check(java.io.File(tempDir, "trajectories.svg").length() > 0L) { "exportTrajectoriesSvg wrote empty file" }
+        check(java.io.File(tempDir, "strokes.svg").length() > 0L) { "exportStrokesSvg wrote empty file" }
         check(java.io.File(pngPath).length() > 0L) { "savePng wrote empty file" }
         check(java.io.File(jpgPath).length() > 0L) { "exportImage JPEG wrote empty file" }
         check(java.io.File(webpPath).length() > 0L) { "exportImage WEBP wrote empty file" }
         check(java.io.File(layerPngPath).length() > 0L) { "saveLayerPng wrote empty file" }
         check(java.io.File(layerJpgPath).length() > 0L) { "exportLayer JPEG wrote empty file" }
         check(java.io.File(projectPath).length() > 0L) { "saveProject wrote empty file" }
-        println("Desktop script engine: ${out.getInt("commands")} commands, pixels, node edits, PNG/JPEG/WEBP, trajectories, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
+        println("Desktop script engine: ${out.getInt("commands")} commands, pixels, node edits, PNG/JPEG/WEBP, strokes, Skia booleans, VectorFont, JS brushes, I/O and batch OK")
     } finally {
         tempDir.deleteRecursively()
     }
@@ -1102,8 +1094,8 @@ private fun wasmPatternSmokeTest(context: Context) {
             const info = esenho.wasmPattern.inspect("$goodPath");
             assert(info.id === "diag_hatch" && info.title === "Hachura WASM", "inspect mismatch: " + JSON.stringify(info));
 
-            const g = esenho.trajectories.rectangle(80, 60, 80, 60, { name: "PatTrajectory", mode: "BRUSH_FILL" });
-            const evalRes = esenho.trajectories.evalWasmPattern(g.id, { path: "$goodPath", autoClip: true });
+            const g = esenho.strokes.rectangle(80, 60, 80, 60, { name: "PatStroke", mode: "BRUSH_FILL" });
+            const evalRes = esenho.strokes.evalWasmPattern(g.id, { path: "$goodPath", autoClip: true });
             assert(!evalRes.error && evalRes.polylines.length > 0, "evalWasmPattern failed: " + evalRes.error);
             for (const poly of evalRes.polylines) {
               for (const pt of poly) {
@@ -1112,24 +1104,24 @@ private fun wasmPatternSmokeTest(context: Context) {
               }
             }
 
-            const updated = esenho.wasmPattern.applyToTrajectory(g.id, "$goodPath", { spacing: 10, seed: 77, autoClip: true });
+            const updated = esenho.wasmPattern.applyToStroke(g.id, "$goodPath", { spacing: 10, seed: 77, autoClip: true });
             assert(updated.fillConfig.pattern === "CUSTOM_WASM", "pattern not set");
             assert(updated.fillConfig.customWasmName === "Hachura WASM", "name not set");
             assert(updated.fillConfig.spacing === 10 && updated.fillConfig.seed === 77, "fill params not set");
 
-            const lines = esenho.trajectories.generateFill(g.id);
+            const lines = esenho.strokes.generateFill(g.id);
             assert(lines.length === evalRes.polylines.length || lines.length > 0, "generateFill empty");
             esenho.brush.setColor("#FF112233");
             esenho.brush.setSize(4);
-            assert(esenho.trajectories.apply(g.id, true), "trajectories.apply CUSTOM_WASM failed");
+            assert(esenho.strokes.apply(g.id, true), "strokes.apply CUSTOM_WASM failed");
             const px = esenho.pixels.readRect(40, 30, 80, 60).pixels;
             assert(px.some(p => (p >>> 24) > 0), "CUSTOM_WASM apply did not paint pixels");
 
-            const b64Err = esenho.trajectories.evalWasmPattern(g.id, { wasmBase64: "!!!bad!!!" });
+            const b64Err = esenho.strokes.evalWasmPattern(g.id, { wasmBase64: "!!!bad!!!" });
             assert(!!b64Err.error, "invalid base64 should return error");
-            const errCodeRes = esenho.trajectories.evalWasmPattern(g.id, { path: "$errPath" });
+            const errCodeRes = esenho.strokes.evalWasmPattern(g.id, { path: "$errPath" });
             assert(errCodeRes.error && errCodeRes.error.includes("-7"), "negative return should fail: " + JSON.stringify(errCodeRes));
-            const ovRes = esenho.trajectories.evalWasmPattern(g.id, { path: "$overflowPath" });
+            const ovRes = esenho.strokes.evalWasmPattern(g.id, { path: "$overflowPath" });
             assert(!!ovRes.error, "overflow heap_base should fail");
 
             let badSigThrew = false;
@@ -1137,7 +1129,7 @@ private fun wasmPatternSmokeTest(context: Context) {
             assert(badSigThrew, "bad signature should throw");
 
             let missingThrew = false;
-            try { esenho.wasmPattern.applyToTrajectory(g.id, "/nonexistent/pattern.wasm"); } catch (e) { missingThrew = true; }
+            try { esenho.wasmPattern.applyToStroke(g.id, "/nonexistent/pattern.wasm"); } catch (e) { missingThrew = true; }
             assert(missingThrew, "missing wasm file should throw");
 
             esenho.output({ ok: true, lines: lines.length });
@@ -1146,11 +1138,11 @@ private fun wasmPatternSmokeTest(context: Context) {
         check(res.ok) { "WASM pattern script test failed: ${res.error}" }
 
         // Verify .esenho project round-trip preserves embedded WASM pattern bytes and output.
-        val gBefore = engine.vectorTrajectories.first { it.name == "PatTrajectory" }
+        val gBefore = engine.editableStrokeObjects.first { it.name == "PatStroke" }
         val linesBefore = gBefore.previewFillLines()
         val saved = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }
         EsenhoProjectIO.load(engine, saved.toByteArray().inputStream())
-        val gAfter = engine.vectorTrajectories.first { it.name == "PatTrajectory" }
+        val gAfter = engine.editableStrokeObjects.first { it.name == "PatStroke" }
         check(gAfter.fillConfig.pattern == BrushFillPattern.CUSTOM_WASM)
         check(gAfter.fillConfig.customWasmBase64 == gBefore.fillConfig.customWasmBase64)
         check(gAfter.previewFillLines() == linesBefore)

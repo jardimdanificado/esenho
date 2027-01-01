@@ -45,7 +45,7 @@ Related docs and headers:
   - [10.9 Drawing Surfaces (10)](#109-drawing-surfaces-10)
   - [10.10 Built-in Color Palettes (5)](#1010-built-in-color-palettes-5)
   - [10.11 Built-in Response Curves (9) & Procedural Bindings](#1011-built-in-response-curves-9--procedural-bindings)
-  - [10.12 Built-in Guide Behavior Presets (6)](#1012-built-in-guide-behavior-presets-6)
+  - [10.12 Built-in Stroke Behavior Presets (6)](#1012-built-in-stroke-behavior-presets-6)
 - [11. Building, Testing & Troubleshooting Checklist](#11-building-testing--troubleshooting-checklist)
 
 ---
@@ -57,8 +57,8 @@ Esenho embeds two sandboxed runtimes in its native core (shared by Android and D
 | Feature | Runtime | Implementation | Script API |
 | --- | --- | --- | --- |
 | Editor automation | QuickJS (via JNI JSON) | `EsenhoScriptEngine.kt` | `esenho.*` (189 commands) |
-| Vector fill/hatch pattern (JS) | Isolated QuickJS VM | `VectorGuideJsPattern.kt` | `esenho.guides.evalJsPattern`, `CUSTOM_JS` |
-| Vector fill/hatch pattern (WASM) | `wasm3` | `esenho_wasm_plugin.c` / `VectorGuideWasmPattern.kt` | `esenho.wasmPattern.*`, `esenho.guides.evalWasmPattern`, `CUSTOM_WASM` |
+| Vector fill/hatch pattern (JS) | Isolated QuickJS VM | `StrokeJsPattern.kt` | `esenho.strokes.evalJsPattern`, `CUSTOM_JS` |
+| Vector fill/hatch pattern (WASM) | `wasm3` | `esenho_wasm_plugin.c` / `StrokeWasmPattern.kt` | `esenho.wasmPattern.*`, `esenho.strokes.evalWasmPattern`, `CUSTOM_WASM` |
 | Procedural brush (JS) | Direct C QuickJS VM | `esenho_js_brush.c` | `esenho.jsBrush.*` |
 | Procedural brush (WASM) | `wasm3` | `esenho_wasm_plugin.c` / `WasmPlugin.kt` | `esenho.wasmBrush.*` |
 | Layer filter (WASM) | `wasm3` | `esenho_wasm_plugin.c` | `esenho.wasmFilter.*` |
@@ -157,9 +157,9 @@ Every color argument in `esenho.*` accepts:
 | `transform.mode` | `SCALE`, `DISTORT`, `PERSPECTIVE`, `SKEW` |
 | `transform.interpolation` | `NEAREST`, `BILINEAR` |
 | `transform.handle` | `NONE`, `TOP_LEFT`, `TOP`, `TOP_RIGHT`, `RIGHT`, `BOTTOM_RIGHT`, `BOTTOM`, `BOTTOM_LEFT`, `LEFT`, `ROTATION`, `BODY` |
-| `guide.mode` | `STROKE`, `BRUSH_FILL`, `SOLID_FILL`, `LENS_FILTER` |
-| `guide.fill.pattern` | `PARALLEL`, `CROSSHATCH`, `TRIPLE_HATCH`, `DIAMOND_HATCH`, `CONTOUR_INSET`, `CONTOUR_OUTLINE`, `CONCENTRIC_CIRCLES`, `RADIAL_RAYS`, `BRICK_GRID`, `DOT_GRID`, `CROSS_STIPPLE`, `ORGANIC_WEAVE`, `STIPPLING`, `SCRIBBLE`, `ZIGZAG`, `WAVY_FLOW`, `SPIRAL`, `CUSTOM_JS`, `CUSTOM_WASM` |
-| `guide.boolean.op` | `UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE` |
+| `stroke.mode` | `STROKE`, `BRUSH_FILL`, `SOLID_FILL`, `LENS_FILTER` |
+| `stroke.fill.pattern` | `PARALLEL`, `CROSSHATCH`, `TRIPLE_HATCH`, `DIAMOND_HATCH`, `CONTOUR_INSET`, `CONTOUR_OUTLINE`, `CONCENTRIC_CIRCLES`, `RADIAL_RAYS`, `BRICK_GRID`, `DOT_GRID`, `CROSS_STIPPLE`, `ORGANIC_WEAVE`, `STIPPLING`, `SCRIBBLE`, `ZIGZAG`, `WAVY_FLOW`, `SPIRAL`, `CUSTOM_JS`, `CUSTOM_WASM` |
+| `stroke.boolean.op` | `UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE` |
 | `node.type` | `CORNER`, `SMOOTH`, `SYMMETRIC`, `LINEAR` |
 | `ruler.axis` | `HORIZONTAL`, `VERTICAL` |
 | `export format` | `PNG` (default quality `100`), `JPEG`/`JPG` (`95`), `WEBP` (`95`) |
@@ -263,14 +263,14 @@ Every color argument in `esenho.*` accepts:
 | --- | --- |
 | `inputs()` | Returns all 21 response curve input IDs (listed below). |
 | `list()` | Saved and built-in curves (Section 10.11). |
-| `bindings()` | Active bindings on current brush or guide. |
+| `bindings()` | Active bindings on current brush or stroke. |
 | `save(curve)` | Save curve `{ id?, name, interpolation?, points: [[x, y], ...] }`. Returns `true`/`false` (**not** the curve object); pass an explicit `id` if you will call `curves.bind({ curveId })` right away. |
 | `delete(id)` | Delete saved curve (built-ins are protected). |
 | `bind(binding)` | `{ target: { id, name, min, max, kind, options?, owner? }, curveId, input?, scale?, repeat?, low?, high?, enabled? }` |
 | `unbind(targetId)` | Remove binding for `targetId`. |
-| `reset()` | Clear bindings on active brush/guide. |
+| `reset()` | Clear bindings on active brush/stroke. |
 
-All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `direction`, `noise`, `pos_x`, `pos_y`, `radial_center`, `color_r`, `color_g`, `color_b`, `color_a`, `color_luma`, `guide_progress`, `guide_index`, `guide_length`, `guide_curvature`, `guide_bounds_x`, `guide_bounds_y`.
+All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `direction`, `noise`, `pos_x`, `pos_y`, `radial_center`, `color_r`, `color_g`, `color_b`, `color_a`, `color_luma`, `stroke_progress`, `stroke_index`, `stroke_length`, `stroke_curvature`, `stroke_bounds_x`, `stroke_bounds_y`.
 
 ### `esenho.filters` (2)
 
@@ -318,15 +318,15 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | `fit(margin?)` | Fit to canvas (`margin` defaults to `0.05`). |
 | `commit()` / `cancel()` | Commit or discard transform. |
 
-### `esenho.guides` (32)
+### `esenho.strokes` (32)
 
 | Method | Description |
 | --- | --- |
-| `list()` / `get(id)` / `selected()` | Read vector guides as full JSON objects. |
+| `list()` / `get(id)` / `selected()` | Read editable strokes as full JSON objects. |
 | `select(id, additive?)` | Select guide (`null` clears selection). |
-| `add(guide)` | Add guide from full `VectorGuideObject` JSON. |
+| `add(stroke)` | Add guide from full `EditableStroke` JSON. |
 | `rectangle(cx, cy, width, height, opts?)` | Create rectangle (`opts`: `name`, `mode`, `fill`, `appearance`). |
-| `ellipse(cx, cy, rx, ry, opts?)` | Create ellipse guide. |
+| `ellipse(cx, cy, rx, ry, opts?)` | Create ellipse stroke. |
 | `polygon(cx, cy, radius, sides?, opts?)` | Create regular polygon (`sides` defaults to `6`). |
 | `star(cx, cy, outerR, innerR, points?, opts?)` | Create star (`points` defaults to `5`). |
 | `remove(id)` / `duplicate(id)` / `rename(id, name)` | Lifecycle operations. |
@@ -336,12 +336,12 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | `combine(ids, op)` | Skia boolean op (`UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE`). |
 | `compound()` | Combine selected guides into a compound path. |
 | `selectArea(id, op?)` | Convert guide area into raster selection. |
-| `apply(id, keepGuide?)` / `applySelected(keepGuide?)` | Rasterize guide(s) onto active layer (`keepGuide` defaults to `true`). |
+| `updateBrush(id)` / `updateSelectedBrushes()` | Update recorded stroke appearances from the active brush. Creation and geometry/style edits update paint automatically. |
 | `evalJsPattern(id, opts?)` | Evaluate `CUSTOM_JS` pattern (`opts`: `{ script?, autoClip?, timeoutMs? }`). |
 | `evalWasmPattern(id, opts?)` | Evaluate `CUSTOM_WASM` pattern (`opts`: `{ path?, wasmBase64?, autoClip? }`). |
-| `rulers()` / `addRuler(axis, position)` / `removeRuler(id)` / `clearRulers()` | Ruler guides. |
+| `rulers()` / `addRuler(axis, position)` / `removeRuler(id)` / `clearRulers()` | Ruler strokes. |
 | `nodeUpdate(id, index, patch, subPathIndex?)` | Edit node (`x`, `y`, `pressure`, `inX`, `inY`, `outX`, `outY`, `type`, `moveHandles?`). Undoable. |
-| `nodeInsert(id, index, node, subPathIndex?)` | Insert `VectorGuideNode` at `index`. |
+| `nodeInsert(id, index, node, subPathIndex?)` | Insert `StrokeNode` at `index`. |
 | `nodeRemove(id, index, subPathIndex?)` | Remove node (keeps ≥ 3 closed / ≥ 2 open). |
 | `setClosed(id, closed)` | Open or close main contour. |
 | `move(id, dx, dy)` | Translate all nodes and subpaths. |
@@ -362,13 +362,13 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | `fonts()` | Font families discovered on the host OS (`VectorFont`). |
 | `measure(text, opts?)` | Measured width in px (`opts`: `{ size?, family?, weight?, style? }`). |
 | `outline(text, opts?)` | Closed double-contour glyph border polygons `[[[x, y], ...], ...]` (AWT baseline at `y = 0`). |
-| `addGuide(opts)` | Create vector text guide `{ text, size?, family?, weight?, style?, x?, y? }` (`evenOdd: true`, `(x, y)` = **baseline**). |
+| `addStroke(opts)` | Create vector text stroke `{ text, size?, family?, weight?, style?, x?, y? }` (`evenOdd: true`, `(x, y)` = **baseline**). |
 
 > **Text placement & contour notes:** `VectorFont` uses AWT `createGlyphVector().outline` (`desktop/src/main/kotlin/app/esenho/desktop/graphics/VectorFont.kt`).
 > - `(x, y)` is the **baseline**, not the top-left corner. Glyphs extend upward to roughly `y - 0.75 * size` and descenders down to `y + 0.22 * size`. To place text inside a box `[top, bottom]`, use `y = top + size * 0.78` and check `esenho.text.measure(text, opts)` for horizontal centering (`x = cx - width * 0.5`).
 > - `text.outline` returns **closed double-contour glyph outlines**, not single-stroke cursive centerlines. Stroking it with a thick calligraphy brush fills the glyph interior into solid blobs; for handwritten script effects, author explicit centerline strokes instead.
 > - Quadratic/cubic outline segments are sampled at endpoints only, so huge curves may show slight polygonal chords.
-> - For `SOLID_FILL` guides (`guides.setPaint(id, { mode: "SOLID_FILL" })`), call `esenho.brush.setColor(color)` before `setPaint` / `addGuide` (or while the guide is selected) so `appearance.color` captures the intended color.
+> - For `SOLID_FILL` guides (`strokes.setPaint(id, { mode: "SOLID_FILL" })`), call `esenho.brush.setColor(color)` before `setPaint` / `addStroke` (or while the guide is selected) so `appearance.color` captures the intended color.
 
 ### `esenho.clipboard` (4)
 
@@ -381,11 +381,11 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 
 | Method | Description |
 | --- | --- |
-| `list()` | List groups (`id`, `name`, `collapsed`, `visible`, `parentId`, `layerIds`, `childGroupIds`, `vectorGuideIds`). |
+| `list()` | List groups (`id`, `name`, `collapsed`, `visible`, `parentId`, `layerIds`, `childGroupIds`, `strokeObjectIds`). |
 | `create(name?)` / `rename(id, name)` / `delete(id)` | Group CRUD. |
 | `move(id, delta)` | Reorder group. |
 | `moveLayer(layerId, groupId)` | Assign layer to group (`null` ungroups). |
-| `moveGuide(guideId, groupId)` | Assign guide to group (`null` ungroups). |
+| `moveStroke(strokeId, groupId)` | Assign guide to group (`null` ungroups). |
 | `nest(groupId, parentId)` | Nest group (`null` moves to root). |
 | `toggleVisible(id)` | Toggle group visibility. |
 
@@ -441,7 +441,7 @@ All 21 exact `input` IDs: `pressure`, `speed`, `distance`, `time`, `tilt`, `dire
 | Method | Description |
 | --- | --- |
 | `inspect(path)` | Validate `.wasm` pattern (`w_pattern_generate`) and return `w_pattern_get_info()` JSON. |
-| `applyToGuide(id, path, opts?)` | Embed `.wasm` on guide `id` in `BRUSH_FILL` / `CUSTOM_WASM` mode (`opts`: `{ spacing?, angleDeg?, overshoot?, jitter?, seed?, autoClip?, name? }`; preserves omitted fields). |
+| `applyToStroke(id, path, opts?)` | Embed `.wasm` on guide `id` in `BRUSH_FILL` / `CUSTOM_WASM` mode (`opts`: `{ spacing?, angleDeg?, overshoot?, jitter?, seed?, autoClip?, name? }`; preserves omitted fields). |
 
 ### `esenho.water` (2)
 
@@ -473,36 +473,36 @@ const bg = esenho.layers.active().id;
 esenho.layers.rename(bg, "Background");
 esenho.layers.drawShape({ type: "grid", step: 40, color: "#FF2A2A3D" });
 
-// Artwork layer with Skia boolean vector guides
+// Artwork layer with Skia boolean editable strokes
 const art = esenho.layers.add();
 esenho.layers.rename(art, "Artwork");
-const a = esenho.guides.ellipse(360, 300, 150, 110, { name: "A" });
-const b = esenho.guides.star(460, 300, 130, 60, 6, { name: "B" });
-const merged = esenho.guides.combine([a.id, b.id], "UNION");
-esenho.guides.remove(a.id);
-esenho.guides.remove(b.id);
+const a = esenho.strokes.ellipse(360, 300, 150, 110, { name: "A" });
+const b = esenho.strokes.star(460, 300, 130, 60, 6, { name: "B" });
+const merged = esenho.strokes.combine([a.id, b.id], "UNION");
+esenho.strokes.remove(a.id);
+esenho.strokes.remove(b.id);
 
-esenho.guides.setPaint(merged.id, {
+esenho.strokes.setPaint(merged.id, {
   mode: "BRUSH_FILL",
   fill: { pattern: "CROSSHATCH", spacing: 10, angleDeg: 35, jitter: 0.15, seed: 42, autoClip: true },
 });
 esenho.brush.select("graphite_pencil");
 esenho.brush.setColor("#FFF9E2AF");
 esenho.brush.setSize(6);
-esenho.guides.apply(merged.id, true);
+// Stroke creation and edits update the recorded operation automatically.
 
-// Vector text guide
+// Vector text stroke
 const fonts = esenho.text.fonts();
-const title = esenho.text.addGuide({
+const title = esenho.text.addStroke({
   text: "ESENHO",
   size: 72,
   family: fonts[0] || undefined,
   x: 240,
   y: 520,
 });
-esenho.guides.setPaint(title.id, { mode: "SOLID_FILL" });
+esenho.strokes.setPaint(title.id, { mode: "SOLID_FILL" });
 esenho.brush.setColor("#FF89B4FA");
-esenho.guides.apply(title.id, true);
+// Stroke creation and edits update the recorded operation automatically.
 
 // Custom response curve (pressure -> Size id=1)
 // curves.save() returns boolean true, so pass an explicit id when binding right away.
@@ -534,7 +534,7 @@ esenho.output({ ok: true, commands: esenho.commands().length, layers: esenho.lay
 
 Vector guide patterns run in `BRUSH_FILL` mode and generate **polylines** (`[[[x, y, pressure?], ...]]`) that are then painted along each path.
 
-`VectorGuideFillConfig` fields:
+`StrokeFillConfig` fields:
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
@@ -551,7 +551,7 @@ Vector guide patterns run in `BRUSH_FILL` mode and generate **polylines** (`[[[x
 
 ### 6.1 Writing JS Patterns (`CUSTOM_JS`)
 
-Execution environment (`VectorGuideJsPattern.kt`):
+Execution environment (`StrokeJsPattern.kt`):
 
 - Inputs:
   - `bounds`: `{ left, top, right, bottom, width, height, cx, cy }`
@@ -561,7 +561,7 @@ Execution environment (`VectorGuideJsPattern.kt`):
 - Limits: default timeout `350 ms` (overridable in `evalJsPattern`), max `12000` points (`MAX_TOTAL_POINTS`). Pressure is clamped to `[0.05, 1.0]`; non-finite points are dropped.
 
 ```js
-const g = esenho.guides.ellipse(400, 300, 180, 120, {
+const g = esenho.strokes.ellipse(400, 300, 180, 120, {
   mode: "BRUSH_FILL",
   fill: {
     pattern: "CUSTOM_JS",
@@ -589,12 +589,12 @@ const g = esenho.guides.ellipse(400, 300, 180, 120, {
   },
 });
 
-const check = esenho.guides.evalJsPattern(g.id);
+const check = esenho.strokes.evalJsPattern(g.id);
 if (check.error) throw new Error(check.error);
 
 esenho.brush.select("dip_pen");
 esenho.brush.setColor("#FF222233");
-esenho.guides.apply(g.id, true);
+// Stroke creation and edits update the recorded operation automatically.
 ```
 
 ### 6.2 Writing WASM Patterns (`CUSTOM_WASM`)
@@ -705,14 +705,14 @@ clang --target=wasm32 -O2 -ffreestanding -nostdlib -mno-simd128 \
 ```js
 esenho.canvas.create(600, 400, "#FFFFFFFF");
 const info = esenho.wasmPattern.inspect("wave_pattern.wasm");
-const g = esenho.guides.ellipse(300, 200, 220, 140, { mode: "BRUSH_FILL" });
+const g = esenho.strokes.ellipse(300, 200, 220, 140, { mode: "BRUSH_FILL" });
 
 // Preview without mutating the guide:
-const test = esenho.guides.evalWasmPattern(g.id, { path: "wave_pattern.wasm", autoClip: true });
+const test = esenho.strokes.evalWasmPattern(g.id, { path: "wave_pattern.wasm", autoClip: true });
 if (test.error) throw new Error(test.error);
 
 // Embed on the guide and rasterize:
-esenho.wasmPattern.applyToGuide(g.id, "wave_pattern.wasm", {
+esenho.wasmPattern.applyToStroke(g.id, "wave_pattern.wasm", {
   spacing: 12,
   jitter: 0.2,
   seed: 123,
@@ -720,7 +720,7 @@ esenho.wasmPattern.applyToGuide(g.id, "wave_pattern.wasm", {
 });
 esenho.brush.select("graphite_pencil");
 esenho.brush.setColor("#FF1E1E2E");
-esenho.guides.apply(g.id, true);
+// Stroke creation and edits update the recorded operation automatically.
 esenho.io.savePng("/tmp/pattern_wasm.png");
 ```
 
@@ -728,10 +728,10 @@ In the app UI (Android & Desktop), select `Cálculo WASM` in the `BRUSH_FILL` pa
 
 #### Painting a pattern with a `wasmBrush`
 
-`guides.apply` currently paints guides with native or `jsBrush` engines (`nativeGuideStroke` does not accept WASM brush modules). Workaround:
+Recorded editable strokes require native brushes. To paint generated geometry with a WASM brush:
 
 ```js
-const lines = esenho.guides.generateFill(g.id);
+const lines = esenho.strokes.generateFill(g.id);
 esenho.wasmBrush.loadFile("bin/wasm-plugins/brushes/ballpoint_pen.wasm");
 esenho.wasmBrush.select("ballpoint_pen");
 esenho.brush.setColor("#FF112233");
@@ -792,7 +792,7 @@ Preview runs one stamp in an isolated `200 × 140` buffer (`radius = 35`, `press
 - `surface.fillCircle(x, y, r, ...)` takes a **radius** `r`; `surface.strokeLine(x0, y0, x1, y1, width, ...)` takes the full **width** (`radius = width * 0.5`).
 - With `renderDab`, the C host interpolates dabs using `spacing` (min `1.5 px`) and applies **symmetry** automatically.
 - With `renderSegment`, you receive the full segment `(prevX, prevY) -> (x, y)` once with **no automatic interpolation and no automatic symmetry**; handle both yourself if needed.
-- `this` persists for the whole stroke. Inside vector guides, each contour gets a fresh VM seeded with the guide's random seed (`s.random()` and `Math.random()`).
+- `this` persists for the whole stroke. Inside editable strokes, each contour gets a fresh VM seeded with the guide's random seed (`s.random()` and `Math.random()`).
 - In your own JS helper math (like `lerpColor`), always **parse hex strings to integers before bit-shifting** — `"#FFF1C98B" >>> 16` evaluates to `0` in JS and silently turns colors black.
 
 ### 7.3 Declaring editor controls & presets (`$brush`)
@@ -860,7 +860,7 @@ Parameter types: `slider` (default), `toggle` (`0`/`1`), `select` (0-based index
 | `realismCoverage(u, v, dx, dy, x, y, moisture)` | Evaluate bristle/paper/deposition coverage (`0..1`). |
 | `setMaterialState(obj)` | Update `materialState` (`lastX`, `lastY`, `distance`, `contact`, `bendX`, `bendY`, `wear`, `tangentX`, `tangentY`, `seed`, `started`). |
 | `setRandomState(uint32)` | Set stroke PRNG state. |
-| `setTrajectoryDeg(deg)` | Set persistent trajectory heading (`trajectoryDeg`). |
+| `setStrokeHeadingDeg(deg)` | Set persistent stroke heading (`strokeHeadingDeg`). |
 
 #### High-performance `TypedArray` batch API
 
@@ -878,7 +878,7 @@ Parameter types: `slider` (default), `toggle` (`0`/`1`), `select` (0-based index
 
 - Dimensions: `width`, `height`, `tipWidth`, `tipHeight`, `dualTipWidth`, `dualTipHeight`, `textureWidth`, `textureHeight`, `scratchPixels`
 - Clip bounds: `clipX`, `clipY`, `clipWidth`, `clipHeight`, `hasClipMask`
-- Kinematics / state: `previousX`, `previousY`, `tiltX`, `tiltY`, `distance`, `elapsed`, `dt`, `directionDeg`, `trajectoryDeg`, `speed`, `phase`, `pressureMilli`, `eraser`, `alphaLocked`, `surfaceId`, `copy`, `coverageGeneration`, `randomState`, `budgetRemaining`, `minStepPx`, `minSpacing`, `maxSpacing`, `realismEnabled`, `realismCoverageEnabled`
+- Kinematics / state: `previousX`, `previousY`, `tiltX`, `tiltY`, `distance`, `elapsed`, `dt`, `directionDeg`, `strokeHeadingDeg`, `speed`, `phase`, `pressureMilli`, `eraser`, `alphaLocked`, `surfaceId`, `copy`, `coverageGeneration`, `randomState`, `budgetRemaining`, `minStepPx`, `minSpacing`, `maxSpacing`, `realismEnabled`, `realismCoverageEnabled`
 - Nested objects:
   - `s.params` — user JSON parameters
   - `s.config` — mirror of `w_brush_config_t` (`type`, `shape`, `size`, `opacity`, `hardness`, `flow`, `spacing`, `angle`, `roundness`, `scatter`, `smudgeStrength`, `wetness`, `grain`, `tolerance`, `texMode`, `texAngle`, `texScale`, `smooth`, `midpoint`, `texContrast`, `autoRotate`, `velocity`, `taperIn`, `taperOut`, `fade`, `sizeJitter`, `angleJitter`, `opacityJitter`, `colorJitter`, `dabBlend`, `subpixel`, `depletion`, `colorPickup`, `dualShape`, `dualSize`, `dualSpacing`, `symmetry`, `pressureSize`, `pressureFlow`, `tiltAngle`, `buildup`, `water`, `bleed`, `granulation`, `fringe`, `pigmentMode`, `impasto`, `dryingRate`, `texScaleWithSize`)
@@ -1329,7 +1329,7 @@ esenho.io.savePng("/tmp/box_tint.png");
 
 ## 10. Complete Built-in Content Catalogs
 
-All tables below are generated directly from the live repository metadata (`esenho_native_metadata.json`, `src/include/builtin_textures.h`, `src/include/esenho_surface.h`, `EsenhoEngine.kt`, `VectorGuideModels.kt`, `VectorGuideJsPattern.kt`, `JsProceduralBrush.kt`, and `GuideBehaviorPreset.kt`).
+All tables below are generated directly from the live repository metadata (`esenho_native_metadata.json`, `src/include/builtin_textures.h`, `src/include/esenho_surface.h`, `EsenhoEngine.kt`, `StrokeModels.kt`, `StrokeJsPattern.kt`, `JsProceduralBrush.kt`, and `StrokeBehaviorPreset.kt`).
 
 ### 10.1 Parametric Brush Parameter IDs
 
@@ -1425,7 +1425,7 @@ All built-in presets run on the `parametric` engine. Select with `esenho.brush.s
 | `studio_inker` | Studio Inker | ink | `round` | 6 | 100% | 100% | 3% | `none` | — | Smooth studio inker with streamline curve stabilization and tapered ends |
 | `inker` | Studio Inker | ink | `circle` | 6 | 100% | 100% | 3% | `none` | — | Smooth studio inker with streamline curve stabilization and tapered ends |
 | `gpen` | Manga G-Pen | ink | `circle` | 8 | 100% | 100% | 3% | `none` | — | Dynamic mangaka dip nib with extreme pressure flare and velocity sensitivity |
-| `dry_ink` | Dry Ink | ink | `dry_brush` | 12 | 92% | 85% | 4% | `none` | — | Textured dry brush ink with bristle scrape tooth and trajectory tracking |
+| `dry_ink` | Dry Ink | ink | `dry_brush` | 12 | 92% | 85% | 4% | `none` | — | Textured dry brush ink with bristle scrape tooth and stroke tracking |
 | `fountain` | Calligraphy Chisel | ink | `chisel` | 10 | 100% | 100% | 2% | `none` | — | Traditional 45-degree edged chisel nib for blackletter and italic calligraphy |
 | `brush_pen` | Brush Pen | ink | `dagger` | 16 | 95% | 95% | 4% | `none` | — | Flexible Japanese fude calligraphy brush pen with speed and pressure dynamics |
 | `precision_liner` | Precision Technical Liner | ink | `circle` | 4 | 100% | 100% | 2% | `none` | — | Streamline stabilizer for pixel-perfect lineart without wobbles |
@@ -1460,7 +1460,7 @@ All built-in presets run on the `parametric` engine. Select with `esenho.brush.s
 | `sponge_fx` | Sea Sponge Porous | texture | `splatter` | 44 | 80% | 75% | 14% | `sponge (grain 0)` | — | Porous natural sea sponge for foliage, rock moss and organic decorative textures |
 | `grunge_distress` | Grunge Distress | texture | `splatter` | 45 | 85% | 80% | 10% | `grunge (grain 8)` | — | Heavy weathering, distress grit and chipped paint overlay texture |
 | `stucco_plaster` | Stucco Plaster Wall | texture | `square` | 40 | 85% | 80% | 8% | `rough_plaster (grain 0)` | — | Textured masonry plaster wall and architectural stucco plaster finish |
-| `tree_bark_brush` | Tree Bark Grain | texture | `dry_brush` | 38 | 90% | 85% | 8% | `bark (grain 0)` | — | Rough organic furrowed tree bark grain with trajectory tracking |
+| `tree_bark_brush` | Tree Bark Grain | texture | `dry_brush` | 38 | 90% | 85% | 8% | `bark (grain 0)` | — | Rough organic furrowed tree bark grain with stroke tracking |
 | `cracked_mud` | Cracked Mud Earth | texture | `circle` | 42 | 92% | 95% | 9% | `cracked_earth (grain 0)` | — | Dry polygonal lakebed mud and baked clay crack fissures |
 | `vintage_engraving` | Vintage Engraving | texture | `oval` | 35 | 100% | 100% | 5% | `engraving_lines (grain 0)` | — | Classic copperplate and woodcut parallel engraving lines for vintage illustration |
 | `smudge` | Finger Smudge | blend | `soft_round` | 32 | 100% | 100% | 4% | `none` | smudge:45 | Soft fingertip smudging of existing pigment without adding a surface pattern |
@@ -1716,7 +1716,7 @@ Apply with `esenho.filters.apply("<id>", p1?, p2?)` (or load as `.wasm` from `bi
 
 ### 10.6 Fill / Hatch Patterns (19) & JS Pattern Presets (5)
 
-All `BrushFillPattern` enum values (`VectorGuideModels.kt`):
+All `BrushFillPattern` enum values (`StrokeModels.kt`):
 
 | Enum Value | UI Label (verbatim) | Notes |
 | --- | --- | --- |
@@ -1740,7 +1740,7 @@ All `BrushFillPattern` enum values (`VectorGuideModels.kt`):
 | `CUSTOM_JS` | Cálculo JS | User JS pattern evaluated in isolated QuickJS VM |
 | `CUSTOM_WASM` | Cálculo WASM | User `wasm32` pattern evaluated in embedded `wasm3` |
 
-All 5 built-in `JS_PATTERN_PRESETS` (`VectorGuideJsPattern.kt`):
+All 5 built-in `JS_PATTERN_PRESETS` (`StrokeJsPattern.kt`):
 
 | Preset Name (verbatim) | Description |
 | --- | --- |
@@ -1891,18 +1891,18 @@ Default `proceduralCurveBindings` shipped in `esenho_native_metadata.json`:
 }
 ```
 
-### 10.12 Built-in Guide Behavior Presets (6)
+### 10.12 Built-in Stroke Behavior Presets (6)
 
-Defined in `GuideBehaviorPreset.builtIns` (`GuideBehaviorPreset.kt`, protected originals):
+Defined in `StrokeBehaviorPreset.builtIns` (`StrokeBehaviorPreset.kt`, protected originals):
 
 | ID | Name (verbatim) | `continueStroke` | `joinRadius` | Key settings | Description (verbatim) |
 | --- | --- | --- | ---: | --- | --- |
-| `guide:builtin:sketch` | Esboço livre | `false` | `18` | stab `0.1`, smooth `0.05`, simp `0.02`, adaptive, corners, min pressure `0.1` | Resposta leve, com cantos e variações da pressão da caneta. |
-| `guide:builtin:outline` | Contorno suave | `true` | `18` | stab `0.5`, smooth `0.3`, simp `0.12`, start/end taper | Curvas estáveis, pontas suaves e continuação pelas extremidades. |
-| `guide:builtin:uniform` | Linha uniforme | `true` | `18` | stab `0.35`, smooth `0.15`, simp `0.08`, `FIXED` pressure, `UNIFORM` profile | Espessura constante, sem afinamento nas pontas. |
-| `guide:builtin:tips` | Duas pontas | `false` | `18` | stab `0.3`, smooth `0.2`, simp `0.1`, `TIPS` profile | Traços independentes, finos nas pontas e largos no centro. |
-| `guide:builtin:speed` | Pressão por velocidade | `false` | `18` | stab `0.25`, smooth `0.15`, simp `0.08`, `SPEED` pressure | O traço afina ao acelerar; útil com mouse ou dedo. |
-| `guide:builtin:closed` | Contorno fechado | `false` | `18` | stab `0.3`, smooth `0.2`, simp `0.1`, `closed: true`, `FIXED`/`UNIFORM` | Fecha cada caminho com pressão constante e cantos preservados. |
+| `stroke:builtin:sketch` | Esboço livre | `false` | `18` | stab `0.1`, smooth `0.05`, simp `0.02`, adaptive, corners, min pressure `0.1` | Resposta leve, com cantos e variações da pressão da caneta. |
+| `stroke:builtin:outline` | Contorno suave | `true` | `18` | stab `0.5`, smooth `0.3`, simp `0.12`, start/end taper | Curvas estáveis, pontas suaves e continuação pelas extremidades. |
+| `stroke:builtin:uniform` | Linha uniforme | `true` | `18` | stab `0.35`, smooth `0.15`, simp `0.08`, `FIXED` pressure, `UNIFORM` profile | Espessura constante, sem afinamento nas pontas. |
+| `stroke:builtin:tips` | Duas pontas | `false` | `18` | stab `0.3`, smooth `0.2`, simp `0.1`, `TIPS` profile | Traços independentes, finos nas pontas e largos no centro. |
+| `stroke:builtin:speed` | Pressão por velocidade | `false` | `18` | stab `0.25`, smooth `0.15`, simp `0.08`, `SPEED` pressure | O traço afina ao acelerar; útil com mouse ou dedo. |
+| `stroke:builtin:closed` | Contorno fechado | `false` | `18` | stab `0.3`, smooth `0.2`, simp `0.1`, `closed: true`, `FIXED`/`UNIFORM` | Fecha cada caminho com pressão constante e cantos preservados. |
 
 ---
 
@@ -1932,12 +1932,12 @@ make test-brush-curves
 | WASM module rejected on inspect/load | Libc/libm imports or missing required export | Compile with `-ffreestanding -nostdlib -mno-simd128` and export `w_wasm_heap_base` + required entry point. |
 | Invalid `w_pattern_generate` signature error | Wrong argument count or float return type | Must be `(const w_pattern_input_t*, float*, int32_t, int32_t*, int32_t) -> int32_t`. |
 | `jsBrush` `brush.stroke` paints nothing silently | Runtime error inside `renderDab`/`renderSegment` | Call `esenho.jsBrush.preview(id)` first and inspect `prev.ok` / `prev.error`. |
-| `guides.setPaint` reset `spacing`/`customScript` | `fill` in `setPaint` replaces the whole object | Pass all desired `fill` fields, or use `esenho.wasmPattern.applyToGuide` (which merges). |
+| `strokes.setPaint` reset `spacing`/`customScript` | `fill` in `setPaint` replaces the whole object | Pass all desired `fill` fields, or use `esenho.wasmPattern.applyToStroke` (which merges). |
 | `pixels.readRect`/`writeRect` fails on large canvas | Rect exceeded `1,048,576` pixels | Process in horizontal tiles (Section 9.2). |
 | WASM filter exceeds memory limit | Default `workspaceImages: 3` × canvas size > `96 MiB` | Set `"workspaceImages": 1` (or `2`) in `w_plugin_get_info()`. |
-| `guides.apply` ignores active `wasmBrush` | `nativeGuideStroke` only accepts native or `jsBrush` | Iterate `esenho.guides.generateFill(id)` and call `esenho.brush.stroke(poly)` with the `wasmBrush` selected. |
+| Recorded stroke painting refuses `wasmBrush` | Portable prepared paint requires a native brush | Iterate `esenho.strokes.generateFill(id)` and call `esenho.brush.stroke(poly)` with the `wasmBrush` selected. |
 | `selection.feather` produces hard octagon/steps | `w_select_feather` is a binary `0/1` majority filter (`1..16`), not soft alpha | Use concentric low-opacity brush strokes or radial alpha via `pixels.writeRect(..., { blend: true })` (on a separate layer or composited via `readRect`). |
-| `text.addGuide` clips top or turns into black blobs | `(x, y)` is AWT baseline; `text.outline` returns closed double borders | Place with `y = top + size * 0.78`; never feed `text.outline` into a thick calligraphy brush for script lettering. |
+| `text.addStroke` clips top or turns into black blobs | `(x, y)` is AWT baseline; `text.outline` returns closed double borders | Place with `y = top + size * 0.78`; never feed `text.outline` into a thick calligraphy brush for script lettering. |
 | `pigmentMix` returns alpha `0` or near-black mix | `paint` had alpha `0`, or complementary colors (e.g. blue + orange) cancelled | Pass opaque `0xFF...` RGB to `pigmentMix`, apply alpha afterward, and test green mixing with blue + yellow. |
 | `jsBrush.preview()` hits `50 ms` timeout mid-draw | `preview()` called inside stroke/draw helper loops | Call `esenho.jsBrush.preview(id)` once immediately after `save()`. |
 | Pure `#FF000000` black fills from JS helper | Helper bit-shifted hex string (`"#FFF1C98B" >>> 16 === 0`) | Parse hex strings to uint32 ARGB before any bitwise channel extraction. |

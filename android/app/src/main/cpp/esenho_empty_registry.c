@@ -4,7 +4,7 @@
 int native_get_brush_count(void) { return 0; }
 const native_brush_t *native_get_brush(int idx) { (void)idx; return NULL; }
 const native_brush_t *native_find_brush(const char *id) { (void)id; return NULL; }
-const native_brush_t *native_find_trajectory_brush(const char *id) { (void)id; return NULL; }
+const native_brush_t *native_find_stroke_brush(const char *id) { (void)id; return NULL; }
 
 int native_get_filter_count(void) { return 0; }
 const native_filter_t *native_get_filter(int idx) { (void)idx; return NULL; }

@@ -42,16 +42,16 @@ for src in base.rglob('*'):
                 refreshState(false)
             }
             "layers" -> openPopup(WorkspacePopup.LAYERS)
-            "trajectoryBrush" -> {
-                engine.vectorTrajectoryController.tool = VectorTrajectoryTool.DRAW
+            "strokeBrush" -> {
+                engine.strokeController.tool = StrokeTool.DRAW
                 if (autoClosePanels) activePopups = emptySet()
-                showTrajectoriesBar(true)
+                showStrokesBar(true)
                 refreshState(false)
             }
-            "trajectoryRefine" -> {
-                engine.vectorTrajectoryController.tool = VectorTrajectoryTool.REFINE
+            "strokeRefine" -> {
+                engine.strokeController.tool = StrokeTool.REFINE
                 if (autoClosePanels) activePopups = emptySet()
-                showTrajectoriesBar(true)
+                showStrokesBar(true)
                 refreshState(false)
             }
             "layersBar" -> {
@@ -63,7 +63,7 @@ for src in base.rglob('*'):
                     activePopups = emptySet()
                     quickSlidersOpen = false
                 }
-                showTrajectoriesBar(true)
+                showStrokesBar(true)
                 refreshState(false)
             }
             "selectionBar" -> {
@@ -126,7 +126,7 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; showTrajectoriesBar(false); refreshState(false) }
+            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; showStrokesBar(false); refreshState(false) }
             "quickParams" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {

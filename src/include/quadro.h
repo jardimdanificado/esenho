@@ -61,7 +61,7 @@ enum {
     W_PARAM_SMOOTH         = 19, /* stroke smoothing / stabilization percentage (0..100) */
     W_PARAM_MIDPOINT       = 20, /* bezier midpoint interpolation ratio (0..100 %, default 50) */
     W_PARAM_TEX_CONTRAST   = 21, /* grain texture contrast (0..200 %, default 100) */
-    W_PARAM_AUTO_ROTATE    = 22, /* auto-rotate brush tip along stroke trajectory (0=off, 1=on) */
+    W_PARAM_AUTO_ROTATE    = 22, /* auto-rotate brush tip along stroke stroke (0=off, 1=on) */
     W_PARAM_VELOCITY       = 23, /* velocity dynamics sensitivity (0..100) */
     W_PARAM_TAPER_IN       = 24, /* taper-in length in pixels (0..500) */
     W_PARAM_TAPER_OUT      = 25, /* taper-out length in pixels (0..500) */

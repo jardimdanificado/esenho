@@ -1439,7 +1439,7 @@ static void fill_polygon(uint32_t *pixels, int width, int height, uint32_t fill_
     }
 }
 
-static int32_t last_trajectory_angle = 0;
+static int32_t last_stroke_heading = 0;
 
 /* Single-file consumers embed the same plugin as the native registry. */
 #ifdef ESENHO_EXTERNAL_PARAMETRIC
@@ -2516,7 +2516,7 @@ static wframebuffer_t brush_image(int slot) {
     return (wframebuffer_t){layers[slot].pixels, layers[slot].width, layers[slot].height};
 }
 
-int w_apply_trajectory_ink(const wframebuffer_t *ink, int x, int y) {
+int w_apply_stroke_ink(const wframebuffer_t *ink, int x, int y) {
     wframebuffer_t dst = brush_image(active_layer);
     if (!dst.pixels || x < 0 || y < 0 || x > dst.width - ink->width || y > dst.height - ink->height) return 0;
     int locked = layers[active_layer].alpha_lock, painted = 0;
@@ -2536,7 +2536,7 @@ int w_apply_trajectory_ink(const wframebuffer_t *ink, int x, int y) {
     return painted;
 }
 
-int w_apply_trajectory_result(const wframebuffer_t *result, int x, int y) {
+int w_apply_stroke_result(const wframebuffer_t *result, int x, int y) {
     wframebuffer_t dst = brush_image(active_layer);
     if (!dst.pixels || x < 0 || y < 0 || x > dst.width - result->width || y > dst.height - result->height) return 0;
     int locked = layers[active_layer].alpha_lock, changed = 0;
@@ -2700,7 +2700,7 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
 #endif
         .config = &brush_config, .realism = realism_params,
         .material_state = &realism_state, .realism_enabled = realism_enabled,
-        .trajectory_deg = last_trajectory_angle,
+        .stroke_heading_deg = last_stroke_heading,
         .realism_coverage_enabled = realism_coverage_enabled,
         .target = target, .tip = brush_image(brush_config.shape),
         .dual_tip = brush_image(brush_config.dual_shape), .texture = g_texture,
@@ -2724,7 +2724,7 @@ void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
         c.coverage = (w_brush_coverage_t){0};
     }
     render(&c);
-    last_trajectory_angle = c.trajectory_deg;
+    last_stroke_heading = c.stroke_heading_deg;
     rng_state = c.random_state;
     if (c.dirty_x1 >= c.dirty_x0 && c.dirty_y1 >= c.dirty_y0) {
         if (generic_tool_mode) {
@@ -2959,7 +2959,7 @@ typedef struct {
     int32_t  closed;
     w_brush_config_t config;
     uint32_t seed;
-    int32_t trajectory, texture_slot, surface;
+    int32_t stroke_heading, texture_slot, surface;
     int32_t realism[20];
     w_realism_state_t material;
     w_vpoint_t *points;
@@ -2983,7 +2983,7 @@ static w_vstroke_internal_t *curr_vstroke = 0;
 static void capture_stroke_config(w_vstroke_internal_t *st) {
     st->config = brush_config;
     st->seed = rng_state;
-    st->trajectory = last_trajectory_angle;
+    st->stroke_heading = last_stroke_heading;
     st->texture_slot = -1;
     if (g_texture.pixels) for (int i = 0; i < layer_count; ++i) {
         if (layers[i].in_use && layers[i].pixels == g_texture.pixels) {
@@ -3001,7 +3001,7 @@ static void capture_stroke_config(w_vstroke_internal_t *st) {
 static void restore_stroke_config(const w_vstroke_internal_t *st) {
     brush_config = st->config;
     rng_state = st->seed;
-    last_trajectory_angle = st->trajectory;
+    last_stroke_heading = st->stroke_heading;
     g_texture = brush_image(st->texture_slot);
     for (int i = 0; i < 20; ++i) realism_set(W_REALISM_FIRST + i, st->realism[i]);
     realism_state = st->material;
@@ -3026,12 +3026,12 @@ void w_brush_snapshot_restore(const void *snapshot, int initial) {
     /* Curves change config during a stroke. Restore those values without
      * overwriting the RNG/material/heading evolved by the replay itself. */
     uint32_t seed = rng_state;
-    int trajectory = last_trajectory_angle;
+    int stroke_heading = last_stroke_heading;
     w_realism_state_t material = realism_state;
     restore_stroke_config(snapshot);
     if (!initial) {
         rng_state = seed;
-        last_trajectory_angle = trajectory;
+        last_stroke_heading = stroke_heading;
         realism_state = material;
     }
 }
@@ -3107,7 +3107,7 @@ static void snapshot_portable(ep_io *io, w_vstroke_internal_t *s) {
     s->config.drying_rate=ep_i32(io,s->config.drying_rate);
     s->config.tex_scale_with_size=ep_i32(io,s->config.tex_scale_with_size);
     s->seed=ep_u32(io,s->seed);
-    s->trajectory=ep_i32(io,s->trajectory);
+    s->stroke_heading=ep_i32(io,s->stroke_heading);
     s->surface=ep_i32(io,s->surface);
     if(s->surface<0 || s->surface>9 || s->config.size<1 || s->config.size>65536 ||
        s->config.type<0 || s->config.type>W_MODE_LASSO_FILL) { io->failed=1; return; }

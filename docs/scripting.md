@@ -80,9 +80,9 @@ Every color argument accepts any of these forms:
 | `transform.mode` | `SCALE`, `DISTORT`, `PERSPECTIVE`, `SKEW` |
 | `transform.interpolation` | `NEAREST`, `BILINEAR` |
 | `transform.handle` | `NONE`, `TOP_LEFT`, `TOP`, `TOP_RIGHT`, `RIGHT`, `BOTTOM_RIGHT`, `BOTTOM`, `BOTTOM_LEFT`, `LEFT`, `ROTATION`, `BODY` |
-| `guide.mode` | `STROKE`, `BRUSH_FILL`, `SOLID_FILL`, `LENS_FILTER` |
-| `guide.fill.pattern` | `PARALLEL`, `CROSSHATCH`, `TRIPLE_HATCH`, `DIAMOND_HATCH`, `CONTOUR_INSET`, `CONTOUR_OUTLINE`, `CONCENTRIC_CIRCLES`, `RADIAL_RAYS`, `BRICK_GRID`, `DOT_GRID`, `CROSS_STIPPLE`, `ORGANIC_WEAVE`, `STIPPLING`, `SCRIBBLE`, `ZIGZAG`, `WAVY_FLOW`, `SPIRAL`, `CUSTOM_JS`, `CUSTOM_WASM` |
-| `guide.boolean.op` | `UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE` |
+| `stroke.mode` | `STROKE`, `BRUSH_FILL`, `SOLID_FILL`, `LENS_FILTER` |
+| `stroke.fill.pattern` | `PARALLEL`, `CROSSHATCH`, `TRIPLE_HATCH`, `DIAMOND_HATCH`, `CONTOUR_INSET`, `CONTOUR_OUTLINE`, `CONCENTRIC_CIRCLES`, `RADIAL_RAYS`, `BRICK_GRID`, `DOT_GRID`, `CROSS_STIPPLE`, `ORGANIC_WEAVE`, `STIPPLING`, `SCRIBBLE`, `ZIGZAG`, `WAVY_FLOW`, `SPIRAL`, `CUSTOM_JS`, `CUSTOM_WASM` |
+| `stroke.boolean.op` | `UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE` |
 | `node.type` | `CORNER`, `SMOOTH`, `SYMMETRIC`, `LINEAR` |
 | `ruler.axis` | `HORIZONTAL`, `VERTICAL` |
 | `export format` | `PNG` (default `quality: 100`), `JPEG`/`JPG` (`95`), `WEBP` (`95`) |
@@ -176,14 +176,14 @@ Every color argument accepts any of these forms:
 
 | Method | Description |
 | --- | --- |
-| `inputs()` | Lists all 21 response curve input IDs (`pressure`, `speed`, `tilt`, `guide_progress`, etc.). |
+| `inputs()` | Lists all 21 response curve input IDs (`pressure`, `speed`, `tilt`, `stroke_progress`, etc.). |
 | `list()` | Saved and built-in curves. |
-| `bindings()` | Active bindings on current brush or guide. |
+| `bindings()` | Active bindings on current brush or stroke. |
 | `save(curve)` | Save curve `{ id?, name, interpolation?, points: [[x, y], ...] }`. Returns `true`/`false` (**not** the curve object); pass an explicit `id` when binding right away via `curves.bind`. |
 | `delete(id)` | Delete saved curve (built-ins are protected). |
 | `bind(binding)` | `{ target: { id, name, min, max, kind, options?, owner? }, curveId, input?, scale?, repeat?, low?, high?, enabled? }`. |
 | `unbind(targetId)` | Remove binding for `targetId`. |
-| `reset()` | Clear bindings on active brush/guide. |
+| `reset()` | Clear bindings on active brush/stroke. |
 
 ### `esenho.filters` (2)
 
@@ -228,30 +228,30 @@ Every color argument accepts any of these forms:
 | `fit(margin?)` | Fit to canvas (`margin` defaults to `0.05`). |
 | `commit()` / `cancel()` | Commit or discard transform. |
 
-### `esenho.guides` (32)
+### `esenho.strokes` (32)
 
 | Method | Description |
 | --- | --- |
-| `list()` / `get(id)` / `selected()` | Read vector guides as full JSON objects. |
+| `list()` / `get(id)` / `selected()` | Read editable strokes as full JSON objects. |
 | `select(id, additive?)` | Select guide (or pass `null` to clear). |
-| `add(guide)` | Add guide from full `VectorGuideObject` JSON. |
+| `add(stroke)` | Add guide from full `EditableStroke` JSON. |
 | `rectangle(cx, cy, width, height, opts?)` | Create rectangle guide (`opts`: `name`, `mode`, `fill`, `appearance`). |
-| `ellipse(cx, cy, rx, ry, opts?)` | Create ellipse guide. |
+| `ellipse(cx, cy, rx, ry, opts?)` | Create ellipse stroke. |
 | `polygon(cx, cy, radius, sides?, opts?)` | Create regular polygon (`sides` defaults to `6`). |
 | `star(cx, cy, outerR, innerR, points?, opts?)` | Create star (`points` defaults to `5`). |
-| `remove(id)` / `duplicate(id)` / `rename(id, name)` | Guide lifecycle operations. |
+| `remove(id)` / `duplicate(id)` / `rename(id, name)` | Stroke lifecycle operations. |
 | `setVisible(id, visible)` / `setLocked(id, locked)` | Visibility and lock toggles. |
 | `setPaint(id, opts)` | Update `mode`, `fill`, `appearance`, or `lens`. |
 | `generateFill(id)` | Generate fill polylines `[[x, y, pressure], ...]`. |
 | `combine(ids, op)` | Skia boolean op (`UNION`, `SUBTRACT`, `INTERSECT`, `EXCLUDE`). |
 | `compound()` | Combine selected guides into a compound path. |
 | `selectArea(id, op?)` | Convert guide area to raster selection. |
-| `apply(id, keepGuide?)` / `applySelected(keepGuide?)` | Rasterize guide(s) onto active layer (`keepGuide` defaults to `true`). |
+| `updateBrush(id)` / `updateSelectedBrushes()` | Update recorded stroke appearances from the active brush. Creation and geometry/style edits update paint automatically. |
 | `evalJsPattern(id, opts?)` | Evaluate `CUSTOM_JS` pattern (`opts`: `{ script?, autoClip?, timeoutMs? }`). |
 | `evalWasmPattern(id, opts?)` | Evaluate `CUSTOM_WASM` pattern (`opts`: `{ path?, wasmBase64?, autoClip? }`). |
-| `rulers()` / `addRuler(axis, position)` / `removeRuler(id)` / `clearRulers()` | Manage ruler guides. |
+| `rulers()` / `addRuler(axis, position)` / `removeRuler(id)` / `clearRulers()` | Manage ruler strokes. |
 | `nodeUpdate(id, index, patch, subPathIndex?)` | Edit a single node (`x`, `y`, `pressure`, `inX`, `inY`, `outX`, `outY`, `type`, `moveHandles?`). Supports undo and geometry lock. |
-| `nodeInsert(id, index, node, subPathIndex?)` | Insert a `VectorGuideNode` JSON object at `index`. |
+| `nodeInsert(id, index, node, subPathIndex?)` | Insert a `StrokeNode` JSON object at `index`. |
 | `nodeRemove(id, index, subPathIndex?)` | Remove node (keeps ≥ 3 closed / ≥ 2 open). |
 | `setClosed(id, closed)` | Open or close main contour. |
 | `move(id, dx, dy)` | Translate all nodes and subpaths. |
@@ -272,7 +272,7 @@ Every color argument accepts any of these forms:
 | `fonts()` | Font families discovered from the host OS (`VectorFont`). |
 | `measure(text, opts?)` | Measured width in px (`opts`: `{ size?, family?, weight?, style? }`). |
 | `outline(text, opts?)` | Closed double-contour glyph border polygons `[[[x, y], ...], ...]` (AWT baseline at `y = 0`; curve segments sampled at endpoints). |
-| `addGuide(opts)` | Create vector text guide `{ text, size?, family?, weight?, style?, x?, y? }` (`evenOdd: true`, `(x, y)` = **baseline**, top `≈ y - 0.75 * size`, bottom `≈ y + 0.22 * size`). |
+| `addStroke(opts)` | Create vector text stroke `{ text, size?, family?, weight?, style?, x?, y? }` (`evenOdd: true`, `(x, y)` = **baseline**, top `≈ y - 0.75 * size`, bottom `≈ y + 0.22 * size`). |
 
 ### `esenho.clipboard` (4)
 
@@ -285,11 +285,11 @@ Every color argument accepts any of these forms:
 
 | Method | Description |
 | --- | --- |
-| `list()` | List groups (`id`, `name`, `collapsed`, `visible`, `parentId`, `layerIds`, `childGroupIds`, `vectorGuideIds`). |
+| `list()` | List groups (`id`, `name`, `collapsed`, `visible`, `parentId`, `layerIds`, `childGroupIds`, `strokeObjectIds`). |
 | `create(name?)` / `rename(id, name)` / `delete(id)` | Group CRUD. |
 | `move(id, delta)` | Reorder group. |
 | `moveLayer(layerId, groupId)` | Assign layer to group (`null` ungroups). |
-| `moveGuide(guideId, groupId)` | Assign guide to group (`null` ungroups). |
+| `moveStroke(strokeId, groupId)` | Assign guide to group (`null` ungroups). |
 | `nest(groupId, parentId)` | Nest group inside another (`null` moves to root). |
 | `toggleVisible(id)` | Toggle group visibility. |
 
@@ -350,12 +350,12 @@ Freestanding WebAssembly (`wasm32`) filters executed by the embedded `wasm3` run
 
 ### `esenho.wasmPattern` (2)
 
-Freestanding WebAssembly (`wasm32`) vector-guide fill/hatch patterns (`src/include/quadro_pattern_plugin.h`) executed by the embedded `wasm3` runtime with validation, memory cap, deterministic gas limit, and `12000`-point cap.
+Freestanding WebAssembly (`wasm32`) stroke fill/hatch patterns (`src/include/quadro_pattern_plugin.h`) executed by the embedded `wasm3` runtime with validation, memory cap, deterministic gas limit, and `12000`-point cap.
 
 | Method | Description |
 | --- | --- |
 | `inspect(path)` | Validates a `.wasm` pattern module (`w_pattern_generate`) and returns its `w_pattern_get_info()` JSON. |
-| `applyToGuide(id, path, opts?)` | Embeds a `.wasm` pattern module on guide `id` in `BRUSH_FILL` / `CUSTOM_WASM` mode (`opts`: `{ spacing?, angleDeg?, overshoot?, jitter?, seed?, autoClip?, name? }`). |
+| `applyToStroke(id, path, opts?)` | Embeds a `.wasm` pattern module on guide `id` in `BRUSH_FILL` / `CUSTOM_WASM` mode (`opts`: `{ spacing?, angleDeg?, overshoot?, jitter?, seed?, autoClip?, name? }`). |
 
 #### Compiling all built-ins as `.wasm` and bare builds
 
@@ -619,14 +619,14 @@ Use `esenho.filters.apply("<id>", p1?, p2?)`. Omitted parameters fall back to th
 ```js
 esenho.canvas.create(512, 512, "#FF181825");
 
-const star = esenho.guides.star(256, 256, 160, 70, 5, {
+const star = esenho.strokes.star(256, 256, 160, 70, 5, {
   name: "Star",
   mode: "BRUSH_FILL",
   fill: { pattern: "CROSSHATCH", spacing: 10, angleDeg: 35 },
 });
 esenho.brush.select("graphite_pencil");
 esenho.brush.setColor("#FFF9E2AF");
-esenho.guides.apply(star.id, true);
+// Stroke creation and edits update the recorded operation automatically.
 
 esenho.filters.apply("bloom", 40, 20);
 esenho.io.exportImage("/tmp/star.png", "PNG");
@@ -659,15 +659,15 @@ esenho.brush.stroke([[40, 40, 0.8], [180, 90, 1.0]]);
 ### 3. Granular guide node editing
 
 ```js
-const g = esenho.guides.rectangle(200, 200, 120, 80, { name: "Shape" });
-esenho.guides.nodeUpdate(g.id, 0, {
+const g = esenho.strokes.rectangle(200, 200, 120, 80, { name: "Shape" });
+esenho.strokes.nodeUpdate(g.id, 0, {
   x: g.nodes[0].x - 20,
   type: "SMOOTH",
   outX: g.nodes[0].x + 20,
   outY: g.nodes[0].y - 30,
 });
-esenho.guides.nodeInsert(g.id, 2, { x: 260, y: 200, type: "LINEAR" });
-esenho.guides.move(g.id, 10, 5);
+esenho.strokes.nodeInsert(g.id, 2, { x: 260, y: 200, type: "LINEAR" });
+esenho.strokes.move(g.id, 10, 5);
 ```
 
 ### 4. Direct pixel gradient
@@ -706,4 +706,4 @@ esenho.output({
 - SVG, GIF, or WebM export (the app currently supports `PNG`, `JPEG`, and `WEBP`).
 - Built-in script editor UI inside the app.
 - Arbitrary text file I/O.
-- `createBrushTip` / `createGrainTexture` and `copy/pasteGuideAppearance` script commands.
+- `createBrushTip` / `createGrainTexture` and `copy/pasteStrokeAppearance` script commands.

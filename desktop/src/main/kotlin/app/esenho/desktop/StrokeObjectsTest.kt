@@ -55,14 +55,15 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
     check(engine.editSelectedStroke(dx = 5f, dy = -3f))
     val moved = pixels()
     check(engine.undo() && engine.redo() && pixels().contentEquals(moved))
+    // Editable stroke recording is a document invariant, including legacy OFF requests.
     val beforeFlatten = pixels()
     engine.setEditableStrokes(false, persistDefault = true)
-    check(engine.recordedStrokes().isEmpty() && pixels().contentEquals(beforeFlatten))
+    check(engine.editableStrokes && engine.recordedStrokes().size == 3 && pixels().contentEquals(beforeFlatten))
     val flattened = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine, flattened.inputStream())
-    check(!engine.editableStrokes && engine.recordedStrokes().isEmpty() && pixels().contentEquals(beforeFlatten))
+    check(engine.editableStrokes && engine.recordedStrokes().size == 3 && pixels().contentEquals(beforeFlatten))
     engine.createDocument(128, 96)
-    check(!engine.editableStrokes) // workspace default survives a new document
+    check(engine.editableStrokes)
     engine.setEditableStrokes(true, persistDefault = true)
 
     // A future/invalid object payload falls back to the exact PNG cache.
@@ -75,7 +76,7 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
     check(engine.recordedStrokes().isEmpty() && pixels().contentEquals(intact))
     check(engine.strokeObjectsLoadWarning != null)
 
-    // OFF flattens painted objects, but EESO checkpoints still preserve the raster/material base.
+    // Each layer persists its editable log and the raster/material base checkpoint.
     var flattenedPayloads = 0
     ZipInputStream(flattened.inputStream()).use { zip ->
         while (true) {
@@ -91,8 +92,8 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
     }
     check(flattenedPayloads == engine.layers.size) { "strokeObjectsTest: missing per-layer flattened checkpoints" }
     EsenhoProjectIO.load(engine, flattened.inputStream())
-    check(!engine.editableStrokes && engine.recordedStrokes().isEmpty() && pixels().contentEquals(beforeFlatten)) {
-        "strokeObjectsTest: flattened checkpoint restored ink objects or changed pixels"
+    check(engine.editableStrokes && engine.recordedStrokes().size == 3 && pixels().contentEquals(beforeFlatten)) {
+        "strokeObjectsTest: checkpoint lost editable objects or changed pixels"
     }
 
     // Existing format-10 readers/writers have no object field or payloads.
@@ -113,60 +114,63 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
     EsenhoProjectIO.load(engine, oldArchive.inputStream())
     check(engine.editableStrokes && engine.recordedStrokes().isEmpty() && pixels().contentEquals(intact))
     check(engine.strokeObjectsLoadWarning == null)
-    // Phase 4: every trajectory lives only in its layer log.
+    // Node edits repaint the same recorded object; appearance and dynamics stay per stroke.
     EsenhoProjectIO.load(engine, output.inputStream())
     engine.selectedStrokeIndex = engine.recordedStrokes()[1].index
     check(engine.modifySelectedStroke(EsenhoEngine.StrokeEdit.NODE, 5f, -8f, node = 4))
     val nodeMoved = pixels()
+    check(!nodeMoved.contentEquals(intact))
     check(engine.undo() && pixels().contentEquals(intact))
     check(engine.redo() && pixels().contentEquals(nodeMoved))
     engine.selectedStrokeIndex = engine.recordedStrokes()[1].index
-    val originalSamples = engine.selectedStrokeSamples!!.copyOf()
-    check(engine.setSelectedStrokeInk(false))
-    check(engine.recordedStrokes().count { it.inkless } == 1)
-    check(engine.selectedStrokeSamples!!.contentEquals(originalSamples))
-    val inklessPixels = pixels()
-    check(!inklessPixels.contentEquals(nodeMoved))
     val sourceIndex = engine.selectedStrokeIndex!!
-    check(engine.undo() && pixels().contentEquals(nodeMoved) && engine.recordedStrokes().none { it.inkless })
-    check(engine.redo() && pixels().contentEquals(inklessPixels))
-    engine.selectedStrokeIndex = sourceIndex
-    val originalTrajectory = checkNotNull(engine.selectedVectorTrajectory()).deepCopy()
+    val originalSamples = engine.selectedStrokeSamples!!.copyOf()
+    // Native brush strokes acquire curve metadata when opened in the node editor.
+    val originalStroke = checkNotNull(engine.ensureEditableStroke(sourceIndex)).deepCopy()
+    check(engine.selectedStroke()?.id == originalStroke.id &&
+        engine.recordedStrokes().single { it.index == sourceIndex }.objectId == originalStroke.id)
+    check(engine.recordedStrokes().size == 3 && pixels().contentEquals(nodeMoved) &&
+        engine.selectedStrokeSamples!!.contentEquals(originalSamples)) {
+        "strokeObjectsTest: attaching curve metadata changed the recorded ink"
+    }
     check(engine.modifySelectedStroke(EsenhoEngine.StrokeEdit.NODE, 3f, 2f, node = 4))
-    val movedNodes = originalTrajectory.nodes.mapIndexed { i, n -> n.copy().apply { if (i == 4) move(3f, 2f) } }
-    check(engine.selectedVectorTrajectory()!!.nodes == movedNodes) { "strokeObjectsTest: moved the wrong editable anchor" }
+    val movedNodes = originalStroke.nodes.mapIndexed { i, n -> n.copy().apply { if (i == 4) move(3f, 2f) } }
+    check(engine.selectedStroke()!!.nodes == movedNodes) { "strokeObjectsTest: moved the wrong editable anchor" }
     check(engine.selectedStrokeSamples!!.asList().chunked(4).any { it[0] == movedNodes[4].x && it[1] == movedNodes[4].y }) {
         "strokeObjectsTest: resampled native path lost the moved anchor"
     }
-    check(pixels().contentEquals(inklessPixels))
-    check(engine.undo())
+    check(!engine.selectedStrokeSamples!!.contentEquals(originalSamples))
+    check(!pixels().contentEquals(nodeMoved) && engine.recordedStrokes().size == 3)
+    check(engine.undo() && pixels().contentEquals(nodeMoved))
     engine.selectedStrokeIndex = sourceIndex
     engine.selectPreset(engine.presetCatalog.first { it.id == "pencil" })
     engine.currentColor = 0xff265ad3.toInt()
-    val trajectory = checkNotNull(engine.selectedVectorTrajectory())
-    val retainedAppearance = checkNotNull(trajectory.appearance)
-    check(engine.editVectorTrajectory(trajectory.id) { target ->
+    val stroke = checkNotNull(engine.selectedStroke())
+    val retainedAppearance = checkNotNull(stroke.appearance)
+    check(engine.editStroke(stroke.id) { target ->
         target.stroke = target.stroke!!.let { it.copy(settings = it.settings.copy(
-            dynamics = TrajectoryDynamics(pressure = TrajectoryPressure.FIXED, fixed = .4f))) }
+            dynamics = StrokeInputDynamics(pressure = StrokeInputPressure.FIXED, fixed = .4f))) }
     })
-    engine.trajectoryDynamics = StrokeDynamics(pressure = StrokePressure.FIXED, fixed = .9f)
-    check(engine.setSelectedStrokeInk(true))
-    check(engine.recordedStrokes().all { !it.inkless && !it.legacy })
-    check(engine.selectedVectorTrajectory()!!.appearance == retainedAppearance) { "strokeObjectsTest: ink toggle replaced retained appearance" }
+    engine.strokeInputDynamics = StrokeDynamics(pressure = StrokePressure.FIXED, fixed = .9f)
+    check(engine.recordedStrokes().all { !it.legacy })
+    check(engine.selectedStroke()!!.appearance == retainedAppearance) { "strokeObjectsTest: dynamics edit replaced retained appearance" }
     check(engine.recordedStrokes().single { it.index == sourceIndex }.color == retainedAppearance.color) {
-        "strokeObjectsTest: native ink lost retained color"
+        "strokeObjectsTest: native stroke lost retained color"
     }
     val repainted = pixels()
-    check(!repainted.contentEquals(inklessPixels))
-    check(engine.selectedStrokeSamples!!.filterIndexed { i,_ -> i%4==2 }.all { kotlin.math.abs(it-.4f)<.002f })
-    check(engine.undo() && pixels().contentEquals(inklessPixels))
+    check(!repainted.contentEquals(nodeMoved))
+    val repaintedSamples = checkNotNull(EsenhoNativeBridge.nativeStrokeObjectSamples(sourceIndex))
+    check(repaintedSamples.isNotEmpty() && repaintedSamples.filterIndexed { i,_ -> i%4==2 }
+        .all { kotlin.math.abs(it-.4f)<.002f }) {
+        "strokeObjectsTest: native stroke lost its fixed pressure"
+    }
+    check(engine.undo() && pixels().contentEquals(nodeMoved))
     check(engine.redo() && pixels().contentEquals(repainted))
     engine.selectedStrokeIndex = sourceIndex
-    check(engine.setSelectedStrokeInk(false))
-    val trajectoryZip = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
-    EsenhoProjectIO.load(engine, trajectoryZip.inputStream())
-    check(engine.recordedStrokes().count { it.inkless } == 1 && pixels().contentEquals(inklessPixels))
-    ZipInputStream(trajectoryZip.inputStream()).use { zip ->
+    val strokeZip = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
+    EsenhoProjectIO.load(engine, strokeZip.inputStream())
+    check(engine.recordedStrokes().size == 3 && pixels().contentEquals(repainted))
+    ZipInputStream(strokeZip.inputStream()).use { zip ->
         while (true) {
             val entry = zip.nextEntry ?: break
             val bytes = zip.readBytes()
@@ -190,20 +194,22 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
     }
     EsenhoProjectIO.load(engine, oldWithPaths.inputStream())
     check(engine.recordedStrokes().size == 4)
-    check(engine.recordedStrokes().count { it.inkless } == 1 && pixels().contentEquals(intact))
-    val migratedCurve = engine.vectorTrajectories.single().toJson().toString()
-    check(engine.vectorTrajectories.single().let {
+    check(engine.recordedStrokes().all { !it.legacy } && !pixels().contentEquals(intact))
+    val migrated = engine.editableStrokeObjects.single { it.id == "old-curve" }
+    val migratedPixels = pixels()
+    val migratedCurve = migrated.toJson().toString()
+    check(migrated.let {
         it.id == "old-curve" && it.nodes.size == 2 && it.nodes.first().outY == 50f && it.nodes.last().inY == 50f &&
             it.subPaths.single().nodes.map { n -> n.x to n.y } == listOf(20f to 60f, 100f to 60f) &&
-            it.applyMode == VectorTrajectoryApplyMode.LENS_FILTER
+            it.applyMode == StrokeOperation.STROKE
     }) { "strokeObjectsTest: migration lost compound geometry or lens settings" }
-    val curve = engine.recordedStrokes().first { it.inkless }
+    val curve = engine.recordedStrokes().single { it.objectId == "old-curve" }
     val samples = EsenhoNativeBridge.nativeStrokeObjectSamples(curve.index)!!
     check(samples.filterIndexed { i,_ -> i%4==1 }.max() > 30f)
     val migratedZip = ByteArrayOutputStream().also { EsenhoProjectIO.save(engine, it) }.toByteArray()
     EsenhoProjectIO.load(engine,migratedZip.inputStream())
-    check(engine.recordedStrokes().size == 4 && engine.recordedStrokes().count { it.inkless } == 1 && pixels().contentEquals(intact))
-    check(engine.vectorTrajectories.single().toJson().toString() == migratedCurve) { "strokeObjectsTest: reload changed compound metadata" }
+    check(engine.recordedStrokes().size == 4 && engine.recordedStrokes().all { !it.legacy } && pixels().contentEquals(migratedPixels))
+    check(engine.editableStrokeObjects.single { it.id == "old-curve" }.toJson().toString() == migratedCurve) { "strokeObjectsTest: reload changed compound metadata" }
     // Pre-vector formats: polyline contours and ruler positions migrate as well.
     val ancient = rewriteArchive(oldArchive) { name,bytes ->
         if(name=="project.json") org.json.JSONObject(bytes.toString(Charsets.UTF_8)).apply {
@@ -213,7 +219,37 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
         }.toString().toByteArray() else bytes
     }
     EsenhoProjectIO.load(engine,ancient.inputStream())
-    check(engine.recordedStrokes().size==2 && engine.recordedStrokes().all { it.inkless })
-    check(pixels().contentEquals(intact))
-    println("Stroke objects: archive/checkpoints, compound migration, ink toggles, anchor edits, retained dynamics/appearance and history passed")
+    check(engine.recordedStrokes().size==2 && engine.recordedStrokes().all { !it.legacy })
+    check(!pixels().contentEquals(intact))
+    // Every shape tool completes directly into one inked stroke, then edits that object in place.
+    for (tool in listOf(StrokeTool.LINE, StrokeTool.RECT, StrokeTool.ELLIPSE, StrokeTool.POLYGON, StrokeTool.STAR)) {
+        engine.createDocument(128, 96, Color.TRANSPARENT)
+        engine.selectPreset(engine.presetCatalog.first { it.id == "pencil" })
+        engine.currentColor = 0xff2357bd.toInt()
+        engine.brushSize = 7f
+        engine.strokeSnapConfig.snapEnabled = false
+        val blankPixels = pixels()
+        val ctrl = engine.strokeController
+        ctrl.tool = tool
+        ctrl.onDown(64f, 48f, .7f, 1f)
+        ctrl.onMove(90f, 68f, .7f)
+        check(engine.recordedStrokes().isEmpty()) { "$tool persisted a separate construction object" }
+        ctrl.onUp(90f, 68f, .7f)
+        val shape = engine.editableStrokeObjects.single()
+        val row = engine.recordedStrokes().single()
+        val shapeStyle = checkNotNull(shape.appearance)
+        check(row.objectId == shape.id && row.color == engine.currentColor && shapeStyle.color == engine.currentColor)
+        check(!pixels().contentEquals(blankPixels)) { "$tool created an object without painting it" }
+        val paintedShape = pixels()
+        val identity = shape.id
+        engine.currentColor = 0xffdd8041.toInt()
+        check(engine.editStroke(identity) { it.nodes.first().move(5f, -6f) })
+        val editedShape = pixels()
+        check(engine.recordedStrokes().single().objectId == identity && !editedShape.contentEquals(paintedShape))
+        check(engine.editableStrokeObjects.single().appearance == shapeStyle)
+        check(engine.undo() && pixels().contentEquals(paintedShape))
+        check(engine.redo() && pixels().contentEquals(editedShape))
+        ctrl.tool = StrokeTool.NONE
+    }
+    println("Stroke objects: archive/checkpoints, compound migration, direct shape tools/ink, anchor edits, retained dynamics/appearance and history passed")
 }

@@ -61,7 +61,7 @@ static void stroke_record_param(const native_brush_t *brush, int index, int valu
 }
 
 static int stroke_legacy_coordinates(const esenho_stroke_object_t *s) {
-    const native_brush_t *b=s->prepared?native_find_trajectory_brush(s->brush_id):NULL;
+    const native_brush_t *b=s->prepared?native_find_stroke_brush(s->brush_id):NULL;
     return !strcmp(s->brush_id,"particle_spray") || (b && !b->render_segment);
 }
 static void stroke_free(esenho_stroke_object_t *s) {
@@ -309,13 +309,13 @@ static int stroke_region_replay(const esenho_stroke_object_t *s,int layer) {
 int esenho_stroke_recording_replay(size_t index, int target_layer) {
     const esenho_stroke_object_t *s = esenho_stroke_recording_get(index);
     if (!s || s->limitations || stroke_pending.sample_count || stroke_replaying) return 0;
-    if (s->hidden || s->inkless || s->legacy_id[0]) return 1;
+    if (s->hidden || s->legacy_id[0]) return 1;
     int layer = target_layer < 0 ? s->layer : target_layer;
     if (get_width() != s->width || get_height() != s->height ||
         w_layer_get_width(layer) != s->width || w_layer_get_height(layer) != s->height ||
         !w_layer_get_pixels(layer)) return 0;
     if(s->operation==2 || s->operation==3) return stroke_region_replay(s,layer);
-    const native_brush_t *brush = !strcmp(s->brush_id, "classic") ? NULL : s->prepared?native_find_trajectory_brush(s->brush_id):native_find_brush(s->brush_id);
+    const native_brush_t *brush = !strcmp(s->brush_id, "classic") ? NULL : s->prepared?native_find_stroke_brush(s->brush_id):native_find_brush(s->brush_id);
     if (!brush && strcmp(s->brush_id, "classic")) return 0;
     size_t clip_n=(size_t)s->width*s->height;
     uint8_t *clip_mask=s->operation==4?stroke_region_rasterize(s):NULL;
@@ -396,6 +396,8 @@ JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nat
     if(result) (*env)->SetByteArrayRegion(env,result,0,n,(jbyte*)data);
     free(data); return result;
 }
+JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeMigrationDefaults(
+        JNIEnv *env, jobject self, jint color) { esenho_stroke_migration_defaults(color); }
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectsImport(
         JNIEnv *env, jobject self, jint layer, jbyteArray data) {
     jsize n=(*env)->GetArrayLength(env,data);
@@ -436,8 +438,8 @@ JNIEXPORT jstring JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_native
         id[k]=0;
         int eraser=0;
         for(size_t j=0;j<s->sample_count;j++) eraser|=s->samples[j].eraser!=0;
-        at+=snprintf(out+at,cap-at,"%s{\"index\":%zu,\"id\":\"%s\",\"color\":%d,\"flags\":%u,\"inkless\":%s,\"objectId\":\"%s\",\"operation\":%d,\"visible\":%s,\"legacy\":%s,\"eraser\":%s,\"bounds\":[%.3f,%.3f,%.3f,%.3f]}",
-            first?"":",",i,id,s->color,s->limitations,s->inkless?"true":"false",s->object_id,s->operation,s->hidden?"false":"true",s->legacy_id[0]?"true":"false",eraser?"true":"false",s->bounds[0],s->bounds[1],s->bounds[2],s->bounds[3]); first=0;
+        at+=snprintf(out+at,cap-at,"%s{\"index\":%zu,\"id\":\"%s\",\"color\":%d,\"flags\":%u,\"objectId\":\"%s\",\"operation\":%d,\"visible\":%s,\"legacy\":%s,\"eraser\":%s,\"bounds\":[%.3f,%.3f,%.3f,%.3f]}",
+            first?"":",",i,id,s->color,s->limitations,s->object_id,s->operation,s->hidden?"false":"true",s->legacy_id[0]?"true":"false",eraser?"true":"false",s->bounds[0],s->bounds[1],s->bounds[2],s->bounds[3]); first=0;
     }
     out[at++]=']'; out[at]=0;
     jstring result=(*env)->NewStringUTF(env,out); free(out); return result;
@@ -474,16 +476,7 @@ JNIEXPORT jfloatArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_na
     if(out) (*env)->SetFloatArrayRegion(env,out,0,n*4,v);
     free(v); return out;
 }
-JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeSetInk(JNIEnv *env,jobject self,jint index,jboolean ink,jfloatArray path,jint color) {
-    if(index<0 || (ink && !path)) return -1;
-    jsize n=path?(*env)->GetArrayLength(env,path):0;
-    if(n%4) return -1;
-    float *v=path?(*env)->GetFloatArrayElements(env,path,NULL):NULL;
-    int result=(!path || v)?esenho_stroke_set_ink(index,ink,v,n/4,color):-1;
-    if(v) (*env)->ReleaseFloatArrayElements(env,path,v,JNI_ABORT);
-    return result;
-}
-JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeTrajectoryAdd(JNIEnv *env,jobject self,jint layer,jfloatArray path,jint replace_index,jfloatArray times) {
+JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokePathAdd(JNIEnv *env,jobject self,jint layer,jfloatArray path,jint replace_index,jfloatArray times,jint color) {
     if(!path) return -1;
     jsize n=(*env)->GetArrayLength(env,path);
     if(n%4) return -1;
@@ -493,7 +486,7 @@ JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStr
         return -1;
     }
     float *t=times?(*env)->GetFloatArrayElements(env,times,NULL):NULL;
-    int result=v && (!times || t)?esenho_stroke_trajectory_add(layer,v,n/4,replace_index,t):-1;
+    int result=v && (!times || t)?esenho_stroke_path_add(layer,v,n/4,replace_index,t,color):-1;
     if(t) (*env)->ReleaseFloatArrayElements(env,times,t,JNI_ABORT);
     if(v) (*env)->ReleaseFloatArrayElements(env,path,v,JNI_ABORT);
     return result;

@@ -7,16 +7,13 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoNativeBridge
-import app.esenho.nativeengine.CanvasTrajectory
-import app.esenho.nativeengine.DrawingTrajectoryType
-import app.esenho.nativeengine.TrajectoryPoint
 import app.esenho.nativeengine.HandleMetrics
-import app.esenho.nativeengine.SnapTrajectoryLine
+import app.esenho.nativeengine.SnapStrokeLine
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.TransformState
-import app.esenho.nativeengine.VectorTrajectorySnapSolver
-import app.esenho.nativeengine.VectorTrajectoryController
-import app.esenho.nativeengine.VectorTrajectoryTool
+import app.esenho.nativeengine.StrokeSnapSolver
+import app.esenho.nativeengine.StrokeController
+import app.esenho.nativeengine.StrokeTool
 import kotlin.math.*
 
 class EsenhoCanvasView @JvmOverloads constructor(
@@ -48,8 +45,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     // mapping call nests inside another.
     private val strokePoint = FloatArray(2)
     private val screenPoint = FloatArray(2)
-    private val snapCandidates = ArrayList<CanvasTrajectory>()
-    private var editSnapLines: List<SnapTrajectoryLine> = emptyList()
+    private var editSnapLines: List<SnapStrokeLine> = emptyList()
 
     // 2-Finger Transform tracking (Pan, Zoom, Rotate)
     private var isTransforming = false
@@ -61,7 +57,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private var historyGestureStartTime = 0L
     private val matrixBeforeTwoFinger = Matrix()
-    private val trajectoryTransformMatrix = Matrix()
+    private val strokeTransformMatrix = Matrix()
     private var twoFingerMoved = false
     private var maxPointersInGesture = 0
     private var historyGestureHandled = false
@@ -118,13 +114,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private var lastSingleTouchY = 0f
     private val matrixValues = FloatArray(9)
     private var stylusEraserPreviousTool: ToolMode? = null
-    private var creatingTrajectoryType: DrawingTrajectoryType? = null
-    private var trajectoryStart = TrajectoryPoint(0f, 0f)
-    private val trajectoryDraft = mutableListOf<TrajectoryPoint>()
-    private var trajectoryPreview: CanvasTrajectory? = null
-    private var draggingTrajectoryIndex = -1
-    private var trajectoryDragStart = TrajectoryPoint(0f, 0f)
-    private var trajectoryDragOriginal: List<List<TrajectoryPoint>> = emptyList()
 
     private fun restoreStylusEraserTool() {
         val previous = stylusEraserPreviousTool ?: return
@@ -169,14 +158,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
      * Requests a partial surface frame when a brush move only changed a
      * document rectangle and every overlay is static. These tools do not draw
      * an interactive shape preview, and the guards exclude animated overlays
-     * (selection ants, loupe, transform, trajectories, vector draft) whose pixels
+     * (selection ants, loupe, transform, strokes, vector draft) whose pixels
      * outside the dirty region could be at a different phase.
      */
     private fun strokeDirtyFrame(eng: EsenhoEngine): Boolean {
         if (cameraMotion.active || eng.selectionActive || isEyedropperActive || previewBrushSize > 0f || virtualMouseEnabled) return false
-        if (isTransforming || draggingTrajectoryIndex >= 0 || draggingRulerTrajectory != null || creatingTrajectoryType != null) return false
+        if (isTransforming) return false
         if (eng.transformState != null || activeTransformHandle != TransformState.Handle.NONE) return false
-        if (eng.vectorTrajectoryController.tool != VectorTrajectoryTool.NONE) return false
+        if (eng.strokeController.tool != StrokeTool.NONE) return false
         if (eng.isStrokeActive && eng.needsCurveTimeTicks) return false
         if (pendingCanvasDown != null) return false
         when (eng.currentTool) {
@@ -238,7 +227,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         isAntiAlias = true
     }
 
-    private val symmetryTrajectoryPaint = Paint().apply {
+    private val symmetryStrokePaint = Paint().apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f
         color = 0xAA64B5F6.toInt()
@@ -326,15 +315,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         isAntiAlias = false
     }
 
-    private val trajectoryPaint = Paint().apply {
-        color = 0xDD43D9C2.toInt()
-        strokeWidth = 1.75f
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        isAntiAlias = true
-    }
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
@@ -388,7 +368,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     /**
-     * Maps one screen point into document space and applies trajectory snapping,
+     * Maps one screen point into document space and applies stroke snapping,
      * leaving the result in [strokePoint].
      *
      * The stroke path calls this for every sample, including every historical
@@ -401,21 +381,21 @@ class EsenhoCanvasView @JvmOverloads constructor(
         strokePoint[1] = screenY
         inverseMatrix.mapPoints(strokePoint)
         val eng = engine ?: return
-        if (constrainToTrajectoryInPlace(strokePoint)) {
+        if (constrainToStrokeInPlace(strokePoint)) {
             editSnapLines = emptyList()
             return
         }
         when (eng.currentTool) {
             ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND, ToolMode.SELECT_BRUSH_MASK -> {
-                if (eng.trajectorySnapConfig.snapToGrid) {
-                    VectorTrajectorySnapSolver.snapStrokeToGrid(strokePoint, eng.trajectorySnapConfig, currentViewScale())
+                if (eng.strokeSnapConfig.snapToGrid) {
+                    StrokeSnapSolver.snapStrokeToGrid(strokePoint, eng.strokeSnapConfig, currentViewScale())
                 }
             }
             ToolMode.LINE, ToolMode.RECTANGLE, ToolMode.ELLIPSE,
             ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE,
             ToolMode.SELECT_RECT, ToolMode.SELECT_ELLIPSE -> {
                 val start = pendingCanvasDown
-                val snap = VectorTrajectorySnapSolver.snapPoint(
+                val snap = StrokeSnapSolver.snapPoint(
                     strokePoint[0], strokePoint[1], eng, currentViewScale(),
                     originX = start?.x ?: eng.strokeStartX.takeIf { eng.isStrokeActive },
                     originY = start?.y ?: eng.strokeStartY.takeIf { eng.isStrokeActive },
@@ -455,32 +435,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return screenPoint[0] to screenPoint[1]
     }
 
-    private fun distanceToSegment(px: Float, py: Float, a: TrajectoryPoint, b: TrajectoryPoint): Float {
-        val dx = b.x - a.x
-        val dy = b.y - a.y
-        val length = dx * dx + dy * dy
-        val t = if (length == 0f) 0f else ((px - a.x) * dx + (py - a.y) * dy) / length
-        val clamped = t.coerceIn(0f, 1f)
-        return hypot(px - (a.x + clamped * dx), py - (a.y + clamped * dy))
-    }
-
-    private fun hitTestTrajectory(screenX: Float, screenY: Float): Int {
-        val eng = engine ?: return -1
-        val (cx, cy) = mapToCanvas(screenX, screenY)
-        transformMatrix.getValues(matrixValues)
-        val scale = hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(.01f)
-        val radius = HandleMetrics.handleDp(HandleMetrics.TRAJECTORY_HIT_DP, scale)
-        for (index in eng.canvasTrajectories.indices.reversed()) {
-            val trajectory = eng.canvasTrajectories[index]
-            if (trajectory.paths.any { path ->
-                path.zipWithNext().any { (a, b) -> distanceToSegment(cx, cy, a, b) <= radius }
-            }) return index
-        }
-        return -1
-    }
-
     /** Segment projection shared by mouse, finger, stylus and historical samples. */
-    internal fun snapToTrajectory(point: FloatArray, paths: List<FloatArray>, radius: Float): Boolean {
+    internal fun snapToStroke(point: FloatArray, paths: List<FloatArray>, radius: Float): Boolean {
         val x = point[0]; val y = point[1]
         var nearest = radius * radius
         var bestX = x; var bestY = y
@@ -504,14 +460,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return snapped
     }
 
-    private val strokeNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.WHITE
-    }
-    private val strokeSelectedNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.argb(255, 0, 230, 118) // Vivid emerald
-    }
     private val fingerPressure = FingerContactPressure()
 
     var fingerContactPressureEnabled: Boolean = true
@@ -555,36 +503,35 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
-    private val oldTrajectoryBounds = RectF()
-    private val newTrajectoryBounds = RectF()
+    private val oldStrokeBounds = RectF()
+    private val newStrokeBounds = RectF()
 
-    private fun moveVectorTrajectory(ctrl: VectorTrajectoryController, x: Float, y: Float, metaState: Int,
+    private fun moveStroke(ctrl: StrokeController, x: Float, y: Float, metaState: Int,
         time: Long, event: MotionEvent?, syntheticPressure: Float = 0.85f) {
         val eng = engine ?: return
-        val draftStart = ctrl.draftTrajectory?.nodes?.lastIndex ?: -1
+        val draftStart = ctrl.draftStroke?.nodes?.lastIndex ?: -1
         val local = !cameraMotion.active && !eng.selectionActive && !isEyedropperActive &&
             previewBrushSize <= 0f && !virtualMouseEnabled && !isTransforming && !eng.isStrokeActive &&
-            eng.transformState == null && pendingCanvasDown == null && draggingRulerTrajectory == null &&
-            creatingTrajectoryType == null && draggingTrajectoryIndex < 0 && activeTransformHandle == TransformState.Handle.NONE &&
-            ctrl.moveBounds(oldTrajectoryBounds, draftStart)
-        processTrajectoryHistory(ctrl, event)
+            eng.transformState == null && pendingCanvasDown == null && activeTransformHandle == TransformState.Handle.NONE &&
+            ctrl.moveBounds(oldStrokeBounds, draftStart)
+        processStrokeHistory(ctrl, event)
         mapPoint(x, y)
         val pressure = event?.let { strokePressure(it) } ?: syntheticPressure
         ctrl.onMove(strokePoint[0], strokePoint[1], pressure, (metaState and android.view.KeyEvent.META_ALT_ON) != 0, time)
-        if (!ctrl.hasPendingLongPressTrajectory) cancelTrajectoryLongPress()
-        if (!local || !ctrl.moveBounds(newTrajectoryBounds, draftStart)) {
+        if (!ctrl.hasPendingLongPressStroke) cancelStrokeLongPress()
+        if (!local || !ctrl.moveBounds(newStrokeBounds, draftStart)) {
             invalidate()
             return
         }
-        dirtyScreenBounds.set(min(oldTrajectoryBounds.left, newTrajectoryBounds.left), min(oldTrajectoryBounds.top, newTrajectoryBounds.top),
-            max(oldTrajectoryBounds.right, newTrajectoryBounds.right), max(oldTrajectoryBounds.bottom, newTrajectoryBounds.bottom))
+        dirtyScreenBounds.set(min(oldStrokeBounds.left, newStrokeBounds.left), min(oldStrokeBounds.top, newStrokeBounds.top),
+            max(oldStrokeBounds.right, newStrokeBounds.right), max(oldStrokeBounds.bottom, newStrokeBounds.bottom))
         transformMatrix.mapRect(dirtyScreenBounds)
         // Cover node shapes, miter joins, handles, close marker and antialiasing.
         val pad = 20f * HandleMetrics.density * HandleMetrics.handleScale + 4f
         if (!invalidateScreenBounds(pad)) invalidate()
     }
 
-    private fun processTrajectoryHistory(ctrl: VectorTrajectoryController, event: MotionEvent?) {
+    private fun processStrokeHistory(ctrl: StrokeController, event: MotionEvent?) {
         if (!ctrl.usesBrushPointer || event == null) return
         for (h in 0 until event.historySize) {
             mapPoint(event.getHistoricalX(0, h), event.getHistoricalY(0, h))
@@ -604,83 +551,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
-    private fun ellipsePath(bounds: Pair<TrajectoryPoint, TrajectoryPoint>, rxFactor: Float = 1f, ryFactor: Float = 1f): List<TrajectoryPoint> {
-        val (a, b) = bounds
-        val cx = (a.x + b.x) / 2f
-        val cy = (a.y + b.y) / 2f
-        val rx = abs(b.x - a.x) * 0.5f * rxFactor
-        val ry = abs(b.y - a.y) * 0.5f * ryFactor
-        return (0..96).map { i ->
-            val angle = i * (2.0 * Math.PI / 96.0)
-            TrajectoryPoint(cx + cos(angle).toFloat() * rx, cy + sin(angle).toFloat() * ry)
-        }
-    }
-
-    private fun createTrajectory(type: DrawingTrajectoryType, a: TrajectoryPoint, b: TrajectoryPoint, curve: List<TrajectoryPoint> = emptyList()): CanvasTrajectory {
-        val paths = when (type) {
-            DrawingTrajectoryType.LINE -> listOf(listOf(a, b))
-            DrawingTrajectoryType.CURVE -> listOf((curve + b).distinct())
-            DrawingTrajectoryType.ELLIPSE -> listOf(ellipsePath(a to b))
-            DrawingTrajectoryType.SPHERE -> listOf(ellipsePath(a to b), ellipsePath(a to b, 0.34f, 1f), ellipsePath(a to b, 1f, 0.34f))
-        }
-        return CanvasTrajectory(type, paths.filter { it.size >= 2 })
-    }
-
-    private fun beginTrajectoryGesture(x: Float, y: Float): Boolean {
-        val eng = engine ?: return false
-        val type = eng.trajectoryCreationType ?: return false
-        val point = mapToCanvas(x, y)
-        trajectoryStart = TrajectoryPoint(point.first.coerceIn(0f, eng.width.toFloat()), point.second.coerceIn(0f, eng.height.toFloat()))
-        trajectoryPreview = null
-        trajectoryDraft.clear()
-        trajectoryDraft += trajectoryStart
-        creatingTrajectoryType = type
-        invalidate()
-        return true
-    }
-
-    private fun moveTrajectoryGesture(x: Float, y: Float) {
-        val eng = engine ?: return
-        val type = creatingTrajectoryType ?: return
-        val p = mapToCanvas(x, y)
-        val point = TrajectoryPoint(p.first.coerceIn(0f, eng.width.toFloat()), p.second.coerceIn(0f, eng.height.toFloat()))
-        if (type == DrawingTrajectoryType.CURVE) {
-            val last = trajectoryDraft.lastOrNull()
-            if (last == null || hypot(point.x - last.x, point.y - last.y) >= 2f) trajectoryDraft += point
-        } else if (trajectoryDraft.size == 1) trajectoryDraft += point else trajectoryDraft[1] = point
-        trajectoryPreview = null
-        invalidate()
-    }
-
-    private fun finishTrajectoryGesture(x: Float, y: Float, cancelled: Boolean = false) {
-        val eng = engine ?: return
-        val type = creatingTrajectoryType ?: return
-        if (!cancelled) {
-            moveTrajectoryGesture(x, y)
-            val end = trajectoryDraft.lastOrNull() ?: trajectoryStart
-            val trajectory = createTrajectory(type, trajectoryStart, end, trajectoryDraft)
-            if (trajectory.paths.isNotEmpty() && trajectory.paths.any { it.size >= 2 }) {
-                eng.canvasTrajectories += trajectory
-                eng.activeCanvasTrajectoryIndex = eng.canvasTrajectories.lastIndex
-                if (!eng.snapToAllVisibleTrajectories) eng.snapTrajectoryIndices += eng.activeCanvasTrajectoryIndex
-            }
-        }
-        creatingTrajectoryType = null
-        trajectoryPreview = null
-        trajectoryDraft.clear()
-        eng.trajectoryCreationType = null
-        onStateChanged?.invoke()
-        invalidate()
-    }
-
     /**
-     * Snaps [point] onto the nearest enabled trajectory path without allocating.
-     * Trajectory snapping runs per stroke sample, and the old version built a list
+     * Snaps [point] onto the nearest enabled stroke path without allocating.
+     * Stroke snapping runs per stroke sample, and the old version built a list
      * plus `mapNotNull` intermediates for every call even when snapping was
      * off, which on a stylus move with several historical samples meant dozens
      * of short-lived objects per event on the UI thread.
      */
-    private fun constrainToTrajectoryInPlace(point: FloatArray): Boolean {
+    private fun constrainToStrokeInPlace(point: FloatArray): Boolean {
         val eng = engine ?: return false
         val x = point[0]
         val y = point[1]
@@ -689,13 +567,13 @@ class EsenhoCanvasView @JvmOverloads constructor(
         var bestY = y
         var snapped = false
 
-        if (eng.vectorTrajectorySnapEnabled && eng.vectorTrajectories.isNotEmpty()) {
-            val excludeId = eng.vectorTrajectoryController.penTrajectoryId
-            val useSelectedOnly = eng.selectedVectorTrajectoryIds.size > 1
-            for (gIdx in eng.vectorTrajectories.indices) {
-                val vg = eng.vectorTrajectories[gIdx]
-                if (!eng.isVectorTrajectoryVisible(vg) || vg.id == excludeId) continue
-                if (useSelectedOnly && !eng.isVectorTrajectorySelected(vg.id)) continue
+        if (eng.strokeSnapEnabled && eng.editableStrokeObjects.isNotEmpty()) {
+            val excludeId = eng.strokeController.penStrokeId
+            val useSelectedOnly = eng.selectedStrokeIds.size > 1
+            for (gIdx in eng.editableStrokeObjects.indices) {
+                val vg = eng.editableStrokeObjects[gIdx]
+                if (!eng.isStrokeVisible(vg) || vg.id == excludeId) continue
+                if (useSelectedOnly && !eng.isStrokeSelected(vg.id)) continue
                 val contours = vg.snapContours()
                 for (cIdx in contours.indices) {
                     val path = contours[cIdx]
@@ -722,94 +600,54 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
         }
 
-        val tool = eng.currentTool
-        if (!eng.trajectorySnapEnabled || eng.trajectoryCreationType != null ||
-            (tool != ToolMode.BRUSH && tool != ToolMode.ERASER && tool != ToolMode.SMUDGE && tool != ToolMode.BLEND)) return false
-        val allVisible = eng.snapToAllVisibleTrajectories
-        val trajectories = eng.canvasTrajectories
-        snapCandidates.clear()
-        if (allVisible) {
-            snapCandidates.addAll(trajectories)
-        } else {
-            for (index in eng.snapTrajectoryIndices) {
-                trajectories.getOrNull(index)?.let { snapCandidates.add(it) }
-            }
-        }
-        if (snapCandidates.isEmpty()) return false
-
-        for (trajectory in snapCandidates) {
-            val paths = trajectory.paths
-            for (p in 0 until paths.size) {
-                val path = paths[p]
-                for (i in 0 until path.lastIndex) {
-                    val a = path[i]
-                    val b = path[i + 1]
-                    val dx = b.x - a.x
-                    val dy = b.y - a.y
-                    val length = dx * dx + dy * dy
-                    val t = if (length <= 0f) 0f else (((x - a.x) * dx + (y - a.y) * dy) / length).coerceIn(0f, 1f)
-                    val px = a.x + t * dx
-                    val py = a.y + t * dy
-                    val distance = (x - px) * (x - px) + (y - py) * (y - py)
-                    if (distance < bestDistance) { bestDistance = distance; bestX = px; bestY = py }
-                }
-            }
-        }
-        point[0] = bestX
-        point[1] = bestY
-        return bestDistance.isFinite()
+        return false
     }
 
-    private fun drawTrajectory(canvas: Canvas, trajectory: CanvasTrajectory) {
-        val paths = trajectory.drawingPaths
-        for (i in paths.indices) canvas.drawPath(paths[i], trajectoryPaint)
-    }
-
-    private val vectorTrajectoryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.4f
         color = Color.argb(235, 213, 0, 249) // Vivid electric magenta
         pathEffect = DashPathEffect(floatArrayOf(12f, 6f), 0f)
     }
-    private val vectorTrajectorySelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3.0f
         color = Color.argb(255, 255, 61, 0) // Vivid coral-red
     }
-    private val vectorTrajectoryPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokePreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.8f
         color = Color.argb(200, 0, 145, 234) // Vivid azure
     }
-    private val vectorTrajectoryNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.WHITE
     }
-    private val vectorTrajectoryHandleLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeHandleLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.6f
         color = Color.argb(220, 61, 90, 254) // Vivid indigo
     }
-    private val vectorTrajectoryHandleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeHandleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.argb(255, 0, 176, 255)
     }
-    private val vectorTrajectorySelectedNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeSelectedNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.argb(255, 0, 230, 118) // Vivid emerald
     }
-    private val vectorTrajectoryMarqueeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeMarqueeFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.argb(36, 255, 61, 0)
     }
-    private val vectorTrajectoryMarqueeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val strokeMarqueeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.6f
         color = Color.argb(230, 255, 61, 0)
     }
     private var lastMarqueeDashScale = -1f
-    private val trajectoryLongPressRunnable = Runnable {
-        val vgCtrl = engine?.vectorTrajectoryController ?: return@Runnable
+    private val strokeLongPressRunnable = Runnable {
+        val vgCtrl = engine?.strokeController ?: return@Runnable
         if (vgCtrl.onLongPress()) {
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             onStateChanged?.invoke()
@@ -817,14 +655,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
     }
 
-    private fun cancelTrajectoryLongPress() {
-        removeCallbacks(trajectoryLongPressRunnable)
+    private fun cancelStrokeLongPress() {
+        removeCallbacks(strokeLongPressRunnable)
     }
 
-    private fun scheduleTrajectoryLongPress(vgCtrl: app.esenho.nativeengine.VectorTrajectoryController) {
-        cancelTrajectoryLongPress()
-        if (vgCtrl.hasPendingLongPressTrajectory) {
-            postDelayed(trajectoryLongPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+    private fun scheduleStrokeLongPress(vgCtrl: app.esenho.nativeengine.StrokeController) {
+        cancelStrokeLongPress()
+        if (vgCtrl.hasPendingLongPressStroke) {
+            postDelayed(strokeLongPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
         }
     }
 
@@ -834,7 +672,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         invalidate()
     }
 
-    private fun updateCloseDwell(ctrl: VectorTrajectoryController) {
+    private fun updateCloseDwell(ctrl: StrokeController) {
         if (ctrl.closeTarget == null && closeDwellWakeAt == 0L) return
         val now = SystemClock.uptimeMillis()
         val delay = ctrl.updateCloseDwell(now)
@@ -853,7 +691,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         cameraMotion.finish()
         removeCallbacks(closeDwellWake)
         closeDwellWakeAt = 0L
-        cancelTrajectoryLongPress()
+        cancelStrokeLongPress()
         super.onDetachedFromWindow()
     }
     private val virtualCursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -936,19 +774,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
         color = Color.argb(210, 220, 224, 230)
         textSize = 20f
     }
-    private val rulerTrajectoryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.argb(220, 0, 229, 255)
-    }
-    private val rulerTrajectoryActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.argb(245, 255, 193, 7)
-    }
+
     private val snapLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = Color.argb(235, 255, 64, 129)
     }
-    private var draggingRulerTrajectory: app.esenho.nativeengine.RulerTrajectory? = null
     private val rulerScreenPt = FloatArray(2)
 
     var canvasThemeColors: app.esenho.ui.components.CanvasThemeColors =
@@ -1023,91 +853,91 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return hypot(matrixValues[Matrix.MSCALE_X], matrixValues[Matrix.MSKEW_Y]).coerceAtLeast(0.1f)
     }
 
-    private val trajectoryClip = Rect()
+    private val strokeClip = Rect()
 
-    private fun drawVectorTrajectories(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
-        val ctrl = eng.vectorTrajectoryController
+    private fun drawEditableStrokes(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
+        val ctrl = eng.strokeController
         updateCloseDwell(ctrl)
-        val draft = ctrl.draftTrajectory
+        val draft = ctrl.draftStroke
         val redrawOriginal = ctrl.redrawOriginal()
         val redrawSketch = ctrl.redrawSketch()
-        val hideAuxNow = !ctrl.showAuxiliaries || (ctrl.tool == VectorTrajectoryTool.DRAW && draft != null && ctrl.hideWhileDrawing)
+        val hideAuxNow = !ctrl.showAuxiliaries || (ctrl.tool == StrokeTool.DRAW && draft != null && ctrl.hideWhileDrawing)
         if (hideAuxNow && draft == null && ctrl.candidate == null && ctrl.closeCandidate == null &&
             ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
-        if (eng.vectorTrajectories.isEmpty() && draft == null) return
+        if (eng.editableStrokeObjects.isEmpty() && draft == null) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val invScale = 1f / scale
         val hs = app.esenho.nativeengine.HandleMetrics.handleScale
         val nodeR = 6.5f * dp * hs * invScale
         val handleR = 5.0f * dp * hs * invScale
-        vectorTrajectoryPaint.strokeWidth = 2.0f * dp * invScale
-        vectorTrajectorySelectedPaint.strokeWidth = 2.6f * dp * invScale
-        vectorTrajectoryPreviewPaint.strokeWidth = 1.6f * dp * invScale
-        vectorTrajectoryHandleLinePaint.strokeWidth = 1.5f * dp * invScale
+        strokePaint.strokeWidth = 2.0f * dp * invScale
+        strokeSelectedPaint.strokeWidth = 2.6f * dp * invScale
+        strokePreviewPaint.strokeWidth = 1.6f * dp * invScale
+        strokeHandleLinePaint.strokeWidth = 1.5f * dp * invScale
 
         // Canvas returns the actual clip in local coordinates, including any
         // expansion by lockCanvas. Leave room for miters and antialiasing.
-        val clipped = canvas.getClipBounds(trajectoryClip)
+        val clipped = canvas.getClipBounds(strokeClip)
         val margin = (20f * dp * hs + 4f) * invScale
-        val left = (if (clipped) trajectoryClip.left.toFloat() else visibleDocument.left) - margin
-        val top = (if (clipped) trajectoryClip.top.toFloat() else visibleDocument.top) - margin
-        val right = (if (clipped) trajectoryClip.right.toFloat() else visibleDocument.right) + margin
-        val bottom = (if (clipped) trajectoryClip.bottom.toFloat() else visibleDocument.bottom) + margin
-        val editingNodes = ctrl.tool == VectorTrajectoryTool.NODES || ctrl.tool == VectorTrajectoryTool.PEN
+        val left = (if (clipped) strokeClip.left.toFloat() else visibleDocument.left) - margin
+        val top = (if (clipped) strokeClip.top.toFloat() else visibleDocument.top) - margin
+        val right = (if (clipped) strokeClip.right.toFloat() else visibleDocument.right) + margin
+        val bottom = (if (clipped) strokeClip.bottom.toFloat() else visibleDocument.bottom) + margin
+        val editingNodes = ctrl.tool == StrokeTool.NODES || ctrl.tool == StrokeTool.PEN
         val selectedIndices = ctrl.selectedNodeIndices
         val singleSelection = selectedIndices.singleOrNull()
         // Wireframe overlays, nodes, handles and transform controls.
-        if (!hideAuxNow) ctrl.forEachDisplayTrajectory { stored, trajectory ->
-            if (!trajectory.visible || !eng.isVectorTrajectoryGroupVisible(stored.id)) return@forEachDisplayTrajectory
-            val isSelected = eng.isVectorTrajectorySelected(stored.id)
-            val transforming = ctrl.isTrajectoryTransformTarget(stored.id)
-            val offsetX = if (transforming) ctrl.trajectoryTransformOffsetX(stored.id) else 0f
-            val offsetY = if (transforming) ctrl.trajectoryTransformOffsetY(stored.id) else 0f
-            val b = trajectory.bounds()
+        if (!hideAuxNow) ctrl.forEachDisplayStroke { stored, stroke ->
+            if (!stroke.visible || !eng.isStrokeGroupVisible(stored.id)) return@forEachDisplayStroke
+            val isSelected = eng.isStrokeSelected(stored.id)
+            val transforming = ctrl.isStrokeTransformTarget(stored.id)
+            val offsetX = if (transforming) ctrl.strokeTransformOffsetX(stored.id) else 0f
+            val offsetY = if (transforming) ctrl.strokeTransformOffsetY(stored.id) else 0f
+            val b = stroke.bounds()
             val pathVisible = b.right + offsetX >= left && b.left + offsetX <= right &&
                 b.bottom + offsetY >= top && b.top + offsetY <= bottom
-            val drawNodes = isSelected && ctrl.tool != VectorTrajectoryTool.TRANSFORM
+            val drawNodes = isSelected && ctrl.tool != StrokeTool.TRANSFORM
             // Even a lone moveTo can have a marker. Terminal handles may also
             // be visible when their open curve lies completely outside the clip.
-            if (!pathVisible && !drawNodes) return@forEachDisplayTrajectory
+            if (!pathVisible && !drawNodes) return@forEachDisplayStroke
             if (offsetX != 0f || offsetY != 0f) {
                 canvas.save()
-                trajectoryTransformMatrix.reset()
-                trajectoryTransformMatrix.postTranslate(offsetX, offsetY)
-                canvas.concat(trajectoryTransformMatrix)
+                strokeTransformMatrix.reset()
+                strokeTransformMatrix.postTranslate(offsetX, offsetY)
+                canvas.concat(strokeTransformMatrix)
             }
             if (pathVisible) {
-                val path = if (transforming) trajectory.dragPath() else trajectory.toPath()
-                canvas.drawPath(path, if (isSelected) vectorTrajectorySelectedPaint else vectorTrajectoryPaint)
+                val path = if (transforming) stroke.dragPath() else stroke.toPath()
+                canvas.drawPath(path, if (isSelected) strokeSelectedPaint else strokePaint)
             }
             if (drawNodes) {
                 var flatIdx = 0
-                for (contour in 0..trajectory.subPaths.size) {
-                    val list = if (contour == 0) trajectory.nodes else trajectory.subPaths[contour - 1].nodes
+                for (contour in 0..stroke.subPaths.size) {
+                    val list = if (contour == 0) stroke.nodes else stroke.subPaths[contour - 1].nodes
                     for (nIdx in list.indices) {
                         val node = list[nIdx]
                         val index = flatIdx++
                         val outside = node.x < left || node.x > right || node.y < top || node.y > bottom
-                        if (editingNodes && node.type != app.esenho.nativeengine.VectorTrajectoryNodeType.LINEAR) {
+                        if (editingNodes && node.type != app.esenho.nativeengine.StrokeNodeType.LINEAR) {
                             if (outside && ((node.x < left && node.inX < left && node.outX < left) ||
                                 (node.x > right && node.inX > right && node.outX > right) ||
                                 (node.y < top && node.inY < top && node.outY < top) ||
                                 (node.y > bottom && node.inY > bottom && node.outY > bottom))) continue
                             if (node.inX != node.x || node.inY != node.y) {
-                                canvas.drawLine(node.x, node.y, node.inX, node.inY, vectorTrajectoryHandleLinePaint)
-                                canvas.drawCircle(node.inX, node.inY, handleR, vectorTrajectoryHandleDotPaint)
+                                canvas.drawLine(node.x, node.y, node.inX, node.inY, strokeHandleLinePaint)
+                                canvas.drawCircle(node.inX, node.inY, handleR, strokeHandleDotPaint)
                             }
                             if (node.outX != node.x || node.outY != node.y) {
-                                canvas.drawLine(node.x, node.y, node.outX, node.outY, vectorTrajectoryHandleLinePaint)
-                                canvas.drawCircle(node.outX, node.outY, handleR, vectorTrajectoryHandleDotPaint)
+                                canvas.drawLine(node.x, node.y, node.outX, node.outY, strokeHandleLinePaint)
+                                canvas.drawCircle(node.outX, node.outY, handleR, strokeHandleDotPaint)
                             }
                         }
                         if (outside) continue
                         val isNodeSelected = editingNodes && (index == ctrl.selectedNodeIndex ||
                             index == singleSelection || (selectedIndices.size > 1 && index in selectedIndices))
-                        val fillP = if (isNodeSelected) vectorTrajectorySelectedNodePaint else vectorTrajectoryNodePaint
+                        val fillP = if (isNodeSelected) strokeSelectedNodePaint else strokeNodePaint
                         when (node.type) {
-                            app.esenho.nativeengine.VectorTrajectoryNodeType.CORNER -> {
+                            app.esenho.nativeengine.StrokeNodeType.CORNER -> {
                                 val r = nodeR * 1.3f
                                 scratchNodePath.reset()
                                 scratchNodePath.moveTo(node.x, node.y - r)
@@ -1115,9 +945,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                                 scratchNodePath.lineTo(node.x - r * 0.866f, node.y + r * 0.5f)
                                 scratchNodePath.close()
                                 canvas.drawPath(scratchNodePath, fillP)
-                                canvas.drawPath(scratchNodePath, vectorTrajectorySelectedPaint)
+                                canvas.drawPath(scratchNodePath, strokeSelectedPaint)
                             }
-                            app.esenho.nativeengine.VectorTrajectoryNodeType.LINEAR -> {
+                            app.esenho.nativeengine.StrokeNodeType.LINEAR -> {
                                 val r = nodeR * 1.15f
                                 val w = r * 0.35f
                                 scratchNodePath.reset()
@@ -1135,16 +965,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
                                 scratchNodePath.lineTo(node.x - w, node.y)
                                 scratchNodePath.close()
                                 canvas.drawPath(scratchNodePath, fillP)
-                                canvas.drawPath(scratchNodePath, vectorTrajectorySelectedPaint)
+                                canvas.drawPath(scratchNodePath, strokeSelectedPaint)
                             }
-                            app.esenho.nativeengine.VectorTrajectoryNodeType.SYMMETRIC -> {
+                            app.esenho.nativeengine.StrokeNodeType.SYMMETRIC -> {
                                 canvas.drawCircle(node.x, node.y, nodeR, fillP)
-                                canvas.drawCircle(node.x, node.y, nodeR, vectorTrajectorySelectedPaint)
-                                canvas.drawCircle(node.x, node.y, nodeR * 0.38f, vectorTrajectorySelectedPaint)
+                                canvas.drawCircle(node.x, node.y, nodeR, strokeSelectedPaint)
+                                canvas.drawCircle(node.x, node.y, nodeR * 0.38f, strokeSelectedPaint)
                             }
-                            app.esenho.nativeengine.VectorTrajectoryNodeType.SMOOTH -> {
+                            app.esenho.nativeengine.StrokeNodeType.SMOOTH -> {
                                 canvas.drawCircle(node.x, node.y, nodeR, fillP)
-                                canvas.drawCircle(node.x, node.y, nodeR, vectorTrajectorySelectedPaint)
+                                canvas.drawCircle(node.x, node.y, nodeR, strokeSelectedPaint)
                             }
                         }
                     }
@@ -1152,67 +982,67 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
             if (offsetX != 0f || offsetY != 0f) canvas.restore()
         }
-        if (!hideAuxNow && ctrl.tool == app.esenho.nativeengine.VectorTrajectoryTool.TRANSFORM) {
+        if (!hideAuxNow && ctrl.tool == app.esenho.nativeengine.StrokeTool.TRANSFORM) {
             ctrl.transformSelectionBounds()?.let { b ->
-                canvas.drawRect(b.left, b.top, b.right, b.bottom, vectorTrajectoryHandleLinePaint)
+                canvas.drawRect(b.left, b.top, b.right, b.bottom, strokeHandleLinePaint)
                 val rotY = b.top - 28f * dp * app.esenho.nativeengine.HandleMetrics.rotOffsetScale * invScale
-                canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, vectorTrajectoryHandleLinePaint)
-                canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, vectorTrajectorySelectedNodePaint)
-                canvas.drawCircle(b.left, b.top, nodeR, vectorTrajectoryNodePaint); canvas.drawCircle(b.left, b.top, nodeR, vectorTrajectorySelectedPaint)
-                canvas.drawCircle(b.right, b.top, nodeR, vectorTrajectoryNodePaint); canvas.drawCircle(b.right, b.top, nodeR, vectorTrajectorySelectedPaint)
-                canvas.drawCircle(b.right, b.bottom, nodeR, vectorTrajectoryNodePaint); canvas.drawCircle(b.right, b.bottom, nodeR, vectorTrajectorySelectedPaint)
-                canvas.drawCircle(b.left, b.bottom, nodeR, vectorTrajectoryNodePaint); canvas.drawCircle(b.left, b.bottom, nodeR, vectorTrajectorySelectedPaint)
+                canvas.drawLine(b.centerX(), b.top, b.centerX(), rotY, strokeHandleLinePaint)
+                canvas.drawCircle(b.centerX(), rotY, nodeR * 1.15f, strokeSelectedNodePaint)
+                canvas.drawCircle(b.left, b.top, nodeR, strokeNodePaint); canvas.drawCircle(b.left, b.top, nodeR, strokeSelectedPaint)
+                canvas.drawCircle(b.right, b.top, nodeR, strokeNodePaint); canvas.drawCircle(b.right, b.top, nodeR, strokeSelectedPaint)
+                canvas.drawCircle(b.right, b.bottom, nodeR, strokeNodePaint); canvas.drawCircle(b.right, b.bottom, nodeR, strokeSelectedPaint)
+                canvas.drawCircle(b.left, b.bottom, nodeR, strokeNodePaint); canvas.drawCircle(b.left, b.bottom, nodeR, strokeSelectedPaint)
             }
         }
         if (draft != null) {
-            canvas.drawPath(draft.toPath(), vectorTrajectorySelectedPaint)
+            canvas.drawPath(draft.toPath(), strokeSelectedPaint)
         }
-        redrawOriginal?.let { canvas.drawPath(it.toPath(), vectorTrajectoryPreviewPaint) }
+        redrawOriginal?.let { canvas.drawPath(it.toPath(), strokePreviewPaint) }
         redrawSketch?.let { sketch ->
-            canvas.drawPath(sketch.toPath(), vectorTrajectorySelectedPaint)
+            canvas.drawPath(sketch.toPath(), strokeSelectedPaint)
             val first = sketch.nodes.first()
             val last = sketch.nodes.last()
-            canvas.drawCircle(first.x, first.y, nodeR, vectorTrajectorySelectedPaint)
-            canvas.drawCircle(last.x, last.y, nodeR, vectorTrajectorySelectedPaint)
+            canvas.drawCircle(first.x, first.y, nodeR, strokeSelectedPaint)
+            canvas.drawCircle(last.x, last.y, nodeR, strokeSelectedPaint)
         }
-        if (ctrl.showAuxiliaries && ctrl.tool == VectorTrajectoryTool.NODES) {
+        if (ctrl.showAuxiliaries && ctrl.tool == StrokeTool.NODES) {
             ctrl.nodeInsertionPreview?.let { (x, y) ->
                 val radius = nodeR * 1.15f
                 val arm = radius * 0.48f
-                canvas.drawCircle(x, y, radius, vectorTrajectoryNodePaint)
-                canvas.drawCircle(x, y, radius, vectorTrajectoryPreviewPaint)
-                canvas.drawLine(x - arm, y, x + arm, y, vectorTrajectoryPreviewPaint)
-                canvas.drawLine(x, y - arm, x, y + arm, vectorTrajectoryPreviewPaint)
+                canvas.drawCircle(x, y, radius, strokeNodePaint)
+                canvas.drawCircle(x, y, radius, strokePreviewPaint)
+                canvas.drawLine(x - arm, y, x + arm, y, strokePreviewPaint)
+                canvas.drawLine(x, y - arm, x, y + arm, strokePreviewPaint)
             }
         }
-        ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorTrajectorySelectedPaint) }
+        ctrl.candidate?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, strokeSelectedPaint) }
         ctrl.closeTarget?.takeIf { ctrl.closeRadius > 0f }
-            ?.let { canvas.drawCircle(it.x, it.y, ctrl.closeRadius, vectorTrajectorySelectedPaint) }
+            ?.let { canvas.drawCircle(it.x, it.y, ctrl.closeRadius, strokeSelectedPaint) }
         ctrl.closeCandidate?.takeIf { it !== ctrl.candidate }
-            ?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, vectorTrajectorySelectedPaint) }
+            ?.let { canvas.drawCircle(it.x, it.y, nodeR * 1.7f, strokeSelectedPaint) }
         ctrl.refineCursor?.let { (x, y) ->
-            canvas.drawCircle(x, y, HandleMetrics.dp(ctrl.refineSettings.radius, scale), vectorTrajectorySelectedPaint)
+            canvas.drawCircle(x, y, HandleMetrics.dp(ctrl.refineSettings.radius, scale), strokeSelectedPaint)
         }
         val mRect = ctrl.marqueeRect
         if (mRect != null) {
-            if (ctrl.marqueeSelectsTrajectories) {
-                vectorTrajectoryMarqueeStrokePaint.strokeWidth = 1.6f * dp * invScale
+            if (ctrl.marqueeSelectsStrokes) {
+                strokeMarqueeStrokePaint.strokeWidth = 1.6f * dp * invScale
                 if (lastMarqueeDashScale != invScale) {
-                    vectorTrajectoryMarqueeStrokePaint.pathEffect =
+                    strokeMarqueeStrokePaint.pathEffect =
                         DashPathEffect(floatArrayOf(6f * dp * invScale, 4f * dp * invScale), 0f)
                     lastMarqueeDashScale = invScale
                 }
-                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorTrajectoryMarqueeFillPaint)
-                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorTrajectoryMarqueeStrokePaint)
+                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, strokeMarqueeFillPaint)
+                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, strokeMarqueeStrokePaint)
             } else {
-                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, vectorTrajectoryHandleLinePaint)
+                canvas.drawRect(mRect.left, mRect.top, mRect.right, mRect.bottom, strokeHandleLinePaint)
             }
         }
         drawActiveSnapLines(canvas, eng, ctrl.activeSnapLines, scale)
     }
 
     private fun drawDesignGrid(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
-        val cfg = eng.trajectorySnapConfig
+        val cfg = eng.strokeSnapConfig
         if (!cfg.showGrid || cfg.gridStep < 4f) return
         val w = eng.width.toFloat()
         val h = eng.height.toFloat()
@@ -1221,14 +1051,14 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.save()
         canvas.clipRect(0f, 0f, w, h)
         fun drawGrid(step: Float, paint: Paint) {
-            val pitch = if (iso) step * VectorTrajectorySnapSolver.ISO_COS30 else step
+            val pitch = if (iso) step * StrokeSnapSolver.ISO_COS30 else step
             if (pitch * scale < 4f) return
             for (i in 0..floor(w / pitch).toInt()) {
                 val x = i * pitch
                 canvas.drawLine(x, 0f, x, h, paint)
             }
             // At column i the diagonals meet at y = (row + i / 2) * step.
-            val rise = if (iso) w / (2f * VectorTrajectorySnapSolver.ISO_COS30) else 0f
+            val rise = if (iso) w / (2f * StrokeSnapSolver.ISO_COS30) else 0f
             for (i in floor(-rise / step).toInt()..ceil((h + rise) / step).toInt()) {
                 val y = i * step
                 canvas.drawLine(0f, y, w, y + rise, paint)
@@ -1240,38 +1070,13 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.restore()
     }
 
-    private var rulerDash = Float.NaN
     private var snapDash = Float.NaN
     private val rulerSteps = floatArrayOf(5f, 10f, 20f, 25f, 50f, 100f, 200f, 250f, 500f, 1000f)
-
-    private fun drawRulerTrajectories(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
-        if (eng.rulerTrajectories.isEmpty()) return
-        val dp = app.esenho.nativeengine.HandleMetrics.density
-        val invScale = 1f / scale
-        val dash = 5f * dp * invScale
-        if (dash != rulerDash) {
-            val effect = DashPathEffect(floatArrayOf(dash, dash), 0f)
-            rulerTrajectoryPaint.pathEffect = effect
-            rulerTrajectoryActivePaint.pathEffect = effect
-            rulerDash = dash
-        }
-        rulerTrajectoryPaint.strokeWidth = 1.4f * dp * invScale
-        rulerTrajectoryActivePaint.strokeWidth = 2.0f * dp * invScale
-        val extent = max(eng.width, eng.height).toFloat() * 4f + 4000f
-        for (rg in eng.rulerTrajectories) {
-            val paint = if (rg === draggingRulerTrajectory) rulerTrajectoryActivePaint else rulerTrajectoryPaint
-            if (rg.axis == app.esenho.nativeengine.RulerTrajectoryAxis.HORIZONTAL) {
-                canvas.drawLine(-extent, rg.position, extent, rg.position, paint)
-            } else {
-                canvas.drawLine(rg.position, -extent, rg.position, extent, paint)
-            }
-        }
-    }
 
     private fun drawActiveSnapLines(
         canvas: Canvas,
         eng: EsenhoEngine,
-        lines: List<app.esenho.nativeengine.SnapTrajectoryLine>,
+        lines: List<app.esenho.nativeengine.SnapStrokeLine>,
         scale: Float,
     ) {
         if (lines.isEmpty()) return
@@ -1285,7 +1090,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         }
         val extent = max(eng.width, eng.height).toFloat() * 2f + 2000f
         for (line in lines) {
-            if (line.axis == app.esenho.nativeengine.RulerTrajectoryAxis.HORIZONTAL) {
+            if (line.axis == app.esenho.nativeengine.RulerStrokeAxis.HORIZONTAL) {
                 canvas.drawLine(-extent, line.position, extent, line.position, snapLinePaint)
             } else {
                 canvas.drawLine(line.position, -extent, line.position, extent, snapLinePaint)
@@ -1306,7 +1111,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     private fun drawRulers(canvas: Canvas, eng: EsenhoEngine, scale: Float) {
-        if (!eng.trajectorySnapConfig.showRulers) return
+        if (!eng.strokeSnapConfig.showRulers) return
         val dp = app.esenho.nativeengine.HandleMetrics.density
         val bar = 20f * dp
         val vw = width.toFloat()
@@ -1383,54 +1188,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
         canvas.drawText("px", 3f * dp, 13f * dp, rulerTextPaint)
     }
 
-    private fun tryStartRulerDrag(x: Float, y: Float): Boolean {
-        val eng = engine ?: return false
-        if (!eng.trajectorySnapConfig.showRulers) return false
-        val bar = 20f * app.esenho.nativeengine.HandleMetrics.density
-        if (y <= bar && x > bar) {
-            val (_, cy) = mapToCanvas(x, y)
-            draggingRulerTrajectory = eng.addRulerTrajectory(app.esenho.nativeengine.RulerTrajectoryAxis.HORIZONTAL, cy)
-            invalidate()
-            return true
-        }
-        if (x <= bar && y > bar) {
-            val (cx, _) = mapToCanvas(x, y)
-            draggingRulerTrajectory = eng.addRulerTrajectory(app.esenho.nativeengine.RulerTrajectoryAxis.VERTICAL, cx)
-            invalidate()
-            return true
-        }
-        return false
-    }
-
-    private fun updateRulerDrag(x: Float, y: Float) {
-        val rg = draggingRulerTrajectory ?: return
-        val eng = engine ?: return
-        val (cx, cy) = mapToCanvas(x, y)
-        val snap = VectorTrajectorySnapSolver.snapPoint(cx, cy, eng, currentViewScale(), excludeRuler = rg)
-        rg.position = if (rg.axis == app.esenho.nativeengine.RulerTrajectoryAxis.HORIZONTAL) snap.y else snap.x
-        editSnapLines = snap.lines.filter { it.axis == rg.axis }
-        invalidate()
-    }
-
-    private fun finishRulerDrag(x: Float, y: Float) {
-        val rg = draggingRulerTrajectory ?: return
-        updateRulerDrag(x, y)
-        draggingRulerTrajectory = null
-        val eng = engine ?: return
-        val bar = 20f * app.esenho.nativeengine.HandleMetrics.density
-        val droppedOnBar = if (rg.axis == app.esenho.nativeengine.RulerTrajectoryAxis.HORIZONTAL) y <= bar else x <= bar
-        if (droppedOnBar) {
-            eng.removeRulerTrajectory(rg.id)
-        } else {
-            eng.notifyTrajectoryOverlayChanged()
-        }
-        onStateChanged?.invoke()
-        invalidate()
-    }
-
     // Only claim a second finger once a new handle has been pulled out.
     private fun handlePenModifier(event: MotionEvent): Boolean {
-        val ctrl = engine?.vectorTrajectoryController ?: return false
+        val ctrl = engine?.strokeController ?: return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL -> {
                 penDragPointerId = null
@@ -1473,7 +1233,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        val ctrl = engine?.vectorTrajectoryController
+        val ctrl = engine?.strokeController
         if (ctrl?.usesBrushPointer != true) return super.onHoverEvent(event)
         val (x, y) = mapToCanvas(event.x, event.y)
         if (ctrl.hover(x, y, currentViewScale(), event.actionMasked == MotionEvent.ACTION_HOVER_EXIT)) invalidate()
@@ -1689,9 +1449,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     fingerPressure.reset()
 
                     // Cancel and erase any single-finger dab painted when finger 0 touched down
-                    cancelTrajectoryLongPress()
+                    cancelStrokeLongPress()
                     engine?.cancelActiveStroke()
-                    engine?.vectorTrajectoryController?.onCancel()
+                    engine?.strokeController?.onCancel()
                     engine?.transformState?.cancelGesture()
                     activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
                     restoreStylusEraserTool()
@@ -1716,33 +1476,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (draggingRulerTrajectory != null && pointerCount == 1) {
-                    updateRulerDrag(event.x, event.y)
-                    return true
-                }
-                if (draggingTrajectoryIndex >= 0 && pointerCount == 1) {
-                    val (cx, cy) = mapToCanvas(event.x, event.y)
-                    val dx = cx - trajectoryDragStart.x
-                    val dy = cy - trajectoryDragStart.y
-                    val current = engine?.canvasTrajectories?.getOrNull(draggingTrajectoryIndex)
-                    if (current != null) {
-                        engine?.canvasTrajectories?.set(
-                            draggingTrajectoryIndex,
-                            CanvasTrajectory(
-                                current.type,
-                                trajectoryDragOriginal.map { path ->
-                                    path.map { TrajectoryPoint(it.x + dx, it.y + dy) }
-                                },
-                            ),
-                        )
-                    }
-                    invalidate()
-                    return true
-                }
-                if (creatingTrajectoryType != null && pointerCount == 1) {
-                    moveTrajectoryGesture(event.x, event.y)
-                    return true
-                }
+
                 val tState = engine?.transformState
                 if (tState != null && activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE && pointerCount == 1) {
                     moveTransform(tState, event.x, event.y, event.metaState)
@@ -1820,9 +1554,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         return true
                     }
 
-                    val vgCtrl = engine?.vectorTrajectoryController
-                    if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorTrajectoryTool.NONE) {
-                        moveVectorTrajectory(vgCtrl, event.x, event.y, event.metaState, event.eventTime, event)
+                    val vgCtrl = engine?.strokeController
+                    if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
+                        moveStroke(vgCtrl, event.x, event.y, event.metaState, event.eventTime, event)
                         return true
                     }
 
@@ -1867,21 +1601,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
-                if (draggingRulerTrajectory != null) {
-                    finishRulerDrag(event.x, event.y)
-                    return true
-                }
-                if (draggingTrajectoryIndex >= 0) {
-                    draggingTrajectoryIndex = -1
-                    trajectoryDragOriginal = emptyList()
-                    onStateChanged?.invoke()
-                    invalidate()
-                    return true
-                }
-                if (creatingTrajectoryType != null) {
-                    finishTrajectoryGesture(event.x, event.y)
-                    return true
-                }
+
                 if (isTransforming) {
                     val duration = event.eventTime - historyGestureStartTime
                     if (!historyGestureHandled && !twoFingerMoved && duration <= 650L) {
@@ -1905,11 +1625,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
 
-                val vgCtrl = engine?.vectorTrajectoryController
-                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorTrajectoryTool.NONE) {
-                    cancelTrajectoryLongPress()
+                val vgCtrl = engine?.strokeController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
+                    cancelStrokeLongPress()
                     val (cx, cy) = mapToCanvas(event.x, event.y)
-                    processTrajectoryHistory(vgCtrl, event)
+                    processStrokeHistory(vgCtrl, event)
                     vgCtrl.onUp(cx, cy, strokePressure(event), event.eventTime)
                     onStateChanged?.invoke()
                     invalidate()
@@ -1959,14 +1679,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                cancelTrajectoryLongPress()
-                draggingRulerTrajectory?.let { engine?.removeRulerTrajectory(it.id) }
-                draggingRulerTrajectory = null
-                if (creatingTrajectoryType != null) finishTrajectoryGesture(lastSingleTouchX, lastSingleTouchY, cancelled = true)
-                draggingTrajectoryIndex = -1
-                trajectoryDragOriginal = emptyList()
+                cancelStrokeLongPress()
+
                 engine?.transformState?.cancelGesture()
-                engine?.vectorTrajectoryController?.onCancel()
+                engine?.strokeController?.onCancel()
                 activeTransformHandle = app.esenho.nativeengine.TransformState.Handle.NONE
                 isEyedropperActive = false
                 isTransforming = false
@@ -2046,38 +1762,36 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
         }
 
-        // 5. Symmetry Trajectories
+        // 5. Symmetry Strokes
         if (eng.symmetryMode != app.esenho.nativeengine.SymmetryMode.OFF) {
             val midX = eng.width / 2f
             val midY = eng.height / 2f
             when (eng.symmetryMode) {
                 app.esenho.nativeengine.SymmetryMode.MIRROR_X -> {
-                    canvas.drawLine(midX, 0f, midX, eng.height.toFloat(), symmetryTrajectoryPaint)
+                    canvas.drawLine(midX, 0f, midX, eng.height.toFloat(), symmetryStrokePaint)
                 }
                 app.esenho.nativeengine.SymmetryMode.MIRROR_Y -> {
-                    canvas.drawLine(0f, midY, eng.width.toFloat(), midY, symmetryTrajectoryPaint)
+                    canvas.drawLine(0f, midY, eng.width.toFloat(), midY, symmetryStrokePaint)
                 }
                 app.esenho.nativeengine.SymmetryMode.QUAD -> {
-                    canvas.drawLine(midX, 0f, midX, eng.height.toFloat(), symmetryTrajectoryPaint)
-                    canvas.drawLine(0f, midY, eng.width.toFloat(), midY, symmetryTrajectoryPaint)
+                    canvas.drawLine(midX, 0f, midX, eng.height.toFloat(), symmetryStrokePaint)
+                    canvas.drawLine(0f, midY, eng.width.toFloat(), midY, symmetryStrokePaint)
                 }
                 app.esenho.nativeengine.SymmetryMode.RADIAL -> {
-                    canvas.drawLine(midX, 0f, midX, eng.height.toFloat(), symmetryTrajectoryPaint)
-                    canvas.drawLine(0f, midY, eng.width.toFloat(), midY, symmetryTrajectoryPaint)
-                    canvas.drawLine(0f, 0f, eng.width.toFloat(), eng.height.toFloat(), symmetryTrajectoryPaint)
-                    canvas.drawLine(0f, eng.height.toFloat(), eng.width.toFloat(), 0f, symmetryTrajectoryPaint)
+                    canvas.drawLine(midX, 0f, midX, eng.height.toFloat(), symmetryStrokePaint)
+                    canvas.drawLine(0f, midY, eng.width.toFloat(), midY, symmetryStrokePaint)
+                    canvas.drawLine(0f, 0f, eng.width.toFloat(), eng.height.toFloat(), symmetryStrokePaint)
+                    canvas.drawLine(0f, eng.height.toFloat(), eng.width.toFloat(), 0f, symmetryStrokePaint)
                 }
                 else -> {}
             }
         }
 
         val overlayScale = scaleX.coerceAtLeast(0.1f)
-        for (i in eng.canvasTrajectories.indices) drawTrajectory(canvas, eng.canvasTrajectories[i])
         drawDesignGrid(canvas, eng, overlayScale)
-        drawRulerTrajectories(canvas, eng, overlayScale)
-        drawVectorTrajectories(canvas, eng, overlayScale)
+        drawEditableStrokes(canvas, eng, overlayScale)
         eng.selectedStrokeBounds?.let { bounds ->
-            vectorTrajectorySelectedPaint.strokeWidth = 2f * HandleMetrics.density / overlayScale
+            strokeSelectedPaint.strokeWidth = 2f * HandleMetrics.density / overlayScale
             val editingNodes = eng.strokeNodeMode
             val points = eng.selectedStrokeSamples
             val dx = eng.strokePreviewDx; val dy = eng.strokePreviewDy
@@ -2091,26 +1805,19 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     left = minOf(left, x); right = maxOf(right, x)
                     top = minOf(top, y); bottom = maxOf(bottom, y)
                     canvas.drawCircle(x, y, radius, if (active) strokeSelectedNodePaint else strokeNodePaint)
-                    canvas.drawCircle(x, y, radius, vectorTrajectorySelectedPaint)
+                    canvas.drawCircle(x, y, radius, strokeSelectedPaint)
                 }
-                canvas.drawRect(left, top, right + 1f, bottom + 1f, vectorTrajectorySelectedPaint)
+                canvas.drawRect(left, top, right + 1f, bottom + 1f, strokeSelectedPaint)
             } else {
                 val halfWidth = bounds.width() * eng.strokePreviewScale * .5f
                 val halfHeight = bounds.height() * eng.strokePreviewScale * .5f
                 canvas.drawRect(bounds.centerX() - halfWidth + dx, bounds.centerY() - halfHeight + dy,
-                    bounds.centerX() + halfWidth + dx + 1f, bounds.centerY() + halfHeight + dy + 1f, vectorTrajectorySelectedPaint)
+                    bounds.centerX() + halfWidth + dx + 1f, bounds.centerY() + halfHeight + dy + 1f, strokeSelectedPaint)
             }
         }
-        if (eng.isStrokeActive || pendingCanvasDown != null || draggingRulerTrajectory != null ||
-            activeTransformHandle != TransformState.Handle.NONE || creatingTrajectoryType != null) {
+        if (eng.isStrokeActive || pendingCanvasDown != null ||
+            activeTransformHandle != TransformState.Handle.NONE) {
             drawActiveSnapLines(canvas, eng, editSnapLines, overlayScale)
-        }
-        creatingTrajectoryType?.let { type ->
-            if (trajectoryDraft.size >= 2) {
-                val preview = trajectoryPreview ?: createTrajectory(type, trajectoryStart, trajectoryDraft.last(), trajectoryDraft)
-                    .also { trajectoryPreview = it }
-                drawTrajectory(canvas, preview)
-            }
         }
 
         // 6. Active Selection Boundary (Dynamic High-Contrast Marching Ants)
@@ -2300,7 +2007,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val free = (metaState and (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_META_ON)) != 0
         when (activeTransformHandle) {
             TransformState.Handle.BODY -> {
-                val snap = VectorTrajectorySnapSolver.snapBoundsDelta(transformDragBounds, dx, dy, eng, currentViewScale())
+                val snap = StrokeSnapSolver.snapBoundsDelta(transformDragBounds, dx, dy, eng, currentViewScale())
                 editSnapLines = snap.lines
                 // Measure from the original press so slow drags can leave a snap target.
                 state.translate(
@@ -2313,9 +2020,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 var delta = Math.toDegrees(angle.toDouble()).toFloat() - initialHandleAngle
                 while (delta > 180f) delta -= 360f
                 while (delta < -180f) delta += 360f
-                val cfg = eng.trajectorySnapConfig
+                val cfg = eng.strokeSnapConfig
                 if (shift || (cfg.snapEnabled && cfg.snapAngle)) {
-                    delta = VectorTrajectorySnapSolver.snapAngle(delta, if (shift) 15f else cfg.snapAngleStepDeg)
+                    delta = StrokeSnapSolver.snapAngle(delta, if (shift) 15f else cfg.snapAngleStepDeg)
                 }
                 state.rotateFromOrigin(delta, transformDragOrigin, initialCenter.x, initialCenter.y)
             }
@@ -2323,13 +2030,13 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 val handle = transformDragHandle ?: return
                 val lock = state.lockAspect || shift
                 val snap = if (!lock && (free || state.mode != TransformState.Mode.SKEW)) {
-                    VectorTrajectorySnapSolver.snapPoint(handle.x + dx, handle.y + dy, eng, currentViewScale())
+                    StrokeSnapSolver.snapPoint(handle.x + dx, handle.y + dy, eng, currentViewScale())
                 } else null
                 state.moveHandle(activeTransformHandle, snap?.let { it.x - handle.x } ?: dx,
                     snap?.let { it.y - handle.y } ?: dy, transformDragOrigin, lock, free)
                 val actual = state.getHandlePoint(activeTransformHandle) ?: return
                 editSnapLines = snap?.lines.orEmpty().filter {
-                    val coordinate = if (it.axis == app.esenho.nativeengine.RulerTrajectoryAxis.VERTICAL) actual.x else actual.y
+                    val coordinate = if (it.axis == app.esenho.nativeengine.RulerStrokeAxis.VERTICAL) actual.x else actual.y
                     abs(coordinate - it.position) < 0.01f
                 }
             }
@@ -2351,8 +2058,6 @@ class EsenhoCanvasView @JvmOverloads constructor(
         when (actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 editSnapLines = emptyList()
-                if (tryStartRulerDrag(x, y)) return true
-                if (beginTrajectoryGesture(x, y)) return true
 
                 val tState = engine?.transformState
                 if (tState != null) {
@@ -2408,8 +2113,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                 if (engine?.transformState != null) return true
 
-                val vgCtrl = engine?.vectorTrajectoryController
-                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorTrajectoryTool.NONE) {
+                val vgCtrl = engine?.strokeController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
                     val (cx, cy) = mapToCanvas(x, y)
                     vgCtrl.onDown(
                         cx, cy, pressure, currentViewScale(),
@@ -2417,7 +2122,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         eventTime = eventTime,
                         shiftPressed = (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0,
                     )
-                    scheduleTrajectoryLongPress(vgCtrl)
+                    scheduleStrokeLongPress(vgCtrl)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
@@ -2441,31 +2146,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (draggingRulerTrajectory != null) {
-                    updateRulerDrag(x, y)
-                    return true
-                }
-                if (draggingTrajectoryIndex >= 0) {
-                    val (cx, cy) = mapToCanvas(x, y)
-                    val dx = cx - trajectoryDragStart.x
-                    val dy = cy - trajectoryDragStart.y
-                    val current = engine?.canvasTrajectories?.getOrNull(draggingTrajectoryIndex)
-                    if (current != null) {
-                        engine?.canvasTrajectories?.set(
-                            draggingTrajectoryIndex,
-                            CanvasTrajectory(
-                                current.type,
-                                trajectoryDragOriginal.map { path -> path.map { TrajectoryPoint(it.x + dx, it.y + dy) } },
-                            ),
-                        )
-                    }
-                    invalidate()
-                    return true
-                }
-                if (creatingTrajectoryType != null) {
-                    moveTrajectoryGesture(x, y)
-                    return true
-                }
+
                 val tState = engine?.transformState
                 if (tState != null && activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
                     moveTransform(tState, x, y, metaState)
@@ -2487,9 +2168,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 if (engine?.transformState != null) return true
 
-                val vgCtrl = engine?.vectorTrajectoryController
-                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorTrajectoryTool.NONE) {
-                    moveVectorTrajectory(vgCtrl, x, y, metaState, eventTime, sourceEvent, pressure)
+                val vgCtrl = engine?.strokeController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
+                    moveStroke(vgCtrl, x, y, metaState, eventTime, sourceEvent, pressure)
                     return true
                 }
 
@@ -2508,30 +2189,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
-                if (draggingRulerTrajectory != null) {
-                    finishRulerDrag(x, y)
-                    return true
-                }
-                if (draggingTrajectoryIndex >= 0) {
-                    draggingTrajectoryIndex = -1
-                    trajectoryDragOriginal = emptyList()
-                    onStateChanged?.invoke()
-                    invalidate()
-                    return true
-                }
-                if (creatingTrajectoryType != null) {
-                    finishTrajectoryGesture(x, y)
-                    return true
-                }
+
                 if (activeTransformHandle != app.esenho.nativeengine.TransformState.Handle.NONE) {
                     finishTransform(x, y, metaState)
                     return true
                 }
-                val vgCtrl = engine?.vectorTrajectoryController
-                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.VectorTrajectoryTool.NONE) {
-                    cancelTrajectoryLongPress()
+                val vgCtrl = engine?.strokeController
+                if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
+                    cancelStrokeLongPress()
                     val (cx, cy) = mapToCanvas(x, y)
-                    processTrajectoryHistory(vgCtrl, sourceEvent)
+                    processStrokeHistory(vgCtrl, sourceEvent)
                     vgCtrl.onUp(cx, cy, pressure, eventTime)
                     onStateChanged?.invoke()
                     invalidate()

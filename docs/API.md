@@ -51,9 +51,9 @@ typedef struct {
 - `3` (`W_MODE_FILL`): 4-way flood fill with color tolerance.
 - `4` (`W_MODE_LASSO_FILL`): Solid fill enclosed within arbitrary polygon coordinates.
 - `5` (`W_MODE_PICKER`): Color sampler / eyedropper tool.
-- `6` (`W_MODE_LINE`): Geometric straight line guide.
-- `7` (`W_MODE_RECT`): Geometric rectangle guide.
-- `8` (`W_MODE_ELLIPSE`): Geometric ellipse guide.
+- `6` (`W_MODE_LINE`): Geometric straight line stroke.
+- `7` (`W_MODE_RECT`): Geometric rectangle stroke.
+- `8` (`W_MODE_ELLIPSE`): Geometric ellipse stroke.
 - `9` (`W_MODE_SELECT`): Marquee bounding box selection.
 
 #### Base Shapes (`W_SHAPE_*`)
@@ -90,7 +90,7 @@ typedef struct {
 | 19 | `W_PARAM_SMOOTH` | 0..100 | Exponential stroke smoothing / stabilization |
 | 20 | `W_PARAM_MIDPOINT` | 0..100 | Quadratic/cubic Bezier midpoint tension (default 50) |
 | 21 | `W_PARAM_TEX_CONTRAST` | 0..200 | Texture grain contrast curve |
-| 22 | `W_PARAM_AUTO_ROTATE` | 0 or 1 | Rotate tip along stroke trajectory tangent |
+| 22 | `W_PARAM_AUTO_ROTATE` | 0 or 1 | Rotate tip along stroke stroke tangent |
 | 23 | `W_PARAM_VELOCITY` | 0..100 | Velocity dynamics sensitivity |
 | 24 | `W_PARAM_TAPER_IN` | 0..500 | Taper length at stroke start (pixels) |
 | 25 | `W_PARAM_TAPER_OUT` | 0..500 | Taper length at stroke end (pixels) |
@@ -247,10 +247,10 @@ The generated registry gives each plugin unique native symbols. See the [filter 
 
 The native editor (Android and Desktop, including headless CLI `--script` /
 `--eval`) exposes 189 commands across canvas, layers, history, brushes, curves,
-filters, selection, transform, vector guides (Skia booleans, JS/WASM fill patterns,
+filters, selection, transform, editable strokes (Skia booleans, JS/WASM fill patterns,
 and granular node editing), raw pixels, host vector text (`VectorFont`),
 clipboard, groups, palettes, presets, direct C procedural JS brushes, embedded
-`wasm3` brushes, filters, and vector guide patterns, wet-paint physics, image/project I/O (`PNG`,
+`wasm3` brushes, filters, and editable stroke patterns, wet-paint physics, image/project I/O (`PNG`,
 `JPEG`, `WEBP`, `.esenho`), and batch execution through `esenho.*` in QuickJS
 via `EsenhoScriptEngine`
 (`android/app/src/main/java/app/esenho/scripting/EsenhoScriptEngine.kt`).

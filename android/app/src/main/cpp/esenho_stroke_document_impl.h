@@ -13,6 +13,8 @@ static int stroke_map_owner=-1;
 static size_t stroke_checkpoint_bytes;
 static double stroke_last_replay_ms;
 static int stroke_last_replay_count;
+static int stroke_migration_color=(int)0xff000000u;
+void esenho_stroke_migration_defaults(int color) { stroke_migration_color=color; }
 static size_t stroke_extra_bytes(const esenho_stroke_object_t *s) {
     return (s->legacy_json?strlen(s->legacy_json)+1:0)+(s->object_json?strlen(s->object_json)+1:0)+
         s->region_points*2*sizeof(float)+s->region_contours*sizeof(uint32_t);
@@ -113,7 +115,7 @@ static void stroke_layer_checkpoint(stroke_layer_state *b, uint32_t flags) {
     size_t n=stroke_layer_pixels(b);
     for(size_t i=0;i<stroke_count;i++) {
         esenho_stroke_object_t *s=&stroke_objects[i];
-        if(s->layer!=b->layer || s->inkless || s->legacy_id[0]) continue;
+        if(s->layer!=b->layer || s->legacy_id[0]) continue;
         s->limitations|=flags|ESENHO_STROKE_FLATTENED;
         for(size_t k=0;k<s->sample_count;k++) free(s->samples[k].core);
         free(s->samples); s->samples=NULL; s->sample_count=0;
@@ -174,7 +176,10 @@ static int stroke_legacy_id_valid(const char *id) {
         (id[i]>='0' && id[i]<='9') || id[i]=='-' || id[i]=='_')) return 0;
     return 1;
 }
-static void stroke_object_io(ep_io *io, esenho_stroke_object_t *s, int version) {
+static int stroke_edit_impl(size_t index, int action, float dx, float dy, int color, esenho_stroke_object_t *replacement);
+
+static void stroke_object_io(ep_io *io, esenho_stroke_object_t *s, int version, int *migrated) {
+    int old_unpainted=0;
     if(version==2) {
         ep_string(io,s->legacy_id,sizeof(s->legacy_id));
         uint32_t len=ep_u32(io,io->reading?0:s->legacy_json?strlen(s->legacy_json):0);
@@ -188,8 +193,10 @@ static void stroke_object_io(ep_io *io, esenho_stroke_object_t *s, int version) 
         }
     }
     if(version>=3) {
-        s->inkless=ep_i32(io,s->inkless);
-        if(s->inkless!=0 && s->inkless!=1) { io->failed=1; return; }
+        /* Retired v3/v4 flag: consume old files; every current stroke paints. */
+        old_unpainted=ep_i32(io,0);
+        if(old_unpainted!=0 && old_unpainted!=1) { io->failed=1; return; }
+        if(io->reading && old_unpainted && migrated) *migrated=1;
     }
     if(version>=4) {
         ep_string(io,s->object_id,sizeof(s->object_id));
@@ -276,6 +283,23 @@ static void stroke_object_io(ep_io *io, esenho_stroke_object_t *s, int version) 
             if(!p->core || !w_brush_snapshot_import(p->core,core,bytes)) io->failed=1;
         }
     }
+    /* Reader-only marker lets the shared editor restore the old stored brush
+     * appearance before exporting the ordinary stroke. No alternate state is kept. */
+    if(io->reading && old_unpainted && s->object_json && s->object_json[0]=='{') {
+        const char *rest=s->object_json+1;
+        while(*rest==' ' || *rest=='\t' || *rest=='\r' || *rest=='\n') rest++;
+        const char *marker=*rest=='}'?"\"legacyStrokeMigration\":true":"\"legacyStrokeMigration\":true,";
+        size_t len=strlen(s->object_json), extra=strlen(marker);
+        char *json=malloc(len+extra+1);
+        if(!json) { io->failed=1; return; }
+        json[0]='{'; memcpy(json+1,marker,extra); memcpy(json+1+extra,s->object_json+1,len);
+        free(s->object_json); s->object_json=json;
+    }
+    /* Geometry-only old rows had no color. Retain every stored brush snapshot. */
+    if(io->reading && old_unpainted && !s->color) {
+        s->color=stroke_migration_color;
+        for(size_t i=0;i<s->sample_count;i++) s->samples[i].color=s->color;
+    }
 }
 uint8_t *esenho_stroke_layer_export(int layer, size_t *size) {
     *size=0;
@@ -300,7 +324,7 @@ uint8_t *esenho_stroke_layer_export(int layer, size_t *size) {
     }
     size_t count=0; for(size_t i=0;i<stroke_count;i++) count+=stroke_objects[i].layer==layer;
     ep_u32(&io,count);
-    for(size_t i=0;i<stroke_count && !io.failed;i++) if(stroke_objects[i].layer==layer) stroke_object_io(&io,&stroke_objects[i],version);
+    for(size_t i=0;i<stroke_count && !io.failed;i++) if(stroke_objects[i].layer==layer) stroke_object_io(&io,&stroke_objects[i],version,NULL);
     if(io.failed) { free(io.data); return NULL; }
     *size=io.pos; return io.data;
 }
@@ -330,15 +354,15 @@ int esenho_stroke_layer_import(int layer, const uint8_t *data, size_t size) {
     count=ep_u32(&io,0);
     if(count>100000 || (count && !b) || count>size/40) io.failed=1;
     if(!io.failed && count) { objects=calloc(count,sizeof(*objects)); if(!objects) io.failed=1; }
-    size_t bytes=0;
+    size_t bytes=0; int migrated=0;
     for(uint32_t i=0;i<count && !io.failed;i++) {
         objects[i].layer=layer; objects[i].width=get_width(); objects[i].height=get_height();
-        stroke_object_io(&io,&objects[i],version);
+        stroke_object_io(&io,&objects[i],version,&migrated);
         bytes+=sizeof(*objects)+objects[i].sample_count*(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size()) +
             stroke_extra_bytes(&objects[i]);
         if(bytes>stroke_budget) io.failed=1;
         if(!objects[i].legacy_id[0] && !objects[i].limitations && strcmp(objects[i].brush_id,"classic") &&
-           (objects[i].prepared?!native_find_trajectory_brush(objects[i].brush_id):
+           (objects[i].prepared?!native_find_stroke_brush(objects[i].brush_id):
            (strcmp(objects[i].brush_id,"parametric") && strcmp(objects[i].brush_id,"particle_spray")))) io.failed=1;
     }
     size_t replaced=0;
@@ -367,6 +391,14 @@ int esenho_stroke_layer_import(int layer, const uint8_t *data, size_t size) {
     if(b && stroke_map_owner==layer) {
         size_t n=stroke_layer_pixels(b); memcpy(w_get_water_map(),b->water,n); memcpy(w_get_height_map(),b->height_map,n);
     }
+    if(migrated) {
+        for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations && !stroke_objects[i].legacy_id[0]) {
+            int enabled=stroke_enabled; stroke_enabled=1;
+            int result=stroke_edit_impl(i,ESENHO_EDIT_MOVE,0,0,0,NULL);
+            stroke_enabled=enabled; if(result<0) return 0;
+            break;
+        }
+    }
     return 1;
 fail:
     if(objects) { for(uint32_t i=0;i<count;i++) stroke_free(&objects[i]); free(objects); }
@@ -374,7 +406,7 @@ fail:
     return 0;
 }
 
-enum { STROKE_INK_OFF=ESENHO_EDIT_NODE+1, STROKE_REPLACE };
+enum { STROKE_REPLACE=ESENHO_EDIT_NODE+1 };
 static int stroke_edit_impl(size_t index, int action, float dx, float dy, int color,
                             esenho_stroke_object_t *replacement) {
     if(!stroke_enabled || stroke_pending.sample_count || index>=stroke_count || !isfinite(dx) || !isfinite(dy) ||
@@ -387,7 +419,7 @@ static int stroke_edit_impl(size_t index, int action, float dx, float dy, int co
     if(!b || !s || s->layer!=layer || s->limitations || b->width!=get_width() || b->height!=get_height()) return -1;
     for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations && !stroke_objects[i].legacy_id[0]) {
         const char *id=stroke_objects[i].brush_id;
-        if(strcmp(id,"classic") && !(stroke_objects[i].prepared?native_find_trajectory_brush(id):native_find_brush(id))) return -1;
+        if(strcmp(id,"classic") && !(stroke_objects[i].prepared?native_find_stroke_brush(id):native_find_brush(id))) return -1;
     }
     if(action<ESENHO_EDIT_MOVE || action>STROKE_REPLACE || (action==STROKE_REPLACE && !replacement)) return -1;
     if(s->legacy_id[0] && action!=STROKE_REPLACE) return -1; /* Reader-only migration slot. */
@@ -450,9 +482,7 @@ static int stroke_edit_impl(size_t index, int action, float dx, float dy, int co
     if(selection[0]) { free(saved); stroke_free(&copy); return -1; } /* Keep the editor's selection intact. */
     int64_t start=stroke_now();
     int result=(int)index;
-    if(action==STROKE_INK_OFF) {
-        s->inkless=1;
-    } else if(action==STROKE_REPLACE) {
+    if(action==STROKE_REPLACE) {
         stroke_free(s); *s=*replacement; *replacement=(esenho_stroke_object_t){0};
     } else if(action==ESENHO_EDIT_NODE) {
         /* Keep the following segment's previous endpoint connected. */
@@ -508,27 +538,13 @@ static int stroke_edit_impl(size_t index, int action, float dx, float dy, int co
             }
         }
     }
-    /* Invisible geometry needs bounds from its samples, not a dirty ink rectangle. */
-    for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && stroke_objects[i].inkless) {
-        esenho_stroke_object_t *p=&stroke_objects[i];
-        if(p->sample_count) {
-            int legacy=stroke_legacy_coordinates(p);
-            p->bounds[0]=p->bounds[2]=legacy?p->samples[0].x1:p->samples[0].x0;
-            p->bounds[1]=p->bounds[3]=legacy?p->samples[0].y1:p->samples[0].y0;
-            for(size_t j=1;j<p->sample_count;j++) {
-                float x=legacy?p->samples[j].x1:p->samples[j].x0, y=legacy?p->samples[j].y1:p->samples[j].y0;
-                p->bounds[0]=fminf(p->bounds[0],x); p->bounds[2]=fmaxf(p->bounds[2],x);
-                p->bounds[1]=fminf(p->bounds[1],y); p->bounds[3]=fmaxf(p->bounds[3],y);
-            }
-        }
-    }
     stroke_recount();
     esenho_stroke_layer_select(layer);
     size_t n=stroke_layer_pixels(b);
     memcpy(w_layer_get_pixels(layer),b->base,n*4);
     memcpy(w_get_water_map(),b->base_water,n); memcpy(w_get_height_map(),b->base_height,n);
     stroke_last_replay_count=0;
-    for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations && !stroke_objects[i].inkless && !stroke_objects[i].legacy_id[0]) {
+    for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations && !stroke_objects[i].legacy_id[0]) {
         esenho_stroke_recording_replay(i,layer); stroke_last_replay_count++;
         int32_t bounds[4]; w_stroke_dirty_get(bounds);
         /* Invisible/off-canvas strokes retain selectable geometry. */
@@ -555,17 +571,19 @@ int esenho_stroke_edit(size_t index, int remove, float dx, float dy) {
     return esenho_stroke_edit_object(index,remove?ESENHO_EDIT_DELETE:ESENHO_EDIT_MOVE,dx,dy,0)!=-1;
 }
 
-static int stroke_path_object(int layer, const float *path,size_t count,int color,int inkless,const float *times_ms,esenho_stroke_object_t *out) {
+static int stroke_path_object(int layer, const float *path,size_t count,int color,const float *times_ms,esenho_stroke_object_t *out) {
     if(count<2 || !path || count>stroke_budget/(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size()) ||
-       (!inkless && g_current_brush && strcmp(g_current_brush->id,"parametric") && strcmp(g_current_brush->id,"particle_spray"))) return 0;
+       (g_current_brush && !native_find_stroke_brush(g_current_brush->id))) return 0;
     esenho_stroke_object_t s={.layer=layer,.width=get_width(),.height=get_height(),.surface=esenho_surface,
-        .alpha_lock=w_layer_get_alpha_lock(layer),.color=color,.inkless=inkless};
-    snprintf(s.brush_id,sizeof(s.brush_id),"%s",!inkless && g_current_brush?g_current_brush->id:"classic");
+        .alpha_lock=w_layer_get_alpha_lock(layer),.color=color};
+    snprintf(s.brush_id,sizeof(s.brush_id),"%s",g_current_brush?g_current_brush->id:"classic");
     snprintf(s.tool_id,sizeof(s.tool_id),"%s",stroke_tool_id);
     s.bounds[0]=s.bounds[2]=path[0]; s.bounds[1]=s.bounds[3]=path[1];
     s.samples=calloc(count,sizeof(*s.samples)); if(!s.samples) return 0;
-    int legacy=!strcmp(s.brush_id,"particle_spray");
+    s.prepared=g_current_brush && strcmp(s.brush_id,"parametric") && strcmp(s.brush_id,"particle_spray");
+    int legacy=g_current_brush && !g_current_brush->render_segment;
     esenho_stroke_host_t host=stroke_host_capture();
+    if(host.param_count>ESENHO_STROKE_MAX_PARAMS) { stroke_free(&s); return 0; }
     for(size_t i=0;i<count;i++) {
         const float *v=path+i*4, *prev=i?path+(i-1)*4:v;
         if(times_ms && (!isfinite(times_ms[i]) || times_ms[i]<0 || times_ms[i]>1e12f ||
@@ -577,39 +595,24 @@ static int stroke_path_object(int layer, const float *path,size_t count,int colo
         esenho_stroke_sample_t *p=&s.samples[i]; s.sample_count=i+1;
         p->core=malloc(w_brush_snapshot_size()); if(!p->core) { stroke_free(&s); return 0; }
         w_brush_snapshot_capture(p->core);
+        if(!i) s.seed=w_brush_snapshot_seed(p->core);
         uint8_t portable[1024]; if(!w_brush_snapshot_export(p->core,portable,sizeof(portable))) { stroke_free(&s); return 0; }
         p->host=host; p->host.size=fminf(100,fmaxf(1,host.size*v[3]));
         w_brush_snapshot_multiply(p->core,v[3],1);
         p->phase=i==0?0:i==count-1?2:1; p->color=color; p->pressure=(int)lroundf(v[2]*1000);
         p->x0=legacy?prev[0]:v[0]; p->y0=legacy?prev[1]:v[1];
         p->x1=legacy?v[0]:prev[0]; p->y1=legacy?v[1]:prev[1];
-        /* Stable synthetic render clock; original trajectory timing drives pressure before this boundary. */
+        /* Stable synthetic render clock; original stroke timing drives pressure before this boundary. */
         p->event_ns=p->render_ns=1000000000LL+(times_ms?(int64_t)llround((double)times_ms[i]*1000000.):(int64_t)i*8000000LL);
     }
     s.plugin_seed=(uint32_t)(int64_t)(path[0]*777.f+path[1]*333.f); if(!s.plugin_seed) s.plugin_seed=0x8a5b3c1d;
     *out=s; return 1;
 }
-int esenho_stroke_set_ink(size_t index,int ink,const float *path,size_t count,int color) {
-    if(index>=stroke_count || stroke_objects[index].legacy_id[0]) return -1;
-    if(!ink) return stroke_edit_impl(index,STROKE_INK_OFF,0,0,0,NULL);
-    const esenho_stroke_object_t *old=&stroke_objects[index];
-    if(!old->inkless || w_layer_get_active()!=old->layer || w_layer_get_clipping(old->layer)) return -1;
-    esenho_stroke_object_t s={0};
-    if(!stroke_path_object(old->layer,path,count,color,0,NULL,&s)) return -1;
-    size_t oldbytes=sizeof(*old)+old->sample_count*(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size())+stroke_extra_bytes(old);
-    size_t bytes=sizeof(s)+count*(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size())+(old->object_json?strlen(old->object_json)+1:0);
-    if(stroke_bytes-oldbytes+bytes>stroke_budget) { stroke_free(&s); return -1; }
-    s.hidden=old->hidden;
-    snprintf(s.object_id,sizeof(s.object_id),"%s",old->object_id);
-    if(old->object_json) { s.object_json=strdup(old->object_json); if(!s.object_json) { stroke_free(&s); return -1; } }
-    int result=stroke_edit_impl(index,STROKE_REPLACE,0,0,0,&s);
-    stroke_free(&s); return result;
-}
-int esenho_stroke_trajectory_add(int layer,const float *path,size_t count,int replace_index,const float *times_ms) {
+int esenho_stroke_path_add(int layer,const float *path,size_t count,int replace_index,const float *times_ms,int color) {
     if(!stroke_enabled || stroke_pending.sample_count || replace_index< -1 ||
        (replace_index>=0 && ((size_t)replace_index>=stroke_count || stroke_objects[replace_index].layer!=layer || stroke_objects[replace_index].limitations))) return -1;
     esenho_stroke_object_t s={0};
-    if(!stroke_path_object(layer,path,count,0,1,times_ms,&s)) return -1;
+    if(!stroke_path_object(layer,path,count,color,times_ms,&s)) return -1;
     size_t oldbytes=0;
     if(replace_index>=0) {
         const esenho_stroke_object_t *old=&stroke_objects[replace_index];
@@ -632,7 +635,10 @@ int esenho_stroke_trajectory_add(int layer,const float *path,size_t count,int re
         if(!all) { stroke_free(&s); return -1; }
         stroke_objects=all; replace_index=(int)stroke_count; stroke_objects[stroke_count++]=s;
     }
-    stroke_recount(); return replace_index;
+    stroke_recount();
+    int result=stroke_edit_impl(replace_index,ESENHO_EDIT_MOVE,0,0,0,NULL);
+    if(result<0) { stroke_free(&stroke_objects[--stroke_count]); stroke_recount(); }
+    return result;
 }
 
 int esenho_stroke_object_metadata_set(size_t index,const char *id,const char *json) {
@@ -670,7 +676,7 @@ int esenho_stroke_region_set(size_t index,const float *xy,size_t points,const ui
     memcpy(s.region_xy,xy,points*2*sizeof(float)); memcpy(s.region_ends,ends,contours*sizeof(uint32_t));
     s.region_points=points; s.region_contours=contours; s.even_odd=even_odd; s.operation=operation;
     s.alpha_lock=w_layer_get_alpha_lock(s.layer);
-    s.inkless=0; s.color=operation==4?old->color:color; s.filter_p1=p1; s.filter_p2=p2;
+    s.color=operation==4?old->color:color; s.filter_p1=p1; s.filter_p2=p2;
     snprintf(s.filter_id,sizeof(s.filter_id),"%s",operation==3?filter_id:"");
     s.bounds[0]=s.bounds[2]=xy[0]; s.bounds[1]=s.bounds[3]=xy[1];
     for(size_t i=1;i<points;i++) {
@@ -687,7 +693,7 @@ int esenho_stroke_paint_set(size_t index,const float *points,size_t count,const 
        surface<0 || surface>9 || (eraser!=0 && eraser!=1)) return 0;
     const esenho_stroke_object_t *old=&stroke_objects[index];
     if(old->limitations || old->legacy_id[0] || w_layer_get_active()!=old->layer ||
-       (g_current_brush && !native_find_trajectory_brush(g_current_brush->id))) return 0;
+       (g_current_brush && !native_find_stroke_brush(g_current_brush->id))) return 0;
     size_t bytes=sizeof(*old)+count*(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size())+(old->object_json?strlen(old->object_json)+1:0);
     size_t oldbytes=sizeof(*old)+old->sample_count*(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size())+stroke_extra_bytes(old);
     if(count>stroke_budget/(sizeof(esenho_stroke_sample_t)+w_brush_snapshot_size()) || stroke_bytes-oldbytes+bytes>stroke_budget) return 0;

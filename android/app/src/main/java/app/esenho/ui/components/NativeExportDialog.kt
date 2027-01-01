@@ -9,7 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.esenho.nativeengine.EsenhoEngine
-import app.esenho.nativeengine.VectorTrajectorySvgExporter
+import app.esenho.nativeengine.StrokeSvgExporter
 import app.esenho.ui.NativeExportRequest
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -29,9 +29,9 @@ fun NativeExportDialog(
             NativeExportRequest.Format.SVG,
         )
     val isSvg = selectedFormat == NativeExportRequest.Format.SVG
-    val svgOptions = VectorTrajectorySvgExporter.ExportOptions(selectedOnly = svgSelectedOnly)
-    val svgPreview = remember(isSvg, svgSelectedOnly, engine.vectorTrajectoriesRevision, engine.selectedVectorTrajectoryId) {
-        if (isSvg) VectorTrajectorySvgExporter.export(engine, svgOptions) else null
+    val svgOptions = StrokeSvgExporter.ExportOptions(selectedOnly = svgSelectedOnly)
+    val svgPreview = remember(isSvg, svgSelectedOnly, engine.editableStrokeObjectsRevision, engine.selectedStrokeId) {
+        if (isSvg) StrokeSvgExporter.export(engine, svgOptions) else null
     }
 
     WorkspaceAlertDialog(
@@ -46,10 +46,10 @@ fun NativeExportDialog(
                 EditorPanelHeader("Exportar criação", onDismiss)
                 Text(
                     if (isSvg) {
-                        val exported = svgPreview?.trajectoryCount ?: 0
+                        val exported = svgPreview?.strokeCount ?: 0
                         val skipped = svgPreview?.skippedCount ?: 0
                         val skippedLabel = if (skipped > 0) " · $skipped ignoradas" else ""
-                        "${engine.width} × ${engine.height} px · $exported trajetórias$skippedLabel"
+                        "${engine.width} × ${engine.height} px · $exported pinceladas$skippedLabel"
                     } else {
                         "${engine.width} × ${engine.height} px · ${engine.layers.size} camadas"
                     },
@@ -68,7 +68,7 @@ fun NativeExportDialog(
                 }
                 if (isSvg) {
                     Spacer(Modifier.height(8.dp))
-                    Text("Trajetórias incluídas", style = MaterialTheme.typography.titleSmall)
+                    Text("Pinceladas incluídas", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WorkspaceChoiceChip(
                             selected = !svgSelectedOnly,
@@ -91,7 +91,7 @@ fun NativeExportDialog(
                         NativeExportRequest.Format.WEBP ->
                             "Imagem compacta com suporte a transparência."
                         NativeExportRequest.Format.SVG ->
-                            "Exporta apenas as linhas das trajetórias vetoriais (curvas, preenchimentos sólidos e hachuras)."
+                            "Exporta apenas as linhas das pinceladas vetoriais (curvas, preenchimentos sólidos e hachuras)."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -99,11 +99,11 @@ fun NativeExportDialog(
                 )
                 Button(
                     shape = RoundedCornerShape(WorkspaceStyle.ItemRadius),
-                    enabled = !isSvg || (svgPreview?.trajectoryCount ?: 0) > 0,
+                    enabled = !isSvg || (svgPreview?.strokeCount ?: 0) > 0,
                     onClick = {
                         if (isSvg) {
                             val result = svgPreview ?: return@Button
-                            if (result.trajectoryCount <= 0) return@Button
+                            if (result.strokeCount <= 0) return@Button
                             onExport(NativeExportRequest(NativeExportRequest.Format.SVG, svgContent = result.svg))
                             onDismiss()
                         } else {

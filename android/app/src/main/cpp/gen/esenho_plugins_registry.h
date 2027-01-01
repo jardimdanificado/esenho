@@ -35,7 +35,7 @@ typedef struct {
 int native_get_brush_count(void);
 const native_brush_t *native_get_brush(int idx);
 const native_brush_t *native_find_brush(const char *id);
-const native_brush_t *native_find_trajectory_brush(const char *id);
+const native_brush_t *native_find_stroke_brush(const char *id);
 
 int native_get_filter_count(void);
 const native_filter_t *native_get_filter(int idx);

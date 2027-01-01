@@ -211,7 +211,7 @@ static void render_parametric_dab(w_brush_context_t *ctx, uint32_t *pix, int w, 
     int sin_val = 0, cos_val = 1024;
     int eff_angle = dab_angle;
     if (brush_config.auto_rotate) {
-        eff_angle = (eff_angle + ctx->trajectory_deg + 360) % 360;
+        eff_angle = (eff_angle + ctx->stroke_heading_deg + 360) % 360;
     }
     int is_unrotated = (eff_angle == 0);
     float sin_f = 0.0f, cos_f = 1.0f;
@@ -1088,7 +1088,7 @@ static void run_segment(w_brush_context_t *ctx) {
     }
 
     if (dist > 1.0f) {
-        ctx->trajectory_deg = w_atan2_deg((int)(dy * 1024.0f), (int)(dx * 1024.0f));
+        ctx->stroke_heading_deg = w_atan2_deg((int)(dy * 1024.0f), (int)(dx * 1024.0f));
     }
 
     // Spacing calculation based on brush size

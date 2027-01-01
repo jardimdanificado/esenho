@@ -11,7 +11,7 @@
     *;
 }
 
--keep class app.esenho.nativeengine.VectorGuideJsPattern$PatternHost {
+-keep class app.esenho.nativeengine.StrokeJsPattern$PatternHost {
     *;
 }
 

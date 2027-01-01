@@ -41,8 +41,6 @@ typedef struct {
     int layer, width, height, surface, alpha_lock, clipping;
     uint32_t seed, plugin_seed, limitations;
     int color;
-    /* Inkless trajectories retain the same editable/replayable sample geometry. */
-    int inkless;
     /* Read-only v2 migration data, discarded when converted to sample geometry. */
     char legacy_id[64];
     char *legacy_json;
@@ -78,6 +76,8 @@ int esenho_stroke_recording_replay(size_t index, int target_layer);
  * for the log; bitmap cache is supplied separately by project IO/history. */
 uint8_t *esenho_stroke_layer_export(int layer, size_t *size);
 int esenho_stroke_layer_import(int layer, const uint8_t *data, size_t size);
+/* Import-only fallback for retired geometry that did not store a color. */
+void esenho_stroke_migration_defaults(int color);
 int esenho_stroke_edit(size_t index, int remove, float dx, float dy);
 enum { ESENHO_EDIT_MOVE, ESENHO_EDIT_DELETE, ESENHO_EDIT_RECOLOR, ESENHO_EDIT_SCALE,
        ESENHO_EDIT_ORDER, ESENHO_EDIT_DUPLICATE, ESENHO_EDIT_PARAMS, ESENHO_EDIT_NODE };
@@ -85,11 +85,9 @@ enum { ESENHO_EDIT_MOVE, ESENHO_EDIT_DELETE, ESENHO_EDIT_RECOLOR, ESENHO_EDIT_SC
  * a/b: move x/y, scale factor/unused, order direction/unused (-1 earlier,
  * +1 later), or size/opacity multipliers. Recolor uses native RGBA color. */
 int esenho_stroke_edit_object(size_t index, int action, float a, float b, int color);
-/* path contains x/y/pressure/width for each sample. OFF preserves samples. */
-int esenho_stroke_set_ink(size_t index, int ink, const float *path, size_t count, int color);
 /* Replace a v2 legacy slot, or append when replace_index == -1.
  * Optional monotonic sample times in milliseconds preserve source dynamics. */
-int esenho_stroke_trajectory_add(int layer, const float *path, size_t count, int replace_index, const float *times_ms);
+int esenho_stroke_path_add(int layer, const float *path, size_t count, int replace_index, const float *times_ms, int color);
 int esenho_stroke_path_set(size_t index, const float *path, size_t count);
 int esenho_stroke_paint_set(size_t index, const float *points, size_t count,
     const int *changes, size_t change_count, int color, uint32_t seed, int surface, int eraser);

@@ -132,16 +132,16 @@ class EsenhoStorageManager(private val context: Context) {
 
     // ── Custom Presets Persistence ──
 
-    private val trajectoryBehaviorPresetsFile get() = File(context.filesDir, "esenho_trajectory_behavior_presets.json")
+    private val strokeBehaviorPresetsFile get() = File(context.filesDir, "esenho_stroke_behavior_presets.json")
 
-    fun saveTrajectoryBehaviorPresets(presets: List<TrajectoryBehaviorPreset>): Boolean =
-        atomicWrite(trajectoryBehaviorPresetsFile, JSONArray(presets.filterNot { it.isBuiltIn }.map { it.toJson() }).toString())
+    fun saveStrokeBehaviorPresets(presets: List<StrokeBehaviorPreset>): Boolean =
+        atomicWrite(strokeBehaviorPresetsFile, JSONArray(presets.filterNot { it.isBuiltIn }.map { it.toJson() }).toString())
 
-    fun loadTrajectoryBehaviorPresets(): List<TrajectoryBehaviorPreset> {
-        val content = safeRead(trajectoryBehaviorPresetsFile) ?: safeRead(File(context.filesDir, "esenho_guide_behavior_presets.json")) ?: return emptyList()
+    fun loadStrokeBehaviorPresets(): List<StrokeBehaviorPreset> {
+        val content = safeRead(strokeBehaviorPresetsFile) ?: safeRead(LegacyStrokeMigration.behaviorPresetsFile(context)) ?: return emptyList()
         val array = runCatching { JSONArray(content) }.getOrNull() ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
-            runCatching { TrajectoryBehaviorPreset.fromJson(array.getJSONObject(index)) }.getOrNull()
+            runCatching { StrokeBehaviorPreset.fromJson(array.getJSONObject(index)) }.getOrNull()
         }.filterNot { it.isBuiltIn }.distinctBy { it.id }
     }
 

@@ -85,8 +85,8 @@ class EsenhoNativeBridge {
             small.refresh();
         }
         assert full.writes == 1 && small.writes == 1;
-        long guide = nativePushUndo();
-        assert nativeUndo() == guide && nativeRedo() == guide;
+        long stroke = nativePushUndo();
+        assert nativeUndo() == stroke && nativeRedo() == stroke;
         assert nativeDisplayVersion() == full.version;
         long token = nativePushUndo();
         nativeDrawRect(125, 93, 2, 2, 0xff123456);

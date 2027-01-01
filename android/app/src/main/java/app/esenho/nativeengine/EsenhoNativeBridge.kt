@@ -18,6 +18,7 @@ object EsenhoNativeBridge {
     external fun nativeSetStrokeReplay(enabled: Boolean)
     external fun nativeStrokeRecordingIdentity(identity: String?)
     external fun nativeStrokeObjectsExport(layer: Int): ByteArray?
+    external fun nativeStrokeMigrationDefaults(color: Int)
     external fun nativeStrokeObjectsImport(layer: Int, data: ByteArray): Boolean
     external fun nativeStrokeObjectsEnable(enabled: Boolean)
     external fun nativeStrokeObjectsOverflowed(): Boolean
@@ -25,8 +26,7 @@ object EsenhoNativeBridge {
     external fun nativeStrokeObjectModify(index: Int, action: Int, a: Float, b: Float, color: Int): Int
     external fun nativeStrokeObjectEdit(index: Int, remove: Boolean, dx: Float, dy: Float): Boolean
     external fun nativeStrokeObjectSamples(index: Int): FloatArray?
-    external fun nativeStrokeSetInk(index: Int, ink: Boolean, path: FloatArray?, color: Int): Int
-    external fun nativeStrokeTrajectoryAdd(layer: Int, path: FloatArray, replaceIndex: Int, times: FloatArray? = null): Int
+    external fun nativeStrokePathAdd(layer: Int, path: FloatArray, replaceIndex: Int, times: FloatArray?, color: Int): Int
     external fun nativeStrokeLegacyData(index: Int): String?
     external fun nativeStrokeObjectVisibleSet(index: Int, visible: Boolean): Boolean
     external fun nativeStrokeObjectAppearance(index: Int): String?
@@ -65,12 +65,12 @@ object EsenhoNativeBridge {
     external fun nativeCompactUndoToRect(token: Long, x0: Int, y0: Int, x1: Int, y1: Int): Boolean
     external fun nativeStrokeDirtyRect(): IntArray?
 
-    external fun nativeTrajectoryAsset(key: String, texture: Boolean): Int
-    external fun nativeTrajectoryStroke(bitmap: Bitmap, color: Int, seed: Int, surface: Int,
+    external fun nativeStrokeAsset(key: String, texture: Boolean): Int
+    external fun nativeStrokeRender(bitmap: Bitmap, color: Int, seed: Int, surface: Int,
         brushId: String, jsSource: String?, jsParams: String?, jsSpacing: Float, jsParamNames: Array<String>,
         points: FloatArray, changes: IntArray, applyX: Int, applyY: Int, clip: Boolean,
         replace: Boolean, clipMask: Bitmap?, eraser: Boolean, brushType: Int): Boolean
-    external fun nativeApplyTrajectoryFill(bitmap: Bitmap, color: Int, x: Int, y: Int): Boolean
+    external fun nativeApplyStrokeFill(bitmap: Bitmap, color: Int, x: Int, y: Int): Boolean
 
     // Brush Selection & Dynamic Parameters
     external fun nativeGetBrushCount(): Int
@@ -190,7 +190,7 @@ object EsenhoNativeBridge {
     external fun nativeDryAllWater()
     external fun nativeStepWaterDiffusion(steps: Int)
 
-    // Embedded wasm3 plugins (brushes, filters & vector guide patterns)
+    // Embedded wasm3 plugins (brushes, filters & stroke fill patterns)
     external fun nativeWasmHasBackend(): Boolean
     external fun nativeWasmFilterInspect(wasmBytes: ByteArray): ByteArray
     external fun nativeWasmFilterApply(wasmBytes: ByteArray, p1: Int, p2: Int): ByteArray?

@@ -260,14 +260,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
     // Default to the compact layout: the canvas keeps the space, the bars open on demand.
     var selectionBarVisible by remember { mutableStateOf(false) }
-    var trajectoriesBarVisible by remember {
-        mutableStateOf(workspacePreferences.getBoolean("trajectories_bar_visible", false))
+    var strokesBarVisible by remember {
+        mutableStateOf(workspacePreferences.getBoolean("strokes_bar_visible", false))
     }
-    var trajectoryOptionsRequest by remember { mutableIntStateOf(0) }
-    fun showTrajectoriesBar(visible: Boolean, persist: Boolean = false) {
-        trajectoriesBarVisible = visible
-        if (!visible) trajectoryOptionsRequest = 0
-        if (persist) workspacePreferences.edit().putBoolean("trajectories_bar_visible", visible).apply()
+    var strokeOptionsRequest by remember { mutableIntStateOf(0) }
+    fun showStrokesBar(visible: Boolean, persist: Boolean = false) {
+        strokesBarVisible = visible
+        if (!visible) strokeOptionsRequest = 0
+        if (persist) workspacePreferences.edit().putBoolean("strokes_bar_visible", visible).apply()
     }
     var brushSectionRequest by remember { mutableStateOf<BrushSection?>(null) }
     // Keep the legacy shelf preference as the default for the color strip.
@@ -406,7 +406,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var activeBrushName by remember { mutableStateOf(engine.activeBrushDisplayName) }
 
     var showStrokePanel by remember { mutableStateOf(false) }
-    var confirmFlattenStrokes by remember { mutableStateOf(false) }
     var engineRevision by remember { mutableIntStateOf(0) }
     fun refreshState(persistFavoriteTool: Boolean = true) {
         engineRevision++
@@ -438,8 +437,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     fun chooseTool(mode: ToolMode) {
         showSelectMenu = false
         toolMenuCategory = null
-        engine.vectorTrajectoryController.tool = VectorTrajectoryTool.NONE
-        engine.vectorTrajectoryController.penTrajectoryId = null
+        engine.strokeController.tool = StrokeTool.NONE
+        engine.strokeController.penStrokeId = null
         if (mode.name.startsWith("SELECT_") || mode == ToolMode.LASSO_FILL) {
             if (autoClosePanels) activePopups = emptySet()
             selectionBarVisible = true
@@ -622,8 +621,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState()
             }
             "selectAll" -> {
-                val vg = engine.vectorTrajectoryController
-                if (vg.tool == VectorTrajectoryTool.NODES && vg.activeTrajectory() != null) {
+                val vg = engine.strokeController
+                if (vg.tool == StrokeTool.NODES && vg.activeStroke() != null) {
                     vg.selectAllNodes()
                 } else {
                     engine.selectAll()
@@ -632,8 +631,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState(false)
             }
             "clearSelection" -> {
-                val vg = engine.vectorTrajectoryController
-                if (vg.tool == VectorTrajectoryTool.NODES && (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)) {
+                val vg = engine.strokeController
+                if (vg.tool == StrokeTool.NODES && (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)) {
                     vg.clearNodeSelection()
                 } else {
                     engine.clearSelection()
@@ -645,10 +644,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 refreshState(false)
             }
             "deleteSelected" -> {
-                val vg = engine.vectorTrajectoryController
+                val vg = engine.strokeController
                 val hasSelectedNode =
-                    (vg.tool == VectorTrajectoryTool.NODES || vg.tool == VectorTrajectoryTool.PEN) &&
-                        vg.activeTrajectory() != null &&
+                    (vg.tool == StrokeTool.NODES || vg.tool == StrokeTool.PEN) &&
+                        vg.activeStroke() != null &&
                         (vg.selectedNodeIndices.isNotEmpty() || vg.selectedNodeIndex >= 0)
                 when {
                     hasSelectedNode -> {
@@ -817,12 +816,12 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     }
 
     fun openActiveToolOptions() {
-        val activeTrajectoryTool = engine.vectorTrajectoryController.tool
+        val activeStrokeTool = engine.strokeController.tool
         when {
-            activeTrajectoryTool != VectorTrajectoryTool.NONE -> {
+            activeStrokeTool != StrokeTool.NONE -> {
                 if (autoClosePanels) activePopups = emptySet()
-                showTrajectoriesBar(true, persist = true)
-                trajectoryOptionsRequest++
+                showStrokesBar(true, persist = true)
+                strokeOptionsRequest++
             }
             isTransformActive || currentTool == ToolMode.TRANSFORM -> {
                 if (!isTransformActive) chooseTool(ToolMode.TRANSFORM)
@@ -855,17 +854,6 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         }
     }
 
-    if (confirmFlattenStrokes) WorkspaceAlertDialog(
-        onDismissRequest = { confirmFlattenStrokes = false },
-        title = { Text("Consolidar pinceladas?") },
-        text = { Text("A imagem será preservada. As pinceladas deste documento deixarão de ser objetos editáveis. Novas marcas serão raster.") },
-        confirmButton = { TextButton(onClick = {
-            engine.setEditableStrokes(false, persistDefault = true)
-            confirmFlattenStrokes = false
-            refreshState(false)
-        }) { Text("Consolidar e desativar") } },
-        dismissButton = { TextButton(onClick = { confirmFlattenStrokes = false }) { Text("Cancelar") } },
-    )
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalUiScale provides uiScale,
@@ -1063,33 +1051,33 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             onClose = { selectionBarVisible = false },
                         )
                     }
-                    val trajectoryTool = engine.vectorTrajectoryController.tool
-                    val selectedTrajectory = engine.selectedVectorTrajectory()
-                    LaunchedEffect(trajectoryTool, selectedTrajectory?.id) {
-                        if (trajectoryTool != VectorTrajectoryTool.NONE || selectedTrajectory != null) showTrajectoriesBar(true)
+                    val strokeTool = engine.strokeController.tool
+                    val selectedStroke = engine.selectedStroke()
+                    LaunchedEffect(strokeTool, selectedStroke?.id) {
+                        if (strokeTool != StrokeTool.NONE || selectedStroke != null) showStrokesBar(true)
                     }
-                    if (trajectoriesBarVisible) {
-                        VectorTrajectoryCompactBar(
+                    if (strokesBarVisible) {
+                        StrokeCompactBar(
                             engine = engine,
-                            trajectory = selectedTrajectory,
+                            stroke = selectedStroke,
                             onChanged = { refreshState(false) },
                             onClose = {
-                                engine.exitTrajectoryMode()
-                                showTrajectoriesBar(false, persist = true)
+                                engine.exitStrokeMode()
+                                showStrokesBar(false, persist = true)
                                 refreshState(false)
                             },
                             onConvertedToSelection = {
-                                engine.vectorTrajectoryController.tool = VectorTrajectoryTool.NONE
-                                engine.selectVectorTrajectory(null)
+                                engine.strokeController.tool = StrokeTool.NONE
+                                engine.selectStroke(null)
                                 if (autoClosePanels) {
                                     activePopups = emptySet()
-                                    showTrajectoriesBar(false)
+                                    showStrokesBar(false)
                                 }
                                 selectionBarVisible = true
                                 refreshState(false)
                             },
                             revision = engineRevision,
-                            optionsRequest = trajectoryOptionsRequest,
+                            optionsRequest = strokeOptionsRequest,
                         )
                     }
                     CompositionLocalProvider(LocalBrushTracking provides BrushTrackingContext(
@@ -1156,10 +1144,10 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                 LayersPopupAnchor(WorkspacePopup.LAYERS in activePopups)
                             }
                             Box {
-                                val activeTrajectoryTool = engine.vectorTrajectoryController.tool
+                                val activeStrokeTool = engine.strokeController.tool
                                 val activeToolName = when {
                                     isTransformActive -> ToolMode.TRANSFORM.displayName
-                                    activeTrajectoryTool != VectorTrajectoryTool.NONE -> "Trajetória: ${activeTrajectoryTool.label}"
+                                    activeStrokeTool != StrokeTool.NONE -> "Pincelada: ${activeStrokeTool.label}"
                                     else -> currentTool.displayName
                                 }
                                 WorkspaceOverflowMenu(
@@ -1174,20 +1162,14 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onEffects = { togglePopup(WorkspacePopup.EFFECTS) },
                                     selectionBarVisible = selectionBarVisible,
                                     onToggleSelectionBar = { selectionBarVisible = !selectionBarVisible },
-                                    trajectoriesBarVisible = trajectoriesBarVisible,
-                                    onToggleTrajectoriesBar = { showTrajectoriesBar(!trajectoriesBarVisible, persist = true) },
+                                    strokesBarVisible = strokesBarVisible,
+                                    onToggleStrokesBar = { showStrokesBar(!strokesBarVisible, persist = true) },
                                     virtualMouseEnabled = virtualMouseEnabled,
                                     onToggleVirtualMouse = { virtualMouseEnabled = !virtualMouseEnabled; canvasViewRef?.virtualMouseEnabled = virtualMouseEnabled },
                                     largeHandles = largeHandles,
                                     onToggleLargeHandles = { largeHandles = !largeHandles; HandleMetrics.largeHandles = largeHandles; workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply(); canvasViewRef?.invalidate() },
                                     autoClosePanels = autoClosePanels,
                                     onToggleAutoClosePanels = { setAutoClosePanels(!autoClosePanels) },
-                                    editableStrokes = engine.editableStrokes,
-                                    strokeOverflow = EsenhoNativeBridge.nativeStrokeObjectsOverflowed(),
-                                    onToggleEditableStrokes = {
-                                        if (engine.editableStrokes && engine.hasRecordedStrokes()) confirmFlattenStrokes = true
-                                        else { engine.setEditableStrokes(!engine.editableStrokes, persistDefault = true); refreshState(false) }
-                                    },
                                     onStrokePanel = { showStrokePanel = true },
                                     fingerContactPressure = fingerContactPressure,
                                     onToggleFingerContactPressure = { setFingerContactPressure(!fingerContactPressure) },
@@ -1223,7 +1205,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                         engine,
                         engineRevision,
                         onTool = { chooseTool(it) },
-                        onTrajectoryToolActivated = { showTrajectoriesBar(true) },
+                        onStrokeToolActivated = { showStrokesBar(true) },
                         onActiveToolClick = ::openActiveToolOptions,
                     ) { refreshState(false) }
                     if (swatchesBarVisible) WorkspaceQuickShelf(

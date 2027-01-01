@@ -15,7 +15,7 @@ Na configuração inicial do código Android, cabeçalho, parâmetros, ferrament
 
 ## 1. Verificar o que precisa ficar acessível
 
-O editor tem 19 modos em `ToolMode`, 10 ferramentas de guia além de `NONE` em `VectorGuideTool` e uma ação para criar texto. A contagem exclui presets, efeitos e comandos. Reduzir a interface a quatro atalhos sem definir onde ficam os demais deixa o plano incompleto.
+O editor tem 19 modos em `ToolMode`, 10 ferramentas de guia além de `NONE` em `StrokeTool` e uma ação para criar texto. A contagem exclui presets, efeitos e comandos. Reduzir a interface a quatro atalhos sem definir onde ficam os demais deixa o plano incompleto.
 
 | Trabalho | Acesso que deve permanecer durante a tarefa | Onde abrir o restante | Situação na prévia |
 | --- | --- | --- | --- |

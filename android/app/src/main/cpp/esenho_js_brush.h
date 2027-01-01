@@ -28,12 +28,12 @@ void esenho_js_brush_set_limits(const esenho_js_brush_limits_t *limits);
 void esenho_js_brush_get_limits(esenho_js_brush_limits_t *out);
 void esenho_js_brush_reset_limits(void);
 
-/* Trajectory VMs are independent of the brush currently drawing on the document.
+/* Stroke VMs are independent of the brush currently drawing on the document.
  * A non-NULL handle can contain a compilation error; inspect error() first. */
-void *esenho_js_trajectory_open(const char *source, const char *params, float spacing, uint32_t seed);
-int esenho_js_trajectory_set_param(void *handle, const char *name, int value);
-int esenho_js_trajectory_render(void *handle, w_brush_context_t *context);
-const char *esenho_js_trajectory_error(void *handle);
-void esenho_js_trajectory_close(void *handle);
+void *esenho_js_stroke_open(const char *source, const char *params, float spacing, uint32_t seed);
+int esenho_js_stroke_set_param(void *handle, const char *name, int value);
+int esenho_js_stroke_render(void *handle, w_brush_context_t *context);
+const char *esenho_js_stroke_error(void *handle);
+void esenho_js_stroke_close(void *handle);
 
 #endif

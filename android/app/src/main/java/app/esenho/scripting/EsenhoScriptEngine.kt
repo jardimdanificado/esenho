@@ -14,26 +14,26 @@ import app.esenho.nativeengine.DEFAULT_JS_BRUSH_CODE
 import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.EsenhoNativeBridge
 import app.esenho.nativeengine.EsenhoProjectIO
-import app.esenho.nativeengine.TrajectoryAppearance
+import app.esenho.nativeengine.StrokeAppearance
 import app.esenho.nativeengine.JsProceduralBrushDef
 import app.esenho.nativeengine.LayerBlendMode
-import app.esenho.nativeengine.RulerTrajectoryAxis
+import app.esenho.nativeengine.RulerStrokeAxis
 import app.esenho.nativeengine.SavedBrushCurve
 import app.esenho.nativeengine.SelectionOp
 import app.esenho.nativeengine.SymmetryMode
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.TransformState
-import app.esenho.nativeengine.VectorTrajectoryApplicator
-import app.esenho.nativeengine.VectorTrajectoryApplyMode
-import app.esenho.nativeengine.VectorTrajectoryBooleanOp
-import app.esenho.nativeengine.VectorTrajectoryFillConfig
-import app.esenho.nativeengine.VectorTrajectoryJsPattern
-import app.esenho.nativeengine.VectorTrajectorySvgExporter
-import app.esenho.nativeengine.VectorTrajectoryWasmPattern
-import app.esenho.nativeengine.VectorTrajectoryLensConfig
-import app.esenho.nativeengine.VectorTrajectoryNode
-import app.esenho.nativeengine.VectorTrajectoryNodeType
-import app.esenho.nativeengine.VectorTrajectoryObject
+import app.esenho.nativeengine.StrokeRenderer
+import app.esenho.nativeengine.StrokeOperation
+import app.esenho.nativeengine.StrokeBooleanOp
+import app.esenho.nativeengine.StrokeFillConfig
+import app.esenho.nativeengine.StrokeJsPattern
+import app.esenho.nativeengine.StrokeSvgExporter
+import app.esenho.nativeengine.StrokeWasmPattern
+import app.esenho.nativeengine.StrokeLensConfig
+import app.esenho.nativeengine.StrokeNode
+import app.esenho.nativeengine.StrokeNodeType
+import app.esenho.nativeengine.EditableStroke
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -195,40 +195,40 @@ object EsenhoScriptEngine {
       cancel: () => call("transform.cancel"),
     },
 
-    trajectories: {
-      list: () => call("trajectories.list"),
-      get: (id) => call("trajectories.get", { id }),
-      selected: () => call("trajectories.selected"),
-      select: (id, additive) => call("trajectories.select", { id, additive }),
-      add: (trajectory) => call("trajectories.add", { trajectory }),
-      rectangle: (cx, cy, width, height, opts) => call("trajectories.rectangle", Object.assign({}, opts || {}, { cx, cy, width, height })),
-      ellipse: (cx, cy, rx, ry, opts) => call("trajectories.ellipse", Object.assign({}, opts || {}, { cx, cy, rx, ry })),
-      polygon: (cx, cy, radius, sides, opts) => call("trajectories.polygon", Object.assign({}, opts || {}, { cx, cy, radius, sides })),
-      star: (cx, cy, outerR, innerR, points, opts) => call("trajectories.star", Object.assign({}, opts || {}, { cx, cy, outerR, innerR, points })),
-      remove: (id) => call("trajectories.remove", { id }),
-      duplicate: (id) => call("trajectories.duplicate", { id }),
-      rename: (id, name) => call("trajectories.rename", { id, name }),
-      setVisible: (id, visible) => call("trajectories.setVisible", { id, visible }),
-      setLocked: (id, locked) => call("trajectories.setLocked", { id, locked }),
-      setPaint: (id, opts) => call("trajectories.setPaint", Object.assign({}, opts || {}, { id })),
-      generateFill: (id) => call("trajectories.generateFill", { id }),
-      combine: (ids, op) => call("trajectories.combine", { ids, op }),
-      compound: () => call("trajectories.compound"),
-      selectArea: (id, op) => call("trajectories.selectArea", { id, op }),
-      apply: (id, keepTrajectory) => call("trajectories.apply", { id, keepTrajectory }),
-      applySelected: (keepTrajectory) => call("trajectories.applySelected", { keepTrajectory }),
-      evalJsPattern: (id, opts) => call("trajectories.evalJsPattern", Object.assign({}, opts || {}, { id })),
-      evalWasmPattern: (id, opts) => call("trajectories.evalWasmPattern", Object.assign({}, opts || {}, { id })),
-      rulers: () => call("trajectories.rulers"),
-      addRuler: (axis, position) => call("trajectories.addRuler", { axis, position }),
-      removeRuler: (id) => call("trajectories.removeRuler", { id }),
-      clearRulers: () => call("trajectories.clearRulers"),
-      nodeUpdate: (id, index, patch, subPathIndex) => call("trajectories.nodeUpdate", { id, index, patch, subPathIndex }),
-      nodeInsert: (id, index, node, subPathIndex) => call("trajectories.nodeInsert", { id, index, node, subPathIndex }),
-      nodeRemove: (id, index, subPathIndex) => call("trajectories.nodeRemove", { id, index, subPathIndex }),
-      setClosed: (id, closed) => call("trajectories.setClosed", { id, closed }),
-      move: (id, dx, dy) => call("trajectories.move", { id, dx, dy }),
-      toSvg: (selectedOnly) => call("trajectories.toSvg", { selectedOnly: !!selectedOnly }),
+    strokes: {
+      list: () => call("strokes.list"),
+      get: (id) => call("strokes.get", { id }),
+      selected: () => call("strokes.selected"),
+      select: (id, additive) => call("strokes.select", { id, additive }),
+      add: (stroke) => call("strokes.add", { stroke }),
+      rectangle: (cx, cy, width, height, opts) => call("strokes.rectangle", Object.assign({}, opts || {}, { cx, cy, width, height })),
+      ellipse: (cx, cy, rx, ry, opts) => call("strokes.ellipse", Object.assign({}, opts || {}, { cx, cy, rx, ry })),
+      polygon: (cx, cy, radius, sides, opts) => call("strokes.polygon", Object.assign({}, opts || {}, { cx, cy, radius, sides })),
+      star: (cx, cy, outerR, innerR, points, opts) => call("strokes.star", Object.assign({}, opts || {}, { cx, cy, outerR, innerR, points })),
+      remove: (id) => call("strokes.remove", { id }),
+      duplicate: (id) => call("strokes.duplicate", { id }),
+      rename: (id, name) => call("strokes.rename", { id, name }),
+      setVisible: (id, visible) => call("strokes.setVisible", { id, visible }),
+      setLocked: (id, locked) => call("strokes.setLocked", { id, locked }),
+      setPaint: (id, opts) => call("strokes.setPaint", Object.assign({}, opts || {}, { id })),
+      generateFill: (id) => call("strokes.generateFill", { id }),
+      combine: (ids, op) => call("strokes.combine", { ids, op }),
+      compound: () => call("strokes.compound"),
+      selectArea: (id, op) => call("strokes.selectArea", { id, op }),
+      updateBrush: (id) => call("strokes.updateBrush", { id }),
+      updateSelectedBrushes: () => call("strokes.updateSelectedBrushes", {}),
+      evalJsPattern: (id, opts) => call("strokes.evalJsPattern", Object.assign({}, opts || {}, { id })),
+      evalWasmPattern: (id, opts) => call("strokes.evalWasmPattern", Object.assign({}, opts || {}, { id })),
+      rulers: () => call("strokes.rulers"),
+      addRuler: (axis, position) => call("strokes.addRuler", { axis, position }),
+      removeRuler: (id) => call("strokes.removeRuler", { id }),
+      clearRulers: () => call("strokes.clearRulers"),
+      nodeUpdate: (id, index, patch, subPathIndex) => call("strokes.nodeUpdate", { id, index, patch, subPathIndex }),
+      nodeInsert: (id, index, node, subPathIndex) => call("strokes.nodeInsert", { id, index, node, subPathIndex }),
+      nodeRemove: (id, index, subPathIndex) => call("strokes.nodeRemove", { id, index, subPathIndex }),
+      setClosed: (id, closed) => call("strokes.setClosed", { id, closed }),
+      move: (id, dx, dy) => call("strokes.move", { id, dx, dy }),
+      toSvg: (selectedOnly) => call("strokes.toSvg", { selectedOnly: !!selectedOnly }),
     },
 
     pixels: {
@@ -242,7 +242,7 @@ object EsenhoScriptEngine {
       fonts: () => call("text.fonts"),
       measure: (text, opts) => call("text.measure", Object.assign({}, opts || {}, { text })),
       outline: (text, opts) => call("text.outline", Object.assign({}, opts || {}, { text })),
-      addTrajectory: (opts) => call("text.addTrajectory", opts),
+      addStroke: (opts) => call("text.addStroke", opts),
     },
 
     clipboard: {
@@ -258,7 +258,7 @@ object EsenhoScriptEngine {
       rename: (id, name) => call("groups.rename", { id, name }),
       move: (id, delta) => call("groups.move", { id, delta }),
       moveLayer: (layerId, groupId) => call("groups.moveLayer", { layerId, groupId }),
-      moveTrajectory: (trajectoryId, groupId) => call("groups.moveTrajectory", { trajectoryId, groupId }),
+      moveStroke: (strokeId, groupId) => call("groups.moveStroke", { strokeId, groupId }),
       nest: (groupId, parentId) => call("groups.nest", { groupId, parentId }),
       toggleVisible: (id) => call("groups.toggleVisible", { id }),
       delete: (id) => call("groups.delete", { id }),
@@ -307,7 +307,7 @@ object EsenhoScriptEngine {
 
     wasmPattern: {
       inspect: (path) => call("wasmPattern.inspect", { path }),
-      applyToTrajectory: (id, path, opts) => call("wasmPattern.applyToTrajectory", Object.assign({}, opts || {}, { id, path })),
+      applyToStroke: (id, path, opts) => call("wasmPattern.applyToStroke", Object.assign({}, opts || {}, { id, path })),
     },
 
     water: {
@@ -321,7 +321,7 @@ object EsenhoScriptEngine {
       exportImage: (path, format, quality) => call("io.exportImage", { path, format, quality }),
       exportLayer: (path, layerId, format, quality) => call("io.exportLayer", { path, layerId, format, quality }),
       loadImageToLayer: (path, addNewLayer) => call("io.loadImageToLayer", { path, addNewLayer }),
-      exportTrajectoriesSvg: (path, selectedOnly) => call("io.exportTrajectoriesSvg", { path, selectedOnly: !!selectedOnly }),
+      exportStrokesSvg: (path, selectedOnly) => call("io.exportStrokesSvg", { path, selectedOnly: !!selectedOnly }),
       saveProject: (path) => call("io.saveProject", { path }),
       loadProject: (path) => call("io.loadProject", { path }),
     },
@@ -900,58 +900,58 @@ object EsenhoScriptEngine {
             map["transform.commit"] = { engine.commitTransform(); true }
             map["transform.cancel"] = { engine.cancelTransform(); true }
 
-            // Vector trajectories & rulers
-            map["trajectories.list"] = {
-                JSONArray().also { arr -> engine.vectorTrajectories.forEach { arr.put(it.toJson()) } }
+            // Vector strokes & rulers
+            map["strokes.list"] = {
+                JSONArray().also { arr -> engine.editableStrokeObjects.forEach { arr.put(it.toJson()) } }
             }
-            map["trajectories.get"] = { args -> requireTrajectory(args.getString("id")).toJson() }
-            map["trajectories.selected"] = {
-                JSONArray().also { arr -> engine.selectedVectorTrajectories().forEach { arr.put(it.toJson()) } }
+            map["strokes.get"] = { args -> requireStroke(args.getString("id")).toJson() }
+            map["strokes.selected"] = {
+                JSONArray().also { arr -> engine.selectedEditableStrokes().forEach { arr.put(it.toJson()) } }
             }
-            map["trajectories.select"] = { args ->
+            map["strokes.select"] = { args ->
                 val id = if (hasValue(args, "id")) args.getString("id") else null
-                engine.selectVectorTrajectory(id, args.optBoolean("additive", false))
-                engine.selectedVectorTrajectoryId
+                engine.selectStroke(id, args.optBoolean("additive", false))
+                engine.selectedStrokeId
             }
-            map["trajectories.add"] = { args ->
-                val trajectory = VectorTrajectoryObject.fromJson(args.getJSONObject("trajectory"))
-                engine.addVectorTrajectory(trajectory).toJson()
+            map["strokes.add"] = { args ->
+                val stroke = EditableStroke.fromJson(args.getJSONObject("stroke"))
+                engine.addStroke(stroke).toJson()
             }
-            map["trajectories.rectangle"] = { args ->
-                val trajectory = VectorTrajectoryObject.rectangle(
+            map["strokes.rectangle"] = { args ->
+                val stroke = EditableStroke.rectangle(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("width").toFloat(),
                     args.getDouble("height").toFloat(),
                     args.optString("name", "Retângulo"),
                 )
-                configureNewTrajectory(trajectory, args)
-                engine.addVectorTrajectory(trajectory).toJson()
+                configureNewStroke(stroke, args)
+                engine.addStroke(stroke).toJson()
             }
-            map["trajectories.ellipse"] = { args ->
-                val trajectory = VectorTrajectoryObject.ellipse(
+            map["strokes.ellipse"] = { args ->
+                val stroke = EditableStroke.ellipse(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("rx").toFloat(),
                     args.getDouble("ry").toFloat(),
                     args.optString("name", "Elipse"),
                 )
-                configureNewTrajectory(trajectory, args)
-                engine.addVectorTrajectory(trajectory).toJson()
+                configureNewStroke(stroke, args)
+                engine.addStroke(stroke).toJson()
             }
-            map["trajectories.polygon"] = { args ->
-                val trajectory = VectorTrajectoryObject.polygon(
+            map["strokes.polygon"] = { args ->
+                val stroke = EditableStroke.polygon(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("radius").toFloat(),
                     args.optInt("sides", 6),
                     args.optString("name", "Polígono"),
                 )
-                configureNewTrajectory(trajectory, args)
-                engine.addVectorTrajectory(trajectory).toJson()
+                configureNewStroke(stroke, args)
+                engine.addStroke(stroke).toJson()
             }
-            map["trajectories.star"] = { args ->
-                val trajectory = VectorTrajectoryObject.star(
+            map["strokes.star"] = { args ->
+                val stroke = EditableStroke.star(
                     args.getDouble("cx").toFloat(),
                     args.getDouble("cy").toFloat(),
                     args.getDouble("outerR").toFloat(),
@@ -959,108 +959,99 @@ object EsenhoScriptEngine {
                     args.optInt("points", 5),
                     args.optString("name", "Estrela"),
                 )
-                configureNewTrajectory(trajectory, args)
-                engine.addVectorTrajectory(trajectory).toJson()
+                configureNewStroke(stroke, args)
+                engine.addStroke(stroke).toJson()
             }
-            map["trajectories.remove"] = { args -> engine.removeVectorTrajectory(args.getString("id")) }
-            map["trajectories.duplicate"] = { args -> engine.duplicateVectorTrajectory(args.getString("id"))?.toJson() }
-            map["trajectories.rename"] = { args ->
-                engine.renameVectorTrajectory(args.getString("id"), args.getString("name"))
+            map["strokes.remove"] = { args -> engine.removeStroke(args.getString("id")) }
+            map["strokes.duplicate"] = { args -> engine.duplicateStroke(args.getString("id"))?.toJson() }
+            map["strokes.rename"] = { args ->
+                engine.renameStroke(args.getString("id"), args.getString("name"))
                 true
             }
-            map["trajectories.setVisible"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
+            map["strokes.setVisible"] = { args ->
+                val g = requireStroke(args.getString("id"))
                 val target = args.getBoolean("visible")
-                if (g.visible != target) engine.toggleVectorTrajectoryVisible(g.id)
+                if (g.visible != target) engine.toggleStrokeVisible(g.id)
                 g.visible
             }
-            map["trajectories.setLocked"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
+            map["strokes.setLocked"] = { args ->
+                val g = requireStroke(args.getString("id"))
                 val target = args.getBoolean("locked")
-                if (g.locked != target) engine.toggleVectorTrajectoryLocked(g.id)
+                if (g.locked != target) engine.toggleStrokeLocked(g.id)
                 g.locked
             }
-            map["trajectories.setPaint"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
-                val mode = if (hasValue(args, "mode")) parseTrajectoryMode(args.getString("mode")) else g.applyMode
-                val fill = if (hasValue(args, "fill")) VectorTrajectoryFillConfig.fromJson(args.getJSONObject("fill")) else g.fillConfig
-                val style = if (hasValue(args, "appearance")) TrajectoryAppearance.fromJson(args.getJSONObject("appearance")) else g.appearance
+            map["strokes.setPaint"] = { args ->
+                val g = requireStroke(args.getString("id"))
+                val mode = if (hasValue(args, "mode")) parseStrokeMode(args.getString("mode")) else g.applyMode
+                val fill = if (hasValue(args, "fill")) StrokeFillConfig.fromJson(args.getJSONObject("fill")) else g.fillConfig
+                val style = if (hasValue(args, "appearance")) StrokeAppearance.fromJson(args.getJSONObject("appearance")) else g.appearance
                 if (hasValue(args, "lens")) {
-                    engine.updateVectorTrajectory(g.id) { it.lensConfig = VectorTrajectoryLensConfig.fromJson(args.getJSONObject("lens")) }
+                    engine.updateStroke(g.id) { it.lensConfig = StrokeLensConfig.fromJson(args.getJSONObject("lens")) }
                 }
-                engine.setTrajectoryPaint(g, mode = mode, fill = fill, style = style)
+                engine.setStrokePaint(g, mode = mode, fill = fill, style = style)
                 g.toJson()
             }
-            map["trajectories.generateFill"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
-                polylinesToJson(VectorTrajectoryApplicator.generateFillPolylines(g))
+            map["strokes.generateFill"] = { args ->
+                val g = requireStroke(args.getString("id"))
+                polylinesToJson(StrokeRenderer.generateFillPolylines(g))
             }
-            map["trajectories.combine"] = { args ->
+            map["strokes.combine"] = { args ->
                 val idsArr = args.getJSONArray("ids")
                 val ids = List(idsArr.length()) { idsArr.getString(it) }
                 val op = parseBooleanOp(args.getString("op"))
-                engine.combineVectorTrajectories(ids, op)?.toJson()
+                engine.combineEditableStrokes(ids, op)?.toJson()
             }
-            map["trajectories.compound"] = { engine.combineSelectedTrajectoriesCompound()?.toJson() }
-            map["trajectories.selectArea"] = { args ->
-                engine.selectVectorTrajectoryArea(args.getString("id"), parseSelectionOp(args.opt("op"), SelectionOp.REPLACE))
+            map["strokes.compound"] = { engine.combineSelectedStrokesCompound()?.toJson() }
+            map["strokes.selectArea"] = { args ->
+                engine.selectStrokeArea(args.getString("id"), parseSelectionOp(args.opt("op"), SelectionOp.REPLACE))
             }
-            map["trajectories.apply"] = { args ->
-                engine.applyVectorTrajectory(args.getString("id"), args.optBoolean("keepTrajectory", true))
+            map["strokes.updateBrush"] = { args ->
+                engine.updateStrokeFromCurrentBrush(args.getString("id"))
             }
-            map["trajectories.applySelected"] = { args ->
-                engine.applySelectedVectorTrajectories(args.optBoolean("keepTrajectory", true))
+            map["strokes.updateSelectedBrushes"] = { args ->
+                engine.updateSelectedStrokesFromCurrentBrush()
             }
-            map["trajectories.evalJsPattern"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
+            map["strokes.evalJsPattern"] = { args ->
+                val g = requireStroke(args.getString("id"))
                 val script = if (hasValue(args, "script")) args.getString("script") else null
                 val autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else null
                 val timeoutMs = args.optLong("timeoutMs", 350L)
-                val res = VectorTrajectoryJsPattern.evaluate(g, script, autoClip, timeoutMs)
+                val res = StrokeJsPattern.evaluate(g, script, autoClip, timeoutMs)
                 JSONObject()
                     .put("polylines", polylinesToJson(res.polylines))
                     .put("error", res.error ?: JSONObject.NULL)
             }
-            map["trajectories.evalWasmPattern"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
+            map["strokes.evalWasmPattern"] = { args ->
+                val g = requireStroke(args.getString("id"))
                 val autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else null
                 val res = when {
                     hasValue(args, "path") -> {
                         val file = File(args.getString("path"))
                         require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
-                        VectorTrajectoryWasmPattern.evaluate(g, file.readBytes(), autoClip)
+                        StrokeWasmPattern.evaluate(g, file.readBytes(), autoClip)
                     }
                     hasValue(args, "wasmBase64") -> {
-                        val (decoded, err) = VectorTrajectoryWasmPattern.decodeBase64(args.getString("wasmBase64"))
+                        val (decoded, err) = StrokeWasmPattern.decodeBase64(args.getString("wasmBase64"))
                         if (decoded == null) {
-                            VectorTrajectoryJsPattern.EvalResult(emptyList(), err ?: "Base64 WASM inválido")
+                            StrokeJsPattern.EvalResult(emptyList(), err ?: "Base64 WASM inválido")
                         } else {
-                            VectorTrajectoryWasmPattern.evaluate(g, decoded, autoClip)
+                            StrokeWasmPattern.evaluate(g, decoded, autoClip)
                         }
                     }
-                    else -> VectorTrajectoryWasmPattern.evaluate(g, null, autoClip)
+                    else -> StrokeWasmPattern.evaluate(g, null, autoClip)
                 }
                 JSONObject()
                     .put("polylines", polylinesToJson(res.polylines))
                     .put("error", res.error ?: JSONObject.NULL)
             }
-            map["trajectories.rulers"] = {
-                JSONArray().also { arr -> engine.rulerTrajectories.forEach { arr.put(it.toJson()) } }
-            }
-            map["trajectories.addRuler"] = { args ->
-                val axis = RulerTrajectoryAxis.valueOf(args.getString("axis").uppercase())
-                engine.addRulerTrajectory(axis, args.getDouble("position").toFloat()).toJson()
-            }
-            map["trajectories.removeRuler"] = { args -> engine.removeRulerTrajectory(args.getString("id")); true }
-            map["trajectories.clearRulers"] = { engine.clearRulerTrajectories(); true }
-            map["trajectories.nodeUpdate"] = { args ->
+            map["strokes.nodeUpdate"] = { args ->
                 val id = args.getString("id")
                 val index = args.getInt("index")
                 val patch = args.getJSONObject("patch")
                 val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
-                val trajectory = requireTrajectory(id)
-                val ok = engine.editVectorTrajectory(id) { g ->
-                    val nodes = trajectoryContourNodes(g, subPathIndex)
+                val stroke = requireStroke(id)
+                val ok = engine.editStroke(id) { g ->
+                    val nodes = strokeContourNodes(g, subPathIndex)
                     require(index in nodes.indices) { "Índice de nó inválido: $index" }
                     val node = nodes[index]
                     val movedX = hasValue(patch, "x")
@@ -1081,7 +1072,7 @@ object EsenhoScriptEngine {
                     if (hasValue(patch, "outX")) node.outX = patch.getDouble("outX").toFloat()
                     if (hasValue(patch, "outY")) node.outY = patch.getDouble("outY").toFloat()
                     if (hasValue(patch, "type")) {
-                        node.type = VectorTrajectoryNodeType.valueOf(patch.getString("type").uppercase())
+                        node.type = StrokeNodeType.valueOf(patch.getString("type").uppercase())
                     }
                     if (movedIn || movedOut || hasValue(patch, "type")) {
                         val moved = when {
@@ -1092,61 +1083,61 @@ object EsenhoScriptEngine {
                         node.balanceHandles(moved)
                     }
                 }
-                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
-                trajectory.toJson()
+                check(ok) { "Pincelada bloqueada para edição de geometria: ${stroke.id}" }
+                stroke.toJson()
             }
-            map["trajectories.nodeInsert"] = { args ->
+            map["strokes.nodeInsert"] = { args ->
                 val id = args.getString("id")
                 val rawIndex = args.getInt("index")
-                val node = VectorTrajectoryNode.fromJson(args.getJSONObject("node"))
+                val node = StrokeNode.fromJson(args.getJSONObject("node"))
                 val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
-                val trajectory = requireTrajectory(id)
-                val ok = engine.editVectorTrajectory(id) { g ->
-                    val nodes = trajectoryContourNodes(g, subPathIndex)
+                val stroke = requireStroke(id)
+                val ok = engine.editStroke(id) { g ->
+                    val nodes = strokeContourNodes(g, subPathIndex)
                     val insertAt = rawIndex.coerceIn(0, nodes.size)
                     nodes.add(insertAt, node)
                 }
-                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
-                trajectory.toJson()
+                check(ok) { "Pincelada bloqueada para edição de geometria: ${stroke.id}" }
+                stroke.toJson()
             }
-            map["trajectories.nodeRemove"] = { args ->
+            map["strokes.nodeRemove"] = { args ->
                 val id = args.getString("id")
                 val index = args.getInt("index")
                 val subPathIndex = if (hasValue(args, "subPathIndex")) args.getInt("subPathIndex") else -1
-                val trajectory = requireTrajectory(id)
-                val ok = engine.editVectorTrajectory(id) { g ->
-                    val nodes = trajectoryContourNodes(g, subPathIndex)
+                val stroke = requireStroke(id)
+                val ok = engine.editStroke(id) { g ->
+                    val nodes = strokeContourNodes(g, subPathIndex)
                     require(index in nodes.indices) { "Índice de nó inválido: $index" }
                     val isClosed = if (subPathIndex >= 0) g.subPaths[subPathIndex].closed else g.closed
                     val minNodes = if (isClosed) 3 else 2
                     require(nodes.size > minNodes) { "Contorno precisa de ao menos $minNodes nós" }
                     nodes.removeAt(index)
                 }
-                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
-                trajectory.toJson()
+                check(ok) { "Pincelada bloqueada para edição de geometria: ${stroke.id}" }
+                stroke.toJson()
             }
-            map["trajectories.setClosed"] = { args ->
+            map["strokes.setClosed"] = { args ->
                 val id = args.getString("id")
                 val closed = args.getBoolean("closed")
-                val trajectory = requireTrajectory(id)
-                val ok = engine.editVectorTrajectory(id) { g ->
-                    if (closed) require(g.nodes.size >= 3) { "Trajetória fechada precisa de ao menos 3 nós" }
+                val stroke = requireStroke(id)
+                val ok = engine.editStroke(id) { g ->
+                    if (closed) require(g.nodes.size >= 3) { "Pincelada fechada precisa de ao menos 3 nós" }
                     g.closed = closed
                 }
-                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
-                trajectory.toJson()
+                check(ok) { "Pincelada bloqueada para edição de geometria: ${stroke.id}" }
+                stroke.toJson()
             }
-            map["trajectories.move"] = { args ->
+            map["strokes.move"] = { args ->
                 val id = args.getString("id")
                 val dx = args.getDouble("dx").toFloat()
                 val dy = args.getDouble("dy").toFloat()
-                val trajectory = requireTrajectory(id)
-                val ok = engine.editVectorTrajectory(id) { g ->
+                val stroke = requireStroke(id)
+                val ok = engine.editStroke(id) { g ->
                     g.nodes.forEach { it.move(dx, dy) }
                     g.subPaths.forEach { sp -> sp.nodes.forEach { it.move(dx, dy) } }
                 }
-                check(ok) { "Trajetória bloqueada para edição de geometria: ${trajectory.id}" }
-                trajectory.toJson()
+                check(ok) { "Pincelada bloqueada para edição de geometria: ${stroke.id}" }
+                stroke.toJson()
             }
 
             // Raw pixels (straight ARGB integers, matching Bitmap.getPixels / setPixels)
@@ -1229,8 +1220,8 @@ object EsenhoScriptEngine {
                     }
                 }
             }
-            map["text.addTrajectory"] = { args ->
-                engine.addTextVectorTrajectory(
+            map["text.addStroke"] = { args ->
+                engine.addTextStroke(
                     text = args.getString("text"),
                     size = args.optDouble("size", 48.0).toFloat(),
                     family = args.optString("family", "sans"),
@@ -1260,7 +1251,7 @@ object EsenhoScriptEngine {
                                 .put("parentId", g.parentId ?: JSONObject.NULL)
                                 .put("layerIds", JSONArray(g.layerIds))
                                 .put("childGroupIds", JSONArray(g.childGroupIds))
-                                .put("vectorTrajectoryIds", JSONArray(g.vectorTrajectoryIds))
+                                .put("strokeIds", JSONArray(g.strokeIds))
                         )
                     }
                 }
@@ -1282,9 +1273,9 @@ object EsenhoScriptEngine {
                 engine.moveLayerToRasterGroup(args.getInt("layerId"), groupId)
                 true
             }
-            map["groups.moveTrajectory"] = { args ->
+            map["groups.moveStroke"] = { args ->
                 val groupId = if (hasValue(args, "groupId")) args.getString("groupId") else null
-                engine.moveVectorTrajectoryToRasterGroup(args.getString("trajectoryId"), groupId)
+                engine.moveStrokeToRasterGroup(args.getString("strokeId"), groupId)
                 true
             }
             map["groups.nest"] = { args ->
@@ -1428,16 +1419,16 @@ object EsenhoScriptEngine {
             map["wasmPattern.inspect"] = { args ->
                 val file = File(args.getString("path"))
                 require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
-                val obj = VectorTrajectoryWasmPattern.inspect(file.readBytes())
+                val obj = StrokeWasmPattern.inspect(file.readBytes())
                 if (obj.has("error")) throw IllegalArgumentException(obj.getString("error"))
                 obj
             }
-            map["wasmPattern.applyToTrajectory"] = { args ->
-                val g = requireTrajectory(args.getString("id"))
+            map["wasmPattern.applyToStroke"] = { args ->
+                val g = requireStroke(args.getString("id"))
                 val file = File(args.getString("path"))
                 require(file.isFile) { "Arquivo WASM não encontrado: ${file.path}" }
                 val bytes = file.readBytes()
-                val info = VectorTrajectoryWasmPattern.inspect(bytes)
+                val info = StrokeWasmPattern.inspect(bytes)
                 if (info.has("error")) throw IllegalArgumentException(info.getString("error"))
                 val label = if (hasValue(args, "name")) args.getString("name") else (
                     info.optString("title").takeIf { it.isNotBlank() }
@@ -1453,10 +1444,10 @@ object EsenhoScriptEngine {
                     jitter = if (hasValue(args, "jitter")) args.getDouble("jitter").toFloat().coerceIn(0f, 1f) else base.jitter,
                     seed = if (hasValue(args, "seed")) args.getInt("seed") else base.seed,
                     autoClip = if (hasValue(args, "autoClip")) args.getBoolean("autoClip") else base.autoClip,
-                    customWasmBase64 = VectorTrajectoryWasmPattern.encodeBase64(bytes),
+                    customWasmBase64 = StrokeWasmPattern.encodeBase64(bytes),
                     customWasmName = label,
                 )
-                engine.setTrajectoryPaint(g, mode = VectorTrajectoryApplyMode.BRUSH_FILL, fill = nextFill)
+                engine.setStrokePaint(g, mode = StrokeOperation.BRUSH_FILL, fill = nextFill)
                 g.toJson()
             }
 
@@ -1487,28 +1478,28 @@ object EsenhoScriptEngine {
                     bitmap.recycle()
                 }
             }
-            map["io.exportTrajectoriesSvg"] = { args ->
+            map["io.exportStrokesSvg"] = { args ->
                 val selectedOnly = args.optBoolean("selectedOnly", false)
-                val result = VectorTrajectorySvgExporter.export(
+                val result = StrokeSvgExporter.export(
                     engine,
-                    VectorTrajectorySvgExporter.ExportOptions(selectedOnly = selectedOnly),
+                    StrokeSvgExporter.ExportOptions(selectedOnly = selectedOnly),
                 )
                 val file = resolveOutputFile(args.getString("path"))
                 FileOutputStream(file).use { out -> out.write(result.svg.toByteArray(Charsets.UTF_8)) }
                 JSONObject()
                     .put("path", file.absolutePath)
-                    .put("trajectoryCount", result.trajectoryCount)
+                    .put("strokeCount", result.strokeCount)
                     .put("skippedCount", result.skippedCount)
             }
-            map["trajectories.toSvg"] = { args ->
+            map["strokes.toSvg"] = { args ->
                 val selectedOnly = args.optBoolean("selectedOnly", false)
-                val result = VectorTrajectorySvgExporter.export(
+                val result = StrokeSvgExporter.export(
                     engine,
-                    VectorTrajectorySvgExporter.ExportOptions(selectedOnly = selectedOnly),
+                    StrokeSvgExporter.ExportOptions(selectedOnly = selectedOnly),
                 )
                 JSONObject()
                     .put("svg", result.svg)
-                    .put("trajectoryCount", result.trajectoryCount)
+                    .put("strokeCount", result.strokeCount)
                     .put("skippedCount", result.skippedCount)
             }
             map["io.saveProject"] = { args ->
@@ -1556,13 +1547,13 @@ object EsenhoScriptEngine {
             }
         }
 
-        private fun configureNewTrajectory(trajectory: VectorTrajectoryObject, args: JSONObject) {
-            if (hasValue(args, "mode")) trajectory.applyMode = parseTrajectoryMode(args.getString("mode"))
-            if (hasValue(args, "fill")) trajectory.fillConfig = VectorTrajectoryFillConfig.fromJson(args.getJSONObject("fill"))
-            if (hasValue(args, "appearance")) trajectory.appearance = TrajectoryAppearance.fromJson(args.getJSONObject("appearance"))
-            if (trajectory.applyMode == VectorTrajectoryApplyMode.BRUSH_FILL && trajectory.fillConfig.pattern == BrushFillPattern.CUSTOM_JS &&
-                trajectory.fillConfig.customScript.isBlank()) {
-                trajectory.fillConfig = trajectory.fillConfig.copy(customScript = DEFAULT_CUSTOM_PATTERN_JS)
+        private fun configureNewStroke(stroke: EditableStroke, args: JSONObject) {
+            if (hasValue(args, "mode")) stroke.applyMode = parseStrokeMode(args.getString("mode"))
+            if (hasValue(args, "fill")) stroke.fillConfig = StrokeFillConfig.fromJson(args.getJSONObject("fill"))
+            if (hasValue(args, "appearance")) stroke.appearance = StrokeAppearance.fromJson(args.getJSONObject("appearance"))
+            if (stroke.applyMode == StrokeOperation.BRUSH_FILL && stroke.fillConfig.pattern == BrushFillPattern.CUSTOM_JS &&
+                stroke.fillConfig.customScript.isBlank()) {
+                stroke.fillConfig = stroke.fillConfig.copy(customScript = DEFAULT_CUSTOM_PATTERN_JS)
             }
         }
 
@@ -1574,7 +1565,7 @@ object EsenhoScriptEngine {
             .put("canUndo", engine.canUndo)
             .put("canRedo", engine.canRedo)
             .put("layerCount", engine.layers.size)
-            .put("trajectoryCount", engine.vectorTrajectories.size)
+            .put("strokeCount", engine.editableStrokeObjects.size)
             .put("filterCount", engine.filterCatalog.size)
             .put("brushCount", engine.brushCatalog.size)
             .put("presetCount", engine.presetCatalog.size)
@@ -1642,7 +1633,7 @@ object EsenhoScriptEngine {
         private fun optLayerId(args: JSONObject, key: String = "id"): Int =
             if (hasValue(args, key)) args.getInt(key) else engine.activeLayerIndex
 
-        private fun trajectoryContourNodes(g: VectorTrajectoryObject, subPathIndex: Int): MutableList<VectorTrajectoryNode> =
+        private fun strokeContourNodes(g: EditableStroke, subPathIndex: Int): MutableList<StrokeNode> =
             if (subPathIndex < 0) g.nodes
             else {
                 require(subPathIndex in g.subPaths.indices) { "Subpath inválido: $subPathIndex" }
@@ -1735,9 +1726,9 @@ object EsenhoScriptEngine {
         private fun requireTransform(): TransformState =
             engine.transformState ?: throw IllegalStateException("Transformação não está ativa")
 
-        private fun requireTrajectory(id: String): VectorTrajectoryObject =
-            engine.vectorTrajectories.firstOrNull { it.id == id }
-                ?: throw IllegalArgumentException("Trajetória não encontrada: $id")
+        private fun requireStroke(id: String): EditableStroke =
+            engine.editableStrokeObjects.firstOrNull { it.id == id }
+                ?: throw IllegalArgumentException("Pincelada não encontrada: $id")
 
         private fun resolveOutputFile(path: String): File {
             val file = File(path)
@@ -1848,15 +1839,15 @@ object EsenhoScriptEngine {
             TransformState.Interpolation.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: throw IllegalArgumentException("Interpolação inválida: $raw")
 
-        private fun parseTrajectoryMode(raw: String): VectorTrajectoryApplyMode =
-            VectorTrajectoryApplyMode.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
-                ?: throw IllegalArgumentException("Modo de trajetória inválido: $raw")
+        private fun parseStrokeMode(raw: String): StrokeOperation =
+            StrokeOperation.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: throw IllegalArgumentException("Modo de pincelada inválido: $raw")
 
-        private fun parseBooleanOp(raw: String): VectorTrajectoryBooleanOp =
-            VectorTrajectoryBooleanOp.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        private fun parseBooleanOp(raw: String): StrokeBooleanOp =
+            StrokeBooleanOp.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: throw IllegalArgumentException("Operação booleana inválida: $raw")
 
-        private fun polylinesToJson(lines: List<List<VectorTrajectoryApplicator.StrokePoint>>): JSONArray =
+        private fun polylinesToJson(lines: List<List<StrokeRenderer.StrokePoint>>): JSONArray =
             JSONArray().also { arr ->
                 lines.forEach { line ->
                     arr.put(JSONArray().also { l ->

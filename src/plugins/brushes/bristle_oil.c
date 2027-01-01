@@ -3,7 +3,7 @@
  * Bristle Oil Brush (src/plugins/brushes/bristle_oil.c)
  *
  * Simulates physical oil paint bristles:
- * - Bundle of distinct flexible bristles tracked along stroke trajectory.
+ * - Bundle of distinct flexible bristles tracked along stroke stroke.
  * - Progressive paint depletion (dry brush effect over stroke distance).
  * - Wet-in-wet color pickup and mixing with existing canvas pixels.
  * - Pressure sensitivity spreads bristles wider and increases paint flow.

@@ -21,6 +21,6 @@ export XDG_CACHE_HOME="$TEST_DIR/cache"
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.awt.headless=true" ./desktop/run.sh --smoke-test
 if [[ "${1:-}" == "--ui" ]]; then
   ./desktop/run.sh --ui-smoke-test
-elif [[ "${1:-}" == "--trajectorys" ]]; then
-  ./desktop/run.sh --trajectory-ui-test
+elif [[ "${1:-}" == "--strokes" ]]; then
+  ./desktop/run.sh --stroke-ui-test
 fi

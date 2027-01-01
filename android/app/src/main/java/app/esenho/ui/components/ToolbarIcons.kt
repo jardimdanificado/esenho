@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
-import app.esenho.nativeengine.VectorTrajectoryApplyMode
+import app.esenho.nativeengine.StrokeOperation
 
 private fun toolbarIcon(name: String, vararg paths: String): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
@@ -98,18 +98,18 @@ internal val LassoFillIcon =
         "M21 18c1 1.5 1.6 2.4 1.6 3.2a1.6 1.6 0 0 1-3.2 0c0-.8.6-1.7 1.6-3.2z",
     )
 
-/** Established Material icons for each trajectory apply mode. */
-internal fun vectorTrajectoryApplyModeIcon(mode: VectorTrajectoryApplyMode): ImageVector =
+/** Established Material icons for each stroke apply mode. */
+internal fun strokeApplyModeIcon(mode: StrokeOperation): ImageVector =
     when (mode) {
-        VectorTrajectoryApplyMode.STROKE -> Icons.Default.Polyline
-        VectorTrajectoryApplyMode.BRUSH_FILL -> Icons.Default.Texture
-        VectorTrajectoryApplyMode.SOLID_FILL -> Icons.Default.Square
-        VectorTrajectoryApplyMode.LENS_FILTER -> Icons.Default.CenterFocusStrong
+        StrokeOperation.STROKE -> Icons.Default.Polyline
+        StrokeOperation.BRUSH_FILL -> Icons.Default.Texture
+        StrokeOperation.SOLID_FILL -> Icons.Default.Square
+        StrokeOperation.LENS_FILTER -> Icons.Default.CenterFocusStrong
     }
 
-/** Solid pointer cursor icon for moving/transforming vector trajectories. */
-internal val TrajectoryMoveIcon: ImageVector by lazy {
-    ImageVector.Builder("TrajectoryMove", 24.dp, 24.dp, 24f, 24f).apply {
+/** Solid pointer cursor icon for moving/transforming vector strokes. */
+internal val StrokeMoveIcon: ImageVector by lazy {
+    ImageVector.Builder("StrokeMove", 24.dp, 24.dp, 24f, 24f).apply {
         addPath(
             pathData = addPathNodes("M5 3L19 14H12.5L16 20.5L13 22L9.5 15.5L5 20Z"),
             fill = SolidColor(Color.White),

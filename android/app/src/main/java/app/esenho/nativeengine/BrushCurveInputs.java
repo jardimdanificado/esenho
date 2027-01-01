@@ -5,9 +5,9 @@ public final class BrushCurveInputs {
     private float x, y, dabX, dabY, pressure, tilt, direction, speed, distance;
     private float canvasWidth = 1f, canvasHeight = 1f;
     private float colorR = 0f, colorG = 0f, colorB = 0f, colorA = 1f;
-    private float trajectoryProgress = 0f, trajectoryIndex = 0f, trajectoryLength = 0f, trajectoryCurvature = 0f;
-    private float trajectoryBoundsX = 0f, trajectoryBoundsY = 0f;
-    private boolean hasTrajectory = false;
+    private float strokeProgress = 0f, strokeIndex = 0f, strokeLength = 0f, strokeCurvature = 0f;
+    private float strokeBoundsX = 0f, strokeBoundsY = 0f;
+    private boolean hasStroke = false;
     private double startedAt, lastAt, elapsed;
     private int strokeSeed;
     private boolean hasDab;
@@ -21,7 +21,7 @@ public final class BrushCurveInputs {
         this.colorB = (argb & 0xFF) / 255f;
     }
 
-    public void setTrajectoryMetrics(
+    public void setStrokeMetrics(
         float progress,
         float lineIndexNorm,
         float totalLength,
@@ -29,23 +29,23 @@ public final class BrushCurveInputs {
         float boundsX,
         float boundsY
     ) {
-        this.hasTrajectory = true;
-        this.trajectoryProgress = clamp(progress);
-        this.trajectoryIndex = clamp(lineIndexNorm);
-        this.trajectoryLength = Math.max(0f, totalLength);
-        this.trajectoryCurvature = clamp(curvature);
-        this.trajectoryBoundsX = clamp(boundsX);
-        this.trajectoryBoundsY = clamp(boundsY);
+        this.hasStroke = true;
+        this.strokeProgress = clamp(progress);
+        this.strokeIndex = clamp(lineIndexNorm);
+        this.strokeLength = Math.max(0f, totalLength);
+        this.strokeCurvature = clamp(curvature);
+        this.strokeBoundsX = clamp(boundsX);
+        this.strokeBoundsY = clamp(boundsY);
     }
 
-    public void clearTrajectoryMetrics() {
-        this.hasTrajectory = false;
-        this.trajectoryProgress = 0f;
-        this.trajectoryIndex = 0f;
-        this.trajectoryLength = 0f;
-        this.trajectoryCurvature = 0f;
-        this.trajectoryBoundsX = 0f;
-        this.trajectoryBoundsY = 0f;
+    public void clearStrokeMetrics() {
+        this.hasStroke = false;
+        this.strokeProgress = 0f;
+        this.strokeIndex = 0f;
+        this.strokeLength = 0f;
+        this.strokeCurvature = 0f;
+        this.strokeBoundsX = 0f;
+        this.strokeBoundsY = 0f;
     }
 
     public void begin(float x, float y, float pressure, float tiltX, float tiltY, double seconds) {
@@ -91,18 +91,12 @@ public final class BrushCurveInputs {
             case "color_b": return colorB;
             case "color_a": return colorA;
             case "color_luma": return clamp(0.2126f * colorR + 0.7152f * colorG + 0.0722f * colorB);
-            case "guide_progress":
-            case "trajectory_progress": return hasTrajectory ? trajectoryProgress : phase(distance / scale, repeat);
-            case "guide_index":
-            case "trajectory_index": return hasTrajectory ? trajectoryIndex : 0f;
-            case "guide_length":
-            case "trajectory_length": return hasTrajectory ? clamp(trajectoryLength / scale) : clamp(distance / scale);
-            case "guide_curvature":
-            case "trajectory_curvature": return hasTrajectory ? trajectoryCurvature : 0f;
-            case "guide_bounds_x":
-            case "trajectory_bounds_x": return hasTrajectory ? trajectoryBoundsX : phase(dabX / canvasWidth, repeat);
-            case "guide_bounds_y":
-            case "trajectory_bounds_y": return hasTrajectory ? trajectoryBoundsY : phase(dabY / canvasHeight, repeat);
+            case "stroke_progress": return hasStroke ? strokeProgress : phase(distance / scale, repeat);
+            case "stroke_index": return hasStroke ? strokeIndex : 0f;
+            case "stroke_length": return hasStroke ? clamp(strokeLength / scale) : clamp(distance / scale);
+            case "stroke_curvature": return hasStroke ? strokeCurvature : 0f;
+            case "stroke_bounds_x": return hasStroke ? strokeBoundsX : phase(dabX / canvasWidth, repeat);
+            case "stroke_bounds_y": return hasStroke ? strokeBoundsY : phase(dabY / canvasHeight, repeat);
             case "noise": {
                 float p=distance/scale;
                 int i=(int)Math.floor(p);

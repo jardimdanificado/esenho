@@ -87,7 +87,7 @@ void w_brush_render_dab(
     float cos_a = w_cosf(rad_ang);
     float sin_a = w_sinf(rad_ang);
 
-    /* Direction opposite to stroke trajectory: trailing tentacles */
+    /* Direction opposite to stroke stroke: trailing tentacles */
     float trail_x = -cos_a;
     float trail_y = -sin_a;
     float norm_x = -sin_a;

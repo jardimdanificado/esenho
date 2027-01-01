@@ -6,7 +6,7 @@ const path = require('node:path');
 const { presets, realismParameters } = require('../android/app/src/main/res/raw/esenho_native_metadata.json');
 
 const root = path.resolve(__dirname, '..');
-require('./test_no_guide_ui');
+require('./test_stroke_vocabulary');
 const javaHome = process.env.JAVA_HOME || [
   path.join(process.env.HOME || '', '.local/share/esenho-android-tools/jdk17'),
   path.join(process.env.HOME || '', '.local/share/android-studio/jbr'),
@@ -36,12 +36,12 @@ try {
     run(path.join(root, 'desktop/build/native/test_stroke_replay'), [...specs, mode, path.join(fixture, 'cold.eeso')]);
   }
   const javaBin = name => javaHome ? path.join(javaHome, 'bin', name) : name;
-  run(javaBin('javac'), ['-encoding', 'UTF-8', '-d', fixture, 'tests/java/StrokeTrajectoryBridgeTest.java']);
+  run(javaBin('javac'), ['-encoding', 'UTF-8', '-d', fixture, 'tests/java/StrokePathBridgeTest.java']);
   run(javaBin('java'), ['-ea', `-Djava.library.path=${path.join(root, 'desktop/build/native')}`,
-    '-cp', fixture, 'app.esenho.nativeengine.StrokeTrajectoryBridgeTest']);
+    '-cp', fixture, 'app.esenho.nativeengine.StrokePathBridgeTest']);
 } finally { rmSync(fixture, { recursive: true, force: true }); }
 
 run(path.join(root, 'desktop/build/native/test_stroke_replay'), [...specs, '--benchmark']);
 
-// Shared Kotlin trajectory model, controller and ZIP migration tests through JNI.
-run('python3', ['tests/test_trajectory_editor.py'], { timeout: 900000 });
+// Shared Kotlin stroke model, controller and ZIP migration tests through JNI.
+run('python3', ['tests/test_stroke_editor.py'], { timeout: 900000 });

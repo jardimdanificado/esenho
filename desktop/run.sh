@@ -15,7 +15,7 @@ java_args=()
 java_runner=()
 for arg in "$@"; do
   case "$arg" in
-    --smoke-test|--ui-smoke-test|--trajectory-ui-test|--shelf-test|--compact-bars-test|--trajectory-menu-test|--node-insertion-test|--trajectory-drag-benchmark)
+    --smoke-test|--ui-smoke-test|--stroke-ui-test|--shelf-test|--compact-bars-test|--stroke-menu-test|--node-insertion-test|--stroke-drag-benchmark)
       mkdir -p desktop/build
       exec 9>desktop/build/test-run.lock
       if ! flock -n 9; then

@@ -123,7 +123,7 @@ fun SelectionCompactBar(
                 ) {
                     WorkspaceBarSelector(engine.selectionOp.displayName, "Modo de seleção") { opMenu = true }
                 }
-                TrajectoryBarMenu(opMenu, { opMenu = false }) {
+                StrokeBarMenu(opMenu, { opMenu = false }) {
                     SelectionOp.values().forEach { operation ->
                         DropdownMenuItem(
                             text = { Text(operation.displayName) },
@@ -184,7 +184,7 @@ fun SelectionCompactBar(
         }
         Box {
             SelectionIconButton(Icons.Default.MoreVert, "Mais ações de seleção") { moreMenu = true }
-            TrajectoryBarMenu(moreMenu, { moreMenu = false }) {
+            StrokeBarMenu(moreMenu, { moreMenu = false }) {
                 DropdownMenuItem(
                     text = { Text("Selecionar tudo") },
                     leadingIcon = { Icon(Icons.Default.SelectAll, null) },

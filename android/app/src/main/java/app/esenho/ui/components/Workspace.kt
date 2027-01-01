@@ -35,7 +35,7 @@ import app.esenho.nativeengine.EsenhoStorageManager.SideSliderSetting
 import app.esenho.nativeengine.MAX_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.MIN_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.ToolMode
-import app.esenho.nativeengine.VectorTrajectoryTool
+import app.esenho.nativeengine.StrokeTool
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -394,17 +394,14 @@ fun WorkspaceOverflowMenu(
     onEffects: () -> Unit,
     selectionBarVisible: Boolean = false,
     onToggleSelectionBar: () -> Unit = {},
-    trajectoriesBarVisible: Boolean = false,
-    onToggleTrajectoriesBar: () -> Unit = {},
+    strokesBarVisible: Boolean = false,
+    onToggleStrokesBar: () -> Unit = {},
     virtualMouseEnabled: Boolean = false,
     onToggleVirtualMouse: () -> Unit = {},
     largeHandles: Boolean = false,
     onToggleLargeHandles: () -> Unit = {},
     autoClosePanels: Boolean = true,
     onToggleAutoClosePanels: () -> Unit = {},
-    editableStrokes: Boolean = true,
-    strokeOverflow: Boolean = false,
-    onToggleEditableStrokes: () -> Unit = {},
     onStrokePanel: () -> Unit = {},
     fingerContactPressure: Boolean = true,
     onToggleFingerContactPressure: () -> Unit = {},
@@ -474,15 +471,6 @@ fun WorkspaceOverflowMenu(
                 { Icon(Icons.Default.Check, null) }
             } else null,
             modifier = Modifier.semantics { contentDescription = "Fechar painéis automaticamente" },
-        )
-        DropdownMenuItem(
-            text = { Column {
-                Text("Pinceladas editáveis")
-                if (strokeOverflow) Text("Limite atingido · novas marcas são raster", style = MaterialTheme.typography.labelSmall)
-            } },
-            onClick = { onToggleEditableStrokes() },
-            leadingIcon = { Icon(Icons.Default.Brush, null) },
-            trailingIcon = if (editableStrokes) { { Icon(Icons.Default.Check, null) } } else null,
         )
         DropdownMenuItem(
             text = { Text("Pinceladas da camada") },
@@ -641,7 +629,7 @@ fun WorkspaceOverflowMenu(
         HorizontalDivider()
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
-            Triple(if (trajectoriesBarVisible) "Ocultar barra de trajetórias" else "Mostrar barra de trajetórias", trajectoriesBarVisible, onToggleTrajectoriesBar),
+            Triple(if (strokesBarVisible) "Ocultar barra de pinceladas" else "Mostrar barra de pinceladas", strokesBarVisible, onToggleStrokesBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
         ).forEach { (label, visible, toggle) ->
@@ -772,7 +760,7 @@ fun EditorToolStrip(
     engine: EsenhoEngine,
     revision: Int,
     onTool: (ToolMode) -> Unit,
-    onTrajectoryToolActivated: () -> Unit = {},
+    onStrokeToolActivated: () -> Unit = {},
     onActiveToolClick: () -> Unit = {},
     onChanged: () -> Unit,
 ) {
@@ -788,28 +776,28 @@ fun EditorToolStrip(
     var fontMenu by remember { mutableStateOf(false) }
     val fontFamilies = remember { engine.availableTextFonts() }
 
-    val vgCtrl = engine.vectorTrajectoryController
-    val vgActive = vgCtrl.tool != VectorTrajectoryTool.NONE
+    val vgCtrl = engine.strokeController
+    val vgActive = vgCtrl.tool != StrokeTool.NONE
     val rasterTool = { tool: ToolMode ->
         ToolbarTool(tool.displayName, workspaceToolIcon(tool), !vgActive && engine.currentTool == tool) {
             if (!vgActive && engine.currentTool == tool) {
                 onActiveToolClick()
             } else {
-                vgCtrl.tool = VectorTrajectoryTool.NONE
-                vgCtrl.penTrajectoryId = null
+                vgCtrl.tool = StrokeTool.NONE
+                vgCtrl.penStrokeId = null
                 onTool(tool)
             }
             onChanged()
         }
     }
-    fun toggleTrajectoryTool(t: VectorTrajectoryTool) {
+    fun toggleStrokeTool(t: StrokeTool) {
         if (vgCtrl.tool == t) {
-            onTrajectoryToolActivated()
+            onStrokeToolActivated()
             onActiveToolClick()
         } else {
             vgCtrl.tool = t
-            if (t != VectorTrajectoryTool.PEN) vgCtrl.penTrajectoryId = null
-            onTrajectoryToolActivated()
+            if (t != StrokeTool.PEN) vgCtrl.penStrokeId = null
+            onStrokeToolActivated()
         }
         onChanged()
     }
@@ -819,7 +807,7 @@ fun EditorToolStrip(
                 showTextDialog = false
                 textError = null
             },
-            title = { Text("Texto → Trajetória Vetorial") },
+            title = { Text("Texto com pincel") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -869,7 +857,7 @@ fun EditorToolStrip(
                         return@TextButton
                     }
                     val sz = textSize.toFloatOrNull()?.coerceIn(8f, 400f) ?: 64f
-                    val created = engine.addTextVectorTrajectory(
+                    val created = engine.addTextStroke(
                         textValue,
                         sz,
                         family = textFamily,
@@ -882,10 +870,10 @@ fun EditorToolStrip(
                     }
                     textError = null
                     showTextDialog = false
-                    vgCtrl.tool = VectorTrajectoryTool.TRANSFORM
-                    onTrajectoryToolActivated()
+                    vgCtrl.tool = StrokeTool.TRANSFORM
+                    onStrokeToolActivated()
                     onChanged()
-                }) { Text("Criar Trajetória") }
+                }) { Text("Criar Pincelada") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -922,32 +910,32 @@ fun EditorToolStrip(
         ToolMode.TRANSFORM,
         ToolMode.PAN,
     ).map(rasterTool)
-    val trajectoryShapes = listOf(
-        VectorTrajectoryTool.LINE to Icons.Default.HorizontalRule,
-        VectorTrajectoryTool.RECT to Icons.Default.CropSquare,
-        VectorTrajectoryTool.ELLIPSE to Icons.Default.Circle,
-        VectorTrajectoryTool.POLYGON to Icons.Default.Hexagon,
-        VectorTrajectoryTool.STAR to Icons.Default.Star,
+    val strokeShapes = listOf(
+        StrokeTool.LINE to Icons.Default.HorizontalRule,
+        StrokeTool.RECT to Icons.Default.CropSquare,
+        StrokeTool.ELLIPSE to Icons.Default.Circle,
+        StrokeTool.POLYGON to Icons.Default.Hexagon,
+        StrokeTool.STAR to Icons.Default.Star,
     ).map { (tool, icon) ->
         ToolbarTool(tool.label, icon, vgCtrl.tool == tool) {
             if (vgCtrl.tool == tool) {
-                onTrajectoryToolActivated()
+                onStrokeToolActivated()
                 onActiveToolClick()
             } else {
                 vgCtrl.tool = tool
-                vgCtrl.penTrajectoryId = null
-                onTrajectoryToolActivated()
+                vgCtrl.penStrokeId = null
+                onStrokeToolActivated()
             }
             onChanged()
         }
     }
-    val trajectoryTools = listOf(
-        Triple(VectorTrajectoryTool.TRANSFORM, "Trajetória: Mover/Escalar/Rotacionar", TrajectoryMoveIcon),
-        Triple(VectorTrajectoryTool.NODES, "Trajetória: Editar Nós", NodeEditIcon),
-        Triple(VectorTrajectoryTool.PEN, "Trajetória: Caneta Bézier", PenToolIcon),
-        Triple(VectorTrajectoryTool.DRAW, "Trajetória: Traço Vetorial", Icons.Default.Brush),
+    val strokeTools = listOf(
+        Triple(StrokeTool.TRANSFORM, "Pincelada: Mover/Escalar/Rotacionar", StrokeMoveIcon),
+        Triple(StrokeTool.NODES, "Pincelada: Editar Nós", NodeEditIcon),
+        Triple(StrokeTool.PEN, "Pincelada: Caneta Bézier", PenToolIcon),
+        Triple(StrokeTool.DRAW, "Pincelada: Desenhar", Icons.Default.Brush),
     ).map { (tool, label, icon) ->
-        ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleTrajectoryTool(tool) }
+        ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleStrokeTool(tool) }
     }
     CompactBarSurface(
         Modifier.semantics { contentDescription = "Barra de ferramentas" },
@@ -960,17 +948,17 @@ fun EditorToolStrip(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,
         )
-        trajectoryTools.forEach { tool ->
+        strokeTools.forEach { tool ->
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
-        EditorToolButton(false, "Trajetória: Texto", Icons.Default.Title) {
+        EditorToolButton(false, "Pincelada: Texto", Icons.Default.Title) {
             textError = null
             showTextDialog = true
         }
-        EditorToolButton(vgCtrl.tool == VectorTrajectoryTool.REFINE, "Trajetória: Refinar", NodeRefineIcon) {
-            toggleTrajectoryTool(VectorTrajectoryTool.REFINE)
+        EditorToolButton(vgCtrl.tool == StrokeTool.REFINE, "Pincelada: Refinar", NodeRefineIcon) {
+            toggleStrokeTool(StrokeTool.REFINE)
         }
-        EditorToolDropdown("Trajetória: Formas", trajectoryShapes, defaultLabel = VectorTrajectoryTool.RECT.label)
+        EditorToolDropdown("Pincelada: Formas", strokeShapes, defaultLabel = StrokeTool.RECT.label)
         VerticalDivider(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,

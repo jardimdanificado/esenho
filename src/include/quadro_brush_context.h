@@ -24,7 +24,7 @@ typedef struct {
     int32_t smooth;          // 0..100 % stroke smoothing
     int32_t midpoint;        // 0..100 % bezier midpoint ratio (default 50)
     int32_t tex_contrast;    // 0..200 % grain texture contrast (default 100)
-    int32_t auto_rotate;     // 0=off, 1=on (follows trajectory angle)
+    int32_t auto_rotate;     // 0=off, 1=on (follows stroke angle)
     int32_t velocity;        // 0..100 % velocity dynamics sensitivity
     int32_t taper_in;        // taper in distance in px (0..500)
     int32_t taper_out;       // taper out distance in px (0..500)
@@ -57,8 +57,8 @@ typedef struct {
 
 w_brush_config_t w_brush_config_param(w_brush_config_t config, wframebuffer_t *texture,
         int32_t param_id, int32_t val);
-int w_apply_trajectory_ink(const wframebuffer_t *ink, int x, int y);
-int w_apply_trajectory_result(const wframebuffer_t *result, int x, int y);
+int w_apply_stroke_ink(const wframebuffer_t *ink, int x, int y);
+int w_apply_stroke_result(const wframebuffer_t *result, int x, int y);
 
 /* Segment ABI. The host maps pressure and records input once. A segment plugin
  * owns spacing, symmetry, pressure response, opacity, flow and material contact.
@@ -82,7 +82,7 @@ typedef struct {
     const int32_t *realism;
     struct w_realism_state *material_state;
     int32_t realism_enabled, realism_coverage_enabled;
-    int32_t trajectory_deg; /* last established heading, including the previous stroke */
+    int32_t stroke_heading_deg; /* last established heading, including the previous stroke */
     wframebuffer_t target, tip, dual_tip, texture;
     uint8_t *water, *height;
     w_brush_coverage_t coverage;

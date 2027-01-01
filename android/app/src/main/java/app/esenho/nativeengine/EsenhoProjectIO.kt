@@ -44,13 +44,13 @@ object EsenhoProjectIO {
         val transformInterpolation: TransformState.Interpolation,
         val transformLockAspect: Boolean,
         val editableStrokes: Boolean = true,
-        val trajectorySnapConfig: org.json.JSONObject? = null,
-        val selectedTrajectoryId: String? = null,
-        val trajectorySnapEnabled: Boolean = true,
+        val strokeSnapConfig: org.json.JSONObject? = null,
+        val selectedStrokeId: String? = null,
+        val strokeSnapEnabled: Boolean = true,
     )
 
     fun capture(engine: EsenhoEngine): Snapshot {
-        engine.syncTrajectoryObjects()
+        engine.syncStrokeObjects()
         val activeTransform = engine.transformState
         val transformedLayerId = if (activeTransform != null) engine.activeLayerIndex else null
         val layers = mutableListOf<LayerSnapshot>()
@@ -77,7 +77,7 @@ object EsenhoProjectIO {
                     group.parentId,
                     group.layerIds.mapNotNull { layerId -> drawingLayers.indexOfFirst { it.id == layerId }.takeIf { it >= 0 } },
                     group.childGroupIds.toList(),
-                    group.vectorTrajectoryIds.toList(),
+                    group.strokeIds.toList(),
                 )
             }
             return Snapshot(
@@ -94,9 +94,9 @@ object EsenhoProjectIO {
                 engine.transformInterpolation,
                 engine.transformLockAspect,
                 engine.editableStrokes,
-                engine.trajectorySnapConfig.toJson(),
-                engine.selectedVectorTrajectoryId,
-                engine.vectorTrajectorySnapEnabled,
+                engine.strokeSnapConfig.toJson(),
+                engine.selectedStrokeId,
+                engine.strokeSnapEnabled,
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
@@ -147,9 +147,9 @@ object EsenhoProjectIO {
             .put("transformMode", snapshot.transformMode.name)
             .put("transformInterpolation", snapshot.transformInterpolation.name)
             .put("transformLockAspect", snapshot.transformLockAspect)
-            .put("trajectorySnapConfig",snapshot.trajectorySnapConfig)
-            .put("selectedTrajectoryId",snapshot.selectedTrajectoryId)
-            .put("trajectorySnapEnabled",snapshot.trajectorySnapEnabled)
+            .put("strokeSnapConfig",snapshot.strokeSnapConfig)
+            .put("selectedStrokeId",snapshot.selectedStrokeId)
+            .put("strokeSnapEnabled",snapshot.strokeSnapEnabled)
         zip.putNextEntry(ZipEntry("project.json"))
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
@@ -230,6 +230,7 @@ object EsenhoProjectIO {
                 EsenhoNativeBridge.nativeLayerSetClipping(layer.id, if (item.optBoolean("clipping")) 1 else 0)
             }
         }
+        EsenhoNativeBridge.nativeStrokeMigrationDefaults(engine.toNativeColor(engine.currentColor))
         layerList.forEachIndexed { index, layer ->
             val item = savedLayers.getJSONObject(index)
             val data = entries["strokes/$index.eeso"]
@@ -241,7 +242,7 @@ object EsenhoProjectIO {
         }
         layerList.getOrNull(json.optInt("active", 0).coerceIn(layerList.indices))?.let { EsenhoNativeBridge.nativeLayerSelect(it.id) }
         engine.syncLayers()
-        LegacyTrajectoryMigration.load(engine, json)
+        LegacyStrokeMigration.load(engine, json)
         engine.animationTracks.values.flatMap { it.frames }.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         engine.animationTracks.clear()
         val drawingLayers = engine.layers.filter { it.id >= 3 }
@@ -266,8 +267,8 @@ object EsenhoProjectIO {
             val groupJson = groupsJson.optJSONObject(groupIndex) ?: return@repeat
             val id = groupJson.optString("id", "raster_group_${groupIndex + 1}")
             val group = engine.rasterLayerGroups[id] ?: return@repeat
-            val objectIds = groupJson.optJSONArray("strokeObjectIds") ?: groupJson.optJSONArray("vectorGuideIds") ?: org.json.JSONArray()
-            repeat(objectIds.length()) { i -> objectIds.optString(i).takeIf { id -> engine.vectorTrajectories.any { it.id == id } }?.let { group.vectorTrajectoryIds.add(it) } }
+            val objectIds = LegacyStrokeMigration.strokeObjectIds(groupJson)
+            repeat(objectIds.length()) { i -> objectIds.optString(i).takeIf { id -> engine.editableStrokeObjects.any { it.id == id } }?.let { group.strokeIds.add(it) } }
             group.parentId = groupJson.optString("parentId").takeIf { it.isNotEmpty() && it != "null" }
             val childIds = groupJson.optJSONArray("childGroupIds") ?: org.json.JSONArray()
             repeat(childIds.length()) { childIndex ->
@@ -280,7 +281,7 @@ object EsenhoProjectIO {
         } else {
             engine.rasterLayerGroups.values.filter { it.parentId == null }.forEach { engine.rasterGroupOrder.add(it.id) }
         }
-        engine.restoreTrajectoryProjection()
+        engine.restoreStrokeProjection()
         engine.selectionOp = runCatching {
             SelectionOp.valueOf(json.optString("selectionOp", SelectionOp.REPLACE.name))
         }.getOrDefault(SelectionOp.REPLACE)

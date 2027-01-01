@@ -1,40 +1,35 @@
-# Stroke objects — Phase 4: trajectory objects (0.22.2, uncommitted)
+# Stroke objects — Phase 4 (0.22.2, uncommitted)
 
-Guides have been deleted from the editor UI, engine guide collections, and
-project writer. An editable trajectory is an object in a layer's ordered stroke
-log. `VectorTrajectoryObject` and `VectorTrajectoryController` provide the
-editable projection of the metadata on that same log entry. **Sem tinta** is a
-state of an object, not a separate guide type or a constraint attached to ink.
+An editable stroke is an object in a layer's ordered stroke log.
+`EditableStroke` and `StrokeController` provide the editable projection of the
+metadata on that same log entry. New objects carry a painted operation, and
+visibility controls whether that operation contributes to the layer.
 The app version remains **0.22.2**; the current project ZIP format is **11**.
 Phases 2–3 below are historical reports, not the current Phase 4 design.
 
 ## Object editing and ink
 
 Open **… → Pinceladas da camada** for the active layer's ordered objects. Rows
-include painted objects, inkless trajectories, solid fills, brush fills and
-lenses. The list supports selection, ink toggling, node editing, object order,
+include painted strokes, solid fills, brush fills and lenses. The list supports
+selection, visibility, node editing, object order,
 duplication, deletion, movement, color/size/opacity changes and folder filtering.
-Consolidated raster rows remain noneditable. The trajectory tools also expose
+Consolidated raster rows remain noneditable. The stroke tools also expose
 Bézier editing, geometric shapes, object and node multiselection, transforms,
 refinement, width painting, redraw, cut/join and snapping.
 
-New drawn or geometric trajectories start without ink. Existing recorded ink
-can acquire editable linear nodes through `ensureStrokeTrajectory` without
-changing its recorded appearance or replay position. Turning ink off retains
-its samples, curve metadata and stored appearance. Turning it back on for a
-rich trajectory uses its retained appearance and dynamics, falling back to the
-current brush when no appearance exists. Selecting an object does not replace
+New drawn or geometric strokes immediately record their painted operation. Existing recorded ink
+can acquire editable linear nodes through `ensureEditableStroke` without
+changing its recorded appearance or replay position. Hiding a stroke retains
+its samples, curve metadata and stored appearance. Showing it again replays
+its recorded operation. Selecting an object does not replace
 the active brush. Brush and appearance commands explicitly edit object style.
 
-Applying a trajectory records its configured **Traço / Hachura / Sólido / Lente**
-operation. With `keepTrajectory = true`, Apply creates an independent painted
-copy and keeps the source; with it false, Apply replaces the source operation
-at its existing log position. Batch Apply uses the selected trajectories and a
-single history transaction. Targets must belong to the active layer. A copied
-object retains its source geometry and folder membership.
+Editing a stroke records its configured **Traço / Hachura / Sólido / Lente**
+operation at its existing log position. Brush updates can use the selected
+strokes in a single history transaction. Targets must belong to the active
+layer. Duplicating an object retains its source geometry and folder membership.
 
-Committed geometry/style changes synchronize to the native log. Inkless edits
-update samples and metadata without painting; painted edits update their
+Committed geometry/style changes synchronize to the native log, update their
 recorded operation and replay later objects in layer order. Attaching editable
 nodes to sampled ink preserves its effective per-sample appearance. Geometry
 resampling can retain those native appearance snapshots; explicit style or
@@ -52,7 +47,7 @@ apply to the relevant commands.
 
 ## Fill, lens, folders and dynamics mappings
 
-**Brush fill** retains the compound boundary and `VectorTrajectoryFillConfig`:
+**Brush fill** retains the compound boundary and `StrokeFillConfig`:
 pattern, spacing, angle, overshoot, jitter, seed, clipping, custom JS source and
 WASM name/base64. All 17 built-in patterns generate deterministic polylines.
 Prepared brush samples and effective parameter changes are recorded as one
@@ -77,19 +72,19 @@ visibility participating in object replay. Folder order does not replace the
 ordered operation stream inside a layer.
 
 **Dynamics** retain Real/Fixa/Velocidade pressure, fixed value, min/max,
-inversion, influence and bidirectional smoothing in `TrajectoryStrokeSettings`.
+inversion, influence and bidirectional smoothing in `StrokeSourceSettings`.
 Natural/Uniforme/Crescente/Decrescente/Duas pontas/Centro fino and start/end
 taper are width controls separate from pressure; local width-profile knots are
 retained too. Uniform width disables pressure-to-size during preparation while
 pressure can still control flow. Closed paths suppress open-end width shaping.
 Source pressure/time is mapped through the curve sampler; paths without source
 events use synthetic timing. Preparing paint evaluates dynamics, width, brush
-response curves and trajectory metrics into effective recorded samples and
+response curves and stroke metrics into effective recorded samples and
 parameter changes. Ordered replay uses those snapshots; it does not rerun a
 brush response curve on every replay. Rich-object changes can prepare them again.
-The curve-input catalog uses `trajectory_progress`, `trajectory_index`,
-`trajectory_length`, `trajectory_curvature`, `trajectory_bounds_x` and
-`trajectory_bounds_y`; saved `guide_*` bindings remain readable as aliases.
+The curve-input catalog uses `stroke_progress`, `stroke_index`,
+`stroke_length`, `stroke_curvature`, `stroke_bounds_x` and
+`stroke_bounds_y`; legacy binding names are normalized while reading saved JSON.
 Native size remains rounded/clamped to the existing 1–100 range.
 
 Recorded Apply refuses an active raster selection and JS/WASM brush engines.
@@ -106,59 +101,59 @@ A retained configuration or model test alone is not end-to-end UI validation.
 
 | Former feature | Current object mapping | Evidence / boundary |
 | --- | --- | --- |
-| Guide identity/name, visibility, lock and geometry lock | Stable trajectory ID and properties on the ordered object; optional ink | `TrajectoryDailyActionsTest`, `TrajectoryMigrationTest`, `StrokeObjectsTest` |
-| Overlay, selected wireframe, auxiliaries, hide while drawing, large handles | Trajectory controller display settings and shared handle metrics | `VectorTrajectoryController`, `VectorTrajectoryControls`, `HandleMetrics`; interactive UI not exercised by npm |
-| Freehand pressure/time, stabilization, smoothing, simplification/repeat | Retained `TrajectoryStroke` source/settings and adjustment sessions | `TrajectoryStrokeTest`, `TrajectoryDailyActionsTest`, `TrajectoryDynamicsTest` |
-| Tension, adaptive sampling, corner preservation, node spacing, corrected ends | Trajectory fitting settings and refitting | `TrajectoryStrokeTest`, `TrajectoryBehaviorPresetTest` |
-| Bézier pen, independent handles, angular/smooth/symmetric/linear nodes | Object curve anchors/handles and node types | `TrajectoryModelFeaturesTest`, `TrajectoryEditingPaintTest` |
-| Anchor/handle/segment drag, insertion/deletion, node multiselection | Controller geometry/topology commands with preview and history | `TrajectorySegmentDragTest`, `TrajectoryPickingTest`, `TrajectoryTopologyTest`; UI gestures need separate validation |
-| Open/close, continue either endpoint, seam handling, finish/cancel/restore | Object topology, source samples and fitting sessions | `TrajectoryStrokeTest`, `TrajectoryDynamicsTest`, `TrajectoryRedrawTest` |
-| Line, rectangle, ellipse, polygon, star | Retained `TrajectoryShapeConfig`; parameter changes preserve identity; manual node edits detach the shape | `TrajectoryModelFeaturesTest` |
-| Text outlines, size, family, bold/italic/custom fonts | Text tool creates editable outline trajectories via `VectorFont` | `Workspace`, `EsenhoEngine.addTextVectorTrajectory`; font/text UI is not covered by the headless runner and text is not a retained shape parameter |
-| Move/scale/rotate, group bounds, width scaling, object multiselection | Trajectory transform tools and object commands | `TrajectoryDailyActionsTest`, `TrajectoryPickingTest`, native replay edit references |
-| Duplicate, rename, delete, show/hide all | Object commands; duplication owns independent metadata and samples | `TrajectoryDailyActionsTest`, `tests/test_stroke_replay.c` |
-| Compound contours, holes, combine, boolean operations | One object with sub-contours and winding/even-odd semantics | `TrajectoryModelFeaturesTest`, `TrajectoryTopologyTest`, native fill/lens references |
-| Smooth/simplify/push, local radius/strength/pressure/corner protection | Object trajectory refinement | `TrajectoryRefinementTest`, `TrajectoryPushTest` |
-| Section redraw with preview/confirm/cancel | Replace a trajectory section while retaining source/style | `TrajectoryRedrawTest` |
-| Cut/split/join, endpoint snap, appearance choice | Object topology transactions retaining style and folder membership | `TrajectoryTopologyTest` |
-| Local width brush, knots/interpolation, continuation extension | Retained object width profile | `TrajectoryWidthTest`, `TrajectoryModelFeaturesTest` |
-| Real/fixed/speed pressure; range/inversion/influence/smoothing | Retained object dynamics; bake during paint preparation | `TrajectoryDynamicsTest`, `TrajectoryMigrationTest` |
-| Six width profiles, start/end taper, closed-path suppression | Width dynamics independent of pressure | `TrajectoryDynamicsTest`, `TrajectoryModelFeaturesTest` |
-| Save/replace/apply/delete behavior presets and defaults | Trajectory behavior presets | `TrajectoryBehaviorPresetTest` |
-| Draw along selected/visible curves, nearest contour, old rulers | Trajectory painting snap; old rulers migrate to inkless objects | `VectorTrajectorySnap`, `EsenhoCanvasView`, `StrokeObjectsTest`; view snap tests require the desktop UI build |
-| Cartesian/isometric grid, subdivisions and painting/editing snap | Canvas trajectory snap config; bounds/center/object/angle feedback | `VectorTrajectorySnap`, `VectorTrajectoryControls`; view integration is outside the headless suite |
-| Stroke apply, reverse, scale thickness, selected batch, keep/remove source | Prepare recorded ink on the same object or independent copies | `TrajectoryAllBrushesTest`, `TrajectoryBrushRestoreTest`, native prepared-paint references |
-| Hatch spacing/angle/overshoot/jitter/seed/clip; 17 built-in patterns | Editable brush-fill config and prepared multi-contour paint object | `TrajectoryModelFeaturesTest`, native clipping/prepared-paint references |
-| Custom JS/WASM pattern editor, preview and persistence | Retained fill generators; result recorded for deterministic replay | `VectorTrajectoryJsPattern`, `VectorTrajectoryWasmPattern`, migration config checks; runtime/UI not fully covered by npm |
-| Solid fill and holes | Recorded compound region operation with color/opacity | `tests/test_stroke_replay.c`, `StrokeTrajectoryBridgeTest.java` |
+| Stroke identity/name, visibility, lock and geometry lock | Stable stroke ID and properties on the ordered object | `StrokeDailyActionsTest`, `StrokeMigrationTest`, `StrokeObjectsTest` |
+| Overlay, selected wireframe, auxiliaries, hide while drawing, large handles | Stroke controller display settings and shared handle metrics | `StrokeController`, `StrokeControls`, `HandleMetrics`; interactive UI not exercised by npm |
+| Freehand pressure/time, stabilization, smoothing, simplification/repeat | Retained `StrokeSource` source/settings and adjustment sessions | `StrokeSourceTest`, `StrokeDailyActionsTest`, `StrokeInputDynamicsTest` |
+| Tension, adaptive sampling, corner preservation, node spacing, corrected ends | Stroke fitting settings and refitting | `StrokeSourceTest`, `StrokeBehaviorPresetTest` |
+| Bézier pen, independent handles, angular/smooth/symmetric/linear nodes | Object curve anchors/handles and node types | `StrokeModelFeaturesTest`, `StrokeEditingPaintTest` |
+| Anchor/handle/segment drag, insertion/deletion, node multiselection | Controller geometry/topology commands with preview and history | `StrokeSegmentDragTest`, `StrokePickingTest`, `StrokeTopologyTest`; UI gestures need separate validation |
+| Open/close, continue either endpoint, seam handling, finish/cancel/restore | Object topology, source samples and fitting sessions | `StrokeSourceTest`, `StrokeInputDynamicsTest`, `StrokeRedrawTest` |
+| Line, rectangle, ellipse, polygon, star | Retained `StrokeShapeConfig`; parameter changes preserve identity; manual node edits detach the shape | `StrokeModelFeaturesTest` |
+| Text outlines, size, family, bold/italic/custom fonts | Text tool creates editable outline strokes via `VectorFont` | `Workspace`, `EsenhoEngine.addTextStroke`; font/text UI is not covered by the headless runner and text is not a retained shape parameter |
+| Move/scale/rotate, group bounds, width scaling, object multiselection | Stroke transform tools and object commands | `StrokeDailyActionsTest`, `StrokePickingTest`, native replay edit references |
+| Duplicate, rename, delete, show/hide all | Object commands; duplication owns independent metadata and samples | `StrokeDailyActionsTest`, `tests/test_stroke_replay.c` |
+| Compound contours, holes, combine, boolean operations | One object with sub-contours and winding/even-odd semantics | `StrokeModelFeaturesTest`, `StrokeTopologyTest`, native fill/lens references |
+| Smooth/simplify/push, local radius/strength/pressure/corner protection | Object stroke refinement | `StrokeRefinementTest`, `StrokePushTest` |
+| Section redraw with preview/confirm/cancel | Replace a stroke section while retaining source/style | `StrokeRedrawTest` |
+| Cut/split/join, endpoint snap, appearance choice | Object topology transactions retaining style and folder membership | `StrokeTopologyTest` |
+| Local width brush, knots/interpolation, continuation extension | Retained object width profile | `StrokeWidthTest`, `StrokeModelFeaturesTest` |
+| Real/fixed/speed pressure; range/inversion/influence/smoothing | Retained object dynamics; bake during paint preparation | `StrokeInputDynamicsTest`, `StrokeMigrationTest` |
+| Six width profiles, start/end taper, closed-path suppression | Width dynamics independent of pressure | `StrokeInputDynamicsTest`, `StrokeModelFeaturesTest` |
+| Save/replace/apply/delete behavior presets and defaults | Stroke behavior presets | `StrokeBehaviorPresetTest` |
+| Draw along selected/visible curves, nearest contour, old rulers | Stroke painting snap; old rulers migrate to painted strokes | `StrokeSnap`, `EsenhoCanvasView`, `StrokeObjectsTest`; view snap tests require the desktop UI build |
+| Cartesian/isometric grid, subdivisions and painting/editing snap | Canvas stroke snap config; bounds/center/object/angle feedback | `StrokeSnap`, `StrokeControls`; view integration is outside the headless suite |
+| Stroke brush update, reverse, scale thickness, selected batch | Prepare recorded ink on the same object; duplicate for independent copies | `StrokeAllBrushesTest`, `StrokeBrushRestoreTest`, native prepared-paint references |
+| Hatch spacing/angle/overshoot/jitter/seed/clip; 17 built-in patterns | Editable brush-fill config and prepared multi-contour paint object | `StrokeModelFeaturesTest`, native clipping/prepared-paint references |
+| Custom JS/WASM pattern editor, preview and persistence | Retained fill generators; result recorded for deterministic replay | `StrokeJsPattern`, `StrokeWasmPattern`, migration config checks; runtime/UI not fully covered by npm |
+| Solid fill and holes | Recorded compound region operation with color/opacity | `tests/test_stroke_replay.c`, `StrokePathBridgeTest.java` |
 | Lens filter/params, editable boundary, neighborhood and alpha lock | Recorded ordered lens operation | Native independent fill/lens references and JVM/JNI round-trip |
-| Brush color/size/opacity/flow/tool/surface/seed, assets and plugin parameters | Retained appearance plus effective native paint snapshots | `TrajectoryBrushRestoreTest`, `TrajectoryAllBrushesTest`, native 106-kernel prepared replay matrix |
-| Brush response curves, pressure curve/range and trajectory metrics | Retained appearance/settings; curves evaluated when preparing paint | `TrajectoryAllBrushesTest`, `TrajectoryBrushRestoreTest`, `BrushCurveRuntime` |
-| Eraser/smudge/blend and backdrop pickup | Ordered replay with material maps and retained tool semantics | Native independent replay references, `TrajectoryAllBrushesTest` |
-| Copy/paste appearance, last brush, selection leaves active brush alone | Explicit object appearance commands | `TrajectoryDailyActionsTest`, `TrajectorySelectionAppearanceTest` |
-| Area selection replace/add/subtract/intersect | Object region-to-selection commands | `VectorTrajectoryApplicator.selectTrajectoryArea`; interactive selection not claimed by npm |
-| Folders, membership, order and visibility | Object IDs in layer folders and native metadata | `TrajectoryMigrationTest`, native visibility/history references |
-| SVG curves/solid/supported hatch export, skipped count | `VectorTrajectorySvgExporter` exports trajectory objects | Export implementation retained; dedicated export/UI tests are outside npm |
-| ZIP JSON, old guides/rulers/EESO constraints | Read-only legacy migration; write format 11 object metadata, not guide collections | `TrajectoryMigrationTest`, `StrokeObjectsTest`, native v1/v2 migration and v4 reload |
+| Brush color/size/opacity/flow/tool/surface/seed, assets and plugin parameters | Retained appearance plus effective native paint snapshots | `StrokeBrushRestoreTest`, `StrokeAllBrushesTest`, native 106-kernel prepared replay matrix |
+| Brush response curves, pressure curve/range and stroke metrics | Retained appearance/settings; curves evaluated when preparing paint | `StrokeAllBrushesTest`, `StrokeBrushRestoreTest`, `BrushCurveRuntime` |
+| Eraser/smudge/blend and backdrop pickup | Ordered replay with material maps and retained tool semantics | Native independent replay references, `StrokeAllBrushesTest` |
+| Copy/paste appearance, last brush, selection leaves active brush alone | Explicit object appearance commands | `StrokeDailyActionsTest`, `StrokeSelectionAppearanceTest` |
+| Area selection replace/add/subtract/intersect | Object region-to-selection commands | `StrokeRenderer.selectStrokeArea`; interactive selection not claimed by npm |
+| Folders, membership, order and visibility | Object IDs in layer folders and native metadata | `StrokeMigrationTest`, native visibility/history references |
+| SVG curves/solid/supported hatch export, skipped count | `StrokeSvgExporter` exports stroke objects | Export implementation retained; dedicated export/UI tests are outside npm |
+| ZIP JSON, old guides/rulers/EESO constraints | Read-only legacy migration; write format 11 object metadata, not guide collections | `StrokeMigrationTest`, `StrokeObjectsTest`, native v1/v2 migration and v4 reload |
 | Atomic undo/redo, folder/selection/log/pixel/water/height state | Shared object history and ordered native replay | Kotlin command suites, independent native/JNI history and reload references |
 
 ## Persistence and compatibility
 
 Project ZIPs retain PNG caches and per-layer `strokes/<index>.eeso` payloads.
-The writer emits format **11**, `trajectorySnapConfig`, `selectedTrajectoryId`,
-`trajectorySnapEnabled` and folder `strokeObjectIds`, without `vectorGuides`,
-`guides`, `rulerGuides`, `guideSnapConfig` or `selectedVectorGuideId` collections.
+The writer emits format **11**, `strokeSnapConfig`, `selectedStrokeId`,
+`strokeSnapEnabled` and folder `strokeObjectIds`. Stroke geometry resides in
+native object metadata rather than a separate JSON object collection.
 `strokeObjectsVersion` advertises each native payload's version.
 
-The native writer uses **EESO v3** for simple sampled/inkless logs, and **v4**
+The native writer uses **EESO v3** for simple sampled logs, and **v4**
 when metadata, hidden state, prepared paint, region operations or multiple
 stroke contours require it. V4 carries object ID/JSON, prepared/hidden flags,
 operation/region/filter data and normal effective samples. Metadata is bounded
 to 1 MiB per object and contributes to the existing 16 MiB recording budget.
 Readers accept EESO v1–v4. V2 constraint strings are compatibility input only.
 
-`LegacyTrajectoryMigration` reads old `vectorGuides`, earlier canvas paths and
-rulers, and native legacy records, then creates inkless objects. It retains
+`LegacyStrokeMigration` reads old object collections, earlier canvas paths and
+rulers, and native legacy records, then creates painted strokes. It retains
 Bézier handles, compound contours, source timing/pressure, fitting/dynamics,
 width profile, fill/lens settings and appearance. A compound path remains one
 object. Old folder membership/order and selection migrate to the new IDs.
@@ -167,7 +162,7 @@ metadata without a legacy JSON mirror. Unsupported native payloads preserve
 the PNG fallback and show the load warning.
 
 Turning editable recording off stops new sampled recording. With no rich
-objects it flattens the sampled log; when metadata-backed trajectories exist,
+objects it flattens the sampled log; when metadata-backed strokes exist,
 the native toggle retains the log and its editable source. Capturing a
 pending raster transform uses a flattened cache for that layer. Recording,
 checkpoint and replay limits remain synchronous and bounded; these are not
@@ -177,7 +172,7 @@ background or incremental replay transactions.
 
 `npm run test` builds and exercises the production native/JNI replay code,
 portable reload/migration and JVM bridge, then runs
-`tests/test_trajectory_editor.py` against adapted shared production Kotlin
+`tests/test_stroke_editor.py` against adapted shared production Kotlin
 sources and the real JNI engine. The headless runner uses the desktop platform
 and graphics adapters without Compose. It resolves cached dependencies only;
 when org.json is missing, it explicitly announces the test-only Gson-backed
@@ -354,7 +349,7 @@ EESO v1 is an explicit field stream, never a native struct dump:
 - Samples retain phases, pressure/tilt, both coordinate pairs, color/eraser,
   arrival/render clocks, effective host parameters and a length-prefixed core
   snapshot. The nested core snapshot also starts with version `1`, and writes
-  brush config, RNG, trajectory, surface, realism and material fields explicitly.
+  brush config, RNG, stroke, surface, realism and material fields explicitly.
 - Integers are fixed-width little-endian; floats are IEEE-754 binary32. Strings
   use a u32 byte length without a terminator. Native pointers, padding, process
   asset slots and layer IDs never enter the format. Built-in tip/texture slots
@@ -529,7 +524,7 @@ Native-only callers can supply an identity with
   config, realism parameters, asset slots, surface, plus bridge size, procedural
   opacity/flow/spacing, pressure map, symmetry, speed mode, and procedural
   parameters. The first snapshot additionally restores the initial core RNG,
-  material state (including accumulated wear), and prior trajectory. Subsequent
+  material state (including accumulated wear), and prior stroke. Subsequent
   snapshots restore parameters while allowing replay's RNG/material/heading to
   evolve normally. They do not substitute saved RNG state at every sample.
 

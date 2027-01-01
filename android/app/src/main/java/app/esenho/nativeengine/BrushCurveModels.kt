@@ -47,13 +47,11 @@ val BRUSH_CURVE_INPUT_IDS: List<String> = listOf(
     "pressure", "speed", "distance", "time", "tilt", "direction", "noise",
     "pos_x", "pos_y", "radial_center",
     "color_r", "color_g", "color_b", "color_a", "color_luma",
-    "trajectory_progress", "trajectory_index", "trajectory_length", "trajectory_curvature",
-    "trajectory_bounds_x", "trajectory_bounds_y",
+    "stroke_progress", "stroke_index", "stroke_length", "stroke_curvature",
+    "stroke_bounds_x", "stroke_bounds_y",
 )
 
-// Old saved bindings remain valid; new UI/script catalogs use trajectory names.
-private val BRUSH_CURVE_INPUT_SET: Set<String> = BRUSH_CURVE_INPUT_IDS.toSet() +
-    BRUSH_CURVE_INPUT_IDS.filter { it.startsWith("trajectory_") }.map { it.replaceFirst("trajectory_", "guide_") }
+private val BRUSH_CURVE_INPUT_SET: Set<String> = BRUSH_CURVE_INPUT_IDS.toSet()
 
 data class BrushParameterCurve(
     val target: BrushCurveTarget,
@@ -74,7 +72,7 @@ data class BrushParameterCurve(
     companion object {
         fun fromJson(json: JSONObject): BrushParameterCurve = BrushParameterCurve(
             BrushCurveTarget.fromJson(json.getJSONObject("target")), json.getString("curveId"),
-            json.optString("input", "pressure"), json.optDouble("scale", 200.0).toFloat().coerceIn(.05f, 20000f),
+            LegacyBrushCurveMigration.inputId(json.optString("input", "pressure")), json.optDouble("scale", 200.0).toFloat().coerceIn(.05f, 20000f),
             json.optBoolean("repeat", false), json.optDouble("low", 0.0).toFloat().coerceIn(0f, 2f),
             json.optDouble("high", 1.0).toFloat().coerceIn(0f, 2f), json.optBoolean("enabled", true))
     }

@@ -152,7 +152,7 @@ typedef struct {
     uint32_t realism;
     uint32_t material_state;
     int32_t realism_enabled, realism_coverage_enabled;
-    int32_t trajectory_deg;
+    int32_t stroke_heading_deg;
     es_w32_fb_t target, tip, dual_tip, texture;
     uint32_t water, height;
     es_w32_cov_t coverage;
@@ -535,7 +535,7 @@ static void wasm_segment_trampoline(w_brush_context_t *c) {
         .surface = c->surface, .alpha_locked = c->alpha_locked,
         .config = cfg_off, .realism = real_off, .material_state = mat_off,
         .realism_enabled = c->realism_enabled, .realism_coverage_enabled = c->realism_coverage_enabled,
-        .trajectory_deg = c->trajectory_deg,
+        .stroke_heading_deg = c->stroke_heading_deg,
         .target = { target_off, tw, th },
         .tip = { tip_off, c->tip.width, c->tip.height },
         .dual_tip = { dual_off, c->dual_tip.width, c->dual_tip.height },
@@ -559,7 +559,7 @@ static void wasm_segment_trampoline(w_brush_context_t *c) {
     mem = m3_GetMemory(wb->mod, &mem_size, 0);
     if (!mem || ctx_off + sizeof(wctx) > mem_size) return;
     memcpy(&wctx, mem + ctx_off, sizeof(wctx));
-    c->trajectory_deg = wctx.trajectory_deg;
+    c->stroke_heading_deg = wctx.stroke_heading_deg;
     c->random_state = wctx.random_state;
     c->dirty_x0 = wctx.dirty_x0;
     c->dirty_y0 = wctx.dirty_y0;

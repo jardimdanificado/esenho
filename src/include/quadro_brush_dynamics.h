@@ -29,7 +29,7 @@ typedef enum {
     W_DYN_INPUT_SPEED_COARSE,         /* Coarse movement speed (via EMA speed2) */
     W_DYN_INPUT_RANDOM,               /* Pseudo-random uniform (0.0 .. 1.0) */
     W_DYN_INPUT_STROKE_DIST,          /* Distance traveled along stroke */
-    W_DYN_INPUT_DIRECTION,            /* Trajectory movement angle */
+    W_DYN_INPUT_DIRECTION,            /* Stroke movement angle */
     W_DYN_INPUT_DECLINATION,          /* Tilt declination from normal (0.0=vertical, 1.0=flat) */
     W_DYN_INPUT_ASCENSION,            /* Tilt azimuth angle around normal (-1.0 .. 1.0) */
     W_DYN_INPUT_CUSTOM,               /* User customizable slider (0.0 .. 1.0) */
@@ -86,7 +86,7 @@ typedef enum {
     W_DYN_SETTING_CUSTOM_INPUT_SLOWNESS,      /* Inertia of custom input slider */
     W_DYN_SETTING_ELLIPSE_RATIO,              /* Ellipse aspect ratio (1.0 = circle) */
     W_DYN_SETTING_ELLIPSE_ANGLE,              /* Ellipse rotation angle (degrees) */
-    W_DYN_SETTING_DIRECTION_FILTER,           /* Smoothing factor for trajectory angle */
+    W_DYN_SETTING_DIRECTION_FILTER,           /* Smoothing factor for stroke angle */
     W_DYN_SETTING_LOCK_ALPHA,                 /* Protect canvas alpha */
     W_DYN_SETTING_COLORIZE,                   /* Colorize blend mode */
     W_DYN_SETTING_SNAP_TO_PIXEL,              /* Snap dab center to integer coordinates */
@@ -118,7 +118,7 @@ typedef struct {
  * Brush Runtime State (Persisted across continuous stroke steps)
  * ========================================================================= */
 typedef struct {
-    /* Coordinates and trajectory */
+    /* Coordinates and stroke */
     float x, y;
     float last_x, last_y;
     float pressure;

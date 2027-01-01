@@ -125,7 +125,7 @@ typedef struct {
     double deadline, last_time;
     float x, y, spacing, carry;
     int budget;
-    int trajectory;
+    int stroke_replay;
     uint32_t random_state;
     char error[512];
 } js_brush_t;
@@ -147,7 +147,7 @@ static uint32_t swap_rb(uint32_t p) {
     return (p & 0xff00ff00u) | ((p & 255) << 16) | ((p >> 16) & 255);
 }
 
-static double trajectory_random_value(js_brush_t *b) {
+static double stroke_random_value(js_brush_t *b) {
     uint32_t x = b->random_state ? b->random_state : 0x87654321u;
     x ^= x << 13;
     x ^= x >> 17;
@@ -155,10 +155,10 @@ static double trajectory_random_value(js_brush_t *b) {
     return b->random_state / 4294967296.0;
 }
 
-static JSValue trajectory_random(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+static JSValue stroke_random(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
     js_brush_t *b = JS_GetContextOpaque(js);
     if (--b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
-    return JS_NewFloat64(js, trajectory_random_value(b));
+    return JS_NewFloat64(js, stroke_random_value(b));
 }
 
 enum { PIXEL, BLEND, CIRCLE, LINE, READ, WATER, HEIGHT, TIP, TEXTURE, RANDOM, CONTACT, DUAL };
@@ -249,7 +249,7 @@ static JSValue surface_op(JSContext *js, JSValueConst self, int argc, JSValueCon
     js_brush_t *b = JS_GetContextOpaque(js);
     w_brush_context_t *c = b->segment;
     if (!c || --b->budget < 0) return JS_ThrowRangeError(js, "Brush budget exceeded");
-    if (op == RANDOM) return JS_NewFloat64(js, b->trajectory ? trajectory_random_value(b) : w_brush_random(c) / 4294967296.0);
+    if (op == RANDOM) return JS_NewFloat64(js, b->stroke_replay ? stroke_random_value(b) : w_brush_random(c) / 4294967296.0);
     int color_arg = op == LINE ? 5 : op == CIRCLE ? 3 : 2;
     if (argc < color_arg + (op <= LINE)) return JS_ThrowTypeError(js, "Missing brush arguments");
     double a[5];
@@ -983,22 +983,22 @@ static JSValue set_random_state_op(JSContext *js, JSValueConst self, int argc, J
     if (!c || argc < 1) return JS_ThrowTypeError(js, "setRandomState(uint32)");
     uint32_t state;
     if (JS_ToUint32(js, &state, args[0])) return JS_EXCEPTION;
-    if (b->trajectory) b->random_state = state;
+    if (b->stroke_replay) b->random_state = state;
     c->random_state = state;
     JS_SetPropertyStr(js, b->surface, "randomState", JS_NewUint32(js, state));
     return JS_UNDEFINED;
 }
 
-static JSValue set_trajectory_deg_op(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
+static JSValue set_stroke_heading_deg_op(JSContext *js, JSValueConst self, int argc, JSValueConst *args) {
     js_brush_t *b = JS_GetContextOpaque(js);
     w_brush_context_t *c = b->segment;
-    if (!c || argc < 1) return JS_ThrowTypeError(js, "setTrajectoryDeg(deg)");
+    if (!c || argc < 1) return JS_ThrowTypeError(js, "setStrokeHeadingDeg(deg)");
     double deg;
     if (JS_ToFloat64(js, &deg, args[0])) return JS_EXCEPTION;
-    if (!isfinite(deg)) return JS_ThrowRangeError(js, "Invalid trajectory angle");
+    if (!isfinite(deg)) return JS_ThrowRangeError(js, "Invalid stroke_replay angle");
     int32_t val = (int32_t)deg;
-    c->trajectory_deg = val;
-    JS_SetPropertyStr(js, b->surface, "trajectoryDeg", JS_NewInt32(js, val));
+    c->stroke_heading_deg = val;
+    JS_SetPropertyStr(js, b->surface, "strokeHeadingDeg", JS_NewInt32(js, val));
     return JS_UNDEFINED;
 }
 
@@ -1041,11 +1041,11 @@ static void open_brush(js_brush_t *b, const char *code, const char *params, floa
     b->spacing = fminf(b->limits.max_spacing, fmaxf(b->limits.min_spacing, spacing));
     JS_SetContextOpaque(js, b);
     JS_SetInterruptHandler(b->rt, expired, b);
-    if (b->trajectory) {
+    if (b->stroke_replay) {
         JSValue global = JS_GetGlobalObject(js);
         JSValue math = JS_GetPropertyStr(js, global, "Math");
         int result = JS_IsException(math) ? -1 : JS_SetPropertyStr(js, math, "random",
-            JS_NewCFunction(js, trajectory_random, "random", 0));
+            JS_NewCFunction(js, stroke_random, "random", 0));
         JS_FreeValue(js, math);
         JS_FreeValue(js, global);
         if (result < 0) return exception_text(b);
@@ -1079,7 +1079,7 @@ static void open_brush(js_brush_t *b, const char *code, const char *params, floa
     JS_SetPropertyStr(js, b->surface, "writeScratch", JS_NewCFunction(js, write_scratch_op, "writeScratch", 2));
     JS_SetPropertyStr(js, b->surface, "clipMask", JS_NewCFunction(js, clip_mask_op, "clipMask", 2));
     JS_SetPropertyStr(js, b->surface, "setRandomState", JS_NewCFunction(js, set_random_state_op, "setRandomState", 1));
-    JS_SetPropertyStr(js, b->surface, "setTrajectoryDeg", JS_NewCFunction(js, set_trajectory_deg_op, "setTrajectoryDeg", 1));
+    JS_SetPropertyStr(js, b->surface, "setStrokeHeadingDeg", JS_NewCFunction(js, set_stroke_heading_deg_op, "setStrokeHeadingDeg", 1));
     JS_SetPropertyStr(js, b->surface, "config", JS_DupValue(js, b->config_obj));
     JS_SetPropertyStr(js, b->surface, "materialState", JS_DupValue(js, b->material_obj));
     JS_SetPropertyStr(js, b->surface, "realism", JS_DupValue(js, b->realism_arr));
@@ -1196,7 +1196,7 @@ static int sync_surface_fields(js_brush_t *b, float tx, float ty, int copy) {
     FIELD("eraser", c->eraser);
     FIELD("alphaLocked", c->alpha_locked);
     FIELD("pressureMilli", c->pressure_milli);
-    FIELD("trajectoryDeg", c->trajectory_deg);
+    FIELD("strokeHeadingDeg", c->stroke_heading_deg);
     FIELD("directionDeg", c->direction_deg);
     FIELD("speed", c->speed);
     FIELD("phase", c->phase);
@@ -1208,7 +1208,7 @@ static int sync_surface_fields(js_brush_t *b, float tx, float ty, int copy) {
     FIELD("maxSpacing", b->limits.max_spacing);
 #undef FIELD
     JS_SetPropertyStr(js, s, "hasClipMask", JS_NewBool(js, c->clip_mask != NULL));
-    JS_SetPropertyStr(js, s, "randomState", JS_NewUint32(js, b->trajectory ? b->random_state : c->random_state));
+    JS_SetPropertyStr(js, s, "randomState", JS_NewUint32(js, b->stroke_replay ? b->random_state : c->random_state));
     JS_SetPropertyStr(js, s, "realismEnabled", JS_NewBool(js, c->realism_enabled != 0));
     JS_SetPropertyStr(js, s, "realismCoverageEnabled", JS_NewBool(js, c->realism_coverage_enabled != 0));
     sync_config_obj(js, b->config_obj, c->config);
@@ -1316,19 +1316,19 @@ static int set_param(js_brush_t *b, const char *name, int value) {
     return !b->error[0];
 }
 
-typedef struct trajectory_parameter {
+typedef struct stroke_parameter {
     char *name;
     int value;
-    struct trajectory_parameter *next;
-} trajectory_parameter_t;
+    struct stroke_parameter *next;
+} stroke_parameter_t;
 
 typedef struct {
     js_brush_t vm;
     char *source, *params;
     float spacing;
     uint32_t seed, contours;
-    trajectory_parameter_t *overrides;
-} trajectory_brush_t;
+    stroke_parameter_t *overrides;
+} stroke_brush_t;
 
 static char *copy_text(const char *text) {
     size_t bytes = strlen(text) + 1;
@@ -1337,16 +1337,16 @@ static char *copy_text(const char *text) {
     return copy;
 }
 
-static void open_trajectory_vm(trajectory_brush_t *g) {
-    g->vm.trajectory = 1;
+static void open_stroke_vm(stroke_brush_t *g) {
+    g->vm.stroke_replay = 1;
     g->vm.random_state = g->seed + g->contours;
     open_brush(&g->vm, g->source, g->params, g->spacing);
-    for (trajectory_parameter_t *p = g->overrides; p && !g->vm.error[0]; p = p->next)
+    for (stroke_parameter_t *p = g->overrides; p && !g->vm.error[0]; p = p->next)
         set_param(&g->vm, p->name, p->value);
 }
 
-void *esenho_js_trajectory_open(const char *source, const char *params, float spacing, uint32_t seed) {
-    trajectory_brush_t *g = calloc(1, sizeof(*g));
+void *esenho_js_stroke_open(const char *source, const char *params, float spacing, uint32_t seed) {
+    stroke_brush_t *g = calloc(1, sizeof(*g));
     if (!g) return NULL;
     g->spacing = spacing;
     g->seed = seed;
@@ -1358,17 +1358,17 @@ void *esenho_js_trajectory_open(const char *source, const char *params, float sp
         g->params = copy_text(params);
         if (!g->source || !g->params)
             snprintf(g->vm.error, sizeof(g->vm.error), "Sem memoria para o pincel");
-        else open_trajectory_vm(g);
+        else open_stroke_vm(g);
     }
     return g;
 }
 
-int esenho_js_trajectory_set_param(void *handle, const char *name, int value) {
-    trajectory_brush_t *g = handle;
+int esenho_js_stroke_set_param(void *handle, const char *name, int value) {
+    stroke_brush_t *g = handle;
     if (!g || !g->vm.js || g->vm.error[0]) return 0;
     if (!name) g->spacing = fminf(g->vm.limits.max_spacing, fmaxf(g->vm.limits.min_spacing, value * .01f));
     else {
-        trajectory_parameter_t *p = g->overrides;
+        stroke_parameter_t *p = g->overrides;
         while (p && strcmp(p->name, name)) p = p->next;
         if (!p) {
             p = calloc(1, sizeof(*p));
@@ -1386,13 +1386,13 @@ int esenho_js_trajectory_set_param(void *handle, const char *name, int value) {
     return set_param(&g->vm, name, value);
 }
 
-int esenho_js_trajectory_render(void *handle, w_brush_context_t *context) {
-    trajectory_brush_t *g = handle;
+int esenho_js_stroke_render(void *handle, w_brush_context_t *context) {
+    stroke_brush_t *g = handle;
     if (!g || !g->vm.js || g->vm.error[0]) return 0;
     if (!context->phase) {
         if (g->contours) {
             close_brush(&g->vm);
-            open_trajectory_vm(g);
+            open_stroke_vm(g);
             if (g->vm.error[0]) return 0;
         }
         g->contours++;
@@ -1401,17 +1401,17 @@ int esenho_js_trajectory_render(void *handle, w_brush_context_t *context) {
     return !g->vm.error[0];
 }
 
-const char *esenho_js_trajectory_error(void *handle) {
-    trajectory_brush_t *g = handle;
+const char *esenho_js_stroke_error(void *handle) {
+    stroke_brush_t *g = handle;
     return g ? g->vm.error : "Sem memoria para o pincel";
 }
 
-void esenho_js_trajectory_close(void *handle) {
-    trajectory_brush_t *g = handle;
+void esenho_js_stroke_close(void *handle) {
+    stroke_brush_t *g = handle;
     if (!g) return;
     close_brush(&g->vm);
     while (g->overrides) {
-        trajectory_parameter_t *p = g->overrides;
+        stroke_parameter_t *p = g->overrides;
         g->overrides = p->next;
         free(p->name);
         free(p);

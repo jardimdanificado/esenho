@@ -59,7 +59,7 @@ In a **plain chat** (no terminal access), output the full script inside a single
 
 ### Clean Panel Clipping Pattern (Recommended)
 
-Because `drawShape`, `brush.stroke`, and `guides.apply` draw onto the active layer, give each panel (or sub-layer inside a panel) its own layer and trim cleanly to the panel's inner rect `(px, py, pw, ph)`:
+Because `drawShape`, `brush.stroke`, and `stroke painting` draw onto the active layer, give each panel (or sub-layer inside a panel) its own layer and trim cleanly to the panel's inner rect `(px, py, pw, ph)`:
 
 ```js
 function clipLayerToRect(px, py, pw, ph) {
@@ -70,7 +70,7 @@ function clipLayerToRect(px, py, pw, ph) {
 }
 ```
 
-Draw subtle panel borders (`#FF2B3142`) and short crisp captions below each panel via `esenho.text.addGuide` (`SOLID_FILL`, `#FFE5E9F0`) on a dedicated top frame/label layer so artwork never overlaps labels.
+Draw subtle panel borders (`#FF2B3142`) and short crisp captions below each panel via `esenho.text.addStroke` (`SOLID_FILL`, `#FFE5E9F0`) on a dedicated top frame/label layer so artwork never overlaps labels.
 
 > **Tip:** avoid calling `esenho.filters.apply(...)` on the full `2400 × 1800` canvas if you only want to filter one panel. Either run the filter on a layer that contains only that panel (and clip afterward), or write your custom JS pixel filter directly over the panel's sub-rectangle `(x, y, w, h)`.
 
@@ -110,22 +110,22 @@ In **each swatch panel (`768 × 544` inner area)**, paint a warm cream paper bac
 
 ## 5. Row 1 — 3 Mini Illustrations (Full Built-In Esenho Tools)
 
-You may use built-in brushes, built-in filters, vector guides, Skia booleans, `CUSTOM_JS`, curves, selections, transforms, layers, blend modes, and `esenho.text` freely in Panels 4–6. Remember to clip each illustration's layers to its `768 × 544` inner rect.
+You may use built-in brushes, built-in filters, editable strokes, Skia booleans, `CUSTOM_JS`, curves, selections, transforms, layers, blend modes, and `esenho.text` freely in Panels 4–6. Remember to clip each illustration's layers to its `768 × 544` inner rect.
 
 ### 5.1 Panel 4 — "The Basalt Island Lighthouse"
 
 - **Brief:** Stormy twilight sea, angular basalt sea stacks supporting a striped lighthouse, warm golden light beam slicing across teal-indigo fog and slanted rain, foaming waves, tiny distant boat silhouette.
-- **Required features:** ≥ 2 built-in brushes, ≥ 1 non-`NORMAL` blend mode (e.g., `SCREEN`/`ADD` for the beam), and ≥ 1 Skia boolean vector guide (`UNION`/`SUBTRACT`) **or** `CUSTOM_JS` fill pattern (e.g., rain/hatching).
+- **Required features:** ≥ 2 built-in brushes, ≥ 1 non-`NORMAL` blend mode (e.g., `SCREEN`/`ADD` for the beam), and ≥ 1 Skia boolean editable stroke (`UNION`/`SUBTRACT`) **or** `CUSTOM_JS` fill pattern (e.g., rain/hatching).
 
 ### 5.2 Panel 5 — "Botanical Conservatory at Dawn"
 
 - **Brief:** Victorian iron-and-glass arches framing morning sunbeams, wooden workbench with terracotta pots, broad *Monstera* leaves, hanging ferns, soft dust motes. Palette: sage, deep green, terracotta, warm ochre, cream, cool slate shadows.
-- **Required features:** vector guides for the arches with ≥ 1 granular node edit (`nodeUpdate`, `nodeInsert`, or `setClosed`), ≥ 1 feathered selection (`selection.feather`) or custom response curve (`esenho.curves.save` + `bind`; remember `curves.save` returns boolean `true`, so pass an explicit `id`), and ≥ 1 non-`NORMAL` blend mode.
+- **Required features:** editable strokes for the arches with ≥ 1 granular node edit (`nodeUpdate`, `nodeInsert`, or `setClosed`), ≥ 1 feathered selection (`selection.feather`) or custom response curve (`esenho.curves.save` + `bind`; remember `curves.save` returns boolean `true`, so pass an explicit `id`), and ≥ 1 non-`NORMAL` blend mode.
 
 ### 5.3 Panel 6 — "Floating Lantern Market"
 
 - **Brief:** Night canal with three layered wooden boats, colorful awnings, diagonal strings of glowing paper lanterns, broken shimmering reflections on dark indigo water, distant gabled rooftops, subtle merchant silhouettes. Include legible vector text **`"NIGHT MARKET"`**.
-- **Required features:** `esenho.text.addGuide` (`"NIGHT MARKET"`), ≥ 1 `esenho.transform` operation (e.g., `SKEW`/`PERSPECTIVE` on awnings or reflections), ≥ 2 built-in brushes, and ≥ 1 non-`NORMAL` blend mode.
+- **Required features:** `esenho.text.addStroke` (`"NIGHT MARKET"`), ≥ 1 `esenho.transform` operation (e.g., `SKEW`/`PERSPECTIVE` on awnings or reflections), ≥ 2 built-in brushes, and ≥ 1 non-`NORMAL` blend mode.
 
 ---
 
@@ -143,9 +143,9 @@ Suggested effect (choose one or combine subtly):
 ### 6.2 Panel 8 — "Sanctuary of the Golden Eclipse" (Strict Custom-Only Rule)
 
 **Strict rule (non-negotiable):** inside Panel 8, use **ONLY** the 3 custom JS brushes (`split_nib_ink`, `mineral_watercolor`, `impasto_palette_knife`) and the custom JS pixel filter from Panel 7.
-- **DO NOT call** `esenho.brush.select(...)`, `selectPreset(...)`, `selectBase()`, `esenho.filters.apply(...)`, or `esenho.guides.apply(...)` with built-in brushes.
+- **DO NOT call** `esenho.brush.select(...)`, `selectPreset(...)`, `selectBase()`, `esenho.filters.apply(...)`, or `esenho.stroke painting(...)` with built-in brushes.
 - **DO NOT paint subjects** with `esenho.layers.drawShape(...)` (only flat background base fill or initial smooth sky gradient via `esenho.pixels.writeRect` is allowed).
-- `esenho.guides.generateFill` / `esenho.text.outline` are allowed only as geometry feeds stroked with your 3 custom JS brushes.
+- `esenho.strokes.generateFill` / `esenho.text.outline` are allowed only as geometry feeds stroked with your 3 custom JS brushes.
 
 **Brief:** An ancient carved-stone sanctuary arch atop a cliff framing a glowing golden solar eclipse. Gnarled branches emerge from cracked flagstones. A shallow mineral water basin reflects the eclipse and twilight haze. A tiny cloaked traveler with a glowing lantern stands lower-center for scale.
 - `split_nib_ink` → arch contours, stone cracks, branches, traveler silhouette.
@@ -155,7 +155,7 @@ Suggested effect (choose one or combine subtly):
 
 ### 6.3 Panel 9 — Summary / ID Card
 
-Rendered inside the `768 × 544` dark card (`#FF161B28`) using `esenho.text.addGuide` (`SOLID_FILL`, `#FFE5E9F0` / `#FFF9E2AF` accents):
+Rendered inside the `768 × 544` dark card (`#FF161B28`) using `esenho.text.addStroke` (`SOLID_FILL`, `#FFE5E9F0` / `#FFF9E2AF` accents):
 - Title: `ESENHO SIMPLE AI TEST`
 - Model / AI name (or blind-test placeholder)
 - `Single JS file | 2400x1800 | No WASM`
