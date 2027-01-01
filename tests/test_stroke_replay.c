@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <jni.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -345,6 +346,112 @@ static void document_edits(const char *label,const char *paint,const char *top) 
     assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
     esenho_stroke_recording_enable(1);
 }
+/* Independent reference edits: core fields use the documented portable stream,
+ * never the production multiplier helper. Replay order is explicit here. */
+static uint32_t read_le32(const uint8_t *p) {
+    return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}
+static void write_le32(uint8_t *p,uint32_t v) {
+    for(int j=0;j<4;j++) p[j]=(uint8_t)(v>>(8*j));
+}
+static void reference_params(esenho_stroke_sample_t *p,float size,float opacity) {
+    uint8_t core[1024]; size_t n=w_brush_snapshot_export(p->core,core,sizeof(core)); assert(n>16);
+    int v=(int)floorf(read_le32(core+8)*size+.5f); if(v<1) v=1; if(v>100) v=100;
+    write_le32(core+8,v);
+    v=(int)floorf(read_le32(core+12)*opacity+.5f); if(v<0) v=0; if(v>100) v=100;
+    write_le32(core+12,v); assert(w_brush_snapshot_import(p->core,core,n));
+    p->host.size=fminf(100,fmaxf(1,p->host.size*size));
+    p->host.opacity=fminf(1,p->host.opacity*opacity);
+}
+extern jint JNI(nativeStrokeObjectModify)(JNIEnv*,jobject,jint,jint,jfloat,jfloat,jint);
+static void phase3_edits(const char *label,const char *paint,const char *top) {
+    const struct { int action; float a,b; const char *name; } cases[]={
+        {ESENHO_EDIT_RECOLOR,0,0,"recolor"},
+        {ESENHO_EDIT_SCALE,.25f,0,"scale 25%"}, {ESENHO_EDIT_SCALE,4,0,"scale 400%"},
+        {ESENHO_EDIT_ORDER,-1,0,"order earlier"}, {ESENHO_EDIT_ORDER,1,0,"order later"},
+        {ESENHO_EDIT_DUPLICATE,0,0,"duplicate"},
+        {ESENHO_EDIT_PARAMS,1.75f,1,"size multiplier"},
+        {ESENHO_EDIT_PARAMS,1,.4f,"opacity multiplier"},
+        {ESENHO_EDIT_PARAMS,.25f,0,"size/zero opacity"},
+        {ESENHO_EDIT_PARAMS,4,4,"parameter caps"}
+    };
+    for(size_t c=0;c<sizeof(cases)/sizeof(cases[0]);c++) {
+        document_fixture(paint,top);
+        size_t n; uint8_t *original=esenho_stroke_layer_export(3,&n); assert(original);
+        int action=cases[c].action; float a=cases[c].a,b=cases[c].b;
+        const int color=0xffdc318a;
+        esenho_stroke_object_t *m=(esenho_stroke_object_t*)esenho_stroke_recording_get(1);
+        float cx=(m->bounds[0]+m->bounds[2])/2,cy=(m->bounds[1]+m->bounds[3])/2;
+        for(size_t i=0;i<m->sample_count;i++) {
+            esenho_stroke_sample_t *p=&m->samples[i];
+            if(action==ESENHO_EDIT_RECOLOR) p->color=color;
+            if(action==ESENHO_EDIT_SCALE) {
+                p->x0=(p->x0-cx)*a+cx; p->x1=(p->x1-cx)*a+cx;
+                p->y0=(p->y0-cy)*a+cy; p->y1=(p->y1-cy)*a+cy;
+            }
+            if(action==ESENHO_EDIT_PARAMS) reference_params(p,a,b);
+        }
+        size_t order[4]={0,1,2,0},count=3;
+        if(action==ESENHO_EDIT_ORDER && a<0) { order[0]=1; order[1]=0; }
+        if(action==ESENHO_EDIT_ORDER && a>0) { order[1]=2; order[2]=1; }
+        if(action==ESENHO_EDIT_DUPLICATE) { order[2]=1; order[3]=2; count=4; }
+        int target=w_layer_add(); empty_layer(target);
+        for(size_t i=0;i<count;i++) assert(esenho_stroke_recording_replay(order[i],target));
+        memcpy(expected,w_layer_get_pixels(target),BYTES);
+        memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+        restore_cache(); w_layer_delete(target);
+        assert(esenho_stroke_layer_import(3,original,n));
+        assert(JNI(nativePushUndo)(NULL,NULL));
+        int result=JNI(nativeStrokeObjectModify)(NULL,NULL,1,action,a,b,color);
+        assert(result==(action==ESENHO_EDIT_DUPLICATE?2:action==ESENHO_EDIT_ORDER?1+(int)a:1));
+        assert(esenho_stroke_recording_count()==count);
+        const esenho_stroke_object_t *selected=esenho_stroke_recording_get(result);
+        assert(selected->bounds[2]>=selected->bounds[0] && selected->bounds[3]>=selected->bounds[1]);
+        assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+        assert(!memcmp(expected_water,w_get_water_map(),PIXELS));
+        assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
+        if(action==ESENHO_EDIT_RECOLOR) assert(esenho_stroke_recording_get(1)->color==color);
+        size_t saved_n; uint8_t *saved=esenho_stroke_layer_export(3,&saved_n); assert(saved);
+        assert(JNI(nativeUndo)(NULL,NULL));
+        assert(esenho_stroke_recording_count()==3 && !memcmp(cache,w_layer_get_pixels(3),BYTES));
+        size_t undo_n; uint8_t *undo=esenho_stroke_layer_export(3,&undo_n);
+        assert(undo && undo_n==n && !memcmp(original,undo,n)); free(undo);
+        assert(JNI(nativeRedo)(NULL,NULL));
+        assert(esenho_stroke_recording_count()==count && !memcmp(expected,w_layer_get_pixels(3),BYTES));
+        esenho_stroke_recording_clear();
+        assert(esenho_stroke_layer_import(3,saved,saved_n));
+        esenho_stroke_layer_select(3);
+        size_t round_n; uint8_t *round=esenho_stroke_layer_export(3,&round_n);
+        assert(round && round_n==saved_n && !memcmp(round,saved,round_n)); free(round);
+        /* Force reconstruction from the reloaded transformed snapshots. */
+        assert(esenho_stroke_edit(result,0,0,0));
+        assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+        assert(!memcmp(expected_water,w_get_water_map(),PIXELS));
+        assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
+        if(action==ESENHO_EDIT_DUPLICATE) {
+            assert(esenho_stroke_edit(result,0,3,-2));
+            assert(esenho_stroke_recording_get(1)->samples[0].x0!=esenho_stroke_recording_get(2)->samples[0].x0);
+        }
+        printf("%s %s: fresh replay, maps, undo/redo and portable round-trip identical\n",label,cases[c].name);
+        free(original); free(saved);
+    }
+    document_fixture(paint,top);
+    size_t n; uint8_t *original=esenho_stroke_layer_export(3,&n); assert(original);
+    assert(esenho_stroke_edit_object(0,ESENHO_EDIT_ORDER,-1,0,0)==-1);
+    assert(esenho_stroke_edit_object(2,ESENHO_EDIT_ORDER,1,0,0)==-1);
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_SCALE,NAN,0,0)==-1);
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_SCALE,4.1f,0,0)==-1);
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_PARAMS,1,-1,0)==-1);
+    size_t unchanged_n; uint8_t *unchanged=esenho_stroke_layer_export(3,&unchanged_n);
+    assert(unchanged && unchanged_n==n && !memcmp(original,unchanged,n)); free(unchanged); free(original);
+    esenho_stroke_object_t *m=(esenho_stroke_object_t*)esenho_stroke_recording_get(1);
+    m->samples[0].eraser=1;
+    assert(esenho_stroke_edit_object(1,ESENHO_EDIT_RECOLOR,0,0,0)==-1);
+    w_layer_get_pixels(3)[0]^=1; /* Raster change consolidates all rows. */
+    for(int action=ESENHO_EDIT_MOVE;action<=ESENHO_EDIT_PARAMS;action++)
+        assert(esenho_stroke_edit_object(1,action,1,1,0)==-1);
+}
+
 extern int32_t get_width(void);
 extern int32_t get_height(void);
 static void first_stroke_history(const char *wet) {
@@ -377,6 +484,18 @@ static void replay_benchmark(const char *spec) {
     assert(esenho_stroke_recording_count()==64);
     assert(esenho_stroke_edit(31,0,2,1));
     printf("Full-layer replay benchmark: %dx%d, 64 objects, 960 samples, %.3f ms\n",get_width(),get_height(),JNI(nativeStrokeReplayMillis)(NULL,NULL));
+    size_t n; uint8_t *baseline=esenho_stroke_layer_export(3,&n); assert(baseline);
+    const int actions[]={ESENHO_EDIT_RECOLOR,ESENHO_EDIT_SCALE,ESENHO_EDIT_ORDER,ESENHO_EDIT_DUPLICATE,ESENHO_EDIT_PARAMS};
+    const char *names[]={"recolor","scale","reorder","duplicate","params"};
+    size_t pixels=(size_t)get_width()*get_height();
+    uint32_t *bitmap=malloc(pixels*4); assert(bitmap); memcpy(bitmap,w_layer_get_pixels(3),pixels*4);
+    for(int i=0;i<5;i++) {
+        memcpy(w_layer_get_pixels(3),bitmap,pixels*4);
+        assert(esenho_stroke_layer_import(3,baseline,n)); esenho_stroke_layer_select(3);
+        assert(esenho_stroke_edit_object(31,actions[i],actions[i]==ESENHO_EDIT_ORDER?1:1.2f,.75f,0xff45ab91)>=0);
+        printf("Phase 3 benchmark %s: %dx%d, %zu replayed objects, %.3f ms\n",names[i],get_width(),get_height(),esenho_stroke_recording_count(),JNI(nativeStrokeReplayMillis)(NULL,NULL));
+    }
+    free(bitmap); free(baseline);
 }
 
 
@@ -500,6 +619,9 @@ int main(int argc, char **argv) {
     document_edits("Pencil",argv[1],argv[1]);
     document_edits("Smudge",argv[1],argv[2]);
     document_edits("Wet pigment",argv[4],argv[4]);
+    phase3_edits("Pencil",argv[1],argv[1]);
+    phase3_edits("Smudge",argv[1],argv[2]);
+    phase3_edits("Wet pigment",argv[4],argv[4]);
     first_stroke_history(argv[4]);
     replay_benchmark(argv[1]);
     base_and_layers(argv[4]);

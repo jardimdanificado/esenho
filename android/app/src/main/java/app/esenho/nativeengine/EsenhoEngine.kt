@@ -320,15 +320,16 @@ class EsenhoEngine(
             field = value
             // Canvas previews use this small cache; listing scans/checkpoints pixels.
             selectedStrokeBounds = value?.let { index -> recordedStrokes().find { it.index == index }?.bounds }
-            strokePreviewDx = 0f; strokePreviewDy = 0f
+            strokePreviewDx = 0f; strokePreviewDy = 0f; strokePreviewScale = 1f
         }
     var strokeMoveMode = false
     var strokePreviewDx = 0f
+    var strokePreviewScale = 1f
     var strokePreviewDy = 0f
     var strokeObjectsLoadWarning: String? = null
 
     data class RecordedStroke(val index: Int, val id: String, val name: String,
-        val color: Int, val flags: Int, val bounds: RectF)
+        val color: Int, val flags: Int, val bounds: RectF, val eraser: Boolean = false)
 
     fun recordedStrokes(layer: Int = activeLayerIndex): List<RecordedStroke> {
         val array = JSONArray(EsenhoNativeBridge.nativeStrokeObjectsList(layer))
@@ -343,7 +344,7 @@ class EsenhoEngine(
                 ?: brushCatalog.find { "brush:${it.id}" == id || it.id == id }?.title ?: id
             RecordedStroke(obj.getInt("index"), id, name, color, obj.getInt("flags"),
                 RectF(bounds.getDouble(0).toFloat(), bounds.getDouble(1).toFloat(),
-                    bounds.getDouble(2).toFloat(), bounds.getDouble(3).toFloat()))
+                    bounds.getDouble(2).toFloat(), bounds.getDouble(3).toFloat()), obj.optBoolean("eraser"))
         }
     }
 
@@ -354,26 +355,36 @@ class EsenhoEngine(
         editableStrokes = enabled
         selectedStrokeIndex = null
         strokeMoveMode = false
-        strokePreviewDx = 0f; strokePreviewDy = 0f
+        strokePreviewDx = 0f; strokePreviewDy = 0f; strokePreviewScale = 1f
         EsenhoNativeBridge.nativeStrokeObjectsEnable(enabled)
         if (persistDefault) context.getSharedPreferences("esenho_workspace", Context.MODE_PRIVATE)
             .edit().putBoolean("editable_strokes", enabled).apply()
     }
 
-    fun editSelectedStroke(remove: Boolean = false, dx: Float = 0f, dy: Float = 0f): Boolean {
+    // Ordinals match ESENHO_EDIT_* in esenho_stroke_recorder.h.
+    enum class StrokeEdit { MOVE, DELETE, RECOLOR, SCALE, ORDER, DUPLICATE, PARAMS }
+
+    fun editSelectedStroke(remove: Boolean = false, dx: Float = 0f, dy: Float = 0f): Boolean =
+        modifySelectedStroke(if (remove) StrokeEdit.DELETE else StrokeEdit.MOVE, dx, dy)
+
+    fun modifySelectedStroke(action: StrokeEdit, a: Float = 0f, b: Float = 0f,
+                             color: Int = currentColor): Boolean {
         val index = selectedStrokeIndex ?: return false
         if (isStrokeActive || transformState != null || selectionActive) return false
         val selected = recordedStrokes().find { it.index == index && it.flags == 0 } ?: return false
-        // Full layer history includes the portable object log and material maps.
-        val token = pushUndoSnapshot()
-        if (token == 0L) return false
-        val changed = EsenhoNativeBridge.nativeStrokeObjectEdit(selected.index, remove, dx, dy)
-        if (!changed) {
+        if (action == StrokeEdit.RECOLOR && selected.eraser) return false
+        if ((action == StrokeEdit.MOVE && a == 0f && b == 0f) ||
+            (action == StrokeEdit.SCALE && a == 1f) ||
+            (action == StrokeEdit.PARAMS && a == 1f && b == 1f)) return true
+        // A complete gesture is one history entry, including the portable log/maps.
+        if (pushUndoSnapshot() == 0L) return false
+        val result = EsenhoNativeBridge.nativeStrokeObjectModify(index, action.ordinal, a, b, toNativeColor(color))
+        if (result == -1) {
             EsenhoNativeBridge.nativeCancelStroke()
             return false
         }
-        selectedStrokeIndex = if (remove) null else selected.index
-        strokePreviewDx = 0f; strokePreviewDy = 0f
+        selectedStrokeIndex = result.takeIf { it >= 0 }
+        strokeMoveMode = selectedStrokeIndex != null
         captureCurrentFrame()
         rasterBitmap()
         return true
@@ -1933,7 +1944,7 @@ class EsenhoEngine(
         EsenhoNativeBridge.nativeInit(width, height)
         selectedStrokeIndex = null
         strokeMoveMode = false
-        strokePreviewDx = 0f; strokePreviewDy = 0f
+        strokePreviewDx = 0f; strokePreviewDy = 0f; strokePreviewScale = 1f
         strokeObjectsLoadWarning = null
         editableStrokes = context.getSharedPreferences("esenho_workspace", Context.MODE_PRIVATE)
             .getBoolean("editable_strokes", true)

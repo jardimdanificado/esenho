@@ -1209,6 +1209,7 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     dismissOnClickOutside = false,
                                 ) {
                                     StrokeObjectPanel(engine, engineRevision,
+                                        onPreview = { canvasViewRef?.invalidate() },
                                         onUpdated = { refreshState(false) },
                                         onDismiss = { showStrokePanel = false })
                                 }

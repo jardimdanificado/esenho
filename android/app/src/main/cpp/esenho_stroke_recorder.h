@@ -64,6 +64,12 @@ int esenho_stroke_recording_replay(size_t index, int target_layer);
 uint8_t *esenho_stroke_layer_export(int layer, size_t *size);
 int esenho_stroke_layer_import(int layer, const uint8_t *data, size_t size);
 int esenho_stroke_edit(size_t index, int remove, float dx, float dy);
+enum { ESENHO_EDIT_MOVE, ESENHO_EDIT_DELETE, ESENHO_EDIT_RECOLOR, ESENHO_EDIT_SCALE,
+       ESENHO_EDIT_ORDER, ESENHO_EDIT_DUPLICATE, ESENHO_EDIT_PARAMS };
+/* Returns selected global index, -2 after deletion, or -1 on refusal.
+ * a/b: move x/y, scale factor/unused, order direction/unused (-1 earlier,
+ * +1 later), or size/opacity multipliers. Recolor uses native RGBA color. */
+int esenho_stroke_edit_object(size_t index, int action, float a, float b, int color);
 void esenho_stroke_flatten(void);
 void esenho_stroke_layer_select(int layer);
 void esenho_stroke_layer_prepare(int layer);

@@ -294,8 +294,10 @@ JNIEXPORT jstring JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_native
             else id[k++]=*p;
         }
         id[k]=0;
-        at+=snprintf(out+at,cap-at,"%s{\"index\":%zu,\"id\":\"%s\",\"color\":%d,\"flags\":%u,\"bounds\":[%.3f,%.3f,%.3f,%.3f]}",
-            first?"":",",i,id,s->color,s->limitations,s->bounds[0],s->bounds[1],s->bounds[2],s->bounds[3]); first=0;
+        int eraser=0;
+        for(size_t j=0;j<s->sample_count;j++) eraser|=s->samples[j].eraser!=0;
+        at+=snprintf(out+at,cap-at,"%s{\"index\":%zu,\"id\":\"%s\",\"color\":%d,\"flags\":%u,\"eraser\":%s,\"bounds\":[%.3f,%.3f,%.3f,%.3f]}",
+            first?"":",",i,id,s->color,s->limitations,eraser?"true":"false",s->bounds[0],s->bounds[1],s->bounds[2],s->bounds[3]); first=0;
     }
     out[at++]=']'; out[at]=0;
     jstring result=(*env)->NewStringUTF(env,out); free(out); return result;
@@ -303,6 +305,10 @@ JNIEXPORT jstring JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_native
 JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectEdit(
         JNIEnv *env,jobject self,jint index,jboolean remove,jfloat dx,jfloat dy) {
     return index>=0 && esenho_stroke_edit((size_t)index,remove,dx,dy);
+}
+JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectModify(
+        JNIEnv *env,jobject self,jint index,jint action,jfloat a,jfloat b,jint color) {
+    return index<0?-1:esenho_stroke_edit_object((size_t)index,action,a,b,color);
 }
 JNIEXPORT jdouble JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeReplayMillis(JNIEnv *env,jobject self) {
     return stroke_last_replay_ms;

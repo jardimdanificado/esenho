@@ -1,3 +1,136 @@
+# Stroke objects — Phase 3 editing UI (0.22.0, uncommitted)
+
+Phase 3 builds on the Phase 2 format and replay boundary documented below.
+Project format **10**, EESO **v1**, and the app version remain unchanged.
+
+## UI entry points and semantics
+
+Open **… → Pinceladas da camada**, then tap an editable row. Consolidated rows
+remain visible as **Consolidada na base · não editável** and cannot be selected
+or edited. The panel follows the existing non-modal anchored-panel pattern,
+uses Material icons, 48 dp action/row/slider targets, and scrolls its controls.
+The list runs from the first to the last operation in the layer's replay log.
+
+- **Aplicar cor** writes the current color to every sample and the row swatch,
+  then replays the layer. The palette icon opens the existing **ColorStudioModal**
+  to choose the current color; choosing a color alone does not edit an object.
+  Any object containing an eraser sample shows a Material eraser-related icon
+  and **Borracha: não recebe cor.** Recolor is disabled and also refused natively.
+  Smudge/blend tools retain their existing color-pickup behavior; replacing their
+  input color does not guarantee a visible flat-color result.
+- **Escala da trajetória**, **25%–400%**, transforms both coordinate pairs of
+  every sample around the selected object's bounds center. During interaction
+  only the cached bounds rectangle changes; release performs one full replay.
+  The rectangle is an approximate geometric preview, not an ink preview.
+  Brush thickness stays unchanged; use **Multiplicar tamanho** separately.
+- **Antes / Depois** moves the selected object one editable operation earlier /
+  later in its own layer, then replays in that order. These are log-order
+  controls, independent of the document's layer-order controls. No list drag
+  pattern existed in this panel, so reorder uses buttons.
+- **Duplicar após original** deep-copies all samples and snapshots, inserting
+  the copy immediately after its source in replay order (visually above it).
+  The copy is selected and can immediately be moved by canvas drag or 1 px
+  arrow buttons. It initially overlaps its source; it has independent storage.
+- **Multiplicar tamanho**, **25%–400%**, and **Multiplicar opacidade**,
+  **0%–400%**, multiply the current effective per-sample core/host values.
+  They replay once on release and reset their displayed multiplier to **100%**.
+  Modified size is clamped to **1–100** and core size is rounded to an integer;
+  modified opacity is clamped to **0–100%** (integer percent in the core).
+  Curves' sample-to-sample variation survives multiplication until clamped.
+  These are successive edits of the current snapshots, not a retained original
+  plus an absolute modifier: multiplying zero opacity cannot recover old ink;
+  use undo to recover values lost to zero, rounding or clamping.
+- **Excluir**, canvas dragging, 1 px arrows and **Voltar a pintar** remain
+  available. Invisible/off-canvas objects retain a bounds fallback for selection.
+
+Each applied command or completed slider gesture uses one normal undo entry;
+undo/redo restores pixels, ordered objects and material maps together. Neutral
+move/scale/parameter gestures do not add an undo entry. Active painting,
+selection or a raster transform blocks edits. Failed native edits cancel their
+pending history snapshot. Duplicate allocation/budget checks happen before log
+mutation. The 16 MiB recording budget also applies to copies.
+
+Edits are materialized directly in portable effective snapshots/sample fields,
+so project saving and native history reuse EESO v1 without new optional fields.
+Reordering changes stream order; duplication serializes a complete second
+object. Full-layer replay starts from the existing RGBA/water/height checkpoint,
+reevaluates later canvas-reading tools, and restores the active brush settings.
+
+## Deliberate limits
+
+**Multiselection is deferred.** Phase 2 selection, canvas drag cancellation,
+bounds caching and selection-after-undo all use one global object index. A
+checkmark-only extension would leave group movement and history non-atomic;
+a clean implementation needs a selected-index set, group bounds, canvas gesture
+changes, and a native batch transaction that replays once. Phase 3 ships the
+single-object operations above without suggesting group editing is supported.
+
+There is no background/incremental replay or continuous ink preview. Geometry
+scaling does not scale brush size; no coupling toggle was added. Bounds are
+renderer dirty bounds where available, so clipping, scatter, paper texture and
+canvas-reading tools can make the final footprint differ from the rectangle.
+All Phase 2 kernel/context, raster-consolidation and memory limits still apply.
+
+## Validation, replay cost and files
+
+The production JNI proof now checks recolor, both scale endpoints, both order
+directions, duplication, size and opacity separately, zero opacity, and clamping
+against an independently transformed fresh ordered replay. Fixtures cover
+pencil, later smudge, and wet pigment; comparisons include exact RGBA, water and
+height bytes, undo/redo, byte-exact portable round-trip and replay after reload.
+The parameter reference edits portable core fields rather than calling the
+production multiplier helper. Additional checks cover eraser refusal,
+consolidated-row refusal, invalid/range inputs, order boundaries, valid bounds,
+and independent movement of a duplicate. Existing cold-process persistence and
+Phase 2 tests remain included.
+
+Validation: `npm run test` passed, including all **232 E2E** cases and **30 new
+reference replay cases**; `git diff --check` is clean. The production Kotlin/Compose
+source invocation (78 Kotlin files, including the changed engine/UI) compiled
+with cached Kotlin **1.9.24** / Compose compiler **1.5.14**, prior compiled project
+dependencies, and a compile-only `R` constant stub because the cached generated
+resources predate the existing logo resource. This checks source compilation;
+no interactive Android/device latency or APK packaging validation is claimed.
+The final panel source was also compiled separately after its last UI cleanup.
+
+Measured with the Release desktop JNI build on this VM: **1024 × 768**, **64 HB
+Pencil objects / 960 samples**, five fresh processes, no concurrent Kotlin
+compile. Each operation restores the same saved log/cache before measurement.
+Duplication replays **65 objects / 975 samples**. Timers include native mutation
+and full-layer replay; they exclude preceding validation/copy preparation,
+Kotlin/Compose work and undo/project serialization. These are host measurements,
+not Android device latency. Medians and ranges:
+
+| Operation | Median (ms) | Range (ms) |
+| --- | ---: | ---: |
+| Recolor | 340.172 | 324.775–417.079 |
+| Scale | 341.150 | 333.339–367.946 |
+| Reorder | 341.601 | 336.910–350.518 |
+| Duplicate | 335.922 | 323.680–347.162 |
+| Size + opacity | 329.881 | 316.579–388.915 |
+
+The comparable Phase 2 move baseline was **352.633 ms median**. These costs
+continue to justify bounds-only preview and one replay on release.
+
+Changed files:
+
+- `android/app/src/main/java/app/esenho/ui/components/StrokeObjectPanel.kt`:
+  PT-BR row selection, color studio entry, action buttons, release-only sliders.
+- `android/app/src/main/java/app/esenho/ui/NativePainterActivity.kt`,
+  `EsenhoCanvasView.kt`: cached preview invalidation and scaled bounds overlay.
+- `android/app/src/main/java/app/esenho/nativeengine/EsenhoEngine.kt`,
+  `EsenhoNativeBridge.kt`: selection/undo commands, color conversion, JNI API.
+- `android/app/src/main/cpp/esenho_stroke_document_impl.h`,
+  `esenho_stroke_recorder.h`, `esenho_stroke_recorder_impl.h`: validated edits,
+  deep copies, ordered replay, bounds fallback, eraser metadata and JNI.
+- `src/quadro.c`, `src/include/quadro_brush_context.h`: effective core snapshot
+  size/opacity mutation without changing the live tool or portable schema.
+- `tests/test_stroke_replay.c`: independent replay/history/persistence fixtures
+  and per-operation full-layer benchmark.
+- `docs/stroke-object-prototype.md`: this Phase 3 report.
+
+---
+
 # Stroke objects — Phase 2 (0.22.0)
 
 Phase 2 continues the original shadow-recorder implementation described below.

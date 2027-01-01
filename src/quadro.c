@@ -108,6 +108,9 @@ static void *canvas_resize_buffer(void *ptr, uint32_t old_size, uint32_t size) {
     return next;
 }
 #else
+#ifndef __wasm__
+#include <math.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 static void *canvas_alloc(uint32_t size) {
@@ -3031,6 +3034,13 @@ void w_brush_snapshot_restore(const void *snapshot, int initial) {
         last_trajectory_angle = trajectory;
         realism_state = material;
     }
+}
+
+/* Materialize object edits in effective snapshots; no live tool mutation. */
+void w_brush_snapshot_multiply(void *snapshot, float size, float opacity) {
+    w_vstroke_internal_t *s = snapshot;
+    if (size != 1.f) s->config.size = (int32_t)fminf(100, fmaxf(1, roundf(s->config.size * size)));
+    if (opacity != 1.f) s->config.opacity = (int32_t)fminf(100, fmaxf(0, roundf(s->config.opacity * opacity)));
 }
 
 /* Portable core snapshot v1. Built-in assets use stable catalog names.

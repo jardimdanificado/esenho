@@ -259,35 +259,102 @@ fail:
     return 0;
 }
 
-int esenho_stroke_edit(size_t index, int remove, float dx, float dy) {
+int esenho_stroke_edit_object(size_t index, int action, float dx, float dy, int color) {
     if(!stroke_enabled || stroke_pending.sample_count || index>=stroke_count || !isfinite(dx) || !isfinite(dy) ||
-       fabsf(dx)>100000 || fabsf(dy)>100000) return 0;
+       fabsf(dx)>100000 || fabsf(dy)>100000) return -1;
     esenho_stroke_object_t *s=&stroke_objects[index];
     int layer=s->layer;
-    stroke_layer_state *b=stroke_layer_find(layer); if(!b) return 0;
+    stroke_layer_state *b=stroke_layer_find(layer); if(!b) return -1;
     stroke_layers_sync(); b=stroke_layer_find(layer);
     s=index<stroke_count?&stroke_objects[index]:NULL;
-    if(!b || !s || s->layer!=layer || s->limitations || b->width!=get_width() || b->height!=get_height()) return 0;
+    if(!b || !s || s->layer!=layer || s->limitations || b->width!=get_width() || b->height!=get_height()) return -1;
     for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations) {
         const char *id=stroke_objects[i].brush_id;
-        if(strcmp(id,"classic") && !native_find_brush(id)) return 0;
+        if(strcmp(id,"classic") && !native_find_brush(id)) return -1;
     }
-    void *saved=malloc(w_brush_snapshot_size()); if(!saved) return 0;
+    if(action<ESENHO_EDIT_MOVE || action>ESENHO_EDIT_PARAMS) return -1;
+    if(action==ESENHO_EDIT_RECOLOR) {
+        for(size_t i=0;i<s->sample_count;i++) if(s->samples[i].eraser) return -1;
+    }
+    if((action==ESENHO_EDIT_SCALE && (dx<.25f || dx>4)) ||
+       (action==ESENHO_EDIT_PARAMS && (dx<.25f || dx>4 || dy<0 || dy>4))) return -1;
+    if(action==ESENHO_EDIT_MOVE || action==ESENHO_EDIT_SCALE) {
+        float cx=(s->bounds[0]+s->bounds[2])*.5f, cy=(s->bounds[1]+s->bounds[3])*.5f;
+        for(size_t i=0;i<s->sample_count;i++) {
+            esenho_stroke_sample_t *p=&s->samples[i];
+            float v[4]={p->x0,p->y0,p->x1,p->y1};
+            for(int j=0;j<4;j++) {
+                float c=j%2?cy:cx;
+                float x=action==ESENHO_EDIT_SCALE?c+(v[j]-c)*dx:v[j]+(j%2?dy:dx);
+                if(!isfinite(x) || fabsf(x)>1000000) return -1;
+            }
+        }
+    }
+    size_t destination=index;
+    if(action==ESENHO_EDIT_ORDER) {
+        if(dx!=1 && dx!=-1) return -1;
+        for(int64_t i=(int64_t)index+(int)dx;i>=0 && i<(int64_t)stroke_count;i+=(int)dx)
+            if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations) { destination=i; break; }
+        if(destination==index) return -1;
+    }
+    /* Allocate the complete duplicate before changing either the log or pixels. */
+    esenho_stroke_object_t copy={0};
+    if(action==ESENHO_EDIT_DUPLICATE) {
+        size_t bytes=sizeof(copy)+s->sample_count*(sizeof(*s->samples)+w_brush_snapshot_size());
+        if(stroke_bytes+bytes>stroke_budget) return -1;
+        copy=*s; copy.samples=calloc(s->sample_count,sizeof(*copy.samples));
+        if(!copy.samples) return -1;
+        for(size_t i=0;i<s->sample_count;i++) {
+            copy.samples[i]=s->samples[i]; copy.samples[i].core=malloc(w_brush_snapshot_size());
+            if(!copy.samples[i].core) { copy.sample_count=i; stroke_free(&copy); return -1; }
+            memcpy(copy.samples[i].core,s->samples[i].core,w_brush_snapshot_size());
+        }
+    }
+    void *saved=malloc(w_brush_snapshot_size()); if(!saved) { stroke_free(&copy); return -1; }
     w_brush_snapshot_capture(saved); esenho_stroke_host_t host=stroke_host_capture();
     const native_brush_t *brush=g_current_brush;
     int active=w_layer_get_active(), surface=esenho_surface, alpha=w_layer_get_alpha_lock(layer), clipping=w_layer_get_clipping(layer);
     int32_t selection[6]; w_select_get_info(selection);
-    if(selection[0]) { free(saved); return 0; } /* Keep the editor's selection intact. */
+    if(selection[0]) { free(saved); stroke_free(&copy); return -1; } /* Keep the editor's selection intact. */
     int64_t start=stroke_now();
-    if(remove) {
-        stroke_free(s); memmove(s,s+1,(--stroke_count-index)*sizeof(*s)); stroke_recount();
+    int result=(int)index;
+    if(action==ESENHO_EDIT_DELETE) {
+        stroke_free(s); memmove(s,s+1,(--stroke_count-index)*sizeof(*s)); result=-2;
+    } else if(action==ESENHO_EDIT_DUPLICATE) {
+        esenho_stroke_object_t *all=realloc(stroke_objects,(stroke_count+1)*sizeof(*all));
+        if(!all) { stroke_free(&copy); free(saved); return -1; }
+        stroke_objects=all;
+        memmove(all+index+2,all+index+1,(stroke_count-index-1)*sizeof(*all));
+        all[index+1]=copy; stroke_count++; result=(int)index+1;
+    } else if(action==ESENHO_EDIT_ORDER) {
+        esenho_stroke_object_t temp=*s;
+        *s=stroke_objects[destination]; stroke_objects[destination]=temp; result=(int)destination;
     } else {
-        for(size_t i=0;i<s->sample_count;i++) {
-            s->samples[i].x0+=dx; s->samples[i].x1+=dx;
-            s->samples[i].y0+=dy; s->samples[i].y1+=dy;
+        float cx=(s->bounds[0]+s->bounds[2])*.5f, cy=(s->bounds[1]+s->bounds[3])*.5f;
+        if(action==ESENHO_EDIT_RECOLOR) s->color=color;
+        if(action==ESENHO_EDIT_MOVE) {
+            s->bounds[0]+=dx; s->bounds[2]+=dx; s->bounds[1]+=dy; s->bounds[3]+=dy;
         }
-        s->bounds[0]+=dx; s->bounds[2]+=dx; s->bounds[1]+=dy; s->bounds[3]+=dy;
+        if(action==ESENHO_EDIT_SCALE) for(int j=0;j<4;j++) {
+            float center=j%2?cy:cx;
+            s->bounds[j]=center+(s->bounds[j]-center)*dx;
+        }
+        for(size_t i=0;i<s->sample_count;i++) {
+            esenho_stroke_sample_t *p=&s->samples[i];
+            if(action==ESENHO_EDIT_MOVE) { p->x0+=dx; p->x1+=dx; p->y0+=dy; p->y1+=dy; }
+            if(action==ESENHO_EDIT_SCALE) {
+                p->x0=cx+(p->x0-cx)*dx; p->x1=cx+(p->x1-cx)*dx;
+                p->y0=cy+(p->y0-cy)*dx; p->y1=cy+(p->y1-cy)*dx;
+            }
+            if(action==ESENHO_EDIT_RECOLOR) p->color=color;
+            if(action==ESENHO_EDIT_PARAMS) {
+                if(dx!=1.f) p->host.size=fminf(100,fmaxf(1,p->host.size*dx));
+                if(dy!=1.f) p->host.opacity=fminf(1,fmaxf(0,p->host.opacity*dy));
+                w_brush_snapshot_multiply(p->core,dx,dy);
+            }
+        }
     }
+    stroke_recount();
     esenho_stroke_layer_select(layer);
     size_t n=stroke_layer_pixels(b);
     memcpy(w_layer_get_pixels(layer),b->base,n*4);
@@ -295,6 +362,10 @@ int esenho_stroke_edit(size_t index, int remove, float dx, float dy) {
     stroke_last_replay_count=0;
     for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==layer && !stroke_objects[i].limitations) {
         esenho_stroke_recording_replay(i,layer); stroke_last_replay_count++;
+        int32_t bounds[4]; w_stroke_dirty_get(bounds);
+        /* Invisible/off-canvas strokes retain selectable geometry. */
+        if(bounds[2]>=bounds[0] && bounds[3]>=bounds[1])
+            for(int j=0;j<4;j++) stroke_objects[i].bounds[j]=(float)bounds[j];
     }
     stroke_layer_end(layer,0);
     w_mark_layer_dirty_rect(layer,0,0,b->width-1,b->height-1);
@@ -306,5 +377,9 @@ int esenho_stroke_edit(size_t index, int remove, float dx, float dy) {
     w_layer_set_alpha_lock(layer,alpha); w_layer_set_clipping(layer,clipping);
     w_layer_select(active); esenho_stroke_layer_select(active);
     stroke_last_replay_ms=(stroke_now()-start)/1000000.;
-    return 1;
+    return result;
+}
+
+int esenho_stroke_edit(size_t index, int remove, float dx, float dy) {
+    return esenho_stroke_edit_object(index,remove?ESENHO_EDIT_DELETE:ESENHO_EDIT_MOVE,dx,dy,0)!=-1;
 }

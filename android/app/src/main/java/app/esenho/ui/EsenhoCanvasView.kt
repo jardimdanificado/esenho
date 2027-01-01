@@ -2028,8 +2028,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
         drawVectorGuides(canvas, eng, overlayScale)
         eng.selectedStrokeBounds?.let { bounds ->
             val dx = eng.strokePreviewDx; val dy = eng.strokePreviewDy
-            canvas.drawRect(bounds.left + dx, bounds.top + dy, bounds.right + dx + 1f,
-                bounds.bottom + dy + 1f, vectorGuideSelectedPaint)
+            val halfWidth = bounds.width() * eng.strokePreviewScale * .5f
+            val halfHeight = bounds.height() * eng.strokePreviewScale * .5f
+            canvas.drawRect(bounds.centerX() - halfWidth + dx, bounds.centerY() - halfHeight + dy,
+                bounds.centerX() + halfWidth + dx + 1f, bounds.centerY() + halfHeight + dy + 1f,
+                vectorGuideSelectedPaint)
         }
         if (eng.isStrokeActive || pendingCanvasDown != null || draggingRulerGuide != null ||
             activeTransformHandle != TransformState.Handle.NONE || creatingGuideType != null) {

@@ -140,6 +140,7 @@ void w_brush_set_seed(uint32_t seed);
  * heading and asset slots, never canvas pixels. Not a persistence ABI. */
 size_t w_brush_snapshot_size(void);
 void w_brush_snapshot_capture(void *snapshot);
+void w_brush_snapshot_multiply(void *snapshot, float size, float opacity);
 void w_brush_snapshot_restore(const void *snapshot, int initial);
 uint32_t w_brush_snapshot_seed(const void *snapshot);
 size_t w_brush_snapshot_export(const void *snapshot, uint8_t *out, size_t capacity);

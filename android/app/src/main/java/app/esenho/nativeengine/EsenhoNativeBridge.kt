@@ -22,6 +22,7 @@ object EsenhoNativeBridge {
     external fun nativeStrokeObjectsEnable(enabled: Boolean)
     external fun nativeStrokeObjectsOverflowed(): Boolean
     external fun nativeStrokeObjectsList(layer: Int): String
+    external fun nativeStrokeObjectModify(index: Int, action: Int, a: Float, b: Float, color: Int): Int
     external fun nativeStrokeObjectEdit(index: Int, remove: Boolean, dx: Float, dy: Float): Boolean
     external fun nativeStrokeReplayMillis(): Double
     external fun nativeStrokeExt(
