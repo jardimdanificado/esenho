@@ -136,6 +136,12 @@ void w_brush_apply_tool_fallback(uint32_t *pixels, int cw, int ch,
     float cx, float cy, float move_dx, float move_dy, float radius,
     uint32_t color, uint32_t coverage, int textured);
 void w_brush_set_seed(uint32_t seed);
+/* In-process stroke prototype. Opaque snapshots contain config, RNG, material,
+ * heading and asset slots, never canvas pixels. Not a persistence ABI. */
+size_t w_brush_snapshot_size(void);
+void w_brush_snapshot_capture(void *snapshot);
+void w_brush_snapshot_restore(const void *snapshot, int initial);
+uint32_t w_brush_snapshot_seed(const void *snapshot);
 void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
     float x, float y, float px, float py, uint32_t color, int32_t eraser,
     int32_t pressure, int32_t tilt_x, int32_t tilt_y, float dt);

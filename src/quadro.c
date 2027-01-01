@@ -3007,6 +3007,32 @@ static void restore_stroke_config(const w_vstroke_internal_t *st) {
 #endif
 }
 
+size_t w_brush_snapshot_size(void) { return sizeof(w_vstroke_internal_t); }
+
+void w_brush_snapshot_capture(void *snapshot) {
+    w_vstroke_internal_t *st = snapshot;
+    *st = (w_vstroke_internal_t){0};
+    capture_stroke_config(st);
+}
+
+uint32_t w_brush_snapshot_seed(const void *snapshot) {
+    return ((const w_vstroke_internal_t *)snapshot)->seed;
+}
+
+void w_brush_snapshot_restore(const void *snapshot, int initial) {
+    /* Curves change config during a stroke. Restore those values without
+     * overwriting the RNG/material/heading evolved by the replay itself. */
+    uint32_t seed = rng_state;
+    int trajectory = last_trajectory_angle;
+    w_realism_state_t material = realism_state;
+    restore_stroke_config(snapshot);
+    if (!initial) {
+        rng_state = seed;
+        last_trajectory_angle = trajectory;
+        realism_state = material;
+    }
+}
+
 static void ensure_vlayer_capacity(int min_cap) {
     if (vlayer_capacity >= min_cap) return;
     int new_cap = vlayer_capacity ? vlayer_capacity * 2 : 64;

@@ -15,6 +15,13 @@
 #include "esenho_plugins_registry.h"
 #include "esenho_js_brush.h"
 #include "esenho_wasm_plugin.h"
+#include "esenho_stroke_recorder.h"
+
+static void stroke_record_param(const native_brush_t *, int, int);
+static void stroke_record_begin(int, float, float, float, float, int, int, int, int, int);
+static void stroke_record_end(int);
+static void stroke_record_cancel(void);
+static int64_t stroke_clock_ns(void);
 
 #define TAG "EsenhoNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -932,6 +939,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCanRedo(
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCancelStroke(
     JNIEnv *env, jobject thiz) {
+    stroke_record_cancel();
     if (s_undo_count > 0) {
         layer_snapshot_t *snap = &s_undo_stack[s_undo_count - 1];
         int w = w_layer_get_width(snap->layer_idx);
@@ -950,6 +958,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCancelStroke(
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeInit(
     JNIEnv *env, jobject thiz, jint width, jint height) {
+    stroke_record_cancel();
     LOGI("Initializing Esenho Quadro Native: %dx%d", width, height);
     w_init((uint32_t)width, (uint32_t)height);
     g_current_brush = NULL;
@@ -960,6 +969,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeInit(
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeResize(
     JNIEnv *env, jobject thiz, jint width, jint height) {
+    stroke_record_cancel();
     LOGI("Resizing Esenho Quadro: %dx%d", width, height);
     w_resize((uint32_t)width, (uint32_t)height);
     clear_snapshot_stack(s_undo_stack, &s_undo_count);
@@ -1015,6 +1025,7 @@ JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSetBrushParam(
     JNIEnv *env, jobject thiz, jint param_idx, jint val) {
     if (g_current_brush && g_current_brush->set_param) {
+        stroke_record_param(g_current_brush, param_idx, val);
         g_current_brush->set_param(param_idx, val);
     }
 }
@@ -1036,8 +1047,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeSetStrokeReplay(
 
 // ── Stroke Execution (Classic + Procedural WASM/C) ──
 
-JNIEXPORT void JNICALL
-Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
+static void dispatch_recorded_stroke(
     JNIEnv *env, jobject thiz,
     jint state, jfloat x0, jfloat y0, jfloat x1, jfloat y1,
     jint color, jint eraser, jint pressure, jint tilt_x, jint tilt_y) {
@@ -1045,9 +1055,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
     int stroke_pressure = mapped_pressure(pressure);
 
     if (g_current_brush && g_current_brush->render_segment) {
-        struct timespec now;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        int64_t ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
+        int64_t ns = stroke_clock_ns();
         float dt = g_procedural_last_ns ? (float)(ns - g_procedural_last_ns) * 1e-9f : 0;
         if (g_stroke_replay) dt = fmaxf(.001f, hypotf(x0 - x1, y0 - y1) / 240.f);
         g_procedural_last_ns = state == 2 ? 0 : ns;
@@ -1093,8 +1101,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
         int emitted = 0;
         if (state == 0) { // Touch down / start
             g_procedural_last_pressure = stroke_pressure;
-            struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
-            g_procedural_last_ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
+            g_procedural_last_ns = stroke_clock_ns();
             if (g_current_brush->stroke_begin) {
                 g_current_brush->stroke_begin(x1, y1, g_brush_accept_pressure ? pNorm : 1.0f,
                     g_brush_accept_tilt ? (float)tilt_x : 0.0f, g_brush_accept_tilt ? (float)tilt_y : 0.0f,
@@ -1128,8 +1135,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
                     if (capture) {
                         if (!procedural_capture_region(pixels, cw, box_x0, box_y0, box_x1, box_y1)) return;
                     }
-                    struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
-                    int64_t now_ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec;
+                    int64_t now_ns = stroke_clock_ns();
                     float dt = g_procedural_last_ns > 0 ? (float)(now_ns - g_procedural_last_ns) / 1000000000.0f : 1.0f / 60.0f;
                     if (g_stroke_replay) dt = fmaxf(0.001f, dist / 240.0f);
                     float speed = dt > 0.0001f ? total / dt : 0.0f;
@@ -1196,6 +1202,16 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
 
     // Classic Quadro stroke
     w_brush_stroke_ext_f(state, x0, y0, x1, y1, (uint32_t)color, eraser, stroke_pressure, tilt_x, tilt_y);
+}
+
+JNIEXPORT void JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeExt(
+    JNIEnv *env, jobject thiz,
+    jint state, jfloat x0, jfloat y0, jfloat x1, jfloat y1,
+    jint color, jint eraser, jint pressure, jint tilt_x, jint tilt_y) {
+    stroke_record_begin(state, x0, y0, x1, y1, color, eraser, pressure, tilt_x, tilt_y);
+    dispatch_recorded_stroke(env, thiz, state, x0, y0, x1, y1, color, eraser, pressure, tilt_x, tilt_y);
+    stroke_record_end(state);
 }
 
 // ── Filters Suite ──
@@ -2136,3 +2152,6 @@ void esenho_wasm_get_host(esenho_wasm_host_t *out) {
     out->apply_region = procedural_apply_region;
     out->reach_box = procedural_reach_box;
 }
+
+/* Private bridge state stays private; the removable shadow recorder lives here. */
+#include "esenho_stroke_recorder_impl.h"

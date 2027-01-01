@@ -16,6 +16,7 @@ object EsenhoNativeBridge {
     external fun nativeBeginLayerUpdate()
     external fun nativeEndLayerUpdate()
     external fun nativeSetStrokeReplay(enabled: Boolean)
+    external fun nativeStrokeRecordingIdentity(identity: String?)
     external fun nativeStrokeExt(
         state: Int,
         x0: Float,

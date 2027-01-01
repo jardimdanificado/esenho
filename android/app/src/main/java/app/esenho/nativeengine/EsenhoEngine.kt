@@ -311,8 +311,10 @@ class EsenhoEngine(
 
     internal fun clearGuideCurveMetrics() = curveRuntime.clearGuideMetrics()
 
-    internal fun beginCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) =
+    internal fun beginCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) {
+        EsenhoNativeBridge.nativeStrokeRecordingIdentity(activeBrushId)
         curveRuntime.begin(x, y, pressure, tiltX, tiltY)
+    }
 
     internal fun eventCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) =
         curveRuntime.event(x, y, pressure, tiltX, tiltY)
@@ -3772,6 +3774,7 @@ class EsenhoEngine(
         strokePrevTargetY = y
 
         if (currentTool in setOf(ToolMode.BRUSH, ToolMode.ERASER, ToolMode.SMUDGE, ToolMode.BLEND)) {
+            EsenhoNativeBridge.nativeStrokeRecordingIdentity(activeBrushId)
             curveRuntime.begin(x, y, pressure, tiltX, tiltY)
         }
         val isEraser = if (currentTool == ToolMode.ERASER) 1 else 0
