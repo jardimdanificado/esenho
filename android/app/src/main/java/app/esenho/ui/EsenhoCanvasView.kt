@@ -1447,7 +1447,48 @@ class EsenhoCanvasView @JvmOverloads constructor(
         return true
     }
 
+    private var strokeDragStart: Pair<Float, Float>? = null
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val strokeEngine = engine
+        if (strokeEngine != null && strokeEngine.strokeMoveMode && strokeEngine.selectedStrokeIndex != null) {
+            val (x, y) = mapToCanvas(event.x, event.y)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    strokeDragStart = x to y
+                    strokeEngine.strokePreviewDx = 0f; strokeEngine.strokePreviewDy = 0f
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                    strokeDragStart = null
+                    strokeEngine.strokePreviewDx = 0f; strokeEngine.strokePreviewDy = 0f
+                    invalidate()
+                }
+                MotionEvent.ACTION_MOVE -> if (strokeDragStart != null && event.pointerCount == 1) {
+                    val start = strokeDragStart!!
+                    strokeEngine.strokePreviewDx = x - start.first
+                    strokeEngine.strokePreviewDy = y - start.second
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP -> if (strokeDragStart != null) {
+                    val start = strokeDragStart!!
+                    val dx = x - start.first; val dy = y - start.second
+                    strokeDragStart = null
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > 0.01f) {
+                        if (!strokeEngine.editSelectedStroke(dx = dx, dy = dy))
+                            android.widget.Toast.makeText(context, "Não foi possível mover a pincelada. Remova a seleção ou transformação ativa.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    strokeEngine.strokePreviewDx = 0f; strokeEngine.strokePreviewDy = 0f
+                    onStateChanged?.invoke(); invalidate()
+                    return true
+                }
+            }
+            // Consume the entire selection gesture, including a cancelled multi-touch
+            // drag. The painting handler never received its DOWN event.
+            return true
+        }
+
         val pointerCount = event.pointerCount
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finishCameraMotion()
@@ -1985,6 +2026,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
         drawDesignGrid(canvas, eng, overlayScale)
         drawRulerGuides(canvas, eng, overlayScale)
         drawVectorGuides(canvas, eng, overlayScale)
+        eng.selectedStrokeBounds?.let { bounds ->
+            val dx = eng.strokePreviewDx; val dy = eng.strokePreviewDy
+            canvas.drawRect(bounds.left + dx, bounds.top + dy, bounds.right + dx + 1f,
+                bounds.bottom + dy + 1f, vectorGuideSelectedPaint)
+        }
         if (eng.isStrokeActive || pendingCanvasDown != null || draggingRulerGuide != null ||
             activeTransformHandle != TransformState.Handle.NONE || creatingGuideType != null) {
             drawActiveSnapLines(canvas, eng, editSnapLines, overlayScale)

@@ -13,6 +13,10 @@ static int stroke_enabled = ESENHO_STROKE_RECORDING, stroke_overflow, stroke_rep
 static esenho_stroke_sample_t *stroke_current_sample;
 static const esenho_stroke_sample_t *stroke_replay_sample;
 static char stroke_tool_id[192];
+static void stroke_layers_clear(void);
+static void stroke_layer_begin(int layer);
+static void stroke_layer_end(int layer, uint32_t flags);
+static void stroke_layers_sync(void);
 
 static int64_t stroke_now(void) {
     struct timespec now;
@@ -76,6 +80,7 @@ void esenho_stroke_recording_enable(int enabled) {
 
 void esenho_stroke_recording_clear(void) {
     stroke_record_cancel();
+    stroke_layers_clear();
     for (size_t i = 0; i < stroke_count; ++i) stroke_free(&stroke_objects[i]);
     free(stroke_objects);
     stroke_objects = NULL;
@@ -114,6 +119,8 @@ static void stroke_record_begin(int phase, float x0, float y0, float x1, float y
     if (!stroke_enabled || stroke_replaying || stroke_overflow) return;
     if (phase == 0) {
         stroke_record_cancel();
+        stroke_layer_begin(w_layer_get_active());
+        if (stroke_overflow) return;
         snprintf(stroke_pending.brush_id, sizeof stroke_pending.brush_id, "%s",
             g_current_brush ? g_current_brush->id : "classic");
         snprintf(stroke_pending.tool_id, sizeof stroke_pending.tool_id, "%s", stroke_tool_id);
@@ -158,6 +165,8 @@ static void stroke_record_begin(int phase, float x0, float y0, float x1, float y
         .event_ns = stroke_now(), .core = core, .host = stroke_host_capture(),
     };
     w_brush_snapshot_capture(core);
+    if (!w_brush_snapshot_export(core, NULL, 0))
+        stroke_pending.limitations |= ESENHO_STROKE_ASSET_NOT_PORTABLE;
     stroke_bytes += bytes;
     if (!phase) stroke_pending.seed = w_brush_snapshot_seed(core);
     if (stroke_current_sample->host.param_count > ESENHO_STROKE_MAX_PARAMS)
@@ -173,9 +182,14 @@ static void stroke_record_end(int phase) {
     esenho_stroke_object_t *objects = realloc(stroke_objects, (stroke_count + 1) * sizeof(*objects));
     if (!objects) { stroke_overflow = 1; stroke_record_cancel(); return; }
     stroke_objects = objects;
+    stroke_pending.color = stroke_pending.samples[0].color;
+    int32_t bounds[4]; w_stroke_dirty_get(bounds);
+    for (int i=0;i<4;i++) stroke_pending.bounds[i]=(float)bounds[i];
     stroke_objects[stroke_count++] = stroke_pending;
     stroke_bytes += sizeof(stroke_pending);
+    int layer=stroke_pending.layer; uint32_t flags=stroke_pending.limitations;
     stroke_pending = (esenho_stroke_object_t){0};
+    stroke_layer_end(layer,flags);
 }
 
 static void stroke_host_restore(const esenho_stroke_host_t *h) {
@@ -232,4 +246,64 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeRecordingIdentity(
     const char *id = identity ? (*env)->GetStringUTFChars(env, identity, NULL) : NULL;
     esenho_stroke_recording_identity(id);
     if (id) (*env)->ReleaseStringUTFChars(env, identity, id);
+}
+
+#include "esenho_stroke_document_impl.h"
+
+JNIEXPORT jbyteArray JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectsExport(
+        JNIEnv *env, jobject self, jint layer) {
+    size_t n=0; uint8_t *data=esenho_stroke_layer_export(layer,&n);
+    if(!data || n>INT32_MAX) { free(data); return NULL; }
+    jbyteArray result=(*env)->NewByteArray(env,n);
+    if(result) (*env)->SetByteArrayRegion(env,result,0,n,(jbyte*)data);
+    free(data); return result;
+}
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectsImport(
+        JNIEnv *env, jobject self, jint layer, jbyteArray data) {
+    jsize n=(*env)->GetArrayLength(env,data);
+    jbyte *p=(*env)->GetByteArrayElements(env,data,NULL);
+    int ok=p && esenho_stroke_layer_import(layer,(uint8_t*)p,n);
+    if(p) (*env)->ReleaseByteArrayElements(env,data,p,JNI_ABORT);
+    return ok;
+}
+JNIEXPORT void JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectsEnable(
+        JNIEnv *env, jobject self, jboolean enabled) {
+    if(!enabled) {
+        esenho_stroke_flatten();
+        // Flattening drops editable history as well; bitmap undo remains available.
+        for(int i=0;i<s_undo_count;i++) { free(s_undo_stack[i].objects); s_undo_stack[i].objects=NULL; s_undo_stack[i].object_bytes=0; }
+        for(int i=0;i<s_redo_count;i++) { free(s_redo_stack[i].objects); s_redo_stack[i].objects=NULL; s_redo_stack[i].object_bytes=0; }
+    }
+    esenho_stroke_recording_enable(enabled);
+}
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectsOverflowed(JNIEnv *env,jobject self) {
+    return stroke_overflow;
+}
+JNIEXPORT jstring JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectsList(JNIEnv *env,jobject self,jint layer) {
+    stroke_layers_sync();
+    /* JSON strings use only JSON-escaped identity fields. */
+    size_t cap=stroke_count*2200+3; char *out=malloc(cap); if(!out) return NULL;
+    size_t at=0; out[at++]='['; int first=1;
+    for(size_t i=0;i<stroke_count;i++) {
+        esenho_stroke_object_t *s=&stroke_objects[i]; if(s->layer!=layer) continue;
+        char id[1200]; size_t k=0;
+        const unsigned char *p=(unsigned char*)(s->tool_id[0]?s->tool_id:s->brush_id);
+        for(;*p && k<sizeof(id)-7;p++) {
+            if(*p=='"' || *p=='\\') id[k++]='\\';
+            if(*p<32 || *p>=127) { k+=snprintf(id+k,sizeof(id)-k,"\\u%04x",*p); }
+            else id[k++]=*p;
+        }
+        id[k]=0;
+        at+=snprintf(out+at,cap-at,"%s{\"index\":%zu,\"id\":\"%s\",\"color\":%d,\"flags\":%u,\"bounds\":[%.3f,%.3f,%.3f,%.3f]}",
+            first?"":",",i,id,s->color,s->limitations,s->bounds[0],s->bounds[1],s->bounds[2],s->bounds[3]); first=0;
+    }
+    out[at++]=']'; out[at]=0;
+    jstring result=(*env)->NewStringUTF(env,out); free(out); return result;
+}
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeObjectEdit(
+        JNIEnv *env,jobject self,jint index,jboolean remove,jfloat dx,jfloat dy) {
+    return index>=0 && esenho_stroke_edit((size_t)index,remove,dx,dy);
+}
+JNIEXPORT jdouble JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeStrokeReplayMillis(JNIEnv *env,jobject self) {
+    return stroke_last_replay_ms;
 }

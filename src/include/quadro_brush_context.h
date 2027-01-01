@@ -142,6 +142,8 @@ size_t w_brush_snapshot_size(void);
 void w_brush_snapshot_capture(void *snapshot);
 void w_brush_snapshot_restore(const void *snapshot, int initial);
 uint32_t w_brush_snapshot_seed(const void *snapshot);
+size_t w_brush_snapshot_export(const void *snapshot, uint8_t *out, size_t capacity);
+int w_brush_snapshot_import(void *snapshot, const uint8_t *data, size_t size);
 void w_brush_dispatch_segment(w_brush_segment_fn render, int32_t phase,
     float x, float y, float px, float py, uint32_t color, int32_t eraser,
     int32_t pressure, int32_t tilt_x, int32_t tilt_y, float dt);

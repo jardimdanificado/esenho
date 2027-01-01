@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* One switch removes live recording. No UI or document format integration. */
+/* Build-time switch; document/workspace toggle is available at runtime. */
 #ifndef ESENHO_STROKE_RECORDING
 #define ESENHO_STROKE_RECORDING 1
 #endif
@@ -15,7 +15,10 @@ enum {
     ESENHO_STROKE_SELECTION = 2,
     ESENHO_STROKE_PARAM_OVERFLOW = 4,
     ESENHO_STROKE_CLIPPING = 8,
-    ESENHO_STROKE_CONTEXT_CHANGED = 16
+    ESENHO_STROKE_CONTEXT_CHANGED = 16,
+    ESENHO_STROKE_ASSET_NOT_PORTABLE = 32,
+    ESENHO_STROKE_FLATTENED = 64,
+    ESENHO_STROKE_RASTER_CHANGE = 128
 };
 
 typedef struct {
@@ -37,6 +40,8 @@ typedef struct {
     char brush_id[128], tool_id[192];
     int layer, width, height, surface, alpha_lock, clipping;
     uint32_t seed, plugin_seed, limitations;
+    int color;
+    float bounds[4];
     /* plugin_seed is valid only for the audited coordinate-seeded particle_spray. */
     esenho_stroke_sample_t *samples;
     size_t sample_count;
@@ -53,5 +58,16 @@ const esenho_stroke_object_t *esenho_stroke_recording_get(size_t index);
  * and replays preceding objects in order. -1 keeps the recorded layer index.
  * Returns 0 before rendering for unaudited kernels/unsupported contexts. */
 int esenho_stroke_recording_replay(size_t index, int target_layer);
+
+/* Portable per-layer payload. Caller owns returned allocation. Import is atomic
+ * for the log; bitmap cache is supplied separately by project IO/history. */
+uint8_t *esenho_stroke_layer_export(int layer, size_t *size);
+int esenho_stroke_layer_import(int layer, const uint8_t *data, size_t size);
+int esenho_stroke_edit(size_t index, int remove, float dx, float dy);
+void esenho_stroke_flatten(void);
+void esenho_stroke_layer_select(int layer);
+void esenho_stroke_layer_prepare(int layer);
+void esenho_stroke_layer_forget(int layer);
+int esenho_stroke_recording_enabled(void);
 
 #endif

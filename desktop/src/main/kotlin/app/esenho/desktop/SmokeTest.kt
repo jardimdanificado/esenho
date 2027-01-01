@@ -158,6 +158,7 @@ fun smokeTest() {
     brushWaterTest(engine)
     guideAppearanceTest(engine)
     guideAllBrushesTest(engine)
+    strokeObjectsTest(engine)
     guideStrokeTest(engine)
     guideDynamicsTest(engine)
     guideRefinementTest(engine)

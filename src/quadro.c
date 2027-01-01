@@ -3033,6 +3033,116 @@ void w_brush_snapshot_restore(const void *snapshot, int initial) {
     }
 }
 
+/* Portable core snapshot v1. Built-in assets use stable catalog names.
+ * Imported/custom assets have no portable identity yet: refuse explicitly. */
+#include "esenho_portable_io.h"
+static int snapshot_asset_name(int slot, int texture, char name[64]) {
+    if (slot < 0) { strcpy(name,"none"); return 1; }
+    if (!texture && slot < 3) { strcpy(name, (const char*[]){"circle","square","chisel"}[slot]); return 1; }
+    for (int i=0;i<g_builtin_item_count;i++) {
+        const builtin_item_entry_t *a=&g_builtin_items[i];
+        if (a->layer_slot==slot && (a->category[0]=='t')==texture) {
+            snprintf(name,64,"%s",a->name); return 1;
+        }
+    }
+    return 0;
+}
+static void snapshot_portable(ep_io *io, w_vstroke_internal_t *s) {
+    if (ep_u32(io,1)!=1) { io->failed=1; return; }
+    s->config.type=ep_i32(io,s->config.type);
+    s->config.size=ep_i32(io,s->config.size);
+    s->config.opacity=ep_i32(io,s->config.opacity);
+    s->config.hardness=ep_i32(io,s->config.hardness);
+    s->config.flow=ep_i32(io,s->config.flow);
+    s->config.spacing=ep_i32(io,s->config.spacing);
+    s->config.angle=ep_i32(io,s->config.angle);
+    s->config.roundness=ep_i32(io,s->config.roundness);
+    s->config.scatter=ep_i32(io,s->config.scatter);
+    s->config.smudge_strength=ep_i32(io,s->config.smudge_strength);
+    s->config.wetness=ep_i32(io,s->config.wetness);
+    s->config.grain=ep_i32(io,s->config.grain);
+    s->config.tolerance=ep_i32(io,s->config.tolerance);
+    s->config.tex_mode=ep_i32(io,s->config.tex_mode);
+    s->config.tex_angle=ep_i32(io,s->config.tex_angle);
+    s->config.tex_scale=ep_i32(io,s->config.tex_scale);
+    s->config.smooth=ep_i32(io,s->config.smooth);
+    s->config.midpoint=ep_i32(io,s->config.midpoint);
+    s->config.tex_contrast=ep_i32(io,s->config.tex_contrast);
+    s->config.auto_rotate=ep_i32(io,s->config.auto_rotate);
+    s->config.velocity=ep_i32(io,s->config.velocity);
+    s->config.taper_in=ep_i32(io,s->config.taper_in);
+    s->config.taper_out=ep_i32(io,s->config.taper_out);
+    s->config.fade=ep_i32(io,s->config.fade);
+    s->config.size_jitter=ep_i32(io,s->config.size_jitter);
+    s->config.angle_jitter=ep_i32(io,s->config.angle_jitter);
+    s->config.opacity_jitter=ep_i32(io,s->config.opacity_jitter);
+    s->config.color_jitter=ep_i32(io,s->config.color_jitter);
+    s->config.dab_blend=ep_i32(io,s->config.dab_blend);
+    s->config.subpixel=ep_i32(io,s->config.subpixel);
+    s->config.depletion=ep_i32(io,s->config.depletion);
+    s->config.color_pickup=ep_i32(io,s->config.color_pickup);
+    s->config.dual_size=ep_i32(io,s->config.dual_size);
+    s->config.dual_spacing=ep_i32(io,s->config.dual_spacing);
+    s->config.symmetry=ep_i32(io,s->config.symmetry);
+    s->config.pressure_size=ep_i32(io,s->config.pressure_size);
+    s->config.pressure_flow=ep_i32(io,s->config.pressure_flow);
+    s->config.tilt_angle=ep_i32(io,s->config.tilt_angle);
+    s->config.buildup=ep_i32(io,s->config.buildup);
+    s->config.water=ep_i32(io,s->config.water);
+    s->config.bleed=ep_i32(io,s->config.bleed);
+    s->config.granulation=ep_i32(io,s->config.granulation);
+    s->config.fringe=ep_i32(io,s->config.fringe);
+    s->config.pigment_mode=ep_i32(io,s->config.pigment_mode);
+    s->config.impasto=ep_i32(io,s->config.impasto);
+    s->config.drying_rate=ep_i32(io,s->config.drying_rate);
+    s->config.tex_scale_with_size=ep_i32(io,s->config.tex_scale_with_size);
+    s->seed=ep_u32(io,s->seed);
+    s->trajectory=ep_i32(io,s->trajectory);
+    s->surface=ep_i32(io,s->surface);
+    if(s->surface<0 || s->surface>9 || s->config.size<1 || s->config.size>65536 ||
+       s->config.type<0 || s->config.type>W_MODE_LASSO_FILL) { io->failed=1; return; }
+    for(int i=0;i<20;i++) s->realism[i]=ep_i32(io,s->realism[i]);
+    s->material.last_x=ep_float(io,s->material.last_x);
+    s->material.last_y=ep_float(io,s->material.last_y);
+    s->material.distance=ep_float(io,s->material.distance);
+    s->material.contact=ep_float(io,s->material.contact);
+    s->material.bend_x=ep_float(io,s->material.bend_x);
+    s->material.bend_y=ep_float(io,s->material.bend_y);
+    s->material.wear=ep_float(io,s->material.wear);
+    s->material.tangent_x=ep_float(io,s->material.tangent_x);
+    s->material.tangent_y=ep_float(io,s->material.tangent_y);
+    s->material.seed=ep_u32(io,s->material.seed);
+    s->material.started=ep_i32(io,s->material.started);
+    int *slots[]={&s->config.shape,&s->config.dual_shape,&s->texture_slot};
+    for(int i=0;i<3;i++) {
+        char name[64]={0};
+        if(!io->reading && !snapshot_asset_name(*slots[i],i==2,name)) { io->failed=1; return; }
+        ep_string(io,name,sizeof(name));
+        if(io->reading && !io->failed) {
+            int known=!strcmp(name,"none") || (i<2 && (!strcmp(name,"circle") || !strcmp(name,"square") || !strcmp(name,"chisel")));
+            for(int j=0;j<g_builtin_item_count;j++)
+                if(!strcmp(name,g_builtin_items[j].name) && (g_builtin_items[j].category[0]=='t')==(i==2)) known=1;
+            if(!known) { io->failed=1; return; }
+            *slots[i]=!strcmp(name,"none")?-1:i==2?w_texture_find_or_create(name):w_shape_find_or_create(name);
+            if(*slots[i]<0 && strcmp(name,"none")) io->failed=1;
+        }
+    }
+}
+size_t w_brush_snapshot_export(const void *snapshot, uint8_t *out, size_t capacity) {
+    w_vstroke_internal_t copy=*(const w_vstroke_internal_t*)snapshot;
+    ep_io io={0}; snapshot_portable(&io,&copy);
+    size_t n=io.failed?0:io.pos;
+    if(out) { if(n>capacity) n=0; else memcpy(out,io.data,n); }
+    free(io.data); return n;
+}
+int w_brush_snapshot_import(void *snapshot, const uint8_t *data, size_t size) {
+    w_vstroke_internal_t copy={0};
+    ep_io io={.data=(uint8_t*)data,.size=size,.reading=1};
+    snapshot_portable(&io,&copy);
+    if(io.failed || io.pos!=size) return 0;
+    *(w_vstroke_internal_t*)snapshot=copy; return 1;
+}
+
 static void ensure_vlayer_capacity(int min_cap) {
     if (vlayer_capacity >= min_cap) return;
     int new_cap = vlayer_capacity ? vlayer_capacity * 2 : 64;

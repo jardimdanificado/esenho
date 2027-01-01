@@ -257,16 +257,253 @@ static void lifecycle(const char *spec) {
     puts("Completion, cancel, enabled/disabled pixel parity, replay guards, memory cap and clear passed");
 }
 
+
+extern jlong JNI(nativePushUndo)(JNIEnv*,jobject);
+extern jlong JNI(nativeUndo)(JNIEnv*,jobject);
+extern jlong JNI(nativeRedo)(JNIEnv*,jobject);
+extern jdouble JNI(nativeStrokeReplayMillis)(JNIEnv*,jobject);
+extern void w_layer_set_alpha_lock(int,int);
+static uint32_t cache[PIXELS], edited[PIXELS];
+static uint8_t cache_water[PIXELS], cache_height[PIXELS];
+static void cache_layer(void) {
+    memcpy(cache,w_layer_get_pixels(3),BYTES);
+    memcpy(cache_water,w_get_water_map(),PIXELS); memcpy(cache_height,w_get_height_map(),PIXELS);
+}
+static void restore_cache(void) {
+    memcpy(w_layer_get_pixels(3),cache,BYTES);
+    memcpy(w_get_water_map(),cache_water,PIXELS); memcpy(w_get_height_map(),cache_height,PIXELS);
+    w_layer_select(3);
+}
+static void document_fixture(const char *paint,const char *top) {
+    esenho_stroke_recording_clear(); esenho_stroke_recording_enable(1);
+    empty_layer(3); configure(paint);
+    stroke(0xff10b5ed,40,0,0); stroke(0xffe28016,47,0,0);
+    configure(top); stroke(0xffad3149,44,0,0);
+    assert(esenho_stroke_recording_count()==3);
+    cache_layer();
+}
+static void document_edits(const char *label,const char *paint,const char *top) {
+    document_fixture(paint,top);
+    size_t n; uint8_t *portable=esenho_stroke_layer_export(3,&n);
+    assert(portable && n>100 && portable[0]=='E' && portable[1]=='E');
+    /* Middle deletion expected from a fresh transparent target + blank maps. */
+    int target=w_layer_add(); empty_layer(target);
+    assert(esenho_stroke_recording_replay(0,target));
+    assert(esenho_stroke_recording_replay(2,target));
+    memcpy(expected,w_layer_get_pixels(target),BYTES);
+    memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+    restore_cache(); w_layer_delete(target);
+    esenho_stroke_recording_clear(); /* No process-local snapshots survive load. */
+    assert(esenho_stroke_layer_import(3,portable,n));
+    esenho_stroke_layer_select(3);
+    assert(esenho_stroke_recording_count()==3);
+    size_t n2; uint8_t *roundtrip=esenho_stroke_layer_export(3,&n2);
+    assert(roundtrip && n==n2 && !memcmp(portable,roundtrip,n)); free(roundtrip);
+    /* Malformed/truncated/unknown-version imports leave the log untouched. */
+    assert(!esenho_stroke_layer_import(3,portable,n-1));
+    portable[4]=99; assert(!esenho_stroke_layer_import(3,portable,n)); portable[4]=1;
+    assert(esenho_stroke_recording_count()==3);
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    assert(esenho_stroke_edit(1,1,0,0));
+    assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+    assert(!memcmp(expected_water,w_get_water_map(),PIXELS));
+    assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
+    memcpy(edited,w_layer_get_pixels(3),BYTES);
+    assert(JNI(nativeUndo)(NULL,NULL));
+    assert(esenho_stroke_recording_count()==3 && !memcmp(cache,w_layer_get_pixels(3),BYTES));
+    assert(JNI(nativeRedo)(NULL,NULL));
+    assert(esenho_stroke_recording_count()==2 && !memcmp(edited,w_layer_get_pixels(3),BYTES));
+    printf("%s portable load + delete middle: 2 objects replayed in %.3f ms; pixels/maps/undo/redo identical\n",label,JNI(nativeStrokeReplayMillis)(NULL,NULL));
+
+    restore_cache(); assert(esenho_stroke_layer_import(3,portable,n));
+    const esenho_stroke_object_t *m=esenho_stroke_recording_get(1);
+    const float dx=7.25f, dy=-3.5f;
+    for(size_t i=0;i<m->sample_count;i++) {
+        m->samples[i].x0+=dx; m->samples[i].x1+=dx; m->samples[i].y0+=dy; m->samples[i].y1+=dy;
+    }
+    target=w_layer_add(); empty_layer(target);
+    for(size_t i=0;i<3;i++) assert(esenho_stroke_recording_replay(i,target));
+    memcpy(expected,w_layer_get_pixels(target),BYTES);
+    memcpy(expected_water,w_get_water_map(),PIXELS); memcpy(expected_height,w_get_height_map(),PIXELS);
+    restore_cache(); w_layer_delete(target);
+    assert(esenho_stroke_layer_import(3,portable,n));
+    assert(esenho_stroke_edit(1,0,dx,dy));
+    assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+    assert(!memcmp(expected_water,w_get_water_map(),PIXELS));
+    assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
+    printf("%s move: 3 objects replayed in %.3f ms; translated fresh replay identical\n",label,JNI(nativeStrokeReplayMillis)(NULL,NULL));
+    free(portable);
+
+    /* Raster edits form an explicit immutable base, including prior objects. */
+    w_layer_get_pixels(3)[0]=0xff123456;
+    portable=esenho_stroke_layer_export(3,&n);
+    assert(portable && (esenho_stroke_recording_get(0)->limitations&ESENHO_STROKE_FLATTENED));
+    assert(!esenho_stroke_edit(0,1,0,0)); free(portable);
+    memcpy(expected,w_layer_get_pixels(3),BYTES);
+    esenho_stroke_flatten(); esenho_stroke_recording_enable(0);
+    assert(!esenho_stroke_recording_count() && !esenho_stroke_recording_bytes());
+    assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+    esenho_stroke_recording_enable(1);
+}
+extern int32_t get_width(void);
+extern int32_t get_height(void);
+static void first_stroke_history(const char *wet) {
+    esenho_stroke_recording_clear(); esenho_stroke_recording_enable(1);
+    empty_layer(3); configure(wet);
+    memset(w_get_water_map(),23,PIXELS); memset(w_get_height_map(),17,PIXELS);
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    stroke(0xffe28016,30,0,0);
+    cache_layer();
+    assert(JNI(nativeUndo)(NULL,NULL));
+    assert(esenho_stroke_recording_count()==0);
+    for(int i=0;i<PIXELS;i++) {
+        assert(w_layer_get_pixels(3)[i]==0);
+        assert(w_get_water_map()[i]==23 && w_get_height_map()[i]==17);
+    }
+    assert(JNI(nativeRedo)(NULL,NULL));
+    assert(esenho_stroke_recording_count()==1);
+    assert(!memcmp(cache,w_layer_get_pixels(3),BYTES));
+    assert(!memcmp(cache_water,w_get_water_map(),PIXELS));
+    assert(!memcmp(cache_height,w_get_height_map(),PIXELS));
+    puts("First-stroke undo/redo restores the pre-object raster and material maps");
+}
+static void replay_benchmark(const char *spec) {
+    esenho_stroke_recording_clear(); empty_layer(3); configure(spec);
+    for(int i=0;i<64;i++) {
+        float y=10.f+i;
+        sample(0,10,y,10,y,0xff123456,0,0);
+        for(int j=1;j<=14;j++) sample(j==14?2:1,10+j*7.f,y,10+(j-1)*7.f,y,0xff123456,0,j);
+    }
+    assert(esenho_stroke_recording_count()==64);
+    assert(esenho_stroke_edit(31,0,2,1));
+    printf("Full-layer replay benchmark: %dx%d, 64 objects, 960 samples, %.3f ms\n",get_width(),get_height(),JNI(nativeStrokeReplayMillis)(NULL,NULL));
+}
+
+
+
+extern void JNI(nativeLayerSelect)(JNIEnv*,jobject,jint);
+extern jint JNI(nativeLayerAdd)(JNIEnv*,jobject);
+extern void JNI(nativeLayerDelete)(JNIEnv*,jobject,jint);
+extern void JNI(nativeStrokeObjectsEnable)(JNIEnv*,jobject,jboolean);
+extern int32_t get_width(void);
+extern int32_t get_height(void);
+static void base_and_layers(const char *spec) {
+    esenho_stroke_recording_clear(); esenho_stroke_recording_enable(1);
+    empty_layer(3);
+    /* Raster paint + wet/relief before the first recorded object is immutable. */
+    for(int i=0;i<PIXELS;i++) w_layer_get_pixels(3)[i]=0xff706050;
+    memset(w_get_water_map(),23,PIXELS); memset(w_get_height_map(),17,PIXELS);
+    configure(spec); stroke(0xffe28016,30,0,0);
+    size_t n; uint8_t *saved=esenho_stroke_layer_export(3,&n); assert(saved);
+    assert(esenho_stroke_edit(0,1,0,0));
+    for(int i=0;i<PIXELS;i++) {
+        assert(w_layer_get_pixels(3)[i]==0xff706050);
+        assert(w_get_water_map()[i]==23 && w_get_height_map()[i]==17);
+    }
+    /* Switching layers keeps independent material maps. */
+    int other=w_layer_add();
+    JNI(nativeLayerSelect)(NULL,NULL,other);
+    for(int i=0;i<PIXELS;i++) assert(!w_get_water_map()[i] && !w_get_height_map()[i]);
+    stroke(0xff123456,40,0,0);
+    JNI(nativeLayerSelect)(NULL,NULL,3);
+    for(int i=0;i<PIXELS;i++) assert(w_get_water_map()[i]==23 && w_get_height_map()[i]==17);
+    assert(esenho_stroke_layer_import(3,saved,n)); free(saved);
+    assert(esenho_stroke_edit(1,0,1,1)); /* other layer object remains indexed first */
+    JNI(nativeLayerSelect)(NULL,NULL,other);
+    assert(esenho_stroke_edit(0,1,0,0));
+    for(int i=0;i<PIXELS;i++) assert(!w_get_water_map()[i] && !w_get_height_map()[i]);
+    JNI(nativeLayerSelect)(NULL,NULL,3); w_layer_delete(other); esenho_stroke_layer_forget(other);
+    memcpy(cache,w_layer_get_pixels(3),BYTES);
+    assert(JNI(nativePushUndo)(NULL,NULL));
+    JNI(nativeStrokeObjectsEnable)(NULL,NULL,0);
+    assert(!esenho_stroke_recording_count() && !memcmp(cache,w_layer_get_pixels(3),BYTES));
+    configure(spec); stroke(0xffabcdef,60,0,0);
+    assert(!esenho_stroke_recording_count() && !esenho_stroke_recording_bytes());
+    assert(memcmp(cache,w_layer_get_pixels(3),BYTES));
+    cache_layer();
+    JNI(nativeStrokeObjectsEnable)(NULL,NULL,1);
+    stroke(0xff123456,70,0,0);
+    assert(esenho_stroke_recording_count()==1 && esenho_stroke_edit(0,1,0,0));
+    assert(!memcmp(cache,w_layer_get_pixels(3),BYTES));
+    assert(!memcmp(cache_water,w_get_water_map(),PIXELS));
+    assert(!memcmp(cache_height,w_get_height_map(),PIXELS));
+    assert(JNI(nativeUndo)(NULL,NULL) && !esenho_stroke_recording_count());
+    puts("Nonempty raster/material base, independent layer maps, OFF raster painting, re-enable base and flatten/history passed");
+}
+
+static void layer_lifecycle(const char *spec) {
+    esenho_stroke_recording_clear(); empty_layer(3); configure(spec);
+    memset(w_get_water_map(),23,PIXELS); memset(w_get_height_map(),17,PIXELS);
+    int other=JNI(nativeLayerAdd)(NULL,NULL);
+    assert(other>=0 && other!=3);
+    for(int i=0;i<PIXELS;i++) assert(!w_get_water_map()[i] && !w_get_height_map()[i]);
+    stroke(0xff123456,40,0,0);
+    JNI(nativeLayerDelete)(NULL,NULL,other);
+    assert(!esenho_stroke_recording_count());
+    for(int i=0;i<PIXELS;i++) assert(w_get_water_map()[i]==23 && w_get_height_map()[i]==17);
+    other=JNI(nativeLayerAdd)(NULL,NULL);
+    assert(!esenho_stroke_recording_count());
+    for(int i=0;i<PIXELS;i++) assert(!w_get_water_map()[i] && !w_get_height_map()[i]);
+    stroke(0xff123456,40,0,0);
+    /* Map-only changes must be consolidated before switching away, too. */
+    w_get_water_map()[0]=99;
+    JNI(nativeLayerSelect)(NULL,NULL,3);
+    assert(esenho_stroke_recording_get(0)->limitations&ESENHO_STROKE_RASTER_CHANGE);
+    JNI(nativeLayerDelete)(NULL,NULL,other);
+    puts("JNI layer add/delete/reused slots preserve independent maps and detect map-only raster changes");
+}
+
+static void portable_process(const char *path,int writing,const char *paint,const char *wet) {
+    FILE *file=fopen(path,writing?"wb":"rb"); assert(file);
+    if(writing) {
+        document_fixture(paint,wet);
+        size_t n; uint8_t *data=esenho_stroke_layer_export(3,&n); assert(data);
+        uint32_t len=(uint32_t)n;
+        assert(fwrite(&len,4,1,file)==1 && fwrite(data,1,n,file)==n); free(data);
+        assert(fwrite(cache,1,BYTES,file)==BYTES);
+        assert(esenho_stroke_edit(1,1,0,0));
+        assert(fwrite(w_layer_get_pixels(3),1,BYTES,file)==BYTES);
+        assert(fwrite(w_get_water_map(),1,PIXELS,file)==PIXELS);
+        assert(fwrite(w_get_height_map(),1,PIXELS,file)==PIXELS);
+    } else {
+        /* Deliberately allocate assets in another order in a fresh process. */
+        w_texture_find_or_create("wood"); w_shape_find_or_create("star");
+        uint32_t n=0; assert(fread(&n,4,1,file)==1 && n<1000000);
+        uint8_t *data=malloc(n); assert(data && fread(data,1,n,file)==n);
+        assert(fread(w_layer_get_pixels(3),1,BYTES,file)==BYTES);
+        assert(fread(expected,1,BYTES,file)==BYTES);
+        assert(fread(expected_water,1,PIXELS,file)==PIXELS);
+        assert(fread(expected_height,1,PIXELS,file)==PIXELS);
+        assert(esenho_stroke_layer_import(3,data,n)); free(data);
+        esenho_stroke_layer_select(3);
+        assert(esenho_stroke_edit(1,1,0,0));
+        assert(!memcmp(expected,w_layer_get_pixels(3),BYTES));
+        assert(!memcmp(expected_water,w_get_water_map(),PIXELS));
+        assert(!memcmp(expected_height,w_get_height_map(),PIXELS));
+        puts("Cold-process portable load/delete: identical pixels/material maps with reordered asset slots");
+    }
+    fclose(file);
+}
+
 int main(int argc, char **argv) {
-    assert(argc == 5); /* HB, smudge, realism preset, watercolor catalog snapshots. */
-    JNI(nativeInit)(NULL, NULL, WIDTH, HEIGHT);
+    assert(argc == 5 || argc == 6 || argc == 7); /* HB, smudge, realism preset, watercolor catalog snapshots. */
+    JNI(nativeInit)(NULL, NULL, argc==6?1024:WIDTH, argc==6?768:HEIGHT);
     w_vector_set_recording(0);
+    if(argc==6) { replay_benchmark(argv[1]); return 0; }
+    if(argc==7) { portable_process(argv[6],!strcmp(argv[5],"--write-portable"),argv[1],argv[4]); return 0; }
     proof("HB Pencil", argv[1], argv[1], 0, 0);
     proof("Particle Spray", argv[1], argv[1], 1, 0);
     proof("Finger Smudge", argv[2], argv[1], 0, 1);
     proof("Parametric real_sable_wash", argv[3], argv[1], 0, 0);
     proof("Watercolor pigment", argv[4], argv[1], 0, 0);
     lifecycle(argv[1]);
+    document_edits("Pencil",argv[1],argv[1]);
+    document_edits("Smudge",argv[1],argv[2]);
+    document_edits("Wet pigment",argv[4],argv[4]);
+    first_stroke_history(argv[4]);
+    replay_benchmark(argv[1]);
+    base_and_layers(argv[4]);
+    layer_lifecycle(argv[4]);
     esenho_stroke_recording_clear();
     return 0;
 }

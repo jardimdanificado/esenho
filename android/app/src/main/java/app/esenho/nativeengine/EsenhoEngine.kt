@@ -311,6 +311,74 @@ class EsenhoEngine(
 
     internal fun clearGuideCurveMetrics() = curveRuntime.clearGuideMetrics()
 
+    var editableStrokes = true
+        private set
+    var selectedStrokeBounds: RectF? = null
+        private set
+    var selectedStrokeIndex: Int? = null
+        set(value) {
+            field = value
+            // Canvas previews use this small cache; listing scans/checkpoints pixels.
+            selectedStrokeBounds = value?.let { index -> recordedStrokes().find { it.index == index }?.bounds }
+            strokePreviewDx = 0f; strokePreviewDy = 0f
+        }
+    var strokeMoveMode = false
+    var strokePreviewDx = 0f
+    var strokePreviewDy = 0f
+    var strokeObjectsLoadWarning: String? = null
+
+    data class RecordedStroke(val index: Int, val id: String, val name: String,
+        val color: Int, val flags: Int, val bounds: RectF)
+
+    fun recordedStrokes(layer: Int = activeLayerIndex): List<RecordedStroke> {
+        val array = JSONArray(EsenhoNativeBridge.nativeStrokeObjectsList(layer))
+        return List(array.length()) { i ->
+            val obj = array.getJSONObject(i)
+            val id = obj.getString("id")
+            val bounds = obj.getJSONArray("bounds")
+            val nativeColor = obj.getInt("color")
+            val color = (nativeColor and 0xff00ff00.toInt()) or
+                ((nativeColor and 255) shl 16) or ((nativeColor ushr 16) and 255)
+            val name = presetCatalog.find { "preset:${it.id}" == id || it.id == id }?.name
+                ?: brushCatalog.find { "brush:${it.id}" == id || it.id == id }?.title ?: id
+            RecordedStroke(obj.getInt("index"), id, name, color, obj.getInt("flags"),
+                RectF(bounds.getDouble(0).toFloat(), bounds.getDouble(1).toFloat(),
+                    bounds.getDouble(2).toFloat(), bounds.getDouble(3).toFloat()))
+        }
+    }
+
+    fun hasRecordedStrokes() = layers.any { recordedStrokes(it.id).isNotEmpty() }
+
+    fun setEditableStrokes(enabled: Boolean, persistDefault: Boolean = false) {
+        cancelActiveStroke()
+        editableStrokes = enabled
+        selectedStrokeIndex = null
+        strokeMoveMode = false
+        strokePreviewDx = 0f; strokePreviewDy = 0f
+        EsenhoNativeBridge.nativeStrokeObjectsEnable(enabled)
+        if (persistDefault) context.getSharedPreferences("esenho_workspace", Context.MODE_PRIVATE)
+            .edit().putBoolean("editable_strokes", enabled).apply()
+    }
+
+    fun editSelectedStroke(remove: Boolean = false, dx: Float = 0f, dy: Float = 0f): Boolean {
+        val index = selectedStrokeIndex ?: return false
+        if (isStrokeActive || transformState != null || selectionActive) return false
+        val selected = recordedStrokes().find { it.index == index && it.flags == 0 } ?: return false
+        // Full layer history includes the portable object log and material maps.
+        val token = pushUndoSnapshot()
+        if (token == 0L) return false
+        val changed = EsenhoNativeBridge.nativeStrokeObjectEdit(selected.index, remove, dx, dy)
+        if (!changed) {
+            EsenhoNativeBridge.nativeCancelStroke()
+            return false
+        }
+        selectedStrokeIndex = if (remove) null else selected.index
+        strokePreviewDx = 0f; strokePreviewDy = 0f
+        captureCurrentFrame()
+        rasterBitmap()
+        return true
+    }
+
     internal fun beginCurveStroke(x: Float, y: Float, pressure: Float, tiltX: Int = 0, tiltY: Int = 0) {
         EsenhoNativeBridge.nativeStrokeRecordingIdentity(activeBrushId)
         curveRuntime.begin(x, y, pressure, tiltX, tiltY)
@@ -1863,6 +1931,13 @@ class EsenhoEngine(
         nextRasterGroupId = 1
         currentAnimationTick = 0
         EsenhoNativeBridge.nativeInit(width, height)
+        selectedStrokeIndex = null
+        strokeMoveMode = false
+        strokePreviewDx = 0f; strokePreviewDy = 0f
+        strokeObjectsLoadWarning = null
+        editableStrokes = context.getSharedPreferences("esenho_workspace", Context.MODE_PRIVATE)
+            .getBoolean("editable_strokes", true)
+        EsenhoNativeBridge.nativeStrokeObjectsEnable(editableStrokes)
         EsenhoNativeBridge.nativeSetSurface(drawingSurface)
         customBrushAssetSlots.clear()
         renderBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -3310,6 +3385,7 @@ class EsenhoEngine(
         // Creation already selects and synchronizes the new layer. In
         // particular, scripting must not replay all tracks a second time.
         if (idx == activeLayerIndex) return
+        selectedStrokeIndex = null; strokeMoveMode = false
         val preservedTick = currentAnimationTick
         captureCurrentFrame()
         EsenhoNativeBridge.nativeLayerSelect(idx)
@@ -4930,6 +5006,7 @@ class EsenhoEngine(
     }
 
     fun undo(): Boolean {
+        selectedStrokeIndex = null; strokeMoveMode = false
         if (vectorGuideController.cancelPendingEdit()) return true
         transformState?.let { state ->
             val changed = state.undo()
@@ -4960,6 +5037,7 @@ class EsenhoEngine(
     }
 
     fun redo(): Boolean {
+        selectedStrokeIndex = null; strokeMoveMode = false
         if (vectorGuideController.cancelPendingEdit()) return true
         transformState?.let { state ->
             val changed = state.redo()

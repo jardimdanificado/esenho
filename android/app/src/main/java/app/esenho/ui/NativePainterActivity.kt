@@ -405,6 +405,8 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
     var isTransformActive by remember { mutableStateOf(engine.transformState != null) }
     var activeBrushName by remember { mutableStateOf(engine.activeBrushDisplayName) }
 
+    var showStrokePanel by remember { mutableStateOf(false) }
+    var confirmFlattenStrokes by remember { mutableStateOf(false) }
     var engineRevision by remember { mutableIntStateOf(0) }
     fun refreshState(persistFavoriteTool: Boolean = true) {
         engineRevision++
@@ -853,6 +855,17 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
         }
     }
 
+    if (confirmFlattenStrokes) WorkspaceAlertDialog(
+        onDismissRequest = { confirmFlattenStrokes = false },
+        title = { Text("Consolidar pinceladas?") },
+        text = { Text("A imagem será preservada. As pinceladas deste documento deixarão de ser objetos editáveis. Novas marcas serão raster.") },
+        confirmButton = { TextButton(onClick = {
+            engine.setEditableStrokes(false, persistDefault = true)
+            confirmFlattenStrokes = false
+            refreshState(false)
+        }) { Text("Consolidar e desativar") } },
+        dismissButton = { TextButton(onClick = { confirmFlattenStrokes = false }) { Text("Cancelar") } },
+    )
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalUiScale provides uiScale,
@@ -1169,6 +1182,13 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     onToggleLargeHandles = { largeHandles = !largeHandles; HandleMetrics.largeHandles = largeHandles; workspacePreferences.edit().putBoolean("large_handles", largeHandles).apply(); canvasViewRef?.invalidate() },
                                     autoClosePanels = autoClosePanels,
                                     onToggleAutoClosePanels = { setAutoClosePanels(!autoClosePanels) },
+                                    editableStrokes = engine.editableStrokes,
+                                    strokeOverflow = EsenhoNativeBridge.nativeStrokeObjectsOverflowed(),
+                                    onToggleEditableStrokes = {
+                                        if (engine.editableStrokes && engine.hasRecordedStrokes()) confirmFlattenStrokes = true
+                                        else { engine.setEditableStrokes(!engine.editableStrokes, persistDefault = true); refreshState(false) }
+                                    },
+                                    onStrokePanel = { showStrokePanel = true },
                                     fingerContactPressure = fingerContactPressure,
                                     onToggleFingerContactPressure = { setFingerContactPressure(!fingerContactPressure) },
                                     fingerContactPressureSensitivity = fingerContactPressureSensitivity,
@@ -1182,6 +1202,16 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                                     barScale = barScale,
                                     onBarScaleChange = { barScale = it.coerceIn(0.85f, 1.5f); WorkspaceStyle.barScale = barScale; workspacePreferences.edit().putFloat("bar_scale", barScale).apply() },
                                 )
+                                AnchoredWorkspacePopup(
+                                    showStrokePanel, { showStrokePanel = false },
+                                    modifier = Modifier.width(320.dp),
+                                    focusable = false, respectAutoClose = false, scrollContent = false,
+                                    dismissOnClickOutside = false,
+                                ) {
+                                    StrokeObjectPanel(engine, engineRevision,
+                                        onUpdated = { refreshState(false) },
+                                        onDismiss = { showStrokePanel = false })
+                                }
                                 EffectsPopupAnchor(WorkspacePopup.EFFECTS in activePopups)
                                 ColorPopupAnchor(WorkspacePopup.COLOR in activePopups && !swatchesBarVisible)
                             }

@@ -402,6 +402,10 @@ fun WorkspaceOverflowMenu(
     onToggleLargeHandles: () -> Unit = {},
     autoClosePanels: Boolean = true,
     onToggleAutoClosePanels: () -> Unit = {},
+    editableStrokes: Boolean = true,
+    strokeOverflow: Boolean = false,
+    onToggleEditableStrokes: () -> Unit = {},
+    onStrokePanel: () -> Unit = {},
     fingerContactPressure: Boolean = true,
     onToggleFingerContactPressure: () -> Unit = {},
     fingerContactPressureSensitivity: Float = 1f,
@@ -470,6 +474,20 @@ fun WorkspaceOverflowMenu(
                 { Icon(Icons.Default.Check, null) }
             } else null,
             modifier = Modifier.semantics { contentDescription = "Fechar painéis automaticamente" },
+        )
+        DropdownMenuItem(
+            text = { Column {
+                Text("Pinceladas editáveis")
+                if (strokeOverflow) Text("Limite atingido · novas marcas são raster", style = MaterialTheme.typography.labelSmall)
+            } },
+            onClick = { onToggleEditableStrokes() },
+            leadingIcon = { Icon(Icons.Default.Brush, null) },
+            trailingIcon = if (editableStrokes) { { Icon(Icons.Default.Check, null) } } else null,
+        )
+        DropdownMenuItem(
+            text = { Text("Pinceladas da camada") },
+            onClick = { more = false; onStrokePanel() },
+            leadingIcon = { Icon(Icons.Default.FormatListBulleted, null) },
         )
         DropdownMenuItem(
             text = { Text("Pressão do dedo por contato") },

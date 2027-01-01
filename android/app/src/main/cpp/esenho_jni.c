@@ -691,6 +691,8 @@ typedef struct {
     int full;
     uint64_t token;
     uint32_t *pixels;
+    uint8_t *objects;
+    size_t object_bytes;
 } layer_snapshot_t;
 
 static layer_snapshot_t s_undo_stack[MAX_HISTORY_STEPS];
@@ -703,6 +705,7 @@ static uint64_t s_history_memory_cap = HISTORY_MEMORY_CAP_BYTES;
 static uint64_t s_next_snapshot_token = 1;
 
 static void free_snapshot(layer_snapshot_t *snap) {
+    free(snap->objects); snap->objects=NULL; snap->object_bytes=0;
     if (snap->pixels) {
         free(snap->pixels);
         snap->pixels = NULL;
@@ -717,7 +720,7 @@ static void clear_snapshot_stack(layer_snapshot_t *stack, int *count) {
 }
 
 static uint64_t snapshot_memory_bytes(const layer_snapshot_t *snap) {
-    return (uint64_t)snap->width * (uint64_t)snap->height * sizeof(uint32_t);
+    return (uint64_t)snap->width * (uint64_t)snap->height * sizeof(uint32_t) + snap->object_bytes;
 }
 
 static uint64_t stack_memory_bytes(const layer_snapshot_t *stack, int count) {
@@ -770,6 +773,11 @@ static uint64_t push_layer_snapshot_region(layer_snapshot_t *stack, int *count,
     stack[*count].full = x == 0 && y == 0 && w == layer_w && h == layer_h;
     stack[*count].token = token ? token : s_next_snapshot_token++;
     stack[*count].pixels = buf;
+    esenho_stroke_layer_prepare(active);
+    stack[*count].object_bytes=0;
+    stack[*count].objects=esenho_stroke_recording_enabled() ?
+        esenho_stroke_layer_export(active,&stack[*count].object_bytes) : NULL;
+    esenho_stroke_layer_select(w_layer_get_active());
     (*count)++;
     trim_snapshot_stack(stack, count);
     return stack[*count - 1].token;
@@ -797,6 +805,9 @@ static int restore_snapshot_region(layer_snapshot_t *snap) {
         if (row < first) first = row;
         last = row;
     }
+    if (esenho_stroke_recording_enabled() &&
+        (!snap->objects || !esenho_stroke_layer_import(snap->layer_idx,snap->objects,snap->object_bytes)))
+        esenho_stroke_layer_forget(snap->layer_idx);
     if (last >= first)
         w_mark_layer_dirty_rect(snap->layer_idx, snap->x, snap->y + first, snap->x + snap->width - 1, snap->y + last);
     return 1;
@@ -958,9 +969,11 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeCancelStroke(
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeInit(
     JNIEnv *env, jobject thiz, jint width, jint height) {
-    stroke_record_cancel();
+    esenho_stroke_recording_clear();
     LOGI("Initializing Esenho Quadro Native: %dx%d", width, height);
     w_init((uint32_t)width, (uint32_t)height);
+    memset(w_get_water_map(),0,(size_t)width*height);
+    memset(w_get_height_map(),0,(size_t)width*height);
     g_current_brush = NULL;
     clear_snapshot_stack(s_undo_stack, &s_undo_count);
     clear_snapshot_stack(s_redo_stack, &s_redo_count);
@@ -969,7 +982,7 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeInit(
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeResize(
     JNIEnv *env, jobject thiz, jint width, jint height) {
-    stroke_record_cancel();
+    esenho_stroke_recording_clear();
     LOGI("Resizing Esenho Quadro: %dx%d", width, height);
     w_resize((uint32_t)width, (uint32_t)height);
     clear_snapshot_stack(s_undo_stack, &s_undo_count);
@@ -1298,7 +1311,10 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativePickColor(
 JNIEXPORT jint JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerAdd(
     JNIEnv *env, jobject thiz) {
-    return w_layer_add();
+    esenho_stroke_layer_prepare(w_layer_get_active());
+    int layer=w_layer_add();
+    if(layer>=0) esenho_stroke_layer_select(layer);
+    return layer;
 }
 
 JNIEXPORT void JNICALL
@@ -1323,12 +1339,19 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerRestoreSlot(
 JNIEXPORT jint JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerDuplicate(
     JNIEnv *env, jobject thiz, jint idx) {
-    return w_layer_duplicate(idx);
+    esenho_stroke_layer_prepare(w_layer_get_active());
+    int layer=w_layer_duplicate(idx);
+    if(layer>=0) {
+        esenho_stroke_layer_forget(layer);
+        esenho_stroke_layer_select(layer);
+    }
+    return layer;
 }
 
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerSelect(
     JNIEnv *env, jobject thiz, jint idx) {
+    esenho_stroke_layer_select(idx);
     w_layer_select(idx);
 }
 
@@ -1347,7 +1370,14 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerClear(
 JNIEXPORT void JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerDelete(
     JNIEnv *env, jobject thiz, jint idx) {
+    int active=w_layer_get_active();
+    esenho_stroke_layer_forget(idx);
     w_layer_delete(idx);
+    if(active==idx && esenho_stroke_recording_enabled()) {
+        size_t n=(size_t)get_width()*get_height();
+        memset(w_get_water_map(),0,n); memset(w_get_height_map(),0,n);
+        esenho_stroke_layer_select(w_layer_get_active());
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -1425,7 +1455,13 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerMoveDown(
 JNIEXPORT jint JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerMergeDown(
     JNIEnv *env, jobject thiz, jint idx) {
-    return w_layer_merge_down(idx);
+    int source=idx<0?w_layer_get_active():idx;
+    int layer=w_layer_merge_down(idx);
+    if(layer>=0) {
+        esenho_stroke_layer_forget(source);
+        esenho_stroke_layer_select(layer);
+    }
+    return layer;
 }
 
 JNIEXPORT jint JNICALL

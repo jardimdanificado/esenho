@@ -70,12 +70,13 @@ internal fun AnchoredWorkspacePopup(
     focusable: Boolean = true,
     respectAutoClose: Boolean = true,
     scrollContent: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!expanded) return
     val autoClose = if (respectAutoClose) LocalAutoClosePanels.current else true
-    if (!autoClose) BackHandler { onDismiss() }
+    if (!autoClose || !dismissOnClickOutside) BackHandler { onDismiss() }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val windowMargin = 8.dp
@@ -96,7 +97,7 @@ internal fun AnchoredWorkspacePopup(
                 // dismissal is disabled, which would block the canvas and toolbars.
                 focusable = focusable && autoClose,
                 dismissOnBackPress = true,
-                dismissOnClickOutside = autoClose,
+                dismissOnClickOutside = autoClose && dismissOnClickOutside,
             ),
     ) {
         Surface(

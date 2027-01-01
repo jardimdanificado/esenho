@@ -17,7 +17,8 @@ object EsenhoProjectIO {
         val visible: Boolean,
         val blend: Int,
         val alphaLock: Boolean,
-        val clipping: Boolean
+        val clipping: Boolean,
+        val strokeObjects: ByteArray? = null,
     )
     data class GroupSnapshot(
         val id: String,
@@ -50,6 +51,7 @@ object EsenhoProjectIO {
         val selectedVectorGuideId: String? = null,
         val rulerGuides: List<org.json.JSONObject> = emptyList(),
         val guideSnapConfig: org.json.JSONObject? = null,
+        val editableStrokes: Boolean = true,
     )
 
     fun capture(engine: EsenhoEngine): Snapshot {
@@ -57,6 +59,7 @@ object EsenhoProjectIO {
         val transformedLayerId = if (activeTransform != null) engine.activeLayerIndex else null
         val layers = mutableListOf<LayerSnapshot>()
         try {
+            // A transformed cache has no corresponding object replay; save it flattened.
             engine.layers.forEach { layer ->
                 val bitmap = Bitmap.createBitmap(engine.width, engine.height, Bitmap.Config.ARGB_8888)
                 check(EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, bitmap)) { "Não foi possível ler a camada ${layer.name}" }
@@ -64,7 +67,9 @@ object EsenhoProjectIO {
                     val canvas = android.graphics.Canvas(bitmap)
                     activeTransform?.drawTransformedBitmapExact(canvas)
                 }
-                layers += LayerSnapshot(layer.name, bitmap, layer.opacity, layer.visible, layer.blendMode.id, layer.alphaLock, layer.clipping)
+                layers += LayerSnapshot(layer.name, bitmap, layer.opacity, layer.visible, layer.blendMode.id, layer.alphaLock, layer.clipping,
+                    if (!engine.editableStrokes || layer.id == transformedLayerId) null else
+                        checkNotNull(EsenhoNativeBridge.nativeStrokeObjectsExport(layer.id)) { "Não foi possível salvar as pinceladas" })
             }
             val drawingLayers = engine.layers.filter { it.id >= 3 }
             val groups = engine.rasterLayerGroups.values.map { group ->
@@ -99,6 +104,7 @@ object EsenhoProjectIO {
                 engine.selectedVectorGuideId,
                 engine.rulerGuides.map { it.toJson() },
                 engine.guideSnapConfig.toJson(),
+                engine.editableStrokes,
             )
         } catch (failure: Throwable) {
             layers.forEach { it.bitmap.recycle() }
@@ -124,7 +130,8 @@ object EsenhoProjectIO {
         val layersJson = org.json.JSONArray()
         snapshot.layers.forEach { layer ->
             layersJson.put(org.json.JSONObject().put("name", layer.name).put("opacity", layer.opacity).put("visible", layer.visible)
-                .put("blend", layer.blend).put("alphaLock", layer.alphaLock).put("clipping", layer.clipping))
+                .put("blend", layer.blend).put("alphaLock", layer.alphaLock).put("clipping", layer.clipping)
+                .put("strokeObjectsVersion", 1).put("strokeObjectsFlattened", layer.strokeObjects == null))
         }
         val groupsJson = org.json.JSONArray()
         snapshot.rasterGroups.forEach { group ->
@@ -150,6 +157,7 @@ object EsenhoProjectIO {
         }
         val metadata = org.json.JSONObject().put("format", 10).put("width", snapshot.width).put("height", snapshot.height)
             .put("active", snapshot.active).put("layers", layersJson)
+            .put("editableStrokes", snapshot.editableStrokes)
             .put("rasterGroups", groupsJson).put("rasterGroupOrder", org.json.JSONArray(snapshot.rasterGroupOrder))
             .put("selectionOp", snapshot.selectionOp.name)
             .put("wandTolerance", snapshot.wandTolerance)
@@ -164,6 +172,11 @@ object EsenhoProjectIO {
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
         snapshot.layers.forEachIndexed { i, layer ->
+            layer.strokeObjects?.let { data ->
+                zip.putNextEntry(ZipEntry("strokes/$i.eeso"))
+                zip.write(data)
+                zip.closeEntry()
+            }
             zip.putNextEntry(ZipEntry("layers/$i.png"))
             layer.bitmap.compress(Bitmap.CompressFormat.PNG, 100, zip)
             zip.closeEntry()
@@ -199,6 +212,7 @@ object EsenhoProjectIO {
         require(savedLayers.length() > 0) { "O projeto não contém camadas" }
 
         engine.initEngine(width, height)
+        engine.setEditableStrokes(json.optBoolean("editableStrokes", true))
         engine.canvasGuides.clear()
         engine.guideSnapConfig.reset()
         engine.guideSnapConfig.applyFromJson(json.optJSONObject("guideSnapConfig"))
@@ -340,6 +354,15 @@ object EsenhoProjectIO {
                 EsenhoNativeBridge.nativeLayerSetBlendMode(layer.id, item.optInt("blend", LayerBlendMode.NORMAL.id))
                 EsenhoNativeBridge.nativeLayerSetAlphaLock(layer.id, if (item.optBoolean("alphaLock")) 1 else 0)
                 EsenhoNativeBridge.nativeLayerSetClipping(layer.id, if (item.optBoolean("clipping")) 1 else 0)
+            }
+        }
+        if (engine.editableStrokes) layerList.forEachIndexed { index, layer ->
+            val item = savedLayers.getJSONObject(index)
+            val data = entries["strokes/$index.eeso"]
+            if ((data != null && (item.optInt("strokeObjectsVersion", 1) != 1 ||
+                    !EsenhoNativeBridge.nativeStrokeObjectsImport(layer.id, data))) ||
+                (data == null && item.has("strokeObjectsVersion") && !item.optBoolean("strokeObjectsFlattened", true))) {
+                engine.strokeObjectsLoadWarning = "Algumas pinceladas foram consolidadas: dados incompatíveis ou inválidos. A imagem foi preservada."
             }
         }
         layerList.getOrNull(json.optInt("active", 0).coerceIn(layerList.indices))?.let { EsenhoNativeBridge.nativeLayerSelect(it.id) }

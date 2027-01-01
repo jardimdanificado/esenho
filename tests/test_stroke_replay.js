@@ -1,6 +1,7 @@
 // Pixel proof through the production Android/desktop native bridge, headlessly.
 const { execFileSync } = require('node:child_process');
-const { existsSync } = require('node:fs');
+const { existsSync, mkdtempSync, rmSync } = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { presets, realismParameters } = require('../android/app/src/main/res/raw/esenho_native_metadata.json');
 
@@ -27,3 +28,12 @@ const specs = ['pencil', 'smudge', 'real_sable_wash', 'watercolor'].map(id => {
     ...fields.map(key => p[key] ?? -1)].join(' ');
 });
 run(path.join(root, 'desktop/build/native/test_stroke_replay'), specs, { stdio: 'inherit' });
+
+const fixture = mkdtempSync(path.join(os.tmpdir(), 'esenho-portable-strokes-'));
+try {
+  for (const mode of ['--write-portable', '--read-portable']) {
+    run(path.join(root, 'desktop/build/native/test_stroke_replay'), [...specs, mode, path.join(fixture, 'cold.eeso')]);
+  }
+} finally { rmSync(fixture, { recursive: true, force: true }); }
+
+run(path.join(root, 'desktop/build/native/test_stroke_replay'), [...specs, '--benchmark']);
