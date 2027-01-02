@@ -1416,8 +1416,7 @@ internal fun BrushGestureOptions(engine: EsenhoEngine, onChanged: () -> Unit) {
                 Text("Parâmetros do traço", style = MaterialTheme.typography.labelSmall)
             }
             AnchoredWorkspacePopup(geometry, { geometry = false }, modifier = Modifier.width(304.dp).heightIn(max = 480.dp)) {
-                if (engine.strokeController.tool == StrokeTool.REFINE) BrushRefineSettings(engine, onChanged)
-                else BrushGeometrySettings(engine, engine.selectedStroke(), engine.selectedEditableStrokes().size > 1,
+                BrushGeometrySettings(engine, engine.selectedStroke(), engine.selectedEditableStrokes().size > 1,
                     onChanged, { patternCode = true }, { geometry = false })
             }
         }

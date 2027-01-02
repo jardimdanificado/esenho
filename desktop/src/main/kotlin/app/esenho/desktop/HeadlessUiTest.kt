@@ -32,7 +32,9 @@ internal fun headlessUiTest() {
             File(context.filesDir, "esenho_workspace.json").delete()
             File(context.filesDir, "esenho_session_state.json").delete()
             try {
-                HeadlessEditor(width, context).use { it.exercise() }
+                HeadlessEditor(width, context).use {
+                    if (java.lang.Boolean.getBoolean("esenho.uiExportOnly")) it.exerciseExport() else it.exercise()
+                }
             } catch (failure: Throwable) {
                 failure.printStackTrace()
                 failures += failure
@@ -306,7 +308,54 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         command("brush"); command("compact"); command("resetView")
         settle()
         capture("reopened")
+        verifyExportDialog(engine)
         println("Headless Compose UI ($width): draw, pick without ink, move, scale, color, duplicate, nodes, appearance, delete, undo/redo and save/reopen passed")
+    }
+
+    suspend fun exerciseExport() {
+        settle(1000)
+        val engine = checkNotNull(desktopUiTestCanvas?.engine)
+        val command = checkNotNull(desktopUiTestCommand)
+        engine.createDocument(320, 240)
+        engine.selectPreset(engine.presetCatalog.first { it.id == "pencil" })
+        engine.currentColor = 0xffc13b57.toInt()
+        engine.onTouchDown(40f, 60f, .8f)
+        engine.onTouchMove(120f, 90f, .8f)
+        engine.onTouchUp(200f, 140f, .8f)
+        command("brush"); command("compact"); command("resetView")
+        settle()
+        val before = checkNotNull(EsenhoNativeBridge.nativeLayerGetRgba(engine.activeLayerIndex))
+        verifyExportDialog(engine)
+        check(EsenhoNativeBridge.nativeLayerGetRgba(engine.activeLayerIndex)!!.contentEquals(before))
+        println("Headless export UI ($width): scaled dimensions, format/fps/frame controls, scroll/action and unchanged document passed")
+    }
+
+    private suspend fun verifyExportDialog(engine: EsenhoEngine) {
+        val command = checkNotNull(desktopUiTestCommand)
+        command("exportDialog")
+        settle()
+        click("200%")
+        control("640 × 480 px · ${engine.layers.size} camadas")
+        capture("export-scaled")
+        click("Timelapse")
+        click("12 fps")
+        click("30 quadros")
+        capture("export-timelapse")
+        // The compact dialog scrolls; every action remains reachable at 360 px.
+        repeat(8) {
+            val button = control("Exportar ZIP")
+            if (button.boundsInRoot.bottom > 870 || button.boundsInRoot.height < button.size.height) {
+                nodes().lastOrNull { it.config.contains(SemanticsActions.ScrollBy) }
+                    ?.config?.get(SemanticsActions.ScrollBy)?.action?.invoke(0f, 180f)
+                settle()
+            }
+        }
+        capture("export-timelapse-action")
+        val action = control("Exportar ZIP")
+        check(action.boundsInRoot.height > 0 && action.boundsInRoot.bottom <= 900)
+        check(!action.config.contains(SemanticsProperties.Disabled))
+        command("dismissDialogs")
+        settle()
     }
 
     override fun close() { scene.close(); surface.close() }

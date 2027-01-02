@@ -5,7 +5,9 @@ import org.json.JSONObject
 
 /** Loading a stroke brush restores its snapshot without polluting document, catalog, curves JSON, or surface prefs. */
 internal fun strokeBrushRestoreTest(engine: EsenhoEngine) {
-    engine.selectStroke(null)
+    // This fixture tests explicit brush restoration and independent drawing defaults.
+    // Callers may leave an editing tool active, where selection now restores its brush.
+    engine.exitStrokeMode()
     val initialSurface = engine.drawingSurface
     val neutral = engine.presetCatalog.first { it.engine == "parametric" && it.brushSnapshot == null }
     fun verify(style: StrokeAppearance) {

@@ -827,3 +827,100 @@ int esenho_stroke_path_set(size_t index,const float *path,size_t count) {
     int result=valid?stroke_edit_impl(index,STROKE_REPLACE,0,0,0,&s):-1;
     stroke_free(&s); return result>=0;
 }
+
+/* Non-destructive replay/export. A stale checkpoint uses current raster as a
+ * base, without consolidating or rewriting the editor's retained operation log.
+ * Runs on the drawing thread between strokes, never on an encoder thread. */
+extern void *w_export_surface_begin(int percent);
+extern void w_export_surface_end(void *context);
+extern int w_export_surface_render(void *,uint32_t *,size_t);
+extern void w_export_resample(uint32_t *,int,int,const uint32_t *,int,int);
+extern void w_brush_snapshot_export_scale(void *,float);
+static int stroke_export_layer_ready(const stroke_layer_state *b) {
+    if(b->width!=w_layer_get_width(b->layer) || b->height!=w_layer_get_height(b->layer) ||
+       b->width!=get_width() || b->height!=get_height() || b->reference!=stroke_pixel_hash(b->layer)) return 0;
+    size_t n=stroke_layer_pixels(b);
+    return stroke_map_owner!=b->layer ||
+        (!memcmp(b->water,w_get_water_map(),n) && !memcmp(b->height_map,w_get_height_map(),n));
+}
+static int stroke_export_eligible(const esenho_stroke_object_t *s) {
+    return !s->hidden && !s->limitations && !s->legacy_id[0] &&
+        w_layer_get_visible(s->layer) && w_layer_get_opacity(s->layer);
+}
+int esenho_stroke_export_count(void) {
+    if(stroke_pending.sample_count || stroke_replaying) return -1;
+    int n=0;
+    for(stroke_layer_state *b=stroke_layers;b;b=b->next) if(stroke_export_layer_ready(b))
+        for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==b->layer) n+=stroke_export_eligible(&stroke_objects[i]);
+    return n;
+}
+int esenho_stroke_export_frame(int percent,int prefix,uint32_t *output,size_t pixels) {
+    if(!output || stroke_pending.sample_count || stroke_replaying || percent<1 || percent>400) return 0;
+    int sw=get_width(),sh=get_height(),dw=(int64_t)sw*percent/100,dh=(int64_t)sh*percent/100;
+    if(dw<1)dw=1;if(dh<1)dh=1;
+    if(dw>8192 || dh>8192 || (size_t)dw*dh!=pixels || pixels>4194304) return 0;
+    uint8_t *eligible=calloc(stroke_count+1,1);
+    if(!eligible) return 0;
+    int total=0;
+    for(stroke_layer_state *b=stroke_layers;b;b=b->next) if(stroke_export_layer_ready(b))
+        for(size_t i=0;i<stroke_count;i++) if(stroke_objects[i].layer==b->layer)
+            total+=(eligible[i]=stroke_export_eligible(&stroke_objects[i]));
+    if(prefix<0)prefix=total;
+    if(prefix>total){free(eligible);return 0;}
+    void *core=malloc(w_brush_snapshot_size());if(!core){free(eligible);return 0;}
+    size_t param_count=0;
+    for(stroke_param_state_t *p=stroke_params;p;p=p->next) param_count++;
+    stroke_param_state_t *params=malloc((param_count?param_count:1)*sizeof(*params));
+    if(!params){free(core);free(eligible);return 0;}
+    size_t param_at=0;
+    for(stroke_param_state_t *p=stroke_params;p;p=p->next) params[param_at++]=*p;
+    const native_brush_t *brush=g_current_brush;
+    esenho_stroke_host_t host=stroke_host_capture();w_brush_snapshot_capture(core);
+    int surface=esenho_surface,pressure=g_procedural_last_pressure;
+    float last_x=g_last_dab_x,last_y=g_last_dab_y,carry=g_dab_carry;
+    int64_t last_ns=g_procedural_last_ns;
+    void *context=w_export_surface_begin(percent);if(!context){free(params);free(core);free(eligible);return 0;}
+    int ok=1;float scale=percent/100.f;
+    /* Restore only replayable checkpoints. Everything else stays raster. */
+    for(stroke_layer_state *b=stroke_layers;b && ok;b=b->next) {
+        int has_replay=0;
+        for(size_t i=0;i<stroke_count;i++) if(eligible[i] && stroke_objects[i].layer==b->layer){has_replay=1;break;}
+        if(!has_replay) continue;
+        w_layer_select(b->layer);
+        w_export_resample(w_layer_get_pixels(b->layer),dw,dh,b->base,b->width,b->height);
+        for(int y=0;y<dh;y++)for(int x=0;x<dw;x++) {
+            size_t at=(size_t)y*dw+x,from=(size_t)((int64_t)y*b->height/dh)*b->width+(int64_t)x*b->width/dw;
+            w_get_water_map()[at]=b->base_water[from];w_get_height_map()[at]=b->base_height[from];
+        }
+        int seen=0;
+        for(size_t i=0;i<stroke_count && ok;i++) {
+            esenho_stroke_object_t *s=&stroke_objects[i];
+            if(!eligible[i])continue;
+            if(seen++>=prefix || s->layer!=b->layer)continue;
+            esenho_stroke_object_t copy={0};if(!stroke_object_clone(s,&copy)){ok=0;break;}
+            copy.width=dw;copy.height=dh;
+            for(int k=0;k<4;k++)copy.bounds[k]*=scale;
+            for(size_t k=0;k<copy.region_points*2;k++)copy.region_xy[k]*=scale;
+            for(size_t k=0;k<copy.sample_count;k++) {
+                esenho_stroke_sample_t *p=&copy.samples[k];p->x0*=scale;p->y0*=scale;p->x1*=scale;p->y1*=scale;
+                p->host.size*=scale;w_brush_snapshot_export_scale(p->core,scale);
+            }
+            esenho_stroke_object_t original=*s;*s=copy;
+            ok=esenho_stroke_recording_replay(i,b->layer);*s=original;stroke_free(&copy);
+        }
+    }
+    if(ok) ok=w_export_surface_render(context,output,pixels);
+    w_export_surface_end(context);
+    for(size_t i=0;i<param_count;i++) {
+        stroke_param_state_t *saved=&params[i],*live=stroke_param_state(saved->brush);
+        if(saved->brush->set_param) for(int k=0;k<saved->count && k<ESENHO_STROKE_MAX_PARAMS;k++)
+            saved->brush->set_param(k,saved->values[k]);
+        if(live){live->count=saved->count;memcpy(live->values,saved->values,sizeof(live->values));}
+    }
+    free(params);
+    g_current_brush=brush;if(brush && brush->init)brush->init(sw,sh);
+    refresh_procedural_inputs();w_brush_snapshot_restore(core,1);stroke_host_restore(&host);free(core);free(eligible);
+    esenho_surface=surface;g_procedural_last_pressure=pressure;g_procedural_last_ns=last_ns;
+    g_last_dab_x=last_x;g_last_dab_y=last_y;g_dab_carry=carry;
+    return ok;
+}

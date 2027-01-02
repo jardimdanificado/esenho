@@ -1095,12 +1095,89 @@ static void phase4_regions(const char *paint,const char *wet) {
     puts("Recorded compound fill/lens: independent pixels, full-neighborhood blur, holes, visibility, edits, later wet replay, metadata, v4 reload, refusal and undo/redo passed");
 }
 
+static void phase5_export(const char *paint,const char *top) {
+    document_fixture(paint,top);
+    size_t log_n; uint8_t *log=esenho_stroke_layer_export(3,&log_n); assert(log);
+    uint32_t *frame=malloc(BYTES*16); assert(frame);
+    uint64_t version=w_display_version();
+    assert(esenho_stroke_export_count()==3);
+    for(int prefix=0;prefix<=3;prefix++) {
+        assert(esenho_stroke_export_frame(100,prefix,frame,PIXELS));
+        if(prefix==0) for(int i=0;i<PIXELS;i++)assert(frame[i]==0);
+        if(prefix==3) {
+            for(int i=0;i<PIXELS;i++)assert(frame[i]==((cache[i]>>24)?cache[i]:0));
+        }
+        assert(!memcmp(cache,w_layer_get_pixels(3),BYTES));
+        assert(!memcmp(cache_water,w_get_water_map(),PIXELS));
+        assert(!memcmp(cache_height,w_get_height_map(),PIXELS));
+        assert(w_layer_get_active()==3 && get_width()==WIDTH && get_height()==HEIGHT);
+        assert(w_display_version()==version);
+    }
+    for(int scale=50;scale<=400;scale*=2) {
+        size_t n=(WIDTH*scale/100)*(HEIGHT*scale/100);
+        assert(esenho_stroke_export_frame(scale,-1,frame,n));
+        assert(!memcmp(cache,w_layer_get_pixels(3),BYTES));
+    }
+    assert(!esenho_stroke_export_frame(100,4,frame,PIXELS));
+    assert(!esenho_stroke_export_frame(401,0,frame,PIXELS));
+    assert(!esenho_stroke_export_frame(100,0,frame,PIXELS-1));
+    size_t after_n; uint8_t *after=esenho_stroke_layer_export(3,&after_n);
+    assert(after && after_n==log_n && !memcmp(after,log,log_n));free(after);
+    /* An external raster edit becomes an export checkpoint without changing log. */
+    w_layer_get_pixels(3)[0]=0x80aabbcc;
+    assert(esenho_stroke_export_count()==0);
+    assert(esenho_stroke_export_frame(100,-1,frame,PIXELS));
+    assert(frame[0]==0x80aabbcc);
+    w_layer_get_pixels(3)[0]=cache[0];
+    after=esenho_stroke_layer_export(3,&after_n);
+    assert(after && after_n==log_n && !memcmp(after,log,log_n));free(after);
+    free(log);free(frame);
+    puts("Isolated export: exact final pixels, transparent base, 50/100/200/400%, maps/log/version preserved, stale raster fallback passed");
+}
+
+extern void w_layer_set_visible(int,int);
+extern void w_layer_set_clipping(int,int);
+extern int w_select_get_info(int*);
+static void phase5_layers(const char *paint) {
+    esenho_stroke_recording_clear();esenho_stroke_recording_enable(1);
+    empty_layer(3);
+    for(int i=0;i<PIXELS;i++)w_layer_get_pixels(3)[i]=0xffffffff;
+    configure(paint);stroke(0xff1040d0,28,0,0);
+    int top=w_layer_add();empty_layer(top);
+    configure(paint);stroke(0xffe08010,64,0,0);
+    uint32_t bottom_pixels[PIXELS],top_pixels[PIXELS],live[PIXELS];
+    memcpy(bottom_pixels,w_layer_get_pixels(3),BYTES);memcpy(top_pixels,w_layer_get_pixels(top),BYTES);
+    /* Current layer settings can differ from those captured during painting. */
+    w_layer_set_clipping(top,1);w_layer_select(3);
+    w_invalidate_layers();memcpy(live,w_render(),BYTES);
+    w_select_rect(7,9,45,36,0);int selection[5],after_selection[5];w_select_get_info(selection);
+    uint64_t version=w_display_version();
+    uint32_t frame[PIXELS];
+    assert(esenho_stroke_export_count()==2);
+    assert(esenho_stroke_export_frame(100,-1,frame,PIXELS));
+    assert(!memcmp(frame,live,BYTES));
+    assert(w_display_version()==version && w_layer_get_active()==3);
+    w_select_get_info(after_selection);assert(!memcmp(selection,after_selection,sizeof(selection)));
+    assert(!memcmp(bottom_pixels,w_layer_get_pixels(3),BYTES));assert(!memcmp(top_pixels,w_layer_get_pixels(top),BYTES));
+    assert(esenho_stroke_export_frame(100,0,frame,PIXELS));
+    for(int i=0;i<PIXELS;i++)assert(frame[i]==0xffffffff);
+    assert(esenho_stroke_export_frame(100,1,frame,PIXELS));assert(!memcmp(frame,bottom_pixels,BYTES));
+    w_layer_set_visible(top,0);assert(esenho_stroke_export_count()==1);
+    assert(esenho_stroke_export_frame(100,-1,frame,PIXELS));assert(!memcmp(frame,bottom_pixels,BYTES));
+    w_select_clear();w_layer_select(3);w_layer_delete(top);
+    puts("Isolated export: multiple layers/prefixes, current clipping, selection, hidden layers and active layer preserved");
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     assert(argc == 5 || argc == 6 || argc == 7); /* HB, smudge, realism preset, watercolor catalog snapshots. */
     const int benchmark=argc==6 && !strcmp(argv[5],"--benchmark");
     JNI(nativeInit)(NULL, NULL, benchmark?1024:WIDTH, benchmark?768:HEIGHT);
     w_vector_set_recording(0);
+    if(argc==6 && !strcmp(argv[5],"--export-only")) {
+        phase5_export(argv[1],argv[1]);phase5_export(argv[4],argv[4]);phase5_export(argv[1],argv[2]);
+        phase5_layers(argv[1]);return 0;
+    }
     if(argc==6 && !strcmp(argv[5],"--object-features")) {
         phase4_regions(argv[1],argv[4]); phase4_fractional_regions(argv[1]);
         phase4_prepared_paint(argv[1]); phase4_native_paints(argv[1]);
@@ -1109,6 +1186,10 @@ int main(int argc, char **argv) {
     }
     if(argc==6) { replay_benchmark(argv[1]); return 0; }
     if(argc==7) { portable_process(argv[6],!strcmp(argv[5],"--write-portable"),argv[1],argv[4]); return 0; }
+    phase5_export(argv[1],argv[1]);
+    phase5_export(argv[4],argv[4]);
+    phase5_export(argv[1],argv[2]);
+    phase5_layers(argv[1]);
     proof("HB Pencil", argv[1], argv[1], 0, 0);
     proof("Particle Spray", argv[1], argv[1], 1, 0);
     proof("Finger Smudge", argv[2], argv[1], 0, 1);

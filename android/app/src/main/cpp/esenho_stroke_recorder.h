@@ -72,6 +72,10 @@ const esenho_stroke_object_t *esenho_stroke_recording_get(size_t index);
  * Returns 0 before rendering for unaudited kernels/unsupported contexts. */
 int esenho_stroke_recording_replay(size_t index, int target_layer);
 
+/* Isolated export, output is straight RGBA; prefix -1 renders all operations. */
+int esenho_stroke_export_count(void);
+int esenho_stroke_export_frame(int percent,int prefix,uint32_t *output,size_t pixels);
+
 /* Portable per-layer payload. Caller owns returned allocation. Import is atomic
  * for the log; bitmap cache is supplied separately by project IO/history. */
 uint8_t *esenho_stroke_layer_export(int layer, size_t *size);

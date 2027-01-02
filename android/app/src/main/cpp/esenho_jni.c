@@ -2282,3 +2282,26 @@ JNIEXPORT jstring JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_native
     snprintf(output+at,sizeof(output)-at,"]}");
     return (*env)->NewStringUTF(env,output);
 }
+
+JNIEXPORT jint JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeReplayExportCount(JNIEnv *env,jobject self) {
+    return esenho_stroke_export_count();
+}
+JNIEXPORT jboolean JNICALL Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeReplayExportFrame(JNIEnv *env,jobject self,jobject bitmap,jint percent,jint prefix) {
+    AndroidBitmapInfo info;void *pixels=NULL;
+    if(percent<1 || percent>400) return JNI_FALSE;
+    int width=fmax(1,(int64_t)get_width()*percent/100),height=fmax(1,(int64_t)get_height()*percent/100);
+    if(AndroidBitmap_getInfo(env,bitmap,&info)<0 || info.format!=ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+       info.width!=width || info.height!=height || (size_t)info.width*info.height>4194304)return JNI_FALSE;
+    size_t n=(size_t)info.width*info.height;uint32_t *rgba=malloc(n*4);if(!rgba)return JNI_FALSE;
+    int ok=esenho_stroke_export_frame(percent,prefix,rgba,n);
+    if(ok) {
+        ok=AndroidBitmap_lockPixels(env,bitmap,&pixels)>=0;
+        if(ok) {
+            if(!pixels)ok=0;
+            else for(uint32_t y=0;y<info.height;y++)for(uint32_t x=0;x<info.width;x++)
+                ((uint32_t*)((uint8_t*)pixels+y*info.stride))[x]=premul_rgba_pixel(rgba[(size_t)y*info.width+x]);
+            AndroidBitmap_unlockPixels(env,bitmap);
+        }
+    }
+    free(rgba);return ok?JNI_TRUE:JNI_FALSE;
+}

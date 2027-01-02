@@ -823,12 +823,47 @@ class EsenhoEngine(
         selectStroke(null)
     }
 
+    private val editingSelectedStrokeBrush: Boolean
+        get() = strokeToolSyncEnabled && strokeToolSyncDepth == 0 &&
+            strokeController.tool != StrokeTool.NONE && strokeController.tool != StrokeTool.DRAW
+
     private fun syncEditorFromStroke(stroke: EditableStroke) {
-        // Selecting a stroke leaves the editor brush unchanged.
+        if (editingSelectedStrokeBrush) stroke.appearance?.restoreBrush(this, strokeId = stroke.id)
     }
 
     internal fun onRasterToolChanged(patch: StrokeToolPatch) {
-        // Editor defaults affect new strokes. Existing objects retain their brush snapshots.
+        if (!editingSelectedStrokeBrush || isStrokeActive || transformState != null) return
+        strokeController.onCancel()
+        strokeController.finishAdjustment(false)
+        val updates = selectedEditableStrokes().filter { !it.locked }.mapNotNull { stroke ->
+            val solid = stroke.applyMode == StrokeOperation.SOLID_FILL
+            if (!solid && !stroke.usesBrushAppearance) return@mapNotNull null
+            val style = stroke.appearance ?: return@mapNotNull null
+            val next = style.applyPatch(patch, solid) ?: return@mapNotNull null
+            if (next == style) null else stroke to next
+        }
+        if (updates.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val previous = strokeHistory[lastStrokePatchUndoToken]
+        val coalesce = patch.coalesceKey != null && patch.coalesceKey == lastStrokePatchKey &&
+            now - lastStrokePatchTimeMs in 0..strokePatchCoalesceWindowMs && previous != null &&
+            EsenhoNativeBridge.nativePeekUndoToken() == lastStrokePatchUndoToken &&
+            previous.afterSelectedIds.toSet() == selectedEditableStrokes().map { it.id }.toSet()
+        val before = captureStrokeState()
+        val token = if (coalesce) lastStrokePatchUndoToken else pushUndoSnapshot()
+        updates.forEach { (stroke, style) -> stroke.appearance = style; stroke.pendingLegacyToolMode = null }
+        if (!recordStrokeEdit(before, token = token)) { endStrokeToolGesture(); return }
+        if (coalesce && previous != null) {
+            strokeHistory[token] = previous.copy(after = captureStrokeState().strokes,
+                afterSelectedId = selectedStrokeId, afterFolderMembership = captureStrokeFolderMembership())
+        }
+        updates.forEach { (stroke, _) -> rememberStrokeBrush(stroke) }
+        lastStrokePatchUndoToken = token
+        lastStrokePatchKey = patch.coalesceKey
+        lastStrokePatchTimeMs = now
+        captureCurrentFrame()
+        rasterBitmap()
+        notifyEditableStrokesChanged()
     }
 
     fun notifyStrokeOverlayChanged() {
@@ -1173,7 +1208,7 @@ class EsenhoEngine(
         if (selectedStrokeIds.size == 1) {
             selectedStroke()?.let { restored ->
                 if (restored.id != previousSelectedId || restored.appearance != previousSelectedAppearance) {
-                    // Selection never writes into the editor brush.
+                    syncEditorFromStroke(restored)
                 }
             }
         }
@@ -1210,6 +1245,8 @@ class EsenhoEngine(
         editableStrokeObjects.filter { isStrokeSelected(it.id) }
 
     fun selectStroke(id: String?, additive: Boolean = false) {
+        // Object selection is rendered by StrokeController, never the legacy recorded-ink preview.
+        selectedStrokeIndex = null
         if (selectedStrokeId != id || additive) strokeController.cancelPendingEdit()
         endStrokeToolGesture()
         if (!additive) {
@@ -1230,10 +1267,12 @@ class EsenhoEngine(
             strokeController.selectedNodeIndices.clear()
             strokeController.selectedNodeIndex = -1
         }
+        selectedStroke()?.let(::syncEditorFromStroke)
         editableStrokeObjectsRevision++
     }
 
     fun selectEditableStrokes(ids: Collection<String>, additive: Boolean = false) {
+        selectedStrokeIndex = null
         strokeController.cancelPendingEdit()
         endStrokeToolGesture()
         val idSet = ids.toSet()
@@ -1249,6 +1288,7 @@ class EsenhoEngine(
         selectedStrokeId = selectedStrokeIds.lastOrNull()
         strokeController.selectedNodeIndices.clear()
         strokeController.selectedNodeIndex = -1
+        selectedStroke()?.let(::syncEditorFromStroke)
         editableStrokeObjectsRevision++
     }
 
@@ -2072,12 +2112,8 @@ class EsenhoEngine(
 
                 // 5. Restore session state
                 val session = storageManager.loadSessionState()
-                if (session.activePaletteId != null && palettes.any { it.id == session.activePaletteId }) {
-                    activePaletteId = session.activePaletteId
-                }
-                if (session.currentColor != null) {
-                    currentColor = session.currentColor
-                }
+                session.activePaletteId?.takeIf { id -> palettes.any { it.id == id } }?.let { activePaletteId = it }
+                session.currentColor?.let { currentColor = it }
                 if (selectedPreset == null && presetCatalog.isNotEmpty()) {
                     val restorePreset = if (session.lastPresetId != null) {
                         presetCatalog.find { it.id == session.lastPresetId }

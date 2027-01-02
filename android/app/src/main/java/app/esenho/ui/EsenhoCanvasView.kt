@@ -952,6 +952,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
             if (!stroke.visible || !eng.isStrokeGroupVisible(stored.id)) return@forEachDisplayStroke
             val isSelected = eng.isStrokeSelected(stored.id)
             val transforming = ctrl.isStrokeTransformTarget(stored.id)
+            if (!isSelected && !transforming) return@forEachDisplayStroke
             val offsetX = if (transforming) ctrl.strokeTransformOffsetX(stored.id) else 0f
             val offsetY = if (transforming) ctrl.strokeTransformOffsetY(stored.id) else 0f
             val b = stroke.bounds()
@@ -1855,7 +1856,9 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val overlayScale = scaleX.coerceAtLeast(0.1f)
         drawDesignGrid(canvas, eng, overlayScale)
         drawEditableStrokes(canvas, eng, overlayScale)
-        eng.selectedStrokeBounds?.let { bounds ->
+        eng.selectedStrokeBounds?.takeIf {
+            eng.strokeMoveMode && eng.strokeController.showAuxiliaries && eng.selectedStroke() == null
+        }?.let { bounds ->
             strokeSelectedPaint.strokeWidth = 2f * HandleMetrics.density / overlayScale
             val editingNodes = eng.strokeNodeMode
             val points = eng.selectedStrokeSamples

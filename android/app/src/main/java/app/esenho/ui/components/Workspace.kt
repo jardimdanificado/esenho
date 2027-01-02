@@ -36,7 +36,6 @@ import app.esenho.nativeengine.MAX_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.MIN_UNDO_HISTORY_STEPS
 import app.esenho.nativeengine.ToolMode
 import app.esenho.nativeengine.StrokeTool
-import app.esenho.nativeengine.StrokeRefineMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -766,6 +765,7 @@ fun EditorToolStrip(
     var textError by remember { mutableStateOf<String?>(null) }
     var fontMenu by remember { mutableStateOf(false) }
     var correctionSettings by remember { mutableStateOf(false) }
+    var localRefinement by remember { mutableStateOf(false) }
     var patternCode by remember { mutableStateOf(false) }
     val fontFamilies = remember { engine.availableTextFonts() }
 
@@ -906,7 +906,7 @@ fun EditorToolStrip(
         Modifier.semantics { contentDescription = "Barra de ferramentas" },
         scrollable = true,
     ) {
-        rasterTools.take(2).forEach { tool ->
+        rasterTools.take(4).forEach { tool ->
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
         EditorToolButton(vgCtrl.tool == StrokeTool.TRANSFORM, "Mover no canvas", StrokeMoveIcon) {
@@ -921,35 +921,29 @@ fun EditorToolStrip(
             vgCtrl.penStrokeId = null
             onChanged()
         }
-        fun correction(mode: StrokeRefineMode) {
-            // Changing correction mode must not trigger the active-tool panel.
-            // Clear any preview from the previous mode before starting another.
-            if (vgCtrl.tool == StrokeTool.REFINE && vgCtrl.refineSettings.mode != mode) vgCtrl.tool = StrokeTool.NONE
-            vgCtrl.refineSettings = vgCtrl.refineSettings.copy(mode = mode)
-            vgCtrl.tool = StrokeTool.REFINE
-            vgCtrl.penStrokeId = null
-            onChanged()
+        Box {
+            EditorToolButton(vgCtrl.tool == StrokeTool.REFINE, "Refino local", NodeRefineIcon) {
+                vgCtrl.tool = StrokeTool.REFINE
+                vgCtrl.penStrokeId = null
+                localRefinement = !localRefinement
+                onChanged()
+            }
+            AnchoredWorkspacePopup(localRefinement, { localRefinement = false },
+                modifier = Modifier.width(304.dp).heightIn(max = 480.dp)) {
+                BrushRefineSettings(engine, onChanged)
+            }
         }
-        @Composable
-        fun CorrectionButton(mode: StrokeRefineMode, icon: ImageVector) {
-            EditorToolButton(vgCtrl.tool == StrokeTool.REFINE && vgCtrl.refineSettings.mode == mode,
-                mode.label, icon) { correction(mode) }
-        }
-        CorrectionButton(StrokeRefineMode.SMOOTH, Icons.Default.Waves)
-        CorrectionButton(StrokeRefineMode.SIMPLIFY, Icons.Default.AutoFixHigh)
-        CorrectionButton(StrokeRefineMode.REDRAW, Icons.Default.Edit)
         Box {
             EditorToolButton(correctionSettings, "Suavização e correção do traço", Icons.Default.Tune) {
                 correctionSettings = !correctionSettings
             }
             AnchoredWorkspacePopup(correctionSettings, { correctionSettings = false },
                 modifier = Modifier.width(304.dp).heightIn(max = 480.dp)) {
-                if (vgCtrl.tool == StrokeTool.REFINE) BrushRefineSettings(engine, onChanged)
-                else BrushGeometrySettings(engine, engine.selectedStroke(), engine.selectedEditableStrokes().size > 1,
+                BrushGeometrySettings(engine, engine.selectedStroke(), engine.selectedEditableStrokes().size > 1,
                     onChanged, { patternCode = true }, { correctionSettings = false })
             }
         }
-        rasterTools.drop(2).forEach { tool ->
+        rasterTools.drop(4).forEach { tool ->
             EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
         }
         VerticalDivider(
@@ -963,11 +957,6 @@ fun EditorToolStrip(
         EditorToolButton(vgCtrl.tool == StrokeTool.PEN, "Caneta Bézier", PenToolIcon) {
             toggleStrokeTool(StrokeTool.PEN)
         }
-        CorrectionButton(StrokeRefineMode.PUSH, Icons.Default.OpenWith)
-        CorrectionButton(StrokeRefineMode.THICKEN, Icons.Default.Add)
-        CorrectionButton(StrokeRefineMode.THIN, Icons.Default.Remove)
-        CorrectionButton(StrokeRefineMode.CUT, Icons.Default.ContentCut)
-        CorrectionButton(StrokeRefineMode.JOIN, Icons.Default.Link)
         EditorToolDropdown("Seleção", selectionTools)
         EditorToolDropdown("Formas", shapeTools, defaultLabel = ToolMode.RECTANGLE.displayName)
         VerticalDivider(

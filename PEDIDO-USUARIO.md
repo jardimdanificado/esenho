@@ -11,3 +11,20 @@ traco acessiveis na barra.
    nada importante so em memoria/log de processo.
 2. Tarefa longa cria seu proprio watchdog (cron) pra se vigiar/acordar se
    morrer, e deleta o watchdog ao final da tarefa.
+
+# Pedido (2027-01-02 05:12 -03): barra
+Problema: ferramentas de refino local duplicadas (refino local + outro lugar);
+smudge e blend depois das de vetor na barra.
+Certo: refino local somente em refino local; smudge e blend antes das
+ferramentas de vetor na barra.
+
+# Pedido (2027-01-02 05:13 -03): editar traco selecionado
+Problema: traco selecionado nao deixa editar pincel nem propriedades dele.
+Certo: com traco(s) selecionado(s), editar brush e propriedades dos tracos
+existentes, desenho atualiza (replay).
+
+# Bug (2027-01-02 05:16 -03, screenshot workspace/user/files/1001837219_0_fvhl.jpg)
+Problema: primeira selecao do traco gerou quadrado vermelho permanente no
+canvas; nao da pra fazer nada com ele nem ocultar.
+Certo: selecao mostra contorno/alças so enquanto selecionado; desselecionar
+limpa tudo, nada permanente.

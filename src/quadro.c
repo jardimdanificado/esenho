@@ -52,6 +52,7 @@ typedef struct {
     uint32_t epoch;      /**< per-layer dirty epoch for incremental GPU upload */
 } layer_t;
 
+static int export_surface_active;
 static uint32_t doc_width = DEFAULT_WIDTH;
 static uint32_t doc_height = DEFAULT_HEIGHT;
 static layer_t  *layers = 0;
@@ -431,6 +432,21 @@ static inline uint32_t blend_pixel(uint32_t dst, uint32_t src, uint8_t alpha_mod
     return blend_pixel_mode(dst, src, alpha_mod, 0);
 }
 
+/* Export composition alone starts transparent. Keep the production drawing
+ * kernels' channel arithmetic unchanged while replaying into each layer. */
+static uint32_t export_blend_pixel(uint32_t dst, uint32_t src, uint8_t opacity, uint8_t mode) {
+    uint32_t da=dst>>24,sa=DIV255((src>>24)*opacity);
+    if(da==255) return blend_pixel_mode(dst,src,opacity,mode);
+    if(!sa) return dst;
+    uint32_t blended=mode?w_apply_dab_blend(mode,src,dst):src;
+    uint32_t inv=255-sa,a=sa*255+da*inv,value=((a+127)/255)<<24;
+    for(int c=0;c<24;c+=8) {
+        uint32_t color=((src>>c)&255)*(255-da)+((blended>>c)&255)*da;
+        value|=((color*sa+((dst>>c)&255)*da*inv+a/2)/a)<<c;
+    }
+    return value;
+}
+
 /* Normal source-over blend when the destination is already the opaque
  * checkerboard/flattened surface. The alpha result is exactly 255, matching
  * blend_pixel_mode(dst, src, sa, 0) for every destination alpha of 255. */
@@ -696,7 +712,8 @@ static void ensure_composited(void) {
     // Checkerboard background for dirty region only
     for (int y = ry0; y <= ry1; y++) {
         int row = y * w;
-        fill_checker_row(out_pixels + row, rx0, rx1, y);
+        if (export_surface_active) memset(out_pixels + row + rx0, 0, (rx1-rx0+1)*4);
+        else fill_checker_row(out_pixels + row, rx0, rx1, y);
     }
 
     int order_cnt = (layer_order_count > 0) ? layer_order_count : layer_count;
@@ -743,7 +760,7 @@ static void ensure_composited(void) {
             int src_row = y * tw;
             int out_row = dy * w;
 
-            if (blend_mode == 0 && !base_pix) {
+            if (!export_surface_active && blend_mode == 0 && !base_pix) {
                 // The flattened surface starts from the opaque checkerboard and
                 // source-over keeps alpha at 255, so the common normal path
                 // only needs three channels and no blend-mode dispatch.
@@ -811,7 +828,9 @@ static void ensure_composited(void) {
                 }
 
                 int out_idx = out_row + dx;
-                out_pixels[out_idx] = blend_pixel_mode(out_pixels[out_idx], src, eff_op, blend_mode);
+                out_pixels[out_idx] = export_surface_active ?
+                    export_blend_pixel(out_pixels[out_idx],src,eff_op,blend_mode) :
+                    blend_pixel_mode(out_pixels[out_idx], src, eff_op, blend_mode);
             }
         }
     }
@@ -6597,3 +6616,95 @@ W_EXPORT int32_t w_image_load_to_layer(int32_t layer_idx, const uint8_t *file_da
     return decoded;
 }
 
+
+/* Export-only surface: cloned drawing layers, shared read-only brush assets.
+ * Never resize, clear, or replace the editor's layer/history allocations.
+ * Call only on the drawing thread, between completed strokes. */
+typedef struct {
+    layer_t *layers;
+    int active;
+    uint32_t width, height, *output, output_cap;
+    uint8_t *water, *height_map;
+    uint32_t physics_cap;
+    int clip[6];
+    dirty_rect_t stroke_bounds, pending, dirty;
+    uint64_t epoch, copied;
+} export_surface_t;
+
+void w_export_resample(uint32_t *dst, int dw, int dh, const uint32_t *src, int sw, int sh) {
+    for (int y=0;y<dh;y++) for (int x=0;x<dw;x++)
+        dst[(size_t)y*dw+x]=src[(size_t)((int64_t)y*sh/dh)*sw+(int64_t)x*sw/dw];
+}
+void *w_export_surface_begin(int percent) {
+    if (export_surface_active || percent<1 || percent>400) return NULL;
+    int sw=get_width(),sh=get_height(),dw=(int64_t)sw*percent/100,dh=(int64_t)sh*percent/100;
+    if(dw<1) dw=1; if(dh<1) dh=1;
+    if(dw>8192 || dh>8192 || (size_t)dw*dh>4194304) return NULL;
+    /* Retained drawing buffers + composite + material/coverage workspaces. */
+    size_t bytes=(size_t)dw*dh*24;
+    for(int p=0;p<layer_order_count;p++) {
+        layer_t *l=&layers[layer_order[p]];
+        size_t lw=fmax(1,(int64_t)l->width*percent/100),lh=fmax(1,(int64_t)l->height*percent/100);
+        if(lw>8192 || lh>8192 || lw*lh>4194304) return NULL;
+        bytes+=lw*lh*4;
+    }
+    if(bytes>128u*1024u*1024u) return NULL;
+    export_surface_t *save=calloc(1,sizeof(*save));
+    layer_t *copy=malloc((size_t)layer_capacity*sizeof(*copy));
+    uint8_t *water=calloc((size_t)dw*dh,1),*height=calloc((size_t)dw*dh,1);
+    if(!save || !copy || !water || !height) { free(save);free(copy);free(water);free(height);return NULL; }
+    memcpy(copy,layers,(size_t)layer_capacity*sizeof(*copy));
+    for(int p=0;p<layer_order_count;p++) {
+        int i=layer_order[p]; copy[i].pixels=NULL;
+    }
+    for(int p=0;p<layer_order_count;p++) {
+        int i=layer_order[p];
+        if(!layers[i].in_use) continue;
+        int lw=fmax(1,(int64_t)layers[i].width*percent/100),lh=fmax(1,(int64_t)layers[i].height*percent/100);
+        copy[i].pixels=malloc((size_t)lw*lh*4); if(!copy[i].pixels) goto fail;
+        copy[i].width=lw;copy[i].height=lh;
+        copy[i].x=(int64_t)copy[i].x*percent/100;copy[i].y=(int64_t)copy[i].y*percent/100;
+        w_export_resample(copy[i].pixels,lw,lh,layers[i].pixels,layers[i].width,layers[i].height);
+    }
+    *save=(export_surface_t){.layers=layers,.active=active_layer,.width=doc_width,.height=doc_height,
+        .output=out_pixels,.output_cap=out_pixels_cap,.water=g_water_map,.height_map=g_height_map,
+        .physics_cap=paint_physics_cap,.clip={clip_active,clip_x,clip_y,clip_w,clip_h,clip_has_mask},.stroke_bounds=stroke_dirty,
+        .pending=pending,.dirty=dirty,.epoch=layer_epoch,.copied=copied_epoch};
+    layers=copy;doc_width=dw;doc_height=dh;out_pixels=NULL;out_pixels_cap=0;
+    g_water_map=water;g_height_map=height;paint_physics_cap=(size_t)dw*dh;
+    w_select_clear();export_surface_active=1;invalidate_surface();return save;
+fail:
+    for(int p=0;p<layer_order_count;p++) free(copy[layer_order[p]].pixels);
+    free(copy);free(save);free(water);free(height);return NULL;
+}
+void w_export_surface_end(void *context) {
+    export_surface_t *save=context;if(!save)return;
+    for(int p=0;p<layer_order_count;p++) free(layers[layer_order[p]].pixels);
+    free(layers);free(out_pixels);free(g_water_map);free(g_height_map);
+    layers=save->layers;active_layer=save->active;doc_width=save->width;doc_height=save->height;
+    out_pixels=save->output;out_pixels_cap=save->output_cap;
+    g_water_map=save->water;g_height_map=save->height_map;paint_physics_cap=save->physics_cap;
+    clip_active=save->clip[0];clip_x=save->clip[1];clip_y=save->clip[2];clip_w=save->clip[3];clip_h=save->clip[4];clip_has_mask=save->clip[5];
+    stroke_dirty=save->stroke_bounds;pending=save->pending;dirty=save->dirty;
+    layer_epoch=save->epoch;copied_epoch=save->copied;export_surface_active=0;free(save);
+}
+int w_export_surface_render(void *context,uint32_t *output,size_t pixels) {
+    export_surface_t *save=context;
+    if(!save || pixels!=(size_t)doc_width*doc_height) return 0;
+    /* Replay uses each operation's historical locks; composition uses today's
+     * layer clipping/opacity/blend settings, even if changed after the stroke. */
+    for(int p=0;p<layer_order_count;p++) {
+        int i=layer_order[p];
+        layers[i].alpha_lock=save->layers[i].alpha_lock;
+        layers[i].clipping=save->layers[i].clipping;
+    }
+    w_layer_select(save->active);
+    w_invalidate_layers();
+    uint32_t *rendered=w_render();
+    if(!rendered) return 0;
+    memcpy(output,rendered,pixels*4);return 1;
+}
+void w_brush_snapshot_export_scale(void *snapshot,float scale) {
+    w_vstroke_internal_t *s=snapshot;
+    s->config.size=(int32_t)fmaxf(1,roundf(s->config.size*scale));
+}

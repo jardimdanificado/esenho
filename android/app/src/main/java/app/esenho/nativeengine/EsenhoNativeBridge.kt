@@ -38,6 +38,8 @@ object EsenhoNativeBridge {
     external fun nativeStrokePaintSet(index: Int, points: FloatArray, changes: IntArray, color: Int,
         seed: Int, surface: Int, eraser: Boolean): Boolean
 
+    external fun nativeReplayExportCount(): Int
+    external fun nativeReplayExportFrame(bitmap: Bitmap, percent: Int, prefix: Int): Boolean
     external fun nativeStrokeReplayMillis(): Double
     external fun nativeStrokeExt(
         state: Int,

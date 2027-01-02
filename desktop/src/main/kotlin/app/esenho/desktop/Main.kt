@@ -332,12 +332,13 @@ fun main(args: Array<String>) {
 }
 
 private fun export(request: NativeExportRequest) {
-    val extension = request.format.name.lowercase().let { if (it == "jpeg") "jpg" else it }
+    val extension = request.format.name.lowercase().let { if (it == "jpeg") "jpg" else if (it == "timelapse") "zip" else it }
     val chooser =
         JFileChooser().apply {
             selectedFile = File("esenho_${System.currentTimeMillis()}.$extension")
         }
     if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) {
+        request.bitmap?.recycle(); request.archive?.delete()
         return
     }
     val file = chooser.selectedFile
@@ -350,16 +351,18 @@ private fun export(request: NativeExportRequest) {
                 JOptionPane.YES_NO_OPTION,
             ) != JOptionPane.YES_OPTION
     ) {
+        request.bitmap?.recycle(); request.archive?.delete()
         return
     }
     val isSvg = request.format == NativeExportRequest.Format.SVG
     // The live composite belongs to the editor. The encoder owns this snapshot.
     val snapshot =
-        if (isSvg) request
+        if (isSvg || request.archive != null) request
         else request.copy(
             bitmap =
                 request.bitmap?.copy(app.esenho.desktop.graphics.Bitmap.Config.ARGB_8888, false)
         )
+    if (snapshot !== request) request.bitmap?.recycle()
     Thread(
             {
                 try {
@@ -367,6 +370,8 @@ private fun export(request: NativeExportRequest) {
                         if (isSvg) {
                             val svg = checkNotNull(snapshot.svgContent) { "Conteúdo SVG vazio" }
                             it.write(svg.toByteArray(Charsets.UTF_8))
+                        } else if (snapshot.archive != null) {
+                            snapshot.archive.inputStream().use { input -> input.copyTo(it) }
                         } else {
                             check(
                                 snapshot.bitmap!!.compress(
@@ -400,6 +405,7 @@ private fun export(request: NativeExportRequest) {
                     }
                 } finally {
                     snapshot.bitmap?.recycle()
+                    snapshot.archive?.delete()
                 }
             },
             "Esenho-Export",

@@ -8,7 +8,7 @@ import app.esenho.nativeengine.EsenhoEngine
 @Composable
 internal fun StrokeSelectionAppearance(engine: EsenhoEngine, onChanged: () -> Unit) {
     Text(
-        "Cada traço mantém seu pincel e sua cor. Edições atualizam os objetos selecionados.",
+        "Edite o pincel e os parâmetros na barra para atualizar os traços selecionados. Objetos bloqueados são preservados.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

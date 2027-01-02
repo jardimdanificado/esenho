@@ -85,11 +85,19 @@ class NativePainterActivity : ComponentActivity() {
     }
 
     private fun export(request: NativeExportRequest) {
-        when (request.format) {
+        try { when (request.format) {
             NativeExportRequest.Format.PNG ->
                 request.bitmap?.let { exportBitmapToGallery(it, Bitmap.CompressFormat.PNG) }
             NativeExportRequest.Format.JPEG ->
-                request.bitmap?.let { exportBitmapToGallery(it, Bitmap.CompressFormat.JPEG) }
+                request.bitmap?.let { source ->
+                    val opaque = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        val canvas = android.graphics.Canvas(opaque)
+                        canvas.drawColor(android.graphics.Color.WHITE)
+                        canvas.drawBitmap(source, 0f, 0f, null)
+                        exportBitmapToGallery(opaque, Bitmap.CompressFormat.JPEG)
+                    } finally { opaque.recycle() }
+                }
             NativeExportRequest.Format.WEBP ->
                 request.bitmap?.let {
                     val format =
@@ -97,8 +105,8 @@ class NativePainterActivity : ComponentActivity() {
                         else Bitmap.CompressFormat.WEBP
                     exportBitmapToGallery(it, format)
                 }
-            NativeExportRequest.Format.SVG -> Unit
-        }
+            NativeExportRequest.Format.SVG, NativeExportRequest.Format.TIMELAPSE -> Unit
+        } } finally { request.bitmap?.recycle() }
     }
 
     private fun exportBitmapToGallery(
@@ -525,32 +533,29 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                             .show()
                     }
         }
-    var pendingSvgExport by remember { mutableStateOf<String?>(null) }
-    val saveSvgLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument("image/svg+xml")
-        ) { uri ->
-            val svg = pendingSvgExport
-            pendingSvgExport = null
-            if (uri != null && svg != null) {
-                runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use {
-                            it.write(svg.toByteArray(Charsets.UTF_8))
-                        } ?: error("Não foi possível criar o arquivo")
-                    }
-                    .onSuccess {
-                        Toast.makeText(context, "SVG exportado", Toast.LENGTH_SHORT).show()
-                    }
-                    .onFailure {
-                        Toast.makeText(
-                                context,
-                                "Falha ao exportar SVG: ${it.message}",
-                                Toast.LENGTH_LONG,
-                            )
-                            .show()
-                    }
-            }
+    var pendingFileExport by remember { mutableStateOf<NativeExportRequest?>(null) }
+    val saveSvgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/svg+xml")) { uri ->
+        val request = pendingFileExport; pendingFileExport = null
+        if (uri != null && request?.svgContent != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(request.svgContent.toByteArray(Charsets.UTF_8)) }
+                    ?: error("Não foi possível criar o arquivo")
+            }.onSuccess { Toast.makeText(context, "SVG exportado", Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, "Falha ao exportar: ${it.message}", Toast.LENGTH_LONG).show() }
         }
+    }
+    val saveReplayLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val request = pendingFileExport; pendingFileExport = null
+        try {
+            if (uri != null && request?.archive != null) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { output -> request.archive.inputStream().use { it.copyTo(output) } }
+                        ?: error("Não foi possível criar o arquivo")
+                }.onSuccess { Toast.makeText(context, "Timelapse exportado", Toast.LENGTH_SHORT).show() }
+                    .onFailure { Toast.makeText(context, "Falha ao exportar: ${it.message}", Toast.LENGTH_LONG).show() }
+            }
+        } finally { request?.archive?.delete() }
+    }
 
     fun handleEditorShortcut(command: String): Boolean {
         when (command) {
@@ -1794,8 +1799,11 @@ fun EsenhoMainScreen(onExport: (NativeExportRequest) -> Unit) {
                 engine = engine,
                 onExport = { req ->
                     if (req.format == NativeExportRequest.Format.SVG && req.svgContent != null) {
-                        pendingSvgExport = req.svgContent
+                        pendingFileExport = req
                         saveSvgLauncher.launch("esenho_${System.currentTimeMillis()}.svg")
+                    } else if (req.format == NativeExportRequest.Format.TIMELAPSE) {
+                        pendingFileExport = req
+                        saveReplayLauncher.launch("esenho_${System.currentTimeMillis()}.zip")
                     } else {
                         onExport(req)
                     }

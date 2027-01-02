@@ -244,6 +244,9 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
         check(!pixels().contentEquals(blankPixels)) { "$tool created an object without painting it" }
         val paintedShape = pixels()
         val identity = shape.id
+        // Drawing defaults stay independent after leaving object editing.
+        // In shape/edit mode, changing color now intentionally recolors the selection.
+        ctrl.tool = StrokeTool.NONE
         engine.currentColor = 0xffdd8041.toInt()
         check(engine.editStroke(identity) { it.nodes.first().move(5f, -6f) })
         val editedShape = pixels()
