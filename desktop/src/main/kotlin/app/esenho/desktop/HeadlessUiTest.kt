@@ -260,16 +260,49 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         command("redo"); settle()
         check(engine.recordedStrokes().size == 1 && pixels().contentEquals(afterDelete))
         val project = File(output, "workflow-$width.esenho")
+        fun documentSnapshot(name: String): IntArray {
+            val bitmap = checkNotNull(engine.getRenderBitmap())
+            File(output, "$name-display-$width.png").outputStream().use {
+                bitmap.compress(app.esenho.desktop.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            val activeLayer = EsenhoNativeBridge.nativeLayerGetActive()
+            engine.layers.forEachIndexed { index, layer ->
+                val copy = app.esenho.desktop.graphics.Bitmap(engine.width, engine.height)
+                try {
+                    check(EsenhoNativeBridge.nativeLayerGetBitmap(layer.id, copy))
+                    File(output, "$name-layer-$index-$width.png").outputStream().use {
+                        copy.compress(app.esenho.desktop.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    // Bitmap conversion premultiplies RGB and can hide changes in straight RGBA.
+                    // Opt in to reading native pixels directly when diagnosing a reopen failure.
+                    if (java.lang.Boolean.getBoolean("esenho.uiPixelDiagnostics")) {
+                        EsenhoNativeBridge.nativeLayerSelect(layer.id)
+                        try {
+                            java.io.DataOutputStream(File(output, "$name-layer-$index-$width.argb").outputStream().buffered()).use { raw ->
+                                for (y in 0 until engine.height) for (x in 0 until engine.width) {
+                                    raw.writeInt(EsenhoNativeBridge.nativePickColor(x, y, 0))
+                                }
+                            }
+                        } finally { EsenhoNativeBridge.nativeLayerSelect(activeLayer) }
+                    }
+                } finally { copy.recycle() }
+            }
+            return pixels()
+        }
+        documentSnapshot("before-save")
         val json = engine.editableStrokeObjects.map { it.toJson().toString() }
         File(output, "before-reopen-$width.json").writeText(json.joinToString(",", "[", "]"))
         project.outputStream().use { EsenhoProjectIO.save(engine, it) }
+        check(documentSnapshot("after-save").contentEquals(afterDelete)) { "$width: saving changed pixels" }
         engine.createDocument(64, 64)
         project.inputStream().use { EsenhoProjectIO.load(engine, it) }
         check(engine.width == 320 && engine.height == 240)
         val reopened = engine.editableStrokeObjects.map { it.toJson().toString() }
         File(output, "after-reopen-$width.json").writeText(reopened.joinToString(",", "[", "]"))
         check(reopened == json) { "$width: stroke metadata changed on reopen (before/after JSON saved)" }
-        check(pixels().contentEquals(afterDelete)) { "$width: pixels changed on reopen" }
+        val reopenedPixels = documentSnapshot("after-reopen")
+        val changedPixels = reopenedPixels.indices.count { reopenedPixels[it] != afterDelete[it] }
+        check(changedPixels == 0) { "$width: $changedPixels pixels changed on reopen; see before-save/after-save/after-reopen images" }
         command("brush"); command("compact"); command("resetView")
         settle()
         capture("reopened")
