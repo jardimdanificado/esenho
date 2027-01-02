@@ -16,11 +16,11 @@ FFmpeg deve estar no `PATH` para exportar WebP e WebM. PNG, JPEG, GIF e importa�
 
 Os dados do editor ficam em `$XDG_DATA_HOME/esenho` ou `~/.local/share/esenho`; o cache fica em `$XDG_CACHE_HOME/esenho` ou `~/.cache/esenho`. Preferências, pincéis personalizados, paletas, scripts e o autosave ficam separados dos dados do Android.
 
-## Desenhar e editar (0.22.4)
+## Desenhar e editar (0.22.5)
 
 Use o pincel normal para desenhar. Cada pincelada conserva um registro editável no motor; não é preciso trocar de espaço ou escolher outro pincel para editá-la.
 
-Em **Seleção → Selecionar no canvas**, clique na pincelada. Com o pincel ativo, também é possível manter o contato sobre a pincelada para selecioná-la. A barra de seleção oferece **Mover, escalar ou girar**, **Editar nós**, **Recolorir seleção**, **Duplicar seleção**, **Apagar seleção** e **Aparência da seleção**. **Deselecionar** ou **Voltar a pintar** encerra a edição.
+Na barra principal, **Mover no canvas** seleciona e transforma a pincelada; **Editar nós no canvas** ativa a edição direta das âncoras e alças, mesmo sem seleção prévia. Com o pincel ativo, também é possível manter o contato sobre a pincelada para selecioná-la. A barra de seleção oferece **Mover, escalar ou girar**, **Editar nós**, **Recolorir seleção**, **Duplicar seleção**, **Apagar seleção** e **Aparência da seleção**. **Deselecionar** ou **Voltar a pintar** encerra a edição.
 
 Em **Editar nós**, arraste âncoras e alças no canvas. Dois cliques (dois toques no Android) no contorno inserem um nó. O menu permite escolher o tipo do nó, selecionar todos, inserir um nó no meio ou remover nós. A aparência da seleção altera a pincelada existente.
 
@@ -32,7 +32,7 @@ Para exercitar as barras em janelas de 1000 e 360 pontos de largura, use `./desk
 
 ## Parâmetros e aparência
 
-Os ajustes de dinâmica do pincel incluem **Parâmetros do traço**, com estabilização, suavização final, simplificação e continuidade. **Aparência da seleção** reúne os ajustes da pincelada selecionada. O motor conserva a aparência capturada para reproduzir as edições; as referências a pontas e texturas pessoais continuam dependendo dos arquivos locais.
+O botão **Suavização e correção do traço**, na barra principal, abre estabilização, suavização final, simplificação e continuidade para o pincel normal. **Suavizar**, **Simplificar**, **Redesenhar**, **Empurrar**, **Engrossar**, **Afinar**, **Cortar** e **Unir pontas** são ferramentas diretas da mesma barra. Com uma correção ativa, esse botão ajusta raio, intensidade e opções do refino. As ferramentas também ficam acessíveis por rolagem horizontal em telas estreitas. Os mesmos parâmetros continuam disponíveis nos ajustes de dinâmica do pincel. **Aparência da seleção** reúne os ajustes da pincelada selecionada. O motor conserva a aparência capturada para reproduzir as edições; as referências a pontas e texturas pessoais continuam dependendo dos arquivos locais.
 
 ## Entrada
 

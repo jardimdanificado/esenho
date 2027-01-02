@@ -454,13 +454,17 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("pinnedParams")
     delay(600)
 
-    // One brush tool, followed by text, path editing, Selection/Shapes and utilities.
+    // Direct editing/correction tools share the ordinary brush toolbar.
     assertUnifiedBrushUi(window)
     assertUniformBar(window, "Barra de ferramentas", listOf(
-        "Pincel", "Borracha", "Borrar (Smudge)", "Mesclar (Blend)", "Balde de Tinta", "Laço Preenchido",
+        "Pincel", "Borracha", "Mover no canvas", "Editar nós no canvas", "Suavizar", "Simplificar",
     ))
-    scrollBarToControl(window, "Barra de ferramentas", "Refinar")
-    assertUniformBar(window, "Barra de ferramentas", listOf("Texto", "Caneta Bézier", "Refinar"))
+    for (tool in listOf("Redesenhar", "Suavização e correção do traço", "Borrar (Smudge)",
+        "Mesclar (Blend)", "Balde de Tinta", "Laço Preenchido", "Texto", "Caneta Bézier",
+        "Empurrar", "Engrossar", "Afinar", "Cortar", "Unir pontas")) {
+        scrollBarToControl(window, "Barra de ferramentas", tool)
+        assertBarVisible(window, tool)
+    }
     scrollBarToControl(window, "Barra de ferramentas", "Mover Tela")
     for (tool in listOf(
         checkNotNull(compactBarFamilyName(window, "Seleção:")),

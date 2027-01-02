@@ -25,13 +25,20 @@ import org.jetbrains.skia.Surface
 internal fun headlessUiTest() {
     System.setProperty("esenho.uiSmoke", "true")
     runBlocking(Dispatchers.Swing) {
+        val failures = mutableListOf<Throwable>()
         for (width in listOf(1000, 360)) {
             val context = Context()
             // Each width starts with the same defaults, independently of previous smoke runs.
             File(context.filesDir, "esenho_workspace.json").delete()
             File(context.filesDir, "esenho_session_state.json").delete()
-            HeadlessEditor(width, context).use { it.exercise() }
+            try {
+                HeadlessEditor(width, context).use { it.exercise() }
+            } catch (failure: Throwable) {
+                failure.printStackTrace()
+                failures += failure
+            }
         }
+        check(failures.isEmpty()) { "Headless Compose UI: ${failures.size} width(s) failed; see errors above" }
     }
     println("Headless Compose UI: both widths passed (native windows/Android device remain separate checks)")
 }
@@ -55,7 +62,7 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         composeSceneContext = object : ComposeSceneContext { override val platformContext = platform },
     )
     private val surface = Surface.makeRasterN32Premul(width, 900)
-    private val output = File("desktop/build/headless-ui").apply { mkdirs() }
+    private val output = File(System.getProperty("esenho.uiOutput", "desktop/build/headless-ui")).apply { mkdirs() }
 
     init {
         scene.setContent {
@@ -124,6 +131,24 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         error("$width: could not reveal selection action '$label'")
     }
 
+    private suspend fun mainTool(label: String) {
+        val bar = control("Barra de ferramentas")
+        check(descendants(bar).any { label in labels(it) }) { "$width: '$label' is outside the main toolbar" }
+        repeat(30) {
+            val node = control(label)
+            val bounds = node.boundsInRoot
+            if (bounds.width >= node.size.width && bounds.left >= 0 && bounds.right <= width) {
+                click(label)
+                return
+            }
+            val scroll = descendants(bar).first { it.config.contains(SemanticsActions.ScrollBy) }
+            check(scroll.config[SemanticsActions.ScrollBy].action?.invoke(
+                if (node.positionInRoot.x < 0) -100f else 100f, 0f) == true)
+            settle()
+        }
+        error("$width: could not reveal main tool '$label'")
+    }
+
     private fun descendants(node: SemanticsNode): List<SemanticsNode> =
         node.children.flatMap { listOf(it) + descendants(it) }
 
@@ -149,6 +174,23 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         check(nodes().count { "Pincel" in labels(it) && it.config.contains(SemanticsActions.OnClick) } == 1)
         check(nodes().flatMap(::labels).none { it == "Barra de propriedades da pincelada" || it.startsWith("Pincelada:") })
         capture("brush")
+        // Every correction mode is a direct main-toolbar tool, even with no selection.
+        for (mode in StrokeRefineMode.entries) {
+            mainTool(mode.label)
+            check(engine.strokeController.tool == StrokeTool.REFINE && engine.strokeController.refineSettings.mode == mode)
+        }
+        mainTool("Editar nós no canvas")
+        check(engine.strokeController.tool == StrokeTool.NODES)
+        mainTool("Mover no canvas")
+        check(engine.strokeController.tool == StrokeTool.TRANSFORM)
+        mainTool("Pincel")
+        check(engine.strokeController.tool == StrokeTool.NONE)
+        mainTool("Suavização e correção do traço")
+        control("Estabilizador")
+        control("Suavização final")
+        capture("toolbar-smoothing")
+        pointer(PointerEventType.Press, Offset(width - 2f, 45f))
+        pointer(PointerEventType.Release, Offset(width - 2f, 45f))
         click("Opções da interface")
         capture("interface")
         pointer(PointerEventType.Press, Offset(width - 2f, 45f))
@@ -172,20 +214,23 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         documentPointer(PointerEventType.Release, 152f, 100f)
         check(engine.strokeController.tool == StrokeTool.TRANSFORM)
         check(EsenhoNativeBridge.nativePeekUndoToken() == token && pixels().contentEquals(beforePick))
-        val original = checkNotNull(engine.selectedStroke())
+        var original = checkNotNull(engine.selectedStroke())
         capture("selected")
-        selectionAction("Mover, escalar ou girar")
+        mainTool("Mover no canvas")
+        original = checkNotNull(engine.selectedStroke())
         val bounds = app.esenho.desktop.graphics.RectF(original.bounds())
         documentPointer(PointerEventType.Press, bounds.centerX(), bounds.centerY())
         documentPointer(PointerEventType.Move, bounds.centerX() + 20, bounds.centerY() + 15)
         documentPointer(PointerEventType.Release, bounds.centerX() + 20, bounds.centerY() + 15)
+        original = checkNotNull(engine.selectedStroke())
         check(kotlin.math.abs(original.bounds().centerX() - bounds.centerX() - 20) < 2) {
-            "$width: move failed: before=$bounds, after=${original.bounds()}"
+            "$width: move failed: before=${bounds.centerX()},${bounds.centerY()}, after=${original.bounds().centerX()},${original.bounds().centerY()}"
         }
         val scale = app.esenho.desktop.graphics.RectF(original.bounds())
         documentPointer(PointerEventType.Press, scale.right, scale.bottom)
         documentPointer(PointerEventType.Move, scale.right + 35, scale.bottom + 20)
         documentPointer(PointerEventType.Release, scale.right + 35, scale.bottom + 20)
+        original = checkNotNull(engine.selectedStroke())
         check(original.bounds().width() > scale.width() + 10)
         capture("scaled")
         selectionAction("Recolorir seleção")
@@ -199,12 +244,9 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         click("Fechar Cores")
         selectionAction("Duplicar seleção")
         check(engine.recordedStrokes().size == 2)
-        selectionAction("Editar nós")
+        mainTool("Editar nós no canvas")
         check(engine.strokeController.tool == StrokeTool.NODES)
-        control("Inserir nó no meio")
         capture("nodes")
-        pointer(PointerEventType.Press, Offset(width - 2f, 45f))
-        pointer(PointerEventType.Release, Offset(width - 2f, 45f))
         selectionAction("Aparência da seleção")
         control("Dinâmica desta pincelada")
         capture("appearance")
@@ -219,11 +261,15 @@ private class HeadlessEditor(private val width: Int, context: Context) : AutoClo
         check(engine.recordedStrokes().size == 1 && pixels().contentEquals(afterDelete))
         val project = File(output, "workflow-$width.esenho")
         val json = engine.editableStrokeObjects.map { it.toJson().toString() }
+        File(output, "before-reopen-$width.json").writeText(json.joinToString(",", "[", "]"))
         project.outputStream().use { EsenhoProjectIO.save(engine, it) }
         engine.createDocument(64, 64)
         project.inputStream().use { EsenhoProjectIO.load(engine, it) }
         check(engine.width == 320 && engine.height == 240)
-        check(engine.editableStrokeObjects.map { it.toJson().toString() } == json && pixels().contentEquals(afterDelete))
+        val reopened = engine.editableStrokeObjects.map { it.toJson().toString() }
+        File(output, "after-reopen-$width.json").writeText(reopened.joinToString(",", "[", "]"))
+        check(reopened == json) { "$width: stroke metadata changed on reopen (before/after JSON saved)" }
+        check(pixels().contentEquals(afterDelete)) { "$width: pixels changed on reopen" }
         command("brush"); command("compact"); command("resetView")
         settle()
         capture("reopened")
