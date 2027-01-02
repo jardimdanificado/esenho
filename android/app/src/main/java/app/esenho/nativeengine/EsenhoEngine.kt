@@ -342,6 +342,28 @@ class EsenhoEngine(
         }
     }
 
+    /** Hit-test the current layer's recorded ink without changing selection or history. */
+    internal fun recordedStrokeAt(x: Float, y: Float, radius: Float): Int? {
+        for (row in recordedStrokes().asReversed()) {
+            if (row.flags != 0 || row.legacy) continue
+            val rich = editableStrokeObjects.firstOrNull { it.id == row.objectId }
+            if (rich != null && (rich.locked || !isStrokeVisible(rich))) continue
+            val bounds = row.bounds
+            if (x < bounds.left - radius || x > bounds.right + radius ||
+                y < bounds.top - radius || y > bounds.bottom + radius) continue
+            val points = EsenhoNativeBridge.nativeStrokeObjectSamples(row.index) ?: continue
+            for (i in 0 until points.size / 4) {
+                val a = maxOf(0, i - 1) * 4
+                val b = i * 4
+                val dx = points[b] - points[a]; val dy = points[b + 1] - points[a + 1]
+                val t = (((x - points[a]) * dx + (y - points[a + 1]) * dy) /
+                    (dx * dx + dy * dy).coerceAtLeast(.000001f)).coerceIn(0f, 1f)
+                if (hypot(x - points[a] - dx * t, y - points[a + 1] - dy * t) <= radius) return row.index
+            }
+        }
+        return null
+    }
+
     fun hasRecordedStrokes() = layers.any { recordedStrokes(it.id).isNotEmpty() }
 
     /** Recording is intrinsic to strokes; old preferences cannot disable object creation. */

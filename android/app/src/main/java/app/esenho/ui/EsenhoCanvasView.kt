@@ -65,6 +65,64 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private data class PendingCanvasDown(val x: Float, val y: Float, val pressure: Float, val tilt: Int)
     private var pendingCanvasDown: PendingCanvasDown? = null
 
+    private data class BrushContact(val x: Float, val y: Float, val pressure: Float,
+        val time: Long, val direct: Boolean, val shift: Boolean, val tilt: Int)
+    private var brushContact: BrushContact? = null
+    private val pickBrushContact = Runnable {
+        val down = brushContact ?: return@Runnable
+        val eng = engine ?: return@Runnable
+        val ctrl = eng.strokeController
+        val hit = ctrl.hitTestStroke(down.x, down.y,
+            HandleMetrics.handleDp(HandleMetrics.NODE_HIT_DP, currentViewScale()), ignoreAuxiliaries = true) ?: return@Runnable
+        brushContact = null
+        ctrl.onCancel()
+        ctrl.tool = StrokeTool.TRANSFORM
+        ctrl.showAuxiliaries = true
+        eng.selectStroke(hit.id)
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        onStateChanged?.invoke()
+        invalidate()
+    }
+
+    private fun beginBrushContact(ctrl: StrokeController, x: Float, y: Float, pressure: Float,
+        time: Long, direct: Boolean, shift: Boolean, tilt: Int = 0): Boolean {
+        if (ctrl.tool != StrokeTool.DRAW && (ctrl.tool != StrokeTool.NONE || engine?.currentTool != ToolMode.BRUSH)) return false
+        val eng = engine ?: return false
+        val radius = HandleMetrics.handleDp(HandleMetrics.NODE_HIT_DP, currentViewScale())
+        if (ctrl.hitTestStroke(x, y, radius, includeRecorded = false, ignoreAuxiliaries = true) == null &&
+            eng.recordedStrokeAt(x, y, radius) == null) return false
+        brushContact = BrushContact(x, y, pressure, time, direct, shift, tilt)
+        postDelayed(pickBrushContact, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+        return true
+    }
+
+    private fun flushBrushContact(x: Float, y: Float, force: Boolean = false): Boolean {
+        val down = brushContact ?: return true
+        val (cx, cy) = mapToCanvas(x, y)
+        if (!force && hypot(cx - down.x, cy - down.y) < HandleMetrics.dp(6f, currentViewScale())) return false
+        brushContact = null
+        removeCallbacks(pickBrushContact)
+        val eng = engine ?: return true
+        if (eng.strokeController.tool == StrokeTool.NONE) {
+            eng.onTouchDown(down.x, down.y, down.pressure, down.tilt, 0)
+        } else eng.strokeController.onDown(down.x, down.y, down.pressure, currentViewScale(),
+            isDirectTouch = down.direct, eventTime = down.time, shiftPressed = down.shift)
+        return true
+    }
+
+    private fun finishBrushContact(ctrl: StrokeController, x: Float, y: Float, pressure: Float, time: Long) {
+        // A single tap is a normal brush dab; curve fitting starts with a moving contact.
+        val dab = ctrl.tool == StrokeTool.DRAW && ctrl.draftStroke?.nodes?.let { nodes ->
+            nodes.isNotEmpty() && nodes.all { hypot(it.x - x, it.y - y) < .01f }
+        } == true
+        if (dab) {
+            ctrl.onCancel()
+            engine?.onTouchDown(x, y, pressure, 0, 0)
+            engine?.onTouchUp(x, y, pressure)
+        } else ctrl.onUp(x, y, pressure, time)
+        if (ctrl.tool == StrokeTool.DRAW) engine?.selectStroke(null)
+    }
+
     private val cameraMotion = CameraMotion()
     private val settleCamera = object : Runnable {
         override fun run() {
@@ -158,7 +216,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
      * Requests a partial surface frame when a brush move only changed a
      * document rectangle and every overlay is static. These tools do not draw
      * an interactive shape preview, and the guards exclude animated overlays
-     * (selection ants, loupe, transform, strokes, vector draft) whose pixels
+     * (selection ants, loupe, transform, strokes, brush preview) whose pixels
      * outside the dirty region could be at a different phase.
      */
     private fun strokeDirtyFrame(eng: EsenhoEngine): Boolean {
@@ -509,6 +567,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
     private fun moveStroke(ctrl: StrokeController, x: Float, y: Float, metaState: Int,
         time: Long, event: MotionEvent?, syntheticPressure: Float = 0.85f) {
         val eng = engine ?: return
+        if (!flushBrushContact(x, y)) return
         val draftStart = ctrl.draftStroke?.nodes?.lastIndex ?: -1
         val local = !cameraMotion.active && !eng.selectionActive && !isEyedropperActive &&
             previewBrushSize <= 0f && !virtualMouseEnabled && !isTransforming && !eng.isStrokeActive &&
@@ -657,6 +716,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
     private fun cancelStrokeLongPress() {
         removeCallbacks(strokeLongPressRunnable)
+        removeCallbacks(pickBrushContact)
+        brushContact = null
     }
 
     private fun scheduleStrokeLongPress(vgCtrl: app.esenho.nativeengine.StrokeController) {
@@ -861,7 +922,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
         val draft = ctrl.draftStroke
         val redrawOriginal = ctrl.redrawOriginal()
         val redrawSketch = ctrl.redrawSketch()
-        val hideAuxNow = !ctrl.showAuxiliaries || (ctrl.tool == StrokeTool.DRAW && draft != null && ctrl.hideWhileDrawing)
+        val hideAuxNow = !ctrl.showAuxiliaries || ctrl.tool == StrokeTool.NONE || ctrl.tool == StrokeTool.DRAW
         if (hideAuxNow && draft == null && ctrl.candidate == null && ctrl.closeCandidate == null &&
             ctrl.refineCursor == null && redrawSketch == null && redrawOriginal == null) return
         if (eng.editableStrokeObjects.isEmpty() && draft == null) return
@@ -1560,6 +1621,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                         return true
                     }
 
+                    if (!flushBrushContact(event.x, event.y)) return true
                     pendingCanvasDown?.let { pending ->
                         pendingCanvasDown = null
                         engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)
@@ -1627,10 +1689,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
 
                 val vgCtrl = engine?.strokeController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
+                    flushBrushContact(event.x, event.y, force = true)
                     cancelStrokeLongPress()
                     val (cx, cy) = mapToCanvas(event.x, event.y)
                     processStrokeHistory(vgCtrl, event)
-                    vgCtrl.onUp(cx, cy, strokePressure(event), event.eventTime)
+                    finishBrushContact(vgCtrl, cx, cy, strokePressure(event), event.eventTime)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
@@ -1660,6 +1723,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
 
+                flushBrushContact(event.x, event.y, force = true)
+                cancelStrokeLongPress()
                 mapAndConstrain(event.x, event.y)
                 // Historical samples reuse strokePoint, so keep the release point
                 // before processing them.
@@ -2114,8 +2179,16 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 if (engine?.transformState != null) return true
 
                 val vgCtrl = engine?.strokeController
+                if (vgCtrl != null && engine?.currentTool == ToolMode.BRUSH && engine?.selectionActive == false &&
+                    (vgCtrl.tool == StrokeTool.NONE || vgCtrl.tool == StrokeTool.DRAW)) {
+                    vgCtrl.tool = if (vgCtrl.drawSettings != app.esenho.nativeengine.StrokeSourceSettings() || vgCtrl.continueStroke)
+                        StrokeTool.DRAW else StrokeTool.NONE
+                }
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
                     val (cx, cy) = mapToCanvas(x, y)
+                    if (beginBrushContact(vgCtrl, cx, cy, pressure, eventTime,
+                        toolType == MotionEvent.TOOL_TYPE_FINGER && !virtualMouseEnabled,
+                        (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0, tilt = tilt)) return true
                     vgCtrl.onDown(
                         cx, cy, pressure, currentViewScale(),
                         isDirectTouch = toolType == MotionEvent.TOOL_TYPE_FINGER && !virtualMouseEnabled,
@@ -2136,6 +2209,10 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 mapAndConstrain(x, y)
                 val cx = strokePoint[0]
                 val cy = strokePoint[1]
+                if (vgCtrl != null && engine?.selectionActive == false && beginBrushContact(
+                    vgCtrl, cx, cy, pressure, eventTime,
+                    toolType == MotionEvent.TOOL_TYPE_FINGER && !virtualMouseEnabled,
+                    (metaState and android.view.KeyEvent.META_SHIFT_ON) != 0, tilt = tilt)) return true
                 if (toolType == MotionEvent.TOOL_TYPE_FINGER) {
                     pendingCanvasDown = PendingCanvasDown(cx, cy, pressure, tilt)
                 } else {
@@ -2174,6 +2251,7 @@ class EsenhoCanvasView @JvmOverloads constructor(
                     return true
                 }
 
+                if (!flushBrushContact(x, y)) return true
                 pendingCanvasDown?.let { pending ->
                     pendingCanvasDown = null
                     engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)
@@ -2196,10 +2274,11 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 }
                 val vgCtrl = engine?.strokeController
                 if (vgCtrl != null && vgCtrl.tool != app.esenho.nativeengine.StrokeTool.NONE) {
+                    flushBrushContact(x, y, force = true)
                     cancelStrokeLongPress()
                     val (cx, cy) = mapToCanvas(x, y)
                     processStrokeHistory(vgCtrl, sourceEvent)
-                    vgCtrl.onUp(cx, cy, pressure, eventTime)
+                    finishBrushContact(vgCtrl, cx, cy, pressure, eventTime)
                     onStateChanged?.invoke()
                     invalidate()
                     return true
@@ -2221,6 +2300,8 @@ class EsenhoCanvasView @JvmOverloads constructor(
                 mapAndConstrain(x, y)
                 val cx = strokePoint[0]
                 val cy = strokePoint[1]
+                flushBrushContact(x, y, force = true)
+                cancelStrokeLongPress()
                 pendingCanvasDown?.let { pending ->
                     pendingCanvasDown = null
                     engine?.onTouchDown(pending.x, pending.y, pending.pressure, pending.tilt, 0)

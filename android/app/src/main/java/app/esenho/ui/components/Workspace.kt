@@ -394,15 +394,12 @@ fun WorkspaceOverflowMenu(
     onEffects: () -> Unit,
     selectionBarVisible: Boolean = false,
     onToggleSelectionBar: () -> Unit = {},
-    strokesBarVisible: Boolean = false,
-    onToggleStrokesBar: () -> Unit = {},
     virtualMouseEnabled: Boolean = false,
     onToggleVirtualMouse: () -> Unit = {},
     largeHandles: Boolean = false,
     onToggleLargeHandles: () -> Unit = {},
     autoClosePanels: Boolean = true,
     onToggleAutoClosePanels: () -> Unit = {},
-    onStrokePanel: () -> Unit = {},
     fingerContactPressure: Boolean = true,
     onToggleFingerContactPressure: () -> Unit = {},
     fingerContactPressureSensitivity: Float = 1f,
@@ -471,11 +468,6 @@ fun WorkspaceOverflowMenu(
                 { Icon(Icons.Default.Check, null) }
             } else null,
             modifier = Modifier.semantics { contentDescription = "Fechar painéis automaticamente" },
-        )
-        DropdownMenuItem(
-            text = { Text("Pinceladas da camada") },
-            onClick = { more = false; onStrokePanel() },
-            leadingIcon = { Icon(Icons.Default.FormatListBulleted, null) },
         )
         DropdownMenuItem(
             text = { Text("Pressão do dedo por contato") },
@@ -629,7 +621,6 @@ fun WorkspaceOverflowMenu(
         HorizontalDivider()
         listOf(
             Triple(if (selectionBarVisible) "Ocultar barra de seleção" else "Mostrar barra de seleção", selectionBarVisible, onToggleSelectionBar),
-            Triple(if (strokesBarVisible) "Ocultar barra de pinceladas" else "Mostrar barra de pinceladas", strokesBarVisible, onToggleStrokesBar),
             Triple(if (toolsVisible) "Ocultar ferramentas" else "Mostrar ferramentas", toolsVisible, onToggleTools),
             Triple(if (swatchesBarVisible) "Ocultar barra de cores" else "Mostrar barra de cores", swatchesBarVisible, onToggleSwatchesBar),
         ).forEach { (label, visible, toggle) ->
@@ -760,7 +751,6 @@ fun EditorToolStrip(
     engine: EsenhoEngine,
     revision: Int,
     onTool: (ToolMode) -> Unit,
-    onStrokeToolActivated: () -> Unit = {},
     onActiveToolClick: () -> Unit = {},
     onChanged: () -> Unit,
 ) {
@@ -777,13 +767,13 @@ fun EditorToolStrip(
     val fontFamilies = remember { engine.availableTextFonts() }
 
     val vgCtrl = engine.strokeController
-    val vgActive = vgCtrl.tool != StrokeTool.NONE
+    val vgActive = vgCtrl.tool != StrokeTool.NONE && vgCtrl.tool != StrokeTool.DRAW
     val rasterTool = { tool: ToolMode ->
         ToolbarTool(tool.displayName, workspaceToolIcon(tool), !vgActive && engine.currentTool == tool) {
             if (!vgActive && engine.currentTool == tool) {
                 onActiveToolClick()
             } else {
-                vgCtrl.tool = StrokeTool.NONE
+                engine.exitStrokeMode()
                 vgCtrl.penStrokeId = null
                 onTool(tool)
             }
@@ -792,12 +782,10 @@ fun EditorToolStrip(
     }
     fun toggleStrokeTool(t: StrokeTool) {
         if (vgCtrl.tool == t) {
-            onStrokeToolActivated()
             onActiveToolClick()
         } else {
             vgCtrl.tool = t
             if (t != StrokeTool.PEN) vgCtrl.penStrokeId = null
-            onStrokeToolActivated()
         }
         onChanged()
     }
@@ -871,7 +859,6 @@ fun EditorToolStrip(
                     textError = null
                     showTextDialog = false
                     vgCtrl.tool = StrokeTool.TRANSFORM
-                    onStrokeToolActivated()
                     onChanged()
                 }) { Text("Criar Pincelada") }
             },
@@ -891,52 +878,29 @@ fun EditorToolStrip(
         ToolMode.FILL,
         ToolMode.LASSO_FILL,
     ).map(rasterTool)
-    val selectionTools = listOf(
+    val selectionTools = listOf(ToolbarTool("Selecionar no canvas", StrokeMoveIcon, vgCtrl.tool == StrokeTool.TRANSFORM) {
+        toggleStrokeTool(StrokeTool.TRANSFORM)
+    }) + listOf(
         ToolMode.SELECT_RECT,
         ToolMode.SELECT_ELLIPSE,
         ToolMode.SELECT_LASSO,
         ToolMode.SELECT_BRUSH_MASK,
         ToolMode.SELECT_WAND,
     ).map(rasterTool)
-    val shapeTools = listOf(
-        ToolMode.LINE,
-        ToolMode.RECTANGLE,
-        ToolMode.ELLIPSE,
-        ToolMode.ERASE_RECTANGLE,
-        ToolMode.ERASE_ELLIPSE,
-    ).map(rasterTool)
     val utilityTools = listOf(
         ToolMode.EYEDROPPER,
         ToolMode.TRANSFORM,
         ToolMode.PAN,
     ).map(rasterTool)
-    val strokeShapes = listOf(
+    val shapeTools = listOf(
         StrokeTool.LINE to Icons.Default.HorizontalRule,
         StrokeTool.RECT to Icons.Default.CropSquare,
         StrokeTool.ELLIPSE to Icons.Default.Circle,
         StrokeTool.POLYGON to Icons.Default.Hexagon,
         StrokeTool.STAR to Icons.Default.Star,
     ).map { (tool, icon) ->
-        ToolbarTool(tool.label, icon, vgCtrl.tool == tool) {
-            if (vgCtrl.tool == tool) {
-                onStrokeToolActivated()
-                onActiveToolClick()
-            } else {
-                vgCtrl.tool = tool
-                vgCtrl.penStrokeId = null
-                onStrokeToolActivated()
-            }
-            onChanged()
-        }
-    }
-    val strokeTools = listOf(
-        Triple(StrokeTool.TRANSFORM, "Pincelada: Mover/Escalar/Rotacionar", StrokeMoveIcon),
-        Triple(StrokeTool.NODES, "Pincelada: Editar Nós", NodeEditIcon),
-        Triple(StrokeTool.PEN, "Pincelada: Caneta Bézier", PenToolIcon),
-        Triple(StrokeTool.DRAW, "Pincelada: Desenhar", Icons.Default.Brush),
-    ).map { (tool, label, icon) ->
-        ToolbarTool(label, icon, vgCtrl.tool == tool) { toggleStrokeTool(tool) }
-    }
+        ToolbarTool(tool.label, icon, vgCtrl.tool == tool) { toggleStrokeTool(tool) }
+    } + listOf(ToolMode.ERASE_RECTANGLE, ToolMode.ERASE_ELLIPSE).map(rasterTool)
     CompactBarSurface(
         Modifier.semantics { contentDescription = "Barra de ferramentas" },
         scrollable = true,
@@ -948,21 +912,16 @@ fun EditorToolStrip(
             Modifier.height(18.dp).padding(horizontal = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant,
         )
-        strokeTools.forEach { tool ->
-            EditorToolButton(tool.selected, tool.label, tool.icon, tool.onClick)
-        }
-        EditorToolButton(false, "Pincelada: Texto", Icons.Default.Title) {
+        EditorToolButton(false, "Texto", Icons.Default.Title) {
             textError = null
             showTextDialog = true
         }
-        EditorToolButton(vgCtrl.tool == StrokeTool.REFINE, "Pincelada: Refinar", NodeRefineIcon) {
+        EditorToolButton(vgCtrl.tool == StrokeTool.PEN, "Caneta Bézier", PenToolIcon) {
+            toggleStrokeTool(StrokeTool.PEN)
+        }
+        EditorToolButton(vgCtrl.tool == StrokeTool.REFINE, "Refinar", NodeRefineIcon) {
             toggleStrokeTool(StrokeTool.REFINE)
         }
-        EditorToolDropdown("Pincelada: Formas", strokeShapes, defaultLabel = StrokeTool.RECT.label)
-        VerticalDivider(
-            Modifier.height(18.dp).padding(horizontal = 2.dp),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
         EditorToolDropdown("Seleção", selectionTools)
         EditorToolDropdown("Formas", shapeTools, defaultLabel = ToolMode.RECTANGLE.displayName)
         VerticalDivider(

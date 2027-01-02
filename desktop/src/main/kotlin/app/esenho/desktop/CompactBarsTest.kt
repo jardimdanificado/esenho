@@ -22,121 +22,112 @@ import java.awt.event.InputEvent
 import java.io.File
 import javax.accessibility.Accessible
 import javax.accessibility.AccessibleContext
+import javax.accessibility.AccessibleRole
+import javax.accessibility.AccessibleState
 import kotlinx.coroutines.delay
 import org.jetbrains.skiko.SkiaLayer
 
-/** Focused regression for the stroke bar and the quick parameter strip. */
+/** Ordinary brush, canvas picking and the existing selection bar share one workflow. */
 internal suspend fun exerciseStrokeMenu(window: Window, name: String) {
-    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val view = checkNotNull(desktopUiTestCanvas)
+    val engine = checkNotNull(view.engine)
     val command = checkNotNull(desktopUiTestCommand)
-    val canvas = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
-    // Leave the strip between clicks so hover tooltips don't intercept the next press.
-    fun leaveTools() = canvas.dispatchEvent(MouseEvent(canvas, MouseEvent.MOUSE_MOVED,
-        System.currentTimeMillis(), 0, 2, 45, 0, false, MouseEvent.NOBUTTON))
     engine.createDocument(320, 240)
+    command("brush")
     command("compact")
-    delay(300)
-    val undo = checkNotNull(compactBarLabelBounds(window, "Desfazer"))
-    val redo = checkNotNull(compactBarLabelBounds(window, "Refazer"))
-    for (label in listOf("Configurar Grid e Snap")) {
-        val bounds = checkNotNull(compactBarLabelBounds(window, label))
-        check(bounds.maxX <= undo.x) { "$label must precede undo/redo: $bounds, $undo" }
-    }
-    check(undo.maxX <= redo.x) { "Redo must be the rightmost control" }
-    check(barControl(window) { it == "Gerenciador de pinceladas" } == null) {
-        "Quick parameters must not include the stroke menu button"
-    }
-    val layers = checkNotNull(compactBarLabelBounds(window, "Gerenciador de camadas"))
-    val moreButton = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
-    check(layers.maxX <= moreButton.x && layers.y > undo.maxY) {
-        "Layer manager must precede overflow in the quick parameter strip"
-    }
-    clickBarControl(window, "Gerenciador de camadas")
-    assertBarVisible(window, "Adicionar camada")
-    check(barControl(window) { it == "Nova pincelada vetorial" } == null) {
-        "Layer manager must not contain stroke controls"
-    }
-    clickBarControl(window, "Gerenciador de camadas")
-    command("compact")
-    val first = engine.addStroke(EditableStroke.rectangle(60f, 60f, 80f, 60f).apply {
-        this.name = "Pincelada teste A"
-        applyMode = StrokeOperation.SOLID_FILL
-        appearance = StrokeAppearance.solid(engine).copy(color = 0xff185399.toInt())
-    })
-    engine.addStroke(EditableStroke.rectangle(120f, 20f, 80f, 60f).apply { this.name = "Pincelada teste B" })
-    command("compact")
-    val bar = "Barra de propriedades da pincelada"
-    assertBarVisible(window, bar)
-    check(barControl(window) { it == "Gerenciador de pinceladas" } == null)
+    delay(350)
+    // Creating a document directly leaves the previous camera in place. Fit it
+    // after layout settles so the narrow run receives the entire pointer gesture.
+    command("resetView")
+    delay(100)
+    assertUnifiedBrushUi(window)
+    captureEditor(window, File("desktop/build/ui-unified-brush-$name.png"))
     clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Pinceladas da camada")
-    assertBarVisible(window, "Pinceladas da camada · 2")
-    clickBarControl(window, "1. Pincelada teste A")
-    check(engine.selectedStrokeId == first.id)
-    clickBarControl(window, "Fechar Pinceladas da camada · 2")
-    check(barControl(window) { it == "Abrir grade de pinceladas" || it == "Aplicar na camada ativa" } == null)
-    captureEditor(window, File("desktop/build/ui-stroke-bar-$name.png"))
-    assertUniformBar(window, bar, listOf(
-        "Operação do traço: Sólido", "Parâmetros do traço", "Duplicar pincelada",
-        "Ocultar pincelada", "Excluir pincelada", "Mais ações da pincelada",
-    ))
-    assertUniformBar(window, "Barra de parâmetros", listOf("Opções da interface"))
-    val strokeOverflow = checkNotNull(compactBarLabelBounds(window, "Mais ações da pincelada"))
-    val parameterOverflow = checkNotNull(compactBarLabelBounds(window, "Opções da interface"))
-    check(strokeOverflow.x == parameterOverflow.x && strokeOverflow.size == parameterOverflow.size) {
-        "Overflow buttons must align and have equal sizes. Stroke=$strokeOverflow parameters=$parameterOverflow"
+    assertRemovedStrokeUi(window)
+    captureEditor(window, File("desktop/build/ui-unified-interface-$name.png"))
+    clickEditor(window, 2, 45)
+    engine.currentColor = 0xff185399.toInt()
+    engine.brushSize = 12f
+    val target = barChildren(window).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
+    suspend fun pointer(id: Int, x: Float, y: Float) {
+        val point = floatArrayOf(x, y)
+        view.transformMatrix.mapPoints(point)
+        check(point[0] >= 0f && point[0] < view.width && point[1] >= 0f && point[1] < view.height) {
+            "Stroke menu ($name): document point ($x, $y) maps outside the canvas view: " +
+                "${point.toList()}, viewport=${view.width}x${view.height}"
+        }
+        val drag = id == MouseEvent.MOUSE_DRAGGED
+        target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(),
+            if (id == MouseEvent.MOUSE_RELEASED) 0 else MouseEvent.BUTTON1_DOWN_MASK,
+            (view.editorBounds.left + point[0]).toInt(), (view.editorBounds.top + point[1]).toInt(),
+            if (drag) 0 else 1, false, if (drag) 0 else MouseEvent.BUTTON1))
+        delay(45)
     }
-    check(barControl(window) { it.contains("alternar visualização") } == null)
-    check(app.esenho.nativeengine.EsenhoNativeBridge.nativePickColor(60, 60, 0) != 0)
-    check(engine.recordedStrokes().size == 2) { "Shapes must already be inked editable strokes" }
-    clickBarControl(window, "Ocultar pincelada")
-    check(!first.visible)
-    leaveTools()
-    clickBarControl(window, "Mostrar pincelada")
-    check(first.visible)
-    leaveTools()
-    clickBarControl(window, "Duplicar pincelada")
-    val copy = checkNotNull(engine.selectedStroke())
-    check(copy.id != first.id && engine.editableStrokeObjects.size == 3)
-    leaveTools()
-    clickBarControl(window, "Excluir pincelada")
-    check(engine.editableStrokeObjects.size == 2 && engine.editableStrokeObjects.none { it.id == copy.id })
-    clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Pinceladas da camada")
-    clickBarControl(window, "1. Pincelada teste A")
-    check(engine.selectedStrokeId == first.id)
-    clickBarControl(window, "Fechar Pinceladas da camada · 2")
-    clickBarControl(window, "Parâmetros do traço")
+    pointer(MouseEvent.MOUSE_PRESSED, 80f, 70f)
+    for (i in 1..12) pointer(MouseEvent.MOUSE_DRAGGED, 80f + i * 12f, 70f + i * 5f)
+    pointer(MouseEvent.MOUSE_RELEASED, 224f, 130f)
+    check(engine.recordedStrokes().size == 1) {
+        "Stroke menu ($name): expected one recorded stroke after the pointer gesture, got ${engine.recordedStrokes()}"
+    }
+    val history = app.esenho.nativeengine.EsenhoNativeBridge.nativePeekUndoToken()
+    val bytes = engine.getRenderBitmap()!!.toImage().getRGB(0, 0, 320, 240, null, 0, 320)
+    pointer(MouseEvent.MOUSE_PRESSED, 152f, 100f)
+    delay(700)
+    pointer(MouseEvent.MOUSE_RELEASED, 152f, 100f)
+    check(engine.strokeController.tool == StrokeTool.TRANSFORM)
+    val original = checkNotNull(engine.selectedStroke())
+    check(app.esenho.nativeengine.EsenhoNativeBridge.nativePeekUndoToken() == history)
+    check(bytes.contentEquals(engine.getRenderBitmap()!!.toImage().getRGB(0, 0, 320, 240, null, 0, 320)))
+    assertBarVisible(window, "Barra de seleção")
+    captureEditor(window, File("desktop/build/ui-unified-selected-$name.png"))
+    suspend fun action(label: String) {
+        scrollBarToControl(window, "Barra de seleção", label, rightBoundaryLabel = "Mais ações de seleção")
+        clickBarControl(window, label)
+    }
+    action("Mover, escalar ou girar")
+    val before = original.bounds()
+    val beforeX = before.centerX(); val beforeY = before.centerY()
+    pointer(MouseEvent.MOUSE_PRESSED, beforeX, beforeY)
+    pointer(MouseEvent.MOUSE_DRAGGED, beforeX + 20, beforeY + 15)
+    pointer(MouseEvent.MOUSE_RELEASED, beforeX + 20, beforeY + 15)
+    check(kotlin.math.abs(original.bounds().centerX() - beforeX - 20) < 2)
+    val scaleBounds = original.bounds()
+    val oldWidth = scaleBounds.width()
+    pointer(MouseEvent.MOUSE_PRESSED, scaleBounds.right, scaleBounds.bottom)
+    pointer(MouseEvent.MOUSE_DRAGGED, scaleBounds.right + 35, scaleBounds.bottom + 20)
+    pointer(MouseEvent.MOUSE_RELEASED, scaleBounds.right + 35, scaleBounds.bottom + 20)
+    check(original.bounds().width() > oldWidth + 10)
+    captureEditor(window, File("desktop/build/ui-unified-scaled-$name.png"))
+    action("Recolorir seleção")
+    clickBarControl(window, " #%06X".format(original.appearance!!.color and 0xffffff))
+    checkNotNull(barEditableField(window)?.accessibleEditableText).setTextContents("D13B50")
+    clickBarControl(window, "Aplicar")
+    check(engine.selectedStroke()!!.appearance!!.color == 0xffd13b50.toInt())
+    captureEditor(window, File("desktop/build/ui-unified-color-$name.png"))
+    clickBarControl(window, "Fechar Cores")
+    action("Duplicar seleção")
+    check(engine.recordedStrokes().size == 2)
+    action("Editar nós")
+    check(engine.strokeController.tool == StrokeTool.NODES)
+    assertBarVisible(window, "Inserir nó no meio")
+    captureEditor(window, File("desktop/build/ui-unified-nodes-$name.png"))
+    clickEditor(window, 2, 45)
+    action("Aparência da seleção")
     assertBarVisible(window, "Dinâmica desta pincelada")
+    captureEditor(window, File("desktop/build/ui-unified-appearance-$name.png"))
     clickEditor(window, 2, 45)
-    clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Ocultar barra de pinceladas")
-    check(barControl(window) { it == bar } == null)
-    clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Mostrar barra de pinceladas")
-    check(barControl(window) { it == "Abrir grade de pinceladas" } == null)
-    clickBarControl(window, "Mais ações da pincelada")
-    val menu = assertBarVisible(window, "Ocultar todas as pinceladas")
-    val anchor = checkNotNull(compactBarLabelBounds(window, "Ocultar todas as pinceladas"))
-    val target = barChildren(menu.owner).filterIsInstance<SkiaLayer>().first { it.isShowing }.canvas
-    target.dispatchEvent(MouseWheelEvent(target, MouseEvent.MOUSE_WHEEL, System.currentTimeMillis(), 0,
-        anchor.centerX.toInt(), anchor.centerY.toInt(), 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 20))
-    delay(300)
-    clickBarControl(window, "Fechar barra de pinceladas")
-    check(engine.selectedStrokeId == null && barControl(window) { it == bar } == null)
-    leaveTools()
-    clickBarControl(window, "Pincelada: Desenhar")
-    leaveTools()
-    check(engine.strokeController.tool == StrokeTool.DRAW) { "Vector stroke tool did not activate" }
-    assertBarVisible(window, bar)
-    check(barControl(window) { it == "Menu de pinceladas" } == null)
-    clickBarControl(window, "Pincelada: Desenhar")
-    assertBarVisible(window, "Parâmetros do traço")
-    clickEditor(window, 2, 45)
-    exerciseStrokeContextBar(window, name)
-    engine.exitStrokeMode()
+    action("Apagar seleção")
+    check(engine.recordedStrokes().size == 1)
+    command("brush")
     command("compact")
-    println("Stroke controls ($name): quick parameters, stroke grid, visibility, nodes and refinement passed")
+    clickBarControl(window, "Pincéis e presets")
+    command("brushDinamica")
+    delay(250)
+    clickBarControl(window, "Parâmetros do traço")
+    assertBarVisible(window, "Parâmetros do traço")
+    captureEditor(window, File("desktop/build/ui-unified-gesture-$name.png"))
+    command("compact")
+    println("Unified brush UI ($name): brush, long press, move, recolor, duplicate, nodes, appearance and delete passed")
 }
 
 private data class BarControl(val owner: Window, val context: AccessibleContext)
@@ -150,12 +141,26 @@ private fun barChildren(component: Component): Sequence<Component> = sequence {
     if (component is Container) component.components.forEach { yieldAll(barChildren(it)) }
 }
 
+/** Compose 1.6.11 incorrectly falls through to an auxiliary child for an unmapped semantic node. */
+private fun barAccessibleChild(context: AccessibleContext, index: Int): Accessible? = try {
+    context.getAccessibleChild(index)
+} catch (failure: IndexOutOfBoundsException) {
+    if (failure.stackTrace.none {
+            it.className == "androidx.compose.ui.platform.a11y.ComposeAccessible\$ComposeAccessibleComponent" &&
+                it.methodName == "getAccessibleChild"
+        }) throw failure
+    // Not-yet-placed or detached semantic children have no accessible mapping.
+    // Treat that child as unavailable; awaitBarControl still requires the actual
+    // requested control, and every bounds/alignment assertion runs unchanged.
+    null
+}
+
 private fun barControl(window: Window, matches: (String) -> Boolean): BarControl? {
     fun find(accessible: Accessible): AccessibleContext? {
         val context = accessible.accessibleContext ?: return null
         if (listOfNotNull(context.accessibleName, context.accessibleDescription).any(matches)) return context
         for (index in 0 until context.accessibleChildrenCount) {
-            context.getAccessibleChild(index)?.let(::find)?.let { return it }
+            barAccessibleChild(context, index)?.let(::find)?.let { return it }
         }
         return null
     }
@@ -185,7 +190,7 @@ private suspend fun awaitBarControl(window: Window, label: String, prefix: Boole
     fun collect(accessible: Accessible) {
         val ctx = accessible.accessibleContext ?: return
         listOfNotNull(ctx.accessibleName, ctx.accessibleDescription).forEach { visible.add(it) }
-        for (i in 0 until ctx.accessibleChildrenCount) ctx.getAccessibleChild(i)?.let(::collect)
+        for (i in 0 until ctx.accessibleChildrenCount) barAccessibleChild(ctx, i)?.let(::collect)
     }
     barWindows(window).forEach(::collect)
     error("Compact bar did not expose '$label'; visible=$visible")
@@ -297,7 +302,7 @@ private fun barEditableField(window: Window): AccessibleContext? {
         val context = accessible.accessibleContext ?: return null
         if (context.accessibleEditableText != null) return context
         for (index in 0 until context.accessibleChildrenCount) {
-            context.getAccessibleChild(index)?.let(::find)?.let { return it }
+            barAccessibleChild(context, index)?.let(::find)?.let { return it }
         }
         return null
     }
@@ -310,7 +315,7 @@ internal suspend fun clickCompactShelfBrush(window: Window, name: String) {
         clickBarControl(window, "Pincéis e presets")
     }
     clickBarControl(window, "Pincéis")
-    clickBarControl(window, "Favoritos")
+    clickBarControl(window, "Somente favoritos")
     val engine = checkNotNull(desktopUiTestCanvas?.engine)
     val preset = engine.presetCatalog.first { it.name == name }
     val search = checkNotNull(barEditableField(window)) { "Brush picker did not expose its search field" }
@@ -362,8 +367,20 @@ private suspend fun exerciseScrollableSwatches(window: Window, name: String) {
     clickBarControl(window, tail)
     check(engine.currentColor == colors.last()) { "Scrolled swatch did not select its color" }
     assertBarVisible(window, "Cor atual #", prefix = true)
-    assertBarVisible(window, "Mostrar cores recentes")
-    assertUniformBar(window, "Barra de amostras de cor", listOf("Mostrar cores recentes", "Amostras de cor"))
+    assertUniformBar(window, "Barra de amostras de cor", listOf("Mostrar pincéis favoritos", "Amostras de cor"))
+    // The mode button names its next destination. Walk the full cycle from
+    // palette colors so each strip and action is checked in its actual mode.
+    val recentColorsLabel = if (engine.recentColors.isEmpty()) "Cores recentes" else "Amostras de cor"
+    for ((action, strip, next) in listOf(
+        Triple("Mostrar pincéis favoritos", "Pincéis favoritos", "Mostrar pincéis recentes"),
+        Triple("Mostrar pincéis recentes", "Pincéis recentes", "Mostrar cores recentes"),
+        Triple("Mostrar cores recentes", recentColorsLabel, "Mostrar cores favoritas"),
+        Triple("Mostrar cores favoritas", "Amostras de cor", "Mostrar pincéis favoritos"),
+    )) {
+        clickBarControl(window, action)
+        assertUniformBar(window, "Barra de amostras de cor", listOf(next, strip))
+        check(engine.currentColor == colors.last()) { "Shelf mode change altered the selected color" }
+    }
     captureEditor(window, File("desktop/build/ui-compact-colors-$name.png"))
 }
 
@@ -387,136 +404,41 @@ private suspend fun exercisePinnedNumericValue(window: Window, name: String) {
     clickEditor(window, 2, 45)
 }
 
-/** Stroke property bar exposes controls directly and scrolls horizontally when narrow. */
-private suspend fun exerciseStrokeContextBar(window: Window, name: String) {
-    val engine = checkNotNull(desktopUiTestCanvas?.engine)
-    val ctrl = engine.strokeController
-    val command = checkNotNull(desktopUiTestCommand)
-    val savedStrokes = engine.editableStrokeObjects.toList()
-    val savedSelection = engine.selectedEditableStrokes().map { it.id }
-    val savedRefineSettings = ctrl.refineSettings
-    val appearance = StrokeAppearance.capture(engine)
-    fun segment(label: String, x0: Float, x1: Float) = EditableStroke(
-        name = label,
-        closed = false,
-        appearance = appearance,
-        nodes = mutableListOf(StrokeNode(x0, 100f, .6f), StrokeNode(x1, 100f, .6f)),
-    )
-    val first = segment("Primeiro traço aberto com nome comprido", 30f, 110f)
-    val second = segment("Segundo traço aberto com nome comprido", 180f, 280f)
-    ctrl.onCancel()
-    engine.editableStrokeObjects.clear()
-    engine.editableStrokeObjects.add(first)
-    engine.selectStroke(first.id)
-    command("strokeBrush")
-    ctrl.tool = StrokeTool.NODES
-    check(ctrl.tool == StrokeTool.NODES)
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Opções dos nós",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    check(barControl(window) { it == "Nova pincelada" } == null) { "Stroke '+' button must be removed" }
-    check(barControl(window) { it == "Barra de pinceladas" } == null) { "Stroke manager and properties bars must be unified into one bar" }
-    check(barControl(window) { it == "Grade" || it.startsWith("Grade (") } == null) { "Grid button must be an icon without 'Grade' text" }
-    check(compactBarFamilyName(window, "Nós") == null) { "Nodes button must show icon + count, without 'Nós' text" }
-    check(barControl(window) { it == "Selecionar várias pinceladas (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
-        "Multi-stroke selection is managed on the canvas and in the stroke list"
+/** Selected strokes use the existing selection bar, including on narrow windows. */
+private suspend fun assertSelectedContentBar(window: Window) {
+    val label = "Barra de seleção"
+    val more = "Mais ações de seleção"
+    assertUniformBar(window, label, listOf(more))
+    val pinnedMore = checkNotNull(compactBarLabelBounds(window, more))
+    val bar = checkNotNull(compactBarLabelBounds(window, label))
+    check(pinnedMore.maxX >= bar.maxX - 16) { "Selection overflow must stay pinned to the right: $pinnedMore $bar" }
+    for (control in listOf("Mover, escalar ou girar", "Editar nós", "Recolorir seleção",
+            "Duplicar seleção", "Apagar seleção", "Aparência da seleção", "Deselecionar")) {
+        scrollBarToControl(window, label, control, rightBoundaryLabel = more)
+        assertUniformBar(window, label, listOf(control, more))
+        check(compactBarLabelBounds(window, more) == pinnedMore) { "Selection overflow moved while scrolling" }
     }
-    check(barControl(window) { it == "Snap nas pinceladas" } == null) { "Snap nas pinceladas must live inside Grid & Snap popup" }
-    check(barControl(window) { it == "Somar nós" } == null) { "Multi-node toggle must live inside Opções dos nós" }
-    check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
-    awaitBarControl(window, "Duplicar pincelada")
-    awaitBarControl(window, "Excluir pincelada")
-    assertUniformBar(window, "Barra de propriedades da pincelada", listOf(
-        "Continuar desenhando path a partir do último nó",
-        "Opções dos nós",
-        "Mais ações da pincelada",
-    ))
-    val nodesButton = checkNotNull(barControl(window) { it == "Opções dos nós" })
-    val expectedCount = first.nodes.size.toString()
-    val hasNodeCount = nodesButton.context.accessibleName?.contains(expectedCount) == true ||
-        (0 until nodesButton.context.accessibleChildrenCount).any {
-            nodesButton.context.getAccessibleChild(it)?.accessibleContext?.accessibleName == expectedCount
-        } ||
-        barControl(window) { it == expectedCount } != null
-    check(hasNodeCount) {
-        "Nodes button must show node count '$expectedCount', name='${nodesButton.context.accessibleName}'"
-    }
-    val strokeBarBounds = checkNotNull(compactBarLabelBounds(window, "Barra de propriedades da pincelada"))
-    val pinnedMoreBounds = checkNotNull(compactBarLabelBounds(window, "Mais ações da pincelada"))
-    check(pinnedMoreBounds.x + pinnedMoreBounds.width >= strokeBarBounds.x + strokeBarBounds.width - 16) {
-        "Stroke overflow menu must stay pinned to right edge: more=$pinnedMoreBounds bar=$strokeBarBounds"
-    }
-    scrollBarToControl(window, "Barra de propriedades da pincelada", "Opções dos nós", rightBoundaryLabel = "Mais ações da pincelada")
-    clickBarControl(window, "Opções dos nós")
-    assertBarVisible(window, "Seleção múltipla de nós")
-    clickBarControl(window, "Selecionar todos os nós")
-    check(ctrl.selectedNodeIndices.size == first.nodes.size)
-    captureEditor(window, File("desktop/build/ui-compact-stroke-nodes-$name.png"))
+}
 
-    engine.editableStrokeObjects.add(second)
-    engine.selectStroke(first.id)
-    engine.selectStroke(second.id, additive = true)
-    ctrl.refineSettings = StrokeRefineSettings(mode = StrokeRefineMode.JOIN, radius = 12f)
-    command("strokeRefine")
-    ctrl.onDown(110f, 100f, 1f, 1f)
-    for (step in 1..12) ctrl.onMove(110f + 70f * step / 12f, 100f, 1f)
-    ctrl.onUp(180f, 100f, 1f)
-    check(ctrl.hasPendingTopology) { "Stroke join fixture did not produce a pending preview" }
-    command("strokeRefine")
-    assertUniformBar(window, "Barra de propriedades da pincelada", listOf(
-        "Confirmar união", "Cancelar união",
-    ))
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Escolher aparência da união",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    assertUniformBar(window, "Barra de propriedades da pincelada", listOf("Escolher aparência da união"))
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Parâmetros do traço",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Parâmetros de pressão",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    for (control in listOf("Parâmetros do traço", "Parâmetros de pressão", "Mais ações da pincelada")) {
-        assertBarVisible(window, control)
+private fun assertRemovedStrokeUi(window: Window) {
+    check(barControl(window) {
+        it == "Barra de propriedades da pincelada" || it.contains("barra de pinceladas", true) ||
+            it.startsWith("Pinceladas da camada") || it == "Pincelada: Desenhar" || it.startsWith("Pincelada: Formas") ||
+            it.contains("guia", true) || it.contains("vetor", true) || it.contains("vector", true)
+    } == null) { "Removed stroke bar, panel or duplicate brush is still exposed" }
+}
+
+private suspend fun assertUnifiedBrushUi(window: Window) {
+    val toolbar = awaitBarControl(window, "Barra de ferramentas")
+    fun countBrushActions(context: AccessibleContext): Int {
+        if (context.accessibleAction != null &&
+            (context.accessibleName == "Pincel" || context.accessibleDescription == "Pincel")) return 1
+        return (0 until context.accessibleChildrenCount).sumOf { index ->
+            barAccessibleChild(context, index)?.accessibleContext?.let(::countBrushActions) ?: 0
+        }
     }
-    check(compactBarLabelBounds(window, "Mais ações da pincelada")?.x == pinnedMoreBounds.x) {
-        "Stroke overflow menu moved while scrolling bar: before=$pinnedMoreBounds after=${compactBarLabelBounds(window, "Mais ações da pincelada")}"
-    }
-    captureEditor(window, File("desktop/build/ui-compact-stroke-join-$name.png"))
-    clickBarControl(window, "Mais ações da pincelada")
-    for (item in listOf("Ocultar linhas e nós", "Combinar em 1 pincelada", "Excluir (2) pinceladas")) {
-        assertBarVisible(window, item)
-    }
-    clickEditor(window, 2, 45)
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Cancelar união",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    clickBarControl(window, "Cancelar união")
-    check(!ctrl.hasPendingTopology && engine.editableStrokeObjects.map { it.id } == listOf(first.id, second.id)) {
-        "Canceling the compact join preview changed the source paths"
-    }
-    ctrl.onCancel()
-    engine.editableStrokeObjects.clear()
-    engine.editableStrokeObjects.addAll(savedStrokes)
-    engine.selectStroke(savedSelection.firstOrNull())
-    savedSelection.drop(1).forEach { engine.selectStroke(it, additive = true) }
-    ctrl.refineSettings = savedRefineSettings
-    command("strokeBrush")
+    check(countBrushActions(toolbar.context) == 1) { "Toolbar must expose exactly one brush action" }
+    assertRemovedStrokeUi(window)
 }
 
 /** Exercises scrollable tool strip, exposed controls, top-bar manager popups, and swatches. */
@@ -532,20 +454,13 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     command("pinnedParams")
     delay(600)
 
-    // Exposed raster tools + stroke tools sit immediately after raster; Selection/Shapes/utilities follow.
+    // One brush tool, followed by text, path editing, Selection/Shapes and utilities.
+    assertUnifiedBrushUi(window)
     assertUniformBar(window, "Barra de ferramentas", listOf(
         "Pincel", "Borracha", "Borrar (Smudge)", "Mesclar (Blend)", "Balde de Tinta", "Laço Preenchido",
-        "Pincelada: Mover/Escalar/Rotacionar", "Pincelada: Editar Nós",
     ))
-    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Texto")
-    for (tool in listOf(
-        "Pincelada: Mover/Escalar/Rotacionar", "Pincelada: Editar Nós", "Pincelada: Caneta Bézier",
-        "Pincelada: Desenhar", "Pincelada: Texto", "Pincelada: Refinar",
-    )) {
-        assertBarVisible(window, tool)
-    }
-    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Formas:", prefix = true)
-    assertBarVisible(window, "Pincelada: Formas:", prefix = true)
+    scrollBarToControl(window, "Barra de ferramentas", "Refinar")
+    assertUniformBar(window, "Barra de ferramentas", listOf("Texto", "Caneta Bézier", "Refinar"))
     scrollBarToControl(window, "Barra de ferramentas", "Mover Tela")
     for (tool in listOf(
         checkNotNull(compactBarFamilyName(window, "Seleção:")),
@@ -580,7 +495,7 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     scrollBarToControl(window, "Barra de ferramentas", "Formas:", prefix = true)
     clickBarControl(window, "Formas:", true)
     clickBarControl(window, "Elipse")
-    check(engine.currentTool == ToolMode.ELLIPSE)
+    check(engine.strokeController.tool == StrokeTool.ELLIPSE)
     scrollBarToControl(window, "Barra de ferramentas", "Seleção:", prefix = true)
     clickBarControl(window, "Seleção:", true)
     clickBarControl(window, "Varinha Mágica")
@@ -645,42 +560,36 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     check(barControl(window) { it == "Todos os parâmetros do pincel" } == null)
     clickBarControl(window, "Pincéis e presets")
     assertBarVisible(window, "Pincel & Parâmetros")
-    assertBarVisible(window, "Buscar...")
+    check(barEditableField(window) != null) { "Brush picker search field missing" }
     clickBarControl(window, "Rápidos")
     assertBarVisible(window, "Completo")
 
     command("compact")
     delay(250)
 
+    // Canceling the pixel transform preserves its selection. Object recording
+    // rejects an active pixel mask, so finish that flow before selecting content.
+    engine.clearSelection()
     repeat(11) { engine.addLayer() }
-    engine.addStroke(EditableStroke.rectangle(160f, 120f, 120f, 80f))
+    val selected = engine.addStroke(EditableStroke.rectangle(160f, 120f, 120f, 80f))
+    check(engine.selectedStroke()?.id == selected.id) {
+        "Selected-content fixture was not recorded: ${engine.strokeObjectsLoadWarning}"
+    }
     val targetLayer = engine.layers.last()
     command("managersBar")
     delay(350)
-    check(barControl(window) { it == "Barra de pinceladas" } == null) { "Separate stroke manager bar must be unified with stroke bar" }
-    assertBarVisible(window, "Barra de propriedades da pincelada")
-    assertUniformBar(
-        window,
-        "Barra de propriedades da pincelada",
-        listOf("Parâmetros do traço", "Mais ações da pincelada"),
-    )
-    check(barControl(window) { it == "Nova pincelada" } == null) { "Stroke '+' button must be removed" }
-    check(barControl(window) { it == "Selecionar várias pinceladas (grade e canvas)" || it == "Desativar multi-seleção" } == null) {
-        "Multi-stroke controls must not introduce a second object list"
-    }
-    check(barControl(window) { it == "Abrir grade de pinceladas" } == null)
+    assertRemovedStrokeUi(window)
+    assertSelectedContentBar(window)
     clickBarControl(window, "Opções da interface")
-    clickBarControl(window, "Pinceladas da camada")
-    assertBarVisible(window, "Pinceladas da camada · 1")
-    clickBarControl(window, "Fechar Pinceladas da camada · 1")
-    clickBarControl(window, "Mais ações da pincelada")
-    for (item in listOf("Ocultar todas as pinceladas", "Ocultar linhas e nós", "Renomear pincelada")) {
-        assertBarVisible(window, item)
-    }
+    assertRemovedStrokeUi(window)
     clickEditor(window, 2, 45)
-    clickBarControl(window, "Mais ações da pincelada")
-    for (item in listOf("Ocultar todas as pinceladas", "Ocultar linhas e nós", "Renomear pincelada")) {
-        assertBarVisible(window, item)
+    repeat(2) {
+        clickBarControl(window, "Mais ações de seleção")
+        for (item in listOf("Bloquear geometria", "Bloquear pincelada", "Continuar desenhando",
+                "Antes", "Depois", "Selecionar área", "Voltar a pintar")) {
+            assertBarVisible(window, item)
+        }
+        clickEditor(window, 2, 45)
     }
     command("compact")
     delay(250)
@@ -708,29 +617,23 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     exerciseScrollableSwatches(window, name)
     exerciseWorkspacePopups(window, name)
 
-    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Formas:", prefix = true)
+    scrollBarToControl(window, "Barra de ferramentas", "Formas:", prefix = true)
     val strokeShapes = listOf("Linha" to StrokeTool.LINE, "Retângulo" to StrokeTool.RECT,
         "Elipse" to StrokeTool.ELLIPSE, "Polígono" to StrokeTool.POLYGON, "Estrela" to StrokeTool.STAR)
     for (shape in strokeShapes) {
-        clickBarControl(window, "Pincelada: Formas:", prefix = true)
+        clickBarControl(window, "Formas:", prefix = true)
         clickBarControl(window, shape.first)
-        check(engine.strokeController.tool == shape.second) { "Stroke shape ${shape.first} did not activate" }
+        check(engine.strokeController.tool == shape.second) { "Shape ${shape.first} did not activate" }
     }
-    scrollBarToControl(window, "Barra de ferramentas", "Pincelada: Desenhar")
-    clickBarControl(window, "Pincelada: Desenhar")
-    check(engine.strokeController.tool == StrokeTool.DRAW) {
-        "Expected DRAW after clicking Traço: Traço Vetorial, got ${engine.strokeController.tool}"
-    }
-    command("strokeBrush")
-    delay(250)
-    assertBarVisible(window, "Parâmetros do traço")
-    check(barControl(window) { it == "Snap nas pinceladas" } == null) { "Snap nas pinceladas must live inside Grid & Snap popup" }
-    check(barControl(window) { it == "Ocultar linhas e nós" || it == "Mostrar linhas e nós" } == null)
+    scrollBarToControl(window, "Barra de ferramentas", "Pincel")
+    clickBarControl(window, "Pincel")
+    check(engine.currentTool == ToolMode.BRUSH && engine.strokeController.tool == StrokeTool.NONE)
+    assertRemovedStrokeUi(window)
     check(!engine.strokeSnapConfig.snapEnabled) { "Edit snap unexpectedly started enabled" }
     command("compact")
     delay(250)
-    clickBarControl(window, "Configurar Grid, Réguas e Snap")
-    for (label in listOf("Grid, Réguas & Snap", "Snap nas pinceladas", "Nós e alças grandes", "Mostrar Grid", "Mostrar Réguas", "Snap de Edição")) {
+    clickBarControl(window, "Configurar Grid e Snap")
+    for (label in listOf("Grid & Snap", "Encaixar ao desenhar", "Nós e alças grandes", "Mostrar Grid", "Encaixar ao editar")) {
         assertBarVisible(window, label)
     }
     check(!HandleMetrics.largeHandles)
@@ -741,80 +644,129 @@ internal suspend fun exerciseCompactBars(window: Window, name: String) {
     captureEditor(window, File("desktop/build/ui-compact-grid-$name.png"))
     clickBarControl(window, "Mostrar Grid")
     check(engine.strokeSnapConfig.showGrid)
-    clickBarControl(window, "Snap de Edição")
+    clickBarControl(window, "Encaixar ao editar")
     check(engine.strokeSnapConfig.snapEnabled)
     for (label in listOf("Passo do Grid", "Subdivisões", "Snap no Grid",
-            "Alinhamento com outras pinceladas", "Snap Angular (15°)", "Tolerância")) {
+            "Alinhar ao conteúdo", "Snap Angular (15°)", "Tolerância")) {
         assertBarVisible(window, label)
     }
     captureEditor(window, File("desktop/build/ui-compact-grid-expanded-$name.png"))
-    clickBarControl(window, "Snap de Edição")
+    clickBarControl(window, "Encaixar ao editar")
     clickBarControl(window, "Mostrar Grid")
     command("compact")
     delay(250)
-    captureEditor(window, File("desktop/build/ui-compact-strokes-$name.png"))
-    val stroke = engine.addStroke(EditableStroke.rectangle(160f, 120f, 180f, 120f))
+    captureEditor(window, File("desktop/build/ui-compact-brush-$name.png"))
+    exerciseSelectedAppearance(window, name)
+    exerciseSelectedGeometry(window, name)
+    command("brush")
+    println("Desktop compact bars ($name): scrollable tools, exposed controls, top-bar manager popups, scrollable swatches and numeric parameters passed")
+}
+
+private suspend fun exerciseSelectedAppearance(window: Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val command = checkNotNull(desktopUiTestCommand)
     engine.clearSelection()
-    check(!engine.selectionActive)
-    command("strokeBrush")
-    delay(250)
-    // Operation edits repaint the same recorded stroke; hatch and lens settings stay editable.
-    check(barControl(window) { it == "Modo de aplicação" } == null) { "Apply mode must live inside Parâmetros da pincelada" }
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Parâmetros do traço",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    clickBarControl(window, "Operação do traço: ${StrokeOperation.STROKE.label}")
+    val stroke = engine.addStroke(EditableStroke.rectangle(160f, 120f, 180f, 120f))
+    command("compact")
+    assertSelectedContentBar(window)
+    suspend fun appearance() {
+        scrollBarToControl(window, "Barra de seleção", "Aparência da seleção",
+            rightBoundaryLabel = "Mais ações de seleção")
+        clickBarControl(window, "Aparência da seleção")
+    }
+    appearance()
     clickBarControl(window, StrokeOperation.BRUSH_FILL.label)
-    clickBarControl(window, "Parâmetros do traço")
     check(engine.selectedStroke()?.applyMode == StrokeOperation.BRUSH_FILL)
     clickBarControl(window, "Padrão de preenchimento")
     clickBarControl(window, BrushFillPattern.CROSSHATCH.label)
     check(engine.selectedStroke()?.fillConfig?.pattern == BrushFillPattern.CROSSHATCH)
-    captureEditor(window, File("desktop/build/ui-compact-stroke-paint-$name.png"))
-    command("compact")
-    delay(250)
-    command("strokeBrush")
-    delay(250)
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Parâmetros do traço",
-        rightBoundaryLabel = "Mais ações da pincelada",
-    )
-    clickBarControl(window, "Operação do traço: ${StrokeOperation.BRUSH_FILL.label}")
+    captureEditor(window, File("desktop/build/ui-compact-selection-paint-$name.png"))
+    // The operation chips scroll inside the appearance popup on narrow layouts.
+    val lens = awaitBarControl(window, StrokeOperation.LENS_FILTER.label)
+    val modesScroll = generateSequence(lens.context) { it.accessibleParent?.accessibleContext }.firstNotNullOfOrNull { context ->
+        (0 until context.accessibleChildrenCount).firstNotNullOfOrNull { index ->
+            barAccessibleChild(context, index)?.accessibleContext?.takeIf {
+                it.accessibleRole == AccessibleRole.SCROLL_BAR &&
+                    it.accessibleStateSet.contains(AccessibleState.HORIZONTAL)
+            }?.accessibleValue
+        }
+    }
+    checkNotNull(modesScroll) { "Appearance modes must expose their horizontal scroll range" }
+    check(modesScroll.setCurrentAccessibleValue(modesScroll.maximumAccessibleValue))
+    delay(200)
     clickBarControl(window, StrokeOperation.LENS_FILTER.label)
-    clickBarControl(window, "Parâmetros do traço")
     check(engine.selectedStroke()?.applyMode == StrokeOperation.LENS_FILTER)
     val filter = engine.filterCatalog.take(2).last()
     clickBarControl(window, "Filtro da lente")
     clickBarControl(window, filter.title)
     check(engine.selectedStroke()?.lensConfig?.filterId == filter.id)
-    clickEditor(window, 2, 45)
-    clickBarControl(window, "Operação do traço: ${StrokeOperation.LENS_FILTER.label}")
     clickBarControl(window, StrokeOperation.SOLID_FILL.label)
     check(engine.selectedStroke()?.applyMode == StrokeOperation.SOLID_FILL)
-    command("compact")
-    delay(250)
-    command("strokeBrush")
-    delay(250)
-    check(barControl(window) { it == "Seleção" } == null) { "Stroke area selection button must be an icon without 'Seleção' text" }
-    scrollBarToControl(
-        window,
-        "Barra de propriedades da pincelada",
-        "Criar ou editar seleção a partir da área da pincelada",
-        rightBoundaryLabel = "Mais ações da pincelada",
+    clickEditor(window, 2, 45)
+    clickBarControl(window, "Mais ações de seleção")
+    clickBarControl(window, "Selecionar área")
+    check(engine.selectionActive) { "Selected content action did not create a pixel selection" }
+    check(engine.editableStrokeObjects.any { it.id == stroke.id }) { "Area selection removed the source stroke" }
+    captureEditor(window, File("desktop/build/ui-compact-selection-area-$name.png"))
+}
+
+private suspend fun exerciseSelectedGeometry(window: Window, name: String) {
+    val engine = checkNotNull(desktopUiTestCanvas?.engine)
+    val ctrl = engine.strokeController
+    val command = checkNotNull(desktopUiTestCommand)
+    val savedStrokes = engine.editableStrokeObjects.toList()
+    val savedSelection = engine.selectedEditableStrokes().map { it.id }
+    val savedRefineSettings = ctrl.refineSettings
+    val appearance = StrokeAppearance.capture(engine)
+    fun segment(label: String, x0: Float, x1: Float) = EditableStroke(
+        name = label,
+        closed = false,
+        appearance = appearance,
+        nodes = mutableListOf(StrokeNode(x0, 100f, .6f), StrokeNode(x1, 100f, .6f)),
     )
-    clickBarControl(window, "Criar ou editar seleção a partir da área da pincelada")
-    clickBarControl(window, "Selecionar área (Substituir)")
-    check(engine.selectionActive) { "Stroke area action did not create a selection" }
-    check(engine.editableStrokeObjects.any { it.id == stroke.id }) { "Stroke conversion removed the source stroke" }
-    captureEditor(window, File("desktop/build/ui-compact-stroke-selection-$name.png"))
-    exerciseStrokeContextBar(window, name)
+    val first = segment("Primeiro traço aberto com nome comprido", 30f, 110f)
+    val second = segment("Segundo traço aberto com nome comprido", 180f, 280f)
+    ctrl.onCancel()
+    engine.editableStrokeObjects.clear()
+    engine.editableStrokeObjects.add(first)
+    engine.selectStroke(first.id)
+    command("compact")
+    scrollBarToControl(window, "Barra de seleção", "Editar nós", rightBoundaryLabel = "Mais ações de seleção")
+    clickBarControl(window, "Editar nós")
+    check(ctrl.tool == StrokeTool.NODES)
+    for (control in listOf("Inserir nó no meio", "Remover nó(s)", "Selecionar todos os nós")) {
+        assertBarVisible(window, control)
+    }
+    clickBarControl(window, "Selecionar todos os nós")
+    check(ctrl.selectedNodeIndices.size == first.nodes.size)
+    captureEditor(window, File("desktop/build/ui-compact-selection-nodes-$name.png"))
+
+    engine.editableStrokeObjects.add(second)
+    engine.selectStroke(first.id)
+    engine.selectStroke(second.id, additive = true)
+    ctrl.refineSettings = StrokeRefineSettings(mode = StrokeRefineMode.JOIN, radius = 12f)
+    command("strokeRefine")
+    ctrl.onDown(110f, 100f, 1f, 1f)
+    for (step in 1..12) ctrl.onMove(110f + 70f * step / 12f, 100f, 1f)
+    ctrl.onUp(180f, 100f, 1f)
+    check(ctrl.hasPendingTopology) { "Stroke join fixture did not produce a pending preview" }
+    command("strokeRefine")
+    for (control in listOf("Confirmar alteração", "Cancelar alteração")) {
+        scrollBarToControl(window, "Barra de seleção", control, rightBoundaryLabel = "Mais ações de seleção")
+        assertUniformBar(window, "Barra de seleção", listOf(control, "Mais ações de seleção"))
+    }
+    captureEditor(window, File("desktop/build/ui-compact-selection-join-$name.png"))
+    clickBarControl(window, "Cancelar alteração")
+    check(!ctrl.hasPendingTopology && engine.editableStrokeObjects.map { it.id } == listOf(first.id, second.id)) {
+        "Canceling the selection bar join preview changed the source paths"
+    }
+    ctrl.onCancel()
+    engine.editableStrokeObjects.clear()
+    engine.editableStrokeObjects.addAll(savedStrokes)
+    engine.selectStroke(savedSelection.firstOrNull())
+    savedSelection.drop(1).forEach { engine.selectStroke(it, additive = true) }
+    ctrl.refineSettings = savedRefineSettings
     command("brush")
-    println("Desktop compact bars ($name): scrollable tools, exposed controls, top-bar manager popups, scrollable swatches and numeric parameters passed")
 }
 
 private suspend fun exerciseWorkspacePopups(window: Window, name: String) {

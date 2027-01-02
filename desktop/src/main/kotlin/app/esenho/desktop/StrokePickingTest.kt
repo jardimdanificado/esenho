@@ -147,6 +147,32 @@ internal fun strokePickingTest(engine: EsenhoEngine) {
     pick(145f, 150f, technical)
     pick(200f, 150f, null)
 
+    // Ordinary brush ink can be picked on the canvas without changing its pixels or undo stack.
+    engine.createDocument(200, 160, Color.TRANSPARENT)
+    engine.currentTool = ToolMode.BRUSH
+    ctrl.tool = StrokeTool.NONE
+    engine.onTouchDown(30f, 50f, .8f, 0, 0)
+    engine.onTouchMove(100f, 80f, .7f, 0, 0)
+    engine.onTouchUp(160f, 110f, .6f)
+    val ordinaryBefore = engine.rasterBitmap()!!.toImage().getRGB(0, 0, 200, 160, null, 0, 200)
+    val ordinaryToken = EsenhoNativeBridge.nativePeekUndoToken()
+    check(engine.editableStrokeObjects.isEmpty())
+    ctrl.showAuxiliaries = false
+    val recordedInk = engine.recordedStrokes().single()
+    val samples = checkNotNull(EsenhoNativeBridge.nativeStrokeObjectSamples(recordedInk.index))
+    // Native stabilization can lag input; pick a point on the ink that was actually recorded.
+    val middle = (samples.size / 8) * 4
+    val pickedInk = checkNotNull(ctrl.hitTestStroke(samples[middle], samples[middle + 1], 20f, ignoreAuxiliaries = true)) {
+        "Recorded ink was not pickable: row=$recordedInk, samples=${samples.size}, active=${engine.isStrokeActive}"
+    }
+    check(engine.recordedStrokes().single().objectId == pickedInk.id)
+    check(EsenhoNativeBridge.nativePeekUndoToken() == ordinaryToken)
+    check(ordinaryBefore.contentEquals(engine.rasterBitmap()!!.toImage().getRGB(0, 0, 200, 160, null, 0, 200)))
+    check(ctrl.hitTestStroke(180f, 30f, 10f, ignoreAuxiliaries = true) == null)
+    engine.selectStroke(null)
+    ctrl.showAuxiliaries = true
+    engine.createDocument(400, 300, Color.TRANSPARENT)
+
     // Drawing over paint obeys Novo/Continuar.
     for (zoom in listOf(.5f, 4f)) {
         val far = line(150f)

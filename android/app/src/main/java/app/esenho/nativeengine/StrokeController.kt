@@ -4,8 +4,8 @@ import android.graphics.RectF
 import kotlin.math.*
 
 /**
- * Interactive touch controller for Vector Strokes on the canvas:
- * Pen (Bézier), Node/Handle editing, Freehand Vector Draw, Shapes, and Transform (Move/Scale/Rotate).
+ * Interactive controller for brush marks on the canvas:
+ * Pen (Bézier), Node/Handle editing, Freehand drawing, Shapes, and Transform (Move/Scale/Rotate).
  */
 class StrokeController(private val engine: EsenhoEngine) {
     var tool: StrokeTool = StrokeTool.NONE
@@ -138,7 +138,7 @@ class StrokeController(private val engine: EsenhoEngine) {
     private var transformAccumAngleRad: Float = 0f
     private var transformAppliedAngleRad: Float = 0f
 
-    // Vector Brush (DRAW) settings
+    // Freehand brush settings
     var strokeAdditiveSelect: Boolean = false
     var applyReversed: Boolean = false
     var applyScaleWidth: Boolean = false
@@ -149,7 +149,7 @@ class StrokeController(private val engine: EsenhoEngine) {
     private val preferences = engine.context.getSharedPreferences("esenho_stroke_brush", android.content.Context.MODE_PRIVATE)
     // Read the old preference namespace as a fallback until the user changes a default.
     private val legacyPreferences = LegacyStrokeMigration.brushPreferences(engine.context)
-    var continueStroke = preferences.getBoolean("continue", legacyPreferences.getBoolean("continue", true))
+    var continueStroke = preferences.getBoolean("continue", legacyPreferences.getBoolean("continue", false))
         set(value) {
             field = value
             candidate = null
@@ -2122,8 +2122,9 @@ class StrokeController(private val engine: EsenhoEngine) {
         }
     }
 
-    private fun hitTestStroke(x: Float, y: Float, hitR: Float): EditableStroke? {
-        if (!showAuxiliaries) return null
+    internal fun hitTestStroke(x: Float, y: Float, hitR: Float, includeRecorded: Boolean = true,
+        ignoreAuxiliaries: Boolean = false): EditableStroke? {
+        if (!showAuxiliaries && !ignoreAuxiliaries) return null
         for (iStroke in engine.editableStrokeObjects.lastIndex downTo 0) {
             val g = engine.editableStrokeObjects[iStroke]
             if (g.locked || !engine.isStrokeVisible(g)) continue
@@ -2153,6 +2154,8 @@ class StrokeController(private val engine: EsenhoEngine) {
                 if (if (g.evenOdd) winding % 2 != 0 else winding != 0) return g
             }
         }
-        return null
+        return if (includeRecorded) engine.recordedStrokeAt(x, y, hitR)?.let {
+            engine.ensureEditableStroke(it, recordHistory = false)
+        } else null
     }
 }

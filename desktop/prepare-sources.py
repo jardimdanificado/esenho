@@ -45,13 +45,11 @@ for src in base.rglob('*'):
             "strokeBrush" -> {
                 engine.strokeController.tool = StrokeTool.DRAW
                 if (autoClosePanels) activePopups = emptySet()
-                showStrokesBar(true)
                 refreshState(false)
             }
             "strokeRefine" -> {
                 engine.strokeController.tool = StrokeTool.REFINE
                 if (autoClosePanels) activePopups = emptySet()
-                showStrokesBar(true)
                 refreshState(false)
             }
             "layersBar" -> {
@@ -63,7 +61,6 @@ for src in base.rglob('*'):
                     activePopups = emptySet()
                     quickSlidersOpen = false
                 }
-                showStrokesBar(true)
                 refreshState(false)
             }
             "selectionBar" -> {
@@ -126,7 +123,7 @@ for src in base.rglob('*'):
                 }
                 refreshState(false)
             }
-            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; showStrokesBar(false); refreshState(false) }
+            "compact" -> { if (autoClosePanels) { activePopups = emptySet(); quickSlidersOpen = false }; refreshState(false) }
             "quickParams" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersOpen = true; refreshState(false) }
             "brushes" -> { if (autoClosePanels) activePopups = emptySet(); quickSlidersTab = 0; quickSlidersOpen = true; refreshState(false) }
             "brushProperties" -> {

@@ -91,7 +91,7 @@ fun NativeExportDialog(
                         NativeExportRequest.Format.WEBP ->
                             "Imagem compacta com suporte a transparência."
                         NativeExportRequest.Format.SVG ->
-                            "Exporta apenas as linhas das pinceladas vetoriais (curvas, preenchimentos sólidos e hachuras)."
+                            "Exporta os contornos, preenchimentos sólidos e hachuras editáveis do desenho."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -16,23 +16,23 @@ FFmpeg deve estar no `PATH` para exportar WebP e WebM. PNG, JPEG, GIF e importa�
 
 Os dados do editor ficam em `$XDG_DATA_HOME/esenho` ou `~/.local/share/esenho`; o cache fica em `$XDG_CACHE_HOME/esenho` ou `~/.cache/esenho`. Preferências, pincéis personalizados, paletas, scripts e o autosave ficam separados dos dados do Android.
 
-## Barras compactas (0.21.23)
+## Desenhar e editar (0.22.4)
 
-As ferramentas ficam nas famílias **Pintura**, **Seleção**, **Formas** e **Guias**, que mostram o ícone da última ferramenta usada. Conta-gotas, transformação e navegação continuam diretamente na barra. Em janelas estreitas, as famílias aparecem por ícone; controles inteiros passam para outra linha quando necessário, sem rolagem horizontal.
+Use o pincel normal para desenhar. Cada pincelada conserva um registro editável no motor; não é preciso trocar de espaço ou escolher outro pincel para editá-la.
 
-A seleção reúne operações em seu seletor e no menu **Editar**; a tolerância aparece apenas na varinha. Transformação conserva modo, proporção, espelho, giro, cancelar e aplicar, com interpolação e comandos ocasionais em **Ajustes**. Guias mostram controles da ferramenta ativa, com modo, padrão, filtro e aparência no seletor **Pintura**, e operações de organização no menu **Ações**.
+Em **Seleção → Selecionar no canvas**, clique na pincelada. Com o pincel ativo, também é possível manter o contato sobre a pincelada para selecioná-la. A barra de seleção oferece **Mover, escalar ou girar**, **Editar nós**, **Recolorir seleção**, **Duplicar seleção**, **Apagar seleção** e **Aparência da seleção**. **Deselecionar** ou **Voltar a pintar** encerra a edição.
 
-Em **Guias → Editar Nós**, dê dois cliques (ou dois toques no Android) no trecho da guia selecionada para inserir um nó, preservando a curva. O novo nó fica selecionado e a inserção ocupa um passo de desfazer. Tocar no traçado continua selecionando a guia; arrastar no vazio seleciona nós por área. Nós e alças existentes têm prioridade sobre a inserção. **Inserir nó no meio** continua disponível no menu **Nós**.
+Em **Editar nós**, arraste âncoras e alças no canvas. Dois cliques (dois toques no Android) no contorno inserem um nó. O menu permite escolher o tipo do nó, selecionar todos, inserir um nó no meio ou remover nós. A aparência da seleção altera a pincelada existente.
 
 Os parâmetros fixados mostram nome e valor. Arraste para ajustar ou toque para abrir o slider e digitar um valor; **Enter** ou sair do campo confirma a edição. O botão de pincéis nessa mesma barra abre o seletor de pincéis e presets; as abas Rápidos, Completo e Curvas continuam disponíveis nesse painel. A barra separada de pincéis foi removida.
 
-Camadas ficam somente em um dropdown com o nome da camada ativa, visibilidade por camada e acesso às opções de ordem, opacidade e edição. Camadas e lista de guias dividem uma única linha quando ambas estão visíveis. As amostras de cor voltam a rolar horizontalmente, com a cor atual e o botão de favoritas/recentes fixos, sem dropdown. Quadros continuam com a faixa próxima ao item ativo e o seletor da coleção completa.
+Camadas têm seu gerenciador e controles de visibilidade, ordem, opacidade e edição. As amostras de cor têm rolagem horizontal. A edição de pinceladas usa o canvas e a barra de seleção; não há barra, painel ou categoria de guias/traços separados.
 
-Para exercitar menus, edição numérica, a linha compartilhada de guias/camadas e a rolagem das cores em janelas de 1000 e 360 pontos de largura, use `./desktop/run.sh --compact-bars-test` com `XDG_DATA_HOME` e `XDG_CACHE_HOME` temporários. As capturas ficam em `desktop/build/ui-compact-*.png`.
+Para exercitar as barras em janelas de 1000 e 360 pontos de largura, use `./desktop/run.sh --compact-bars-test` com `XDG_DATA_HOME` e `XDG_CACHE_HOME` temporários. Para desenhar com o pincel normal e selecionar, transformar, recolorir e editar a pincelada, use `./desktop/run.sh --stroke-menu-test`. As capturas ficam em `desktop/build/ui-compact-*.png` e `desktop/build/ui-unified-*.png`.
 
-## Aparência das guias (0.21.24)
+## Parâmetros e aparência
 
-Traços e hachuras aceitam todos os pincéis do catálogo nativo e os pincéis JavaScript. Cada guia guarda o motor e os parâmetros capturados; pincéis JS também guardam o código. A prévia preserva a camada raster até a aplicação, incluindo mistura, deformação e borracha. Curvas que ativam mistura durante o traço usam o fundo da camada mesmo com o parâmetro inicial zerado. As referências a pontas e texturas pessoais continuam dependendo dos arquivos locais.
+Os ajustes de dinâmica do pincel incluem **Parâmetros do traço**, com estabilização, suavização final, simplificação e continuidade. **Aparência da seleção** reúne os ajustes da pincelada selecionada. O motor conserva a aparência capturada para reproduzir as edições; as referências a pontas e texturas pessoais continuam dependendo dos arquivos locais.
 
 ## Entrada
 
@@ -68,7 +68,7 @@ Os testes usam uma pasta temporária para preservar os dados pessoais. Verificam
 
 As execuções de teste por `run.sh` aceitam uma instância por checkout, compilam sem daemon persistente do Gradle e usam o compilador Kotlin no mesmo processo. A JVM dos testes tem heap máximo de 1 GiB e limite de execução de 15 minutos; falhas encerram o processo com código diferente de zero. O limite de heap não inclui as alocações do motor nativo. Os comandos `flock` e `timeout` devem estar disponíveis. Execute as validações Desktop e Android em sequência para reduzir o pico de memória.
 
-`test.sh --strokes` executa o smoke test e a interação das guias no Kotlin Desktop com dados temporários, incluindo aparência da seleção e presets de comportamento em janelas larga e estreita. O uso direto de `run.sh --stroke-ui-test` conserva os dados e preferências da sessão local, como na abertura normal do aplicativo.
+`test.sh --strokes` executa o smoke test e os testes de interação das pinceladas no Kotlin Desktop com dados temporários. O smoke geral de UI também exercita as barras e o fluxo unificado nas larguras 1000 e 360. Os modos diretos de `run.sh` podem escrever preferências locais; use diretórios XDG temporários para isolar os testes. A gravação de capturas exige um servidor gráfico funcional; examine as imagens e confira o código de saída antes de considerar uma execução validada.
 
 A paridade é obtida pelo reaproveitamento das fontes. Isso não substitui uma validação manual de cada opção dos painéis, de dispositivos físicos e de outras distribuições Linux.
 
@@ -84,76 +84,8 @@ O benchmark do núcleo continua disponível, sem GPU ou interface do editor:
 
 Para abrir somente a bancada Swing anterior, use `./desktop/benchmark.sh`, com dimensões opcionais. O modo `full` força a cópia/recomposição completa para comparação; o benchmark também compara os pixels da renderização parcial com a completa.
 
-## Espaços Raster e Vetor
+## Projetos e compatibilidade
 
-Na caneta Bézier, puxe as alças de um nó novo e mantenha **Alt** pressionado para ajustar só a saída. No Android, apoie um segundo dedo na tela depois de puxar as alças. Solte o botão do mouse ou levante o dedo que desenha para manter o canto. Para voltar a espelhar as alças, solte **Alt** ou levante o segundo dedo e continue arrastando. Volte à âncora para recolher as alças, ou só a de saída com **Alt**.
+O projeto `.esenho` guarda os dados necessários à edição e à renderização. A documentação técnica de objetos, persistência e limites de reprodução está em [stroke-object-prototype.md](../docs/stroke-object-prototype.md); as seções com versões anteriores são registros históricos.
 
-No menu do documento (ícone de pasta), escolha **Raster** ou **Vetor**. A troca de espaço não acrescenta uma barra ao canvas. O dock inferior do Vetor oferece pincel, caneta Bézier, borracha de objetos, seleção, nós, linha, retângulo, elipse, texto, conta-gotas e navegação. Na caneta, clique para adicionar âncoras e arraste para orientar as alças. Arraste um objeto com **Objetos**; em **Nós**, arraste as âncoras ou as alças. Os controles permitem inserir/excluir nós, escolher o tipo do nó (angular, suave ou simétrico), mover a âncora por coordenadas numéricas e ajustar sua pressão. Nós suaves mantêm as duas alças alinhadas; nós simétricos também mantêm o mesmo comprimento.
-
-Os botões de presets e a amostra de cor do dock abrem os mesmos painéis do raster. O botão de propriedades abre a lista de objetos e controles de contorno, preenchimento, espessura, opacidade e nós. Alterar a cor ou os parâmetros do pincel atualiza o objeto selecionado. Cada objeto guarda uma cópia da configuração completa do preset ou pincel procedural, suas curvas de parâmetros, cor, pressão e inclinação. **Aplicar pincel atual ao contorno** reaplica a configuração atual ao objeto selecionado. Contornos SVG mantêm terminações (butt, redonda, quadrada), junções (mitre, redonda, chanfro) e limite do mitre editáveis no painel. O contorno passa pelo motor nativo de pincéis; preenchimentos fechados usam cor sólida. O pincel pinta durante o arraste; ao soltar, o editor ajusta a curva e renderiza o caminho editável.
-
-O arquivo `.esenho` preserva os caminhos e os pixels renderizados. Projetos anteriores continuam abrindo. No menu do documento, **Exportar curvas SVG** grava curvas convencionais e os metadados editáveis do Esenho; efeitos de pincel não equivalentes ao padrão SVG podem mudar de aparência em outros programas. **Exportar SVG com aparência** incorpora PNGs das camadas vetoriais e mantém os mesmos metadados. **Importar SVG** adiciona caminhos ao documento atual, preservando os parâmetros dos arquivos Esenho e lendo formas SVG externas compatíveis, sem alterar o tamanho do canvas.
-
-**Rasterizar camada** permite continuar com ferramentas de pixels. Filtros raster, mesclagem de camadas e transformação raster exigem essa conversão. Undo/redo preserva geometria e aparência antes e depois da rasterização.
-
-A barra de ferramentas existe nos dois espaços. O botão de seta no fim da barra a oculta; no menu **…**, escolha **Mostrar ferramentas** para reabri-la. A visibilidade é salva separadamente para Raster e Vetor. Linha usa arraste entre as extremidades; retângulo e elipse usam arraste entre os cantos da caixa delimitadora, com prévia da forma durante o gesto. A caneta mostra âncoras quadradas e alças circulares enquanto desenha. A edição de nós/alças usa prévia geométrica durante o arraste e atualiza a aparência do pincel ao soltar.
-
-Para medir o mesmo arraste de oito movimentos em uma camada com seis caminhos e pincel procedural semitransparente, execute o aplicativo com `--vector-benchmark`. A saída separa o tempo dos movimentos do tempo de confirmação.
-
-### Seleção e organização vetorial
-
-Na ferramenta **Objetos** (`V`), arraste uma área vazia para selecionar os caminhos totalmente contidos. Use `Shift` ao clicar, ou **Adicionar/remover da seleção** no painel, para acumular ou retirar objetos. Arraste o objeto para mover a seleção, as oito alças para escalar e o círculo acima para girar. A prévia geométrica acompanha o gesto; o pincel nativo é reaplicado ao soltar.
-
-O painel **Objetos vetoriais** permite editar X/Y, largura/altura, rotação relativa, inclinação X/Y e pivô percentual, alinhar e distribuir centros, espelhar horizontal/verticalmente, agrupar/desagrupar e levar a seleção à frente, ao fundo, avançar ou recuar uma posição. O tamanho do pincel permanece constante ao transformar a geometria. Grupos podem ser aninhados dentro da mesma camada: agrupar objetos que já pertencem ao mesmo grupo cria um subgrupo, e selecionar um objeto do grupo pais inclui seus descendentes. Copiar/colar usa uma área de transferência interna do app, preservando pincéis e grupos. `Ctrl+A/C/V/D`, `Ctrl+G`, `Ctrl+Shift+G`, `Delete` e `Esc` controlam seleção, cópia, colagem, duplicação, grupos e exclusão quando o canvas tem foco.
-
-Ative **Encaixar** no painel para alinhar movimentos e alças à grade de 8/16/32 px, aos limites/centro do canvas e às bordas/centros dos outros objetos da camada. Nome, ordem, grupo, bloqueio e visibilidade são salvos no projeto e participam do desfazer/refazer. Os ícones de olho e cadeado na lista agem por objeto.
-
-### Animação vetorial
-
-Cada objeto pode ter faixas de propriedades com keyframes de posição, rotação, escala, opacidade, cor de preenchimento e tamanho da fonte (em objetos de texto). No painel do objeto, ajuste os valores, escolha a interpolação (`linear`, `ease-in`, `ease-out`, `ease-in-out` ou curvas cúbicas salvas) e use **Adicionar keyframe no quadro atual**. **Salvar curva** registra uma Bézier cúbica personalizada por quatro coordenadas de controle. O slider percorre os quadros; **Reproduzir** avança no intervalo ativo. A geometria original não é alterada: a animação aplica uma transformação temporária só na renderização.
-
-**Criar clipe** registra um nome e um intervalo de quadros; o menu **Clipe ativo** escolhe qual intervalo a reprodução repete. Tracks, keyframes, clipes e quadro atual ficam no projeto `.esenho` e no desfazer/refazer.
-
-### Rigging
-
-O painel do objeto oferece um esqueleto simples: **Criar esqueleto** coloca o osso raiz no centro do documento e **Adicionar osso filho** encadeia ossos na ponta do último. Cada osso tem um ângulo local ajustável; a hierarquia é resolvida por cinemática direta e desenhada sobre o canvas.
-
-**Vincular objeto selecionado** prende o objeto ao osso ativo nos modos rígido (`cutout`), por caminho (`path`) ou com pesos suaves (`smooth_path`). Os pesos combinam a transformação de vários ossos por interpolação linear. **Resolver IK** usa CCD para levar a ponta do osso ativo até X/Y informados. **Apontar** aplica uma constraint de alvo e **Livre** a remove. Cada osso pode usar modo cinemático, ragdoll ou **secundário**, com massa, rigidez, ângulo de repouso e limites de rotação. **Simular ragdoll** roda Verlet com gravidade e amortecimento por passos, mantendo o comprimento dos ossos e aplicando as constraints configuradas. **Bakear para animação** converte a simulação em keyframes de transform dos objetos vinculados. Esqueleto, ossos, constraints, vínculos e pesos ficam no projeto e no desfazer/refazer. A deformação é aplicada só na renderização.
-
-### Recortes, réguas e guias
-
-No painel **Objetos**, selecione dois ou mais objetos da mesma camada e use **Criar recorte**: o objeto da frente passa a recortar os demais, mantendo a geometria editável. **Liberar recorte** devolve os objetos ao estado independente. O recorte aparece como `<clipPath>` na exportação SVG e volta com os metadados do projeto. A importação de SVG externo com `clip-path` ou `mask` continua sem suporte; converta o recorte em caminhos antes de importar.
-
-A opção **Réguas** mostra escalas no topo e à esquerda do canvas. **Guia vertical** e **Guia horizontal** criam linhas na seleção ou no centro do documento; arraste uma guia no canvas para reposicioná-la. **Remover guias** limpa todas. O encaixe de objetos usa as guias ativas mesmo com a opção **Encaixar** desligada.
-
-### Texto vetorial
-
-A ferramenta **Texto** cria um objeto editável. No painel do objeto é possível alterar o conteúdo, a família da fonte (sem serifa, serifa, monoespaçada), negrito, itálico, o tamanho, o espaçamento entre caracteres e o alinhamento. O contorno do objeto acompanha o texto medido, então seleção, transformação e encaixe continuam funcionando.
-
-**Texto sobre caminho** prende o texto a outro caminho da mesma camada; cada caractere é posicionado e girado ao longo da curva. **Converter em curvas** substitui o texto por contornos de glifos editáveis pela ferramenta **Nós**, preservando furos. Textos e referências `textPath` sobrevivem ao projeto `.esenho` e à exportação/importação SVG, inclusive SVG externo com `text`, `font-family`, `font-size`, `letter-spacing` e `text-anchor`. Fontes não instaladas no sistema podem mudar de aparência em outros computadores.
-
-### Gradientes e imagens
-
-**Preenchimento gradiente** cria um gradiente linear ou radial editável. Cada parada tem posição e cor; use **Adicionar parada com a cor atual** e o seletor de cor do objeto para compor a transição. **Coordenadas em pixels** troca as posições normalizadas do gradiente por coordenadas absolutas no documento. Gradientes são exportados como `<linearGradient>`/`<radialGradient>` e importados de SVG externo.
-
-Imagens PNG incorporadas em SVG (`data:image/png;base64`) viram objetos vetoriais editáveis: a caixa do objeto controla posição e tamanho. Na exportação, voltam como `<image>`. O projeto `.esenho` guarda os bytes da imagem.
-
-### Aparência avançada
-
-**Preenchimento com pincel** usa o pincel atual em varreduras dentro da área fechada, em vez de cor sólida. A configuração do pincel fica guardada com o objeto. **Filtro do preenchimento** e **Filtro do contorno** aplicam um filtro nativo apenas à parte correspondente: o editor isola essa parte, aplica o filtro e recombina com o restante da camada. Ambos são salvos no projeto e participam do desfazer.
-
-Ao editar nós, **Largura do nó** multiplica a espessura do traço naquele ponto, permitindo largura variável ao longo do caminho.
-
-### Conversões
-
-No painel do objeto, **Contorno em área** transforma a espessura do traço em uma área fechada preenchida, com o contorno interno preservado como furo quando aplicável. **Simplificar** reduz âncoras quase colineares com tolerância de 2 px, mantendo o caminho editável.
-
-**Vetorizar camada** cria caminhos fechados com marching squares nos modos **Limiar** (pixels escuros opacos), **Silhueta** (alfa opaco) e **Cores** (quantização K-means de 2 a 16 cores, gerando um objeto por cor). Os controles ajustam limiar, número de cores, área mínima, suavização do contorno e ajuste de curvas Bézier. Imagens grandes são amostradas; contornos duplicados em cantos ambíguos são descartados e os contornos internos viram furos com `evenodd`. Todas as conversões entram no desfazer/refazer.
-
-### Booleanas e SVG externo
-
-No painel **Objetos**, selecione dois ou mais objetos fechados e desbloqueados da mesma camada. **Unir**, **Subtrair**, **Interseção** e **Excluir sobreposição** combinam suas áreas. Subtrair retira os objetos da frente do objeto de trás; o resultado herda a aparência do objeto de trás. A operação usa a geometria dos caminhos, sem expandir a espessura do pincel. O resultado pode conter furos e ilhas no mesmo objeto. Seus contornos continuam selecionáveis, transformáveis e editáveis pela ferramenta **Nós**; salvamento, exportação e desfazer/refazer preservam todos os contornos. As booleanas aproximam as curvas do resultado por segmentos editáveis com tolerância de 0,1 px; os caminhos originais ficam no desfazer.
-
-A importação externa aceita `path` com M/L/H/V/C/S/Q/T/A/Z, comandos relativos e repetidos, `rect` com cantos arredondados, `circle`, `ellipse`, `line`, `polyline` e `polygon`. Quadráticas e arcos são convertidos em Béziers cúbicas. Também lê viewBox, unidades físicas/percentuais, transformações, grupos planos, referências internas `use`, estilos inline/herdados, cores sólidas, regras evenodd/nonzero, opacidade por objeto, terminações/junções e tracejados. Escalas não uniformes são aceitas em preenchimentos; contornos exigem transformação uniforme, sem inclinação. O contorno SVG mantém seus atributos ao importar; **Aplicar pincel atual ao contorno** troca essa aparência pelo pincel raster selecionado.
-
-Padrões de preenchimento, `clip-path`/`mask` externos, filtros SVG, marcadores, CSS em folhas de estilo, opacidade de grupo, viewports aninhados, `pathLength` e `preserveAspectRatio="slice"` ainda não são importados. Gradientes lineares/radiais e imagens PNG incorporadas são importados. O importador informa o recurso incompatível e mantém o documento anterior intacto. Converta esses elementos em caminhos simples antes de importar. Os SVGs exportados pelo próprio app continuam usando seus metadados para preservar integralmente os parâmetros nativos.
+As instruções antigas de um espaço Vetor separado e de painéis de objetos/guias não descrevem a interface 0.22.4. O fluxo atual usa o pincel normal e a barra de seleção descritos acima.

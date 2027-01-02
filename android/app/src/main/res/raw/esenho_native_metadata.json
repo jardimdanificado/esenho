@@ -1166,8 +1166,8 @@
     },
     {
       "id": "solid_vector",
-      "name": "Solid Vector (Clean Line)",
-      "desc": "Crisp uniform vector-compatible outline stroke with zero jitter",
+      "name": "Clean Line",
+      "desc": "Crisp uniform ink line with zero jitter",
       "category": "ink",
       "shape": "round",
       "shape_id": 0,

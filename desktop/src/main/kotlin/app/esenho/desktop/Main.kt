@@ -292,6 +292,12 @@ fun main(args: Array<String>) {
                         checkNotNull(desktopUiTestCommand)("dismissDialogs")
                         kotlinx.coroutines.delay(300)
                         exerciseThemes(window)
+                        for ((width, name) in listOf(1000 to "wide", 360 to "narrow")) {
+                            state.size = androidx.compose.ui.unit.DpSize(width.dp, 900.dp)
+                            kotlinx.coroutines.delay(700)
+                            exerciseCompactBars(window, name)
+                            exerciseStrokeMenu(window, name)
+                        }
                         exitApplication()
                     }
                 }

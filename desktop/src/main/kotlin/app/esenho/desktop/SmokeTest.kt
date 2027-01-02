@@ -37,6 +37,7 @@ fun smokeTest() {
     check(pressureView.strokePressure(stylus, 2f) == 1f)
     pressureView.fingerContactPressureEnabled = true
     check(pressureView.strokePressure(finger, 0.6f) == 0.55f)
+    strokeViewportTest(context)
     val engine = EsenhoEngine(context, 128, 128)
     check(EsenhoNativeBridge.nativeGetBrushCount() > 0)
     check(EsenhoNativeBridge.nativeGetFilterCount() > 0)

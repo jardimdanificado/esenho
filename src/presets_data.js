@@ -365,11 +365,10 @@ const CURATED_BRUSH_PRESETS = {
   solid_vector: {
     $schema: 'esenho/brush/v1',
     id: 'solid_vector',
-    name: 'Solid Vector (Clean Line)',
-    desc: 'Crisp uniform vector-compatible outline stroke with zero jitter',
+    name: 'Clean Line',
+    desc: 'Crisp uniform ink line with zero jitter',
     category: 'ink',
     builtin: true,
-    isVectorPure: true,
     shape: 0,
     size: 3,
     opacity: 100,

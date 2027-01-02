@@ -514,6 +514,9 @@ fun BrushPropertiesPanel(
         }
         LazyColumn(state = state, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (group.id == "dynamics" || (groups.none { it.id == "dynamics" } && group == groups.first())) item {
+                BrushGestureOptions(engine, update)
+            }
             if (group == groups.first() && engine.selectedJsBrush == null) item {
                 BrushStrokePreview(engine, revision, Modifier.fillMaxWidth().height(64.dp))
             }

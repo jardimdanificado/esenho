@@ -94,104 +94,6 @@ internal val NodeRefineIcon: ImageVector by lazy {
     }.build()
 }
 
-private val ClosePathIcon: ImageVector by lazy {
-    ImageVector.Builder("ClosePath", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        listOf(
-            "M6 17L12 6L18 17Z",
-            "M10.5 4.5h3v3h-3z",
-            "M4.5 15.5h3v3h-3z",
-            "M16.5 15.5h3v3h-3z",
-        ).forEach { p ->
-            addPath(
-                pathData = addPathNodes(p),
-                stroke = stroke,
-                strokeLineWidth = 1.9f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
-
-private val ContinuePathIcon: ImageVector by lazy {
-    ImageVector.Builder("ContinuePath", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        listOf(
-            "M4 17C5.5 11.5 9 9 13 9",
-            "M2.5 15.5h3v3h-3z",
-            "M11.5 7.5h3v3h-3z",
-            "M16.5 9h5",
-            "M19 6.5v5",
-        ).forEach { p ->
-            addPath(
-                pathData = addPathNodes(p),
-                stroke = stroke,
-                strokeLineWidth = 1.9f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
-
-private val StrokeToSelectionIcon: ImageVector by lazy {
-    ImageVector.Builder("StrokeToSelection", 24.dp, 24.dp, 24f, 24f).apply {
-        val white = SolidColor(Color.White)
-        addPath(
-            pathData = addPathNodes("M8 8h8v8H8z"),
-            fill = white,
-            fillAlpha = 0.28f,
-        )
-        listOf(
-            "M4 7.5V5.5A1.5 1.5 0 0 1 5.5 4H7.5",
-            "M10.5 4H13.5",
-            "M16.5 4H18.5A1.5 1.5 0 0 1 20 5.5V7.5",
-            "M20 10.5V13.5",
-            "M20 16.5V18.5A1.5 1.5 0 0 1 18.5 20H16.5",
-            "M13.5 20H10.5",
-            "M7.5 20H5.5A1.5 1.5 0 0 1 4 18.5V16.5",
-            "M4 13.5V10.5",
-        ).forEach { p ->
-            addPath(
-                pathData = addPathNodes(p),
-                stroke = white,
-                strokeLineWidth = 1.85f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
-
-private val StrokeNodeIcon: ImageVector by lazy {
-    ImageVector.Builder("StrokeNode", 24.dp, 24.dp, 24f, 24f).apply {
-        val stroke = SolidColor(Color.White)
-        listOf(
-            "M4 18Q7 11.5 12 11.5Q17 11.5 20 18",
-            "M9.5 6.5h5v5h-5Z",
-            "M5 9h4.5",
-            "M14.5 9H19",
-            "M3 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
-            "M19 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
-        ).forEach { p ->
-            addPath(
-                pathData = addPathNodes(p),
-                stroke = stroke,
-                strokeLineWidth = 1.75f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-    }.build()
-}
-
-/** Established Material chart icon for the stroke-settings popup. */
-private val StrokeSourceSettingsIcon: ImageVector = Icons.AutoMirrored.Filled.ShowChart
-
-/** Established Material line-weight icon for the pressure-settings popup. */
-private val StrokeInputPressureSettingsIcon: ImageVector = Icons.Default.LineWeight
-
 @Composable
 private fun LabeledWorkspaceSlider(
     label: String,
@@ -788,7 +690,7 @@ private fun StrokeDrawingControls(
 }
 
 @Composable
-private fun StrokeRefinePopup(engine: EsenhoEngine, onChanged: () -> Unit) {
+internal fun BrushRefineSettings(engine: EsenhoEngine, onChanged: () -> Unit) {
     val ctrl = engine.strokeController
     var settings by remember { mutableStateOf(ctrl.refineSettings) }
     fun update(next: StrokeRefineSettings) {
@@ -985,7 +887,7 @@ internal fun StrokeShapeParameters(
 }
 
 @Composable
-private fun StrokeSourcePopup(
+internal fun BrushGeometrySettings(
     engine: EsenhoEngine,
     stroke: EditableStroke?,
     multiple: Boolean,
@@ -1224,7 +1126,7 @@ private fun StrokeObjectDynamics(
 }
 
 @Composable
-private fun StrokeInputPressurePopup(
+internal fun BrushInputPressureSettings(
     engine: EsenhoEngine,
     onChanged: () -> Unit,
 ) {
@@ -1307,7 +1209,7 @@ fun GridSnapButton(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                StrokeOption("Snap nas pinceladas", engine.strokeSnapEnabled, true) {
+                StrokeOption("Encaixar ao desenhar", engine.strokeSnapEnabled, true) {
                     engine.strokeSnapEnabled = it
                     engine.notifyEditableStrokesChanged()
                     onChanged()
@@ -1351,7 +1253,7 @@ fun GridSnapButton(
                     )
                 }
                 HorizontalDivider()
-                StrokeOption("Snap de Edição", cfg.snapEnabled, true) {
+                StrokeOption("Encaixar ao editar", cfg.snapEnabled, true) {
                     cfg.snapEnabled = it; engine.notifyStrokeOverlayChanged(); onChanged()
                 }
                 if (cfg.snapEnabled) {
@@ -1361,7 +1263,7 @@ fun GridSnapButton(
                     StrokeOption("Snap Bordas/Centro", cfg.snapToCanvasBounds, true) {
                         cfg.snapToCanvasBounds = it; engine.notifyStrokeOverlayChanged(); onChanged()
                     }
-                    StrokeOption("Alinhamento com outras pinceladas", cfg.snapToSmartStrokes, true) {
+                    StrokeOption("Alinhar ao conteúdo", cfg.snapToSmartStrokes, true) {
                         cfg.snapToSmartStrokes = it; engine.notifyStrokeOverlayChanged(); onChanged()
                     }
                     StrokeOption("Snap Angular (15°)", cfg.snapAngle, true) {
@@ -1380,439 +1282,8 @@ fun GridSnapButton(
     }
 }
 
-/** Properties of the selected recorded stroke, with pinned overflow actions. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StrokeCompactBar(
-    engine: EsenhoEngine,
-    stroke: EditableStroke?,
-    onChanged: () -> Unit,
-    onClose: () -> Unit,
-    onConvertedToSelection: () -> Unit,
-    modifier: Modifier = Modifier,
-    revision: Int = 0,
-    optionsRequest: Int = 0,
-) {
-    val ctrl = engine.strokeController
-    val autoClose = LocalAutoClosePanels.current
-    val strokes = remember(revision, engine.editableStrokeObjectsRevision, engine.editableStrokeObjects.size) {
-        engine.editableStrokeObjects.toList()
-    }
-    val selectedStrokes = remember(
-        revision,
-        engine.editableStrokeObjectsRevision,
-        engine.selectedStrokeId,
-        engine.selectedStrokeIds.size,
-    ) {
-        engine.selectedEditableStrokes()
-    }
-    val multiple = selectedStrokes.size > 1
-    var strokeMenuOpen by remember { mutableStateOf(false) }
-    var pressureMenuOpen by remember { mutableStateOf(false) }
-    var modeMenu by remember { mutableStateOf(false) }
-    var refinePopup by remember { mutableStateOf(false) }
-    var nodeMenu by remember { mutableStateOf(false) }
-    var selMenu by remember { mutableStateOf(false) }
-    var moreMenu by remember { mutableStateOf(false) }
-    var showJsDialog by remember { mutableStateOf(false) }
-    var renamingStrokeId by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(optionsRequest) {
-        if (optionsRequest > 0) {
-            if (autoClose) {
-                strokeMenuOpen = false
-                pressureMenuOpen = false
-                refinePopup = false
-            }
-            nodeMenu = false
-            selMenu = false
-            moreMenu = false
-            when (ctrl.tool) {
-                StrokeTool.REFINE -> if (!ctrl.hasPendingTopology && !ctrl.hasPendingRedraw) {
-                    refinePopup = true
-                }
-                StrokeTool.NODES -> if (stroke != null) nodeMenu = true else moreMenu = true
-                else -> {
-                    strokeMenuOpen = true
-                }
-            }
-        }
-    }
-
-    if (showJsDialog && stroke != null) {
-        StrokeJsPatternDialog(
-            engine = engine,
-            stroke = stroke,
-            onApplied = onChanged,
-            onDismiss = { showJsDialog = false },
-        )
-    }
-
-    @Composable
-    fun BarTooltip(desc: String, content: @Composable () -> Unit) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text(desc) } },
-            state = rememberTooltipState(),
-            content = content,
-        )
-    }
-
-    @Composable
-    fun BarIconButton(
-        icon: ImageVector,
-        desc: String,
-        enabled: Boolean = true,
-        tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-        onClick: () -> Unit,
-    ) {
-        BarTooltip(desc) {
-            IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(WorkspaceStyle.ButtonSize)) {
-                Icon(icon, desc, Modifier.size(WorkspaceStyle.BarIconSize), tint = tint)
-            }
-        }
-    }
-
-    @Composable
-    fun StrokeActions() {
-        // Pen active path controls
-        if (ctrl.tool == StrokeTool.PEN && ctrl.penStrokeId != null) {
-            BarIconButton(
-                ClosePathIcon,
-                "Fechar caminho da caneta",
-                enabled = stroke?.geometryEditable == true,
-                tint = MaterialTheme.colorScheme.primary,
-            ) {
-                ctrl.closePen(); onChanged()
-            }
-            BarIconButton(
-                Icons.Default.Check,
-                "Concluir caminho aberto",
-                tint = MaterialTheme.colorScheme.primary,
-            ) {
-                ctrl.finishPen(); onChanged()
-            }
-        } else if (stroke != null && !stroke.closed && stroke.nodes.isNotEmpty()) {
-            BarIconButton(
-                ContinuePathIcon,
-                "Continuar desenhando path a partir do último nó",
-                enabled = stroke.geometryEditable,
-                tint = MaterialTheme.colorScheme.primary,
-            ) {
-                ctrl.penStrokeId = stroke.id
-                ctrl.tool = StrokeTool.PEN
-                ctrl.selectedNodeIndex = stroke.nodes.lastIndex
-                onChanged()
-            }
-        }
-
-        // Node actions and multi-node selection mode
-        if (ctrl.tool == StrokeTool.NODES && stroke != null) {
-            Box {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = { PlainTooltip { Text("Opções dos nós (${stroke.nodes.size}). Dois toques ou cliques no traçado inserem um nó") } },
-                    state = rememberTooltipState(),
-                ) {
-                    WorkspaceBarSelector(
-                        stroke.nodes.size.toString(), "Opções dos nós",
-                        icon = StrokeNodeIcon, selected = ctrl.nodeAdditiveSelect,
-                    ) { nodeMenu = true }
-                }
-                StrokeBarMenu(nodeMenu, { nodeMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Seleção múltipla de nós") },
-                        leadingIcon = { Icon(SelectRectIcon, null) },
-                        trailingIcon = if (ctrl.nodeAdditiveSelect) {
-                            { Icon(Icons.Default.Check, null) }
-                        } else null,
-                        onClick = { nodeMenu = false; ctrl.nodeAdditiveSelect = !ctrl.nodeAdditiveSelect; onChanged() },
-                    )
-                    HorizontalDivider()
-                    StrokeNodeType.entries.forEach { nt ->
-                        DropdownMenuItem(
-                            enabled = stroke.geometryEditable,
-                            text = { Text(nt.label) },
-                            onClick = { nodeMenu = false; ctrl.setSelectedNodeType(nt); onChanged() },
-                        )
-                    }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Selecionar todos os nós") },
-                        onClick = { nodeMenu = false; ctrl.selectAllNodes(); onChanged() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Limpar seleção de nós") },
-                        onClick = { nodeMenu = false; ctrl.clearNodeSelection(); onChanged() },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        enabled = stroke.geometryEditable,
-                        text = { Text("Inserir nó no meio") },
-                        onClick = { nodeMenu = false; ctrl.insertMidpointNode(); onChanged() },
-                    )
-                    DropdownMenuItem(
-                        enabled = stroke.geometryEditable,
-                        text = { Text("Remover nó(s)") },
-                        onClick = { nodeMenu = false; ctrl.deleteSelectedNode(); onChanged() },
-                    )
-                }
-            }
-        }
-
-        if (ctrl.tool == StrokeTool.REFINE) {
-            if (ctrl.hasPendingTopology) {
-                val joining = ctrl.refineSettings.mode == StrokeRefineMode.JOIN
-                BarIconButton(Icons.Default.Check, if (joining) "Confirmar união" else "Confirmar corte") { ctrl.finishTopology(true); onChanged() }
-                BarIconButton(Icons.Default.Close, if (joining) "Cancelar união" else "Cancelar corte") { ctrl.finishTopology(false); onChanged() }
-            } else if (ctrl.hasPendingRedraw) {
-                BarIconButton(Icons.Default.Check, "Confirmar trecho") { ctrl.finishRedraw(true); onChanged() }
-                BarIconButton(Icons.Default.Close, "Cancelar trecho") { ctrl.finishRedraw(false); onChanged() }
-            } else {
-                Box {
-                    WorkspaceBarSelector(ctrl.refineSettings.mode.label, "Propriedades do refino local") { refinePopup = !refinePopup }
-                    AnchoredWorkspacePopup(refinePopup, { refinePopup = false }, modifier = Modifier.width(304.dp)) {
-                        StrokeRefinePopup(engine, onChanged)
-                    }
-                }
-            }
-        }
-
-        Box {
-            BarIconButton(
-                StrokeSourceSettingsIcon,
-                "Parâmetros do traço",
-                tint = if (strokeMenuOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            ) {
-                strokeMenuOpen = !strokeMenuOpen
-                if (autoClose) pressureMenuOpen = false
-            }
-            AnchoredWorkspacePopup(
-                strokeMenuOpen,
-                { strokeMenuOpen = false },
-                scrollContent = false,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.width(304.dp).heightIn(max = 480.dp),
-            ) {
-                StrokeSourcePopup(
-                    engine = engine,
-                    stroke = stroke,
-                    multiple = multiple,
-                    onChanged = onChanged,
-                    onOpenJsDialog = {
-                        if (autoClose) strokeMenuOpen = false
-                        showJsDialog = true
-                    },
-                    close = { strokeMenuOpen = false },
-                )
-            }
-        }
-
-        Box {
-            BarIconButton(
-                StrokeInputPressureSettingsIcon,
-                "Parâmetros de pressão",
-                tint = if (pressureMenuOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            ) {
-                pressureMenuOpen = !pressureMenuOpen
-                if (autoClose) strokeMenuOpen = false
-            }
-            AnchoredWorkspacePopup(
-                pressureMenuOpen,
-                { pressureMenuOpen = false },
-                scrollContent = false,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.width(304.dp).heightIn(max = 480.dp),
-            ) {
-                StrokeInputPressurePopup(engine, onChanged)
-            }
-        }
-
-        if (stroke != null) {
-            BarIconButton(Icons.Default.ContentCopy, "Duplicar pincelada") {
-                engine.duplicateStroke(stroke.id)
-                onChanged()
-            }
-            BarIconButton(
-                if (stroke.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                if (stroke.visible) "Ocultar pincelada" else "Mostrar pincelada",
-            ) {
-                engine.toggleStrokeVisible(stroke.id)
-                onChanged()
-            }
-            BarIconButton(Icons.Default.DeleteOutline, "Excluir pincelada", tint = MaterialTheme.colorScheme.error) {
-                if (ctrl.penStrokeId == stroke.id) ctrl.finishPen()
-                ctrl.cancelPendingEdit()
-                ctrl.clearNodeSelection()
-                engine.removeStroke(stroke.id)
-                onChanged()
-            }
-
-            if (stroke.closed) {
-                Box {
-                    BarIconButton(StrokeToSelectionIcon, "Criar ou editar seleção a partir da área da pincelada") { selMenu = true }
-                    StrokeBarMenu(selMenu, { selMenu = false }) {
-                        listOf(
-                            SelectionOp.REPLACE to "Selecionar área (Substituir)",
-                            SelectionOp.ADD to "Adicionar à seleção (+)",
-                            SelectionOp.SUB to "Subtrair da seleção (−)",
-                            SelectionOp.INTERSECT to "Interseção com seleção",
-                        ).forEach { (op, label) ->
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    selMenu = false
-                                    if (engine.selectStrokeArea(stroke.id, op)) {
-                                        onConvertedToSelection()
-                                    } else {
-                                        onChanged()
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun MoreActions() {
-        fun changed() {
-            moreMenu = false
-            onChanged()
-        }
-        if (strokes.isNotEmpty()) {
-            val anyVisible = strokes.any { it.visible }
-            DropdownMenuItem(
-                text = { Text(if (anyVisible) "Ocultar todas as pinceladas" else "Mostrar todas as pinceladas") },
-                leadingIcon = { Icon(if (anyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, null) },
-                onClick = { engine.toggleAllEditableStrokesVisible(); changed() },
-            )
-        }
-        DropdownMenuItem(
-            text = { Text(if (ctrl.showAuxiliaries) "Ocultar linhas e nós" else "Mostrar linhas e nós") },
-            leadingIcon = { Icon(if (ctrl.showAuxiliaries) Icons.Default.Visibility else Icons.Default.VisibilityOff, null) },
-            onClick = { ctrl.showAuxiliaries = !ctrl.showAuxiliaries; changed() },
-        )
-        if (multiple) {
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Combinar em 1 pincelada") },
-                onClick = { engine.combineSelectedStrokesCompound(); changed() },
-            )
-            DropdownMenuItem(
-                text = { Text("Excluir (${selectedStrokes.size}) pinceladas") },
-                onClick = {
-                    selectedStrokes.forEach { engine.removeStroke(it.id) }
-                    changed()
-                },
-            )
-        }
-        if (stroke != null) {
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Renomear pincelada") },
-                leadingIcon = { Icon(Icons.Default.Edit, null) },
-                onClick = { moreMenu = false; renamingStrokeId = stroke.id },
-            )
-            HorizontalDivider()
-        }
-        if (stroke != null && selectedStrokes.size == 1)
-            StrokeQuickActionItems(engine, stroke, { moreMenu = false }, onChanged)
-        val isBooleanEligible: (EditableStroke) -> Boolean = { g ->
-            g.visible && g.contours().all { c -> c.closed && c.nodes.size >= 3 }
-        }
-        val booleanTargets = if (multiple) {
-            selectedStrokes.filter(isBooleanEligible).takeIf { it.size >= 2 } ?: emptyList()
-        } else if (stroke != null && isBooleanEligible(stroke)) {
-            val other = strokes.firstOrNull { it.id != stroke.id && isBooleanEligible(it) }
-            if (other != null) listOf(stroke, other) else emptyList()
-        } else emptyList()
-        if (booleanTargets.size >= 2) {
-            StrokeBooleanOp.entries.forEach { op ->
-                DropdownMenuItem(
-                    text = { Text("Booleana: ${op.label}") },
-                    onClick = {
-                        engine.combineEditableStrokes(booleanTargets.map { it.id }, op)
-                        changed()
-                    },
-                )
-            }
-            HorizontalDivider()
-        }
-        DropdownMenuItem(
-            text = { Text("Fechar barra de pinceladas") },
-            onClick = { moreMenu = false; onClose() },
-        )
-    }
-
-    CompactBarSurface(modifier.semantics { contentDescription = "Barra de propriedades da pincelada" }) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(WorkspaceStyle.ItemGap),
-        ) {
-            if (stroke != null) {
-                Text(stroke.name, style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 160.dp))
-            }
-            if (stroke != null && !multiple) {
-                Box {
-                    WorkspaceBarSelector(
-                        label = "",
-                        description = "Operação do traço: ${stroke.applyMode.label}",
-                        icon = strokeApplyModeIcon(stroke.applyMode),
-                    ) { modeMenu = true }
-                    DropdownMenu(modeMenu, { modeMenu = false }) {
-                        StrokeOperation.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                enabled = !stroke.locked && (mode == StrokeOperation.STROKE || stroke.closed),
-                                text = { Text(mode.label) },
-                                leadingIcon = { Icon(strokeApplyModeIcon(mode), null) },
-                                trailingIcon = if (stroke.applyMode == mode) {
-                                    { Icon(Icons.Default.Check, null) }
-                                } else null,
-                                onClick = {
-                                    modeMenu = false
-                                    engine.setStrokePaint(stroke, mode = mode)
-                                    onChanged()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            StrokeActions()
-        }
-        Box {
-            val description = "Mais ações da pincelada"
-            BarTooltip(description) {
-                WorkspaceBarOverflowButton(description) { moreMenu = true }
-            }
-            StrokeBarMenu(moreMenu, { moreMenu = false }) { MoreActions() }
-        }
-    }
-
-    renamingStrokeId?.let { id ->
-        strokes.firstOrNull { it.id == id }?.let { target ->
-            RenameDialog(
-                title = "Renomear pincelada",
-                initialName = target.name,
-                onConfirm = { name ->
-                    engine.renameStroke(id, name)
-                    renamingStrokeId = null
-                    onChanged()
-                },
-                onDismiss = { renamingStrokeId = null },
-            )
-        }
-    }
-}
-
-@Composable
-fun StrokeInspector(
+internal fun SelectionAppearanceSettings(
     engine: EsenhoEngine,
     stroke: EditableStroke,
     onChanged: () -> Unit,
@@ -1924,6 +1395,38 @@ fun StrokeInspector(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Gesture and pressure are brush dynamics, available for every brush engine. */
+@Composable
+internal fun BrushGestureOptions(engine: EsenhoEngine, onChanged: () -> Unit) {
+    var geometry by remember { mutableStateOf(false) }
+    var pressure by remember { mutableStateOf(false) }
+    var patternCode by remember { mutableStateOf(false) }
+    val autoClose = LocalAutoClosePanels.current
+    if (patternCode) engine.selectedStroke()?.let { selected ->
+        StrokeJsPatternDialog(engine, selected, onChanged) { patternCode = false }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box {
+            TextButton({ geometry = !geometry; if (autoClose) pressure = false }) {
+                Text("Parâmetros do traço", style = MaterialTheme.typography.labelSmall)
+            }
+            AnchoredWorkspacePopup(geometry, { geometry = false }, modifier = Modifier.width(304.dp).heightIn(max = 480.dp)) {
+                if (engine.strokeController.tool == StrokeTool.REFINE) BrushRefineSettings(engine, onChanged)
+                else BrushGeometrySettings(engine, engine.selectedStroke(), engine.selectedEditableStrokes().size > 1,
+                    onChanged, { patternCode = true }, { geometry = false })
+            }
+        }
+        Box {
+            TextButton({ pressure = !pressure; if (autoClose) geometry = false }) {
+                Text("Parâmetros de pressão", style = MaterialTheme.typography.labelSmall)
+            }
+            AnchoredWorkspacePopup(pressure, { pressure = false }, modifier = Modifier.width(304.dp).heightIn(max = 480.dp)) {
+                BrushInputPressureSettings(engine, onChanged)
             }
         }
     }

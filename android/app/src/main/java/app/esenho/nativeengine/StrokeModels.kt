@@ -20,7 +20,7 @@ enum class StrokeTool(val label: String) {
     TRANSFORM("Mover/Escalar"),
     PEN("Caneta Bézier"),
     NODES("Editar Nós"),
-    DRAW("Traço Vetorial"),
+    DRAW("Pincel"),
     REFINE("Refinar"),
     LINE("Linha"),
     RECT("Retângulo"),

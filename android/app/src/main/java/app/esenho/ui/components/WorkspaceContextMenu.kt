@@ -8,7 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun StrokeBarMenu(
+internal fun WorkspaceContextMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
