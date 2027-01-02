@@ -8,7 +8,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** Editable project archive: canvas metadata plus one lossless PNG per layer. */
+/** Editable archive with straight RGBA caches and PNG previews per layer. */
 object EsenhoProjectIO {
     data class LayerSnapshot(
         val name: String,
@@ -19,6 +19,7 @@ object EsenhoProjectIO {
         val alphaLock: Boolean,
         val clipping: Boolean,
         val strokeObjects: ByteArray? = null,
+        val rgba: ByteArray? = null,
     )
     data class GroupSnapshot(
         val id: String,
@@ -65,7 +66,9 @@ object EsenhoProjectIO {
                 }
                 layers += LayerSnapshot(layer.name, bitmap, layer.opacity, layer.visible, layer.blendMode.id, layer.alphaLock, layer.clipping,
                     if (layer.id == transformedLayerId) null else
-                        checkNotNull(EsenhoNativeBridge.nativeStrokeObjectsExport(layer.id)) { "Não foi possível salvar as pinceladas" })
+                        checkNotNull(EsenhoNativeBridge.nativeStrokeObjectsExport(layer.id)) { "Não foi possível salvar as pinceladas" },
+                    if (layer.id == transformedLayerId) null else
+                        checkNotNull(EsenhoNativeBridge.nativeLayerGetRgba(layer.id)) { "Não foi possível salvar os pixels da camada ${layer.name}" })
             }
             val drawingLayers = engine.layers.filter { it.id >= 3 }
             val groups = engine.rasterLayerGroups.values.map { group ->
@@ -123,6 +126,7 @@ object EsenhoProjectIO {
         snapshot.layers.forEach { layer ->
             layersJson.put(org.json.JSONObject().put("name", layer.name).put("opacity", layer.opacity).put("visible", layer.visible)
                 .put("blend", layer.blend).put("alphaLock", layer.alphaLock).put("clipping", layer.clipping)
+                .put("pixelEncoding", if (layer.rgba != null) "rgba8-straight" else "png")
                 .put("strokeObjectsVersion", layer.strokeObjects?.getOrNull(4)?.toInt() ?: 1).put("strokeObjectsFlattened", layer.strokeObjects == null))
         }
         val groupsJson = org.json.JSONArray()
@@ -137,7 +141,7 @@ object EsenhoProjectIO {
                 .put("childGroupIds", org.json.JSONArray(group.childGroupIds))
                 .put("strokeObjectIds", org.json.JSONArray(group.strokeObjectIds)))
         }
-        val metadata = org.json.JSONObject().put("format", 11).put("width", snapshot.width).put("height", snapshot.height)
+        val metadata = org.json.JSONObject().put("format", 12).put("width", snapshot.width).put("height", snapshot.height)
             .put("active", snapshot.active).put("layers", layersJson)
             .put("editableStrokes", snapshot.editableStrokes)
             .put("rasterGroups", groupsJson).put("rasterGroupOrder", org.json.JSONArray(snapshot.rasterGroupOrder))
@@ -154,6 +158,12 @@ object EsenhoProjectIO {
         zip.write(metadata.toString().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
         snapshot.layers.forEachIndexed { i, layer ->
+            layer.rgba?.let { data ->
+                require(data.size.toLong() == snapshot.width.toLong() * snapshot.height * 4) { "Cache de pixels inválido" }
+                zip.putNextEntry(ZipEntry("layers/$i.rgba"))
+                zip.write(data)
+                zip.closeEntry()
+            }
             layer.strokeObjects?.let { data ->
                 zip.putNextEntry(ZipEntry("strokes/$i.eeso"))
                 zip.write(data)
@@ -187,11 +197,22 @@ object EsenhoProjectIO {
         val meta = entries["project.json"] ?: error("Arquivo de projeto inválido")
         val json = org.json.JSONObject(meta.toString(Charsets.UTF_8))
         val format = json.optInt("format", 1)
-        require(format in 1..11) { "Versão de projeto não suportada" }
+        require(format in 1..12) { "Versão de projeto não suportada" }
         val width = json.getInt("width").coerceIn(1, 8192)
         val height = json.getInt("height").coerceIn(1, 8192)
         val savedLayers = json.getJSONArray("layers")
         require(savedLayers.length() > 0) { "O projeto não contém camadas" }
+        // Validate required caches before replacing the current document. Never
+        // silently fall back to a rounded PNG when an exact cache was declared.
+        if (format >= 12) repeat(savedLayers.length()) { index ->
+            when (savedLayers.getJSONObject(index).getString("pixelEncoding")) {
+                "rgba8-straight" -> require(entries["layers/$index.rgba"]?.size?.toLong() == width.toLong() * height * 4) {
+                    "Cache de pixels da camada ${index + 1} ausente ou inválido"
+                }
+                "png" -> require(entries.containsKey("layers/$index.png")) { "Imagem da camada ${index + 1} ausente" }
+                else -> error("Codificação de pixels não suportada")
+            }
+        }
 
         engine.initEngine(width, height)
         engine.setEditableStrokes(json.optBoolean("editableStrokes", true))
@@ -211,7 +232,12 @@ object EsenhoProjectIO {
         val layerList = engine.layers.toList()
         layerList.forEachIndexed { index, layer ->
             EsenhoNativeBridge.nativeLayerClear(layer.id)
-            entries["layers/$index.png"]?.let { bytes ->
+            val exact = format >= 12 && savedLayers.getJSONObject(index).getString("pixelEncoding") == "rgba8-straight"
+            if (exact) {
+                check(EsenhoNativeBridge.nativeLayerSetRgba(layer.id, checkNotNull(entries["layers/$index.rgba"]))) {
+                    "Não foi possível restaurar os pixels da camada ${index + 1}"
+                }
+            } else entries["layers/$index.png"]?.let { bytes ->
                 val bitmap = BitmapFactoryCompat.decode(bytes) ?: error("Imagem da camada ${index + 1} inválida")
                 EsenhoNativeBridge.nativeLayerDrawBitmap(layer.id, bitmap, 0, 0, width, height)
                 bitmap.recycle()

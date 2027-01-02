@@ -66,7 +66,7 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
     check(engine.editableStrokes)
     engine.setEditableStrokes(true, persistDefault = true)
 
-    // A future/invalid object payload falls back to the exact PNG cache.
+    // A future/invalid object payload retains the exact pixel cache.
     EsenhoProjectIO.load(engine, output.inputStream())
     val intact = pixels()
     val unsupported = rewriteArchive { name, bytes ->
@@ -176,7 +176,9 @@ internal fun strokeObjectsTest(engine: EsenhoEngine) {
             val bytes = zip.readBytes()
             if (entry.name == "project.json") {
                 val json = org.json.JSONObject(bytes.toString(Charsets.UTF_8))
-                check(json.getInt("format") == 11)
+                check(json.getInt("format") == 12)
+                val layers = json.getJSONArray("layers")
+                repeat(layers.length()) { check(layers.getJSONObject(it).getString("pixelEncoding") == "rgba8-straight") }
                 check(listOf("vectorGuides", "guides", "rulerGuides", "guideSnapConfig", "selectedVectorGuideId").none { json.has(it) })
                 val groups = json.getJSONArray("rasterGroups")
                 repeat(groups.length()) { check(!groups.getJSONObject(it).has("vectorGuideIds")) }

@@ -20,6 +20,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "desktop/src/main/kotlin/app/esenho/desktop"
 SUITES = {
+    "project-pixels": ("ProjectPixelsTest.kt", "projectPixelsTest(engine)"),
     "models": ("StrokeModelFeaturesTest.kt", "strokeModelFeaturesTest()"),
     "migration": ("StrokeMigrationTest.kt", "strokeMigrationTest(engine)"),
     "stroke-objects": ("StrokeObjectsTest.kt", "strokeObjectsTest(engine)"),

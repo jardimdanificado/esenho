@@ -1,3 +1,16 @@
+# Estado do Esenho — rodada 0.22.6 em andamento
+
+## Objetivo e retomada
+
+- Base limpa confirmada: `f26dc28` (diagnóstico já commitado). Escolha autônoma: corrigir a precisão dos pixels ao salvar/reabrir, bloqueio comprovado no diagnóstico. Plano antigo fase 5/timelapse/export não retomado.
+- Entrega pretendida: formato de projeto com cache RGBA sem premultiplicação, compatibilidade de leitura anterior, teste exato sem tolerância, screenshot aberto e inspecionado, versão 0.22.6, APK arm64 e commits locais preparados para Muse; sem push.
+- Passo 1: estado/pedido/diagnóstico/fontes lidos. Delegação PTY exigida por `/home/hatch/AGENTS.md` tentada uma vez; socket de credenciais recusado por PermissionError. Log `desktop/build/round-0226/delegate-pty.log`. Continuação local sem contorno de permissões.
+- Plano técnico: sidecar RGBA por camada normal e PNG de visualização/fallback; transformação ativa continua consolidada pelo fluxo existente de Bitmap. JNI exporta/importa bytes sem arredondamento e valida comprimento. Novo formato 12 declara explicitamente camadas com sidecar; ausência/corrupção não pode cair silenciosamente no PNG.
+- `.git` e entrega externa somente leitura; preparar patches/finalizador para Muse. Cron indisponível na rodada anterior: verificar e registrar; monitor próprio local com lock/heartbeat/timeout durante validações, com definição de cron para host se necessário. Não alegar sobrevivência ao reboot sem cron instalado.
+- Ainda não compilado/testado; APK 0.22.5 preservado.
+
+## Histórico anterior (preservado)
+
 # Estado do Esenho — investigação de reabertura concluída
 
 ## Entrega atual para Muse
@@ -73,3 +86,67 @@ Entrega revisável em `desktop/build/round-0225/`:
 Comando histórico, NÃO executar nesta rodada: `bash /home/hatch/workspace/esenho/desktop/build/round-0225/MUSE-FINALIZAR.sh`. O script acrescenta os commits/cópia reais ao estado e grava o hash final em `MUSE-COMMIT-FINAL.txt`.
 
 Watchdog específico desta rodada nunca foi instalado (cron externo sem escrita); definição local removida no fechamento. Watchdog geral do host preservado. Sem processos de build/teste deste fechamento pendentes.
+
+- Passo 2: formato 12 + JNI RGBA implementados; versão package 0.22.6; testes adicionados para alfa 0..255, RGB oculto, três reaberturas, rejeição de caches inválidos preservando documento aberto, leitura PNG formatos 1..11 e transformação ativa consolidada. Ainda aguardam execução.
+- Monitor próprio preparado: run-stages.py com lock/heartbeat/timeout/reuso por hash e watchdog.py independente. `crontab` ausente; cron NÃO instalado, definição host desativada preservada. Monitor local não sobrevive reboot.
+
+- Validação 0.22.6: native exit 0; log/resultado persistidos em round-0226.
+
+- Passo 3: biblioteca desktop recompilada exit 0; testes compartilhados em compilação com monitor ativo. Definidos scripts de compilação UI com sobreposição explícita das bibliotecas nativas novas (inclusive recursos do JAR) e APK com todos os Kotlin/Java atuais + JNI arm64 recompilado. Especificação do formato/limites em docs/project-pixel-cache.md.
+
+- Validação 0.22.6: project-pixels exit 1; log/resultado persistidos em round-0226.
+
+- Passo 4: compilação dos testes concluída. Primeira execução parou numa asserção do teste novo: índices negativos significam camada ativa na API existente. Corrigido o teste para usar índice positivo inexistente, sem alterar a API. Ampliada cobertura com snapshot sem EESO e três ciclos para pencil/real_sable_wash/watercolor/smudge. Compilar somente o teste atualizado sobre as classes de produto já compiladas; depois Compose, npm completo atual e APK. Primeira falha preservada no log project-pixels-first.log.
+- Native Android: primeira tentativa falhou no cache ccache externo somente leitura. Cache redirecionado para round-0226; recompilação JNI em andamento, sem contorno de permissões.
+
+- Validação 0.22.6: project-pixels-updated exit 1; log/resultado persistidos em round-0226.
+
+- Passo 5: novo teste project-pixels APROVADO (RGBA/display exatos em todos os alfas, cache consolidado, antigos 1..11, transformação e 4 pincéis ×3 ciclos); migration APROVADO. stroke-objects parou apenas na asserção antiga format==11; atualizada para 12 e pixelEncoding explícito por camada. Recompilar os dois testes alterados, repetir as três suítes afetadas e continuar. Native Android recompilado com sucesso e bibliotecas novas stripped; proveniência salva.
+
+- Validação 0.22.6: project-pixels-updated exit 0; log/resultado persistidos em round-0226.
+
+- Passo 6: as três suítes project-pixels/migration/stroke-objects APROVADAS após atualização do teste de versão. Checkpoint 02 com todas as fontes e patches salvo. Compose atual em execução com JNI novo priorizado sobre as bibliotecas antigas empacotadas no runtime desktop.
+
+- Passo 7: Compose 1000 px APROVADO inclusive igualdade exata após reabertura; 360 px em andamento. Capturas brush-1000 e reopened-1000 abertas e inspecionadas, observações/hashes em visual-inspection.json. Nenhum APK novo ainda.
+
+- Validação 0.22.6: compose exit 0; log/resultado persistidos em round-0226.
+
+- Passo 8: Compose completo APROVADO em 1000/360 px, sem reduzir asserção. Análise offline APROVADA: zero pixels nativos/display alterados ao salvar/reabrir em ambas as larguras; JSONs idênticos e arquivos no formato 12. pixel-exact-verification.json registra todas as comparações/hashes. Screenshots smoothing-360 e reopened-360 também abertos e inspecionados: popup inteiro e legível, desenho íntegro; visual-inspection.json atualizado. npm test atual iniciado uma única vez, monitor ativo.
+
+- Passo 9: hashes de todas as fontes de produto/testes conferidos, iguais à execução aprovada das suítes e ao fluxo Compose/npm em andamento. Sintaxe dos scripts e do finalizador validada. Monitor independente reiniciado após detectar lock livre; runner/testes não foram reiniciados nem duplicados. Memória extra do snapshot documentada; sidecars comprimidos dos projetos de teste: 7116/2907 bytes para 1000/360 (614400 bytes sem compressão em cada projeto).
+
+- Validação 0.22.6: npm-test exit 0; log/resultado persistidos em round-0226.
+
+- Validação 0.22.6: android-native exit 0; log/resultado persistidos em round-0226.
+
+- APK direto: android-javac: OK; log e código de saída persistidos.
+
+- Passo 10: npm test completo APROVADO, exit 0, única execução final: 19 suítes Kotlin, verificações nativas/JNI e 232 E2E (0 falhas/cancelados/pulados). npm-verification.json salvo. NÃO repetir sem nova alteração/falha. JNI arm64 confirmado atualizado (CMake sem trabalho adicional na etapa final). APK direto com todos os Kotlin/Java atuais em compilação; sem Gradle por restrições de sockets já conhecidas.
+
+- Passo 11: compilação Android Java aprovada; compilação integral Kotlin/Compose atual segue ativa sob timeout de 900 s por comando e monitor externo da etapa. Não há builds/testes duplicados. npm completo, comparação nativa/display e capturas já concluídos e preservados; APK e commits ainda não anunciados como prontos.
+
+- Contingência registrada durante a espera do APK: se a compilação integral Kotlin exceder 900 s, preservar seu log/erro e usar as classes Android verificadas da 0.22.5 em round-0225/android-direct/classes, substituindo integralmente Bridge e ProjectIO (únicos Kotlin alterados conferidos contra android-source-checkpoint.json), recompilando Java e regenerando todo DEX com R8. Comparação salva em android-cached-source-comparison.json; contingência ainda NÃO usada. Não repetir npm/Compose. JNI atual precisa continuar o novo recompilado, não o antigo.
+
+- APK direto: android-kotlin: OK; log e código de saída persistidos.
+
+- APK direto: android-aapt-compile: OK; log e código de saída persistidos.
+
+- APK direto: android-aapt-link: OK; log e código de saída persistidos.
+
+- Passo 12: compilação INTEGRAL dos Kotlin Android APROVADA, exit 0, após cerca de 11 minutos; Java e aapt compile/link também exit 0. Contingência NÃO usada (script preservado somente em checkpoints/contingency-not-used.py). Todos os Kotlin/Java atuais entram no APK; classes antigas de aplicação e DEX antigos não são reutilizados. R8 completo em execução, depois alinhar/assinar/verificar.
+
+- APK direto: android-r8: OK; log e código de saída persistidos.
+
+- APK direto: android-zipalign: OK; log e código de saída persistidos.
+
+- APK direto: android-sign: OK; log e código de saída persistidos.
+
+- APK direto: apk-signature: OK; log e código de saída persistidos.
+
+- APK direto: apk-alignment: OK; log e código de saída persistidos.
+
+- APK direto: apk-badging: OK; log e código de saída persistidos.
+
+- APK direto: APK 0.22.6 arm64 gerado, alinhado e assinado; conferir logs apk-signature e apk-badging e proveniência antes da entrega.
+
+- Validação 0.22.6: android-build exit 0; log/resultado persistidos em round-0226.

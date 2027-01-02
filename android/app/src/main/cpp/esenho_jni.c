@@ -1730,6 +1730,47 @@ Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetBitmap(
     return JNI_TRUE;
 }
 
+// Project caches use explicit R,G,B,A bytes; never pass through a Bitmap or
+// assume host byte order. Include RGB under alpha zero for an exact round trip.
+JNIEXPORT jbyteArray JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetRgba(
+    JNIEnv *env, jobject thiz, jint layer_idx) {
+    uint32_t *pixels = w_layer_get_pixels(layer_idx);
+    int width = w_layer_get_width(layer_idx), height = w_layer_get_height(layer_idx);
+    if (!pixels || width <= 0 || height <= 0 || (int64_t)width * height > INT32_MAX / 4) return NULL;
+    jsize size = (jsize)((int64_t)width * height * 4);
+    jbyteArray result = (*env)->NewByteArray(env, size);
+    if (!result) return NULL;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, result, NULL);
+    if (!bytes) return NULL;
+    for (jsize i = 0; i < size / 4; ++i) {
+        uint32_t pixel = pixels[i];
+        for (int channel = 0; channel < 4; ++channel) bytes[4*i+channel] = (jbyte)(pixel >> (8*channel));
+    }
+    (*env)->ReleaseByteArrayElements(env, result, bytes, 0);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerSetRgba(
+    JNIEnv *env, jobject thiz, jint layer_idx, jbyteArray rgba) {
+    uint32_t *pixels = w_layer_get_pixels(layer_idx);
+    int width = w_layer_get_width(layer_idx), height = w_layer_get_height(layer_idx);
+    if (!rgba || !pixels || width <= 0 || height <= 0 || (int64_t)width * height > INT32_MAX / 4 ||
+        (*env)->GetArrayLength(env, rgba) != (int64_t)width * height * 4) return JNI_FALSE;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, rgba, NULL);
+    if (!bytes) return JNI_FALSE;
+    jsize count = (jsize)((int64_t)width * height);
+    for (jsize i = 0; i < count; ++i) {
+        uint32_t pixel = 0;
+        for (int channel = 0; channel < 4; ++channel) pixel |= (uint32_t)(uint8_t)bytes[4*i+channel] << (8*channel);
+        pixels[i] = pixel;
+    }
+    (*env)->ReleaseByteArrayElements(env, rgba, bytes, JNI_ABORT);
+    w_mark_layer_dirty_rect(layer_idx, 0, 0, width - 1, height - 1);
+    return JNI_TRUE;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_app_esenho_nativeengine_EsenhoNativeBridge_nativeLayerGetBitmapRegion(
     JNIEnv *env, jobject thiz, jint layer_idx, jobject bitmap,

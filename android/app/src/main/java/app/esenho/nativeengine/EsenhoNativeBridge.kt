@@ -140,6 +140,9 @@ object EsenhoNativeBridge {
     external fun nativeDisplayVersion(): Long
     external fun nativeRenderDisplayBitmap(bitmap: Bitmap, previousVersion: Long): Boolean
     external fun nativeLayerGetBitmap(layerIdx: Int, bitmap: Bitmap): Boolean
+    /** Row-major straight RGBA bytes, independent of Bitmap premultiplication. */
+    external fun nativeLayerGetRgba(layerIdx: Int): ByteArray?
+    external fun nativeLayerSetRgba(layerIdx: Int, rgba: ByteArray): Boolean
     external fun nativeLayerGetBitmapRegion(layerIdx: Int, bitmap: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Boolean
     external fun nativeDrawLine(x0: Int, y0: Int, x1: Int, y1: Int, color: Int)
     external fun nativeDrawRect(x: Int, y: Int, w: Int, h: Int, color: Int)
