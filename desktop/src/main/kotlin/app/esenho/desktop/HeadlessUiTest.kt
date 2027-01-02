@@ -1,0 +1,234 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
+
+package app.esenho.desktop
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.scene.ComposeSceneContext
+import androidx.compose.ui.scene.MultiLayerComposeScene
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.IntSize
+import app.esenho.desktop.platform.*
+import app.esenho.nativeengine.*
+import app.esenho.ui.*
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.swing.Swing
+import org.jetbrains.skia.Surface
+
+/** Real editor composition and pointer routing, with software rendering and no native window. */
+internal fun headlessUiTest() {
+    System.setProperty("esenho.uiSmoke", "true")
+    runBlocking(Dispatchers.Swing) {
+        for (width in listOf(1000, 360)) {
+            val context = Context()
+            // Each width starts with the same defaults, independently of previous smoke runs.
+            File(context.filesDir, "esenho_workspace.json").delete()
+            File(context.filesDir, "esenho_session_state.json").delete()
+            HeadlessEditor(width, context).use { it.exercise() }
+        }
+    }
+    println("Headless Compose UI: both widths passed (native windows/Android device remain separate checks)")
+}
+
+private class HeadlessEditor(private val width: Int, context: Context) : AutoCloseable {
+    private val owners = mutableListOf<SemanticsOwner>()
+    private val platform = object : PlatformContext by PlatformContext.Empty {
+        override val windowInfo = object : WindowInfo {
+            override val isWindowFocused = true
+            override val containerSize = IntSize(width, 900)
+        }
+        override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+            override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) { owners.add(semanticsOwner) }
+            override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) { owners.remove(semanticsOwner) }
+            override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+            override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+        }
+    }
+    private val scene = MultiLayerComposeScene(
+        size = IntSize(width, 900), coroutineContext = Dispatchers.Swing,
+        composeSceneContext = object : ComposeSceneContext { override val platformContext = platform },
+    )
+    private val surface = Surface.makeRasterN32Premul(width, 900)
+    private val output = File("desktop/build/headless-ui").apply { mkdirs() }
+
+    init {
+        scene.setContent {
+            CompositionLocalProvider(LocalContext provides context,
+                LocalConfiguration provides Configuration(width, 900)) {
+                EsenhoNativeTheme { EsenhoMainScreen(onExport = { error("Unexpected export in UI smoke") }) }
+            }
+        }
+    }
+
+    private suspend fun settle(millis: Long = 200) {
+        repeat(3) {
+            scene.render(surface.canvas.asComposeCanvas(), System.nanoTime())
+            delay(millis / 3)
+        }
+    }
+
+    private fun nodes(): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        return owners.flatMap { walk(it.rootSemanticsNode) }
+    }
+
+    private fun labels(node: SemanticsNode): List<String> =
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+    private fun control(label: String): SemanticsNode = nodes().lastOrNull { label in labels(it) }
+        ?: error("$width: missing '$label'; exposed=${nodes().flatMap(::labels)}")
+
+    private suspend fun pointer(type: PointerEventType, point: Offset) {
+        scene.sendPointerEvent(type, point)
+        settle(60)
+    }
+
+    private suspend fun click(label: String) {
+        val node = control(label)
+        check(!node.config.contains(SemanticsProperties.Disabled)) { "$width: disabled '$label'" }
+        val bounds = node.boundsInRoot
+        check(bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.right <= width &&
+            bounds.top >= 0 && bounds.bottom <= 900) {
+            capture("clipped-control")
+            "$width: clipped '$label': $bounds"
+        }
+        pointer(PointerEventType.Press, bounds.center)
+        pointer(PointerEventType.Release, bounds.center)
+        settle()
+    }
+
+    private suspend fun selectionAction(label: String) {
+        repeat(30) {
+            val node = control(label)
+            val bounds = node.boundsInRoot
+            val more = control("Mais ações de seleção").boundsInRoot
+            if (bounds.width >= node.size.width && bounds.left >= 0 && bounds.right <= more.left) {
+                click(label)
+                return
+            }
+            val bar = control("Barra de seleção")
+            val scroll = (listOf(bar) + descendants(bar)).firstOrNull {
+                it.config.contains(SemanticsActions.ScrollBy)
+            } ?: error("$width: selection bar has no scroll action")
+            val step = if (node.positionInRoot.x < 0) -100f else 100f
+            check(scroll.config[SemanticsActions.ScrollBy].action?.invoke(step, 0f) == true)
+            settle()
+        }
+        error("$width: could not reveal selection action '$label'")
+    }
+
+    private fun descendants(node: SemanticsNode): List<SemanticsNode> =
+        node.children.flatMap { listOf(it) + descendants(it) }
+
+    private fun capture(name: String) {
+        scene.render(surface.canvas.asComposeCanvas(), System.nanoTime())
+        surface.makeImageSnapshot().use { image -> image.encodeToData()!!.use {
+            File(output, "$name-$width.png").writeBytes(it.bytes)
+        } }
+        println("Headless Compose capture: $name-$width.png")
+    }
+
+    suspend fun exercise() {
+        settle(1000)
+        val view = checkNotNull(desktopUiTestCanvas)
+        val engine = checkNotNull(view.engine)
+        val command = checkNotNull(desktopUiTestCommand)
+        engine.createDocument(320, 240)
+        engine.selectPreset(engine.presetCatalog.take(6).last())
+        command("brush"); command("compact")
+        settle()
+        command("resetView")
+        settle()
+        check(nodes().count { "Pincel" in labels(it) && it.config.contains(SemanticsActions.OnClick) } == 1)
+        check(nodes().flatMap(::labels).none { it == "Barra de propriedades da pincelada" || it.startsWith("Pincelada:") })
+        capture("brush")
+        click("Opções da interface")
+        capture("interface")
+        pointer(PointerEventType.Press, Offset(width - 2f, 45f))
+        pointer(PointerEventType.Release, Offset(width - 2f, 45f))
+        engine.currentColor = 0xff185399.toInt()
+        engine.brushSize = 12f
+        suspend fun documentPointer(type: PointerEventType, x: Float, y: Float) {
+            val p = floatArrayOf(x, y).also(view.transformMatrix::mapPoints)
+            check(p[0] in 0f..view.width.toFloat() && p[1] in 0f..view.height.toFloat())
+            pointer(type, Offset(view.editorBounds.left + p[0], view.editorBounds.top + p[1]))
+        }
+        documentPointer(PointerEventType.Press, 80f, 70f)
+        for (i in 1..12) documentPointer(PointerEventType.Move, 80f + i * 12, 70f + i * 5)
+        documentPointer(PointerEventType.Release, 224f, 130f)
+        check(engine.recordedStrokes().size == 1) { capture("draw-failure"); "$width: expected one stroke, got ${engine.recordedStrokes()}, tool=${engine.currentTool}, controller=${engine.strokeController.tool}" }
+        val token = EsenhoNativeBridge.nativePeekUndoToken()
+        fun pixels() = engine.getRenderBitmap()!!.toImage().getRGB(0, 0, 320, 240, null, 0, 320)
+        val beforePick = pixels()
+        documentPointer(PointerEventType.Press, 152f, 100f)
+        settle(700)
+        documentPointer(PointerEventType.Release, 152f, 100f)
+        check(engine.strokeController.tool == StrokeTool.TRANSFORM)
+        check(EsenhoNativeBridge.nativePeekUndoToken() == token && pixels().contentEquals(beforePick))
+        val original = checkNotNull(engine.selectedStroke())
+        capture("selected")
+        selectionAction("Mover, escalar ou girar")
+        val bounds = app.esenho.desktop.graphics.RectF(original.bounds())
+        documentPointer(PointerEventType.Press, bounds.centerX(), bounds.centerY())
+        documentPointer(PointerEventType.Move, bounds.centerX() + 20, bounds.centerY() + 15)
+        documentPointer(PointerEventType.Release, bounds.centerX() + 20, bounds.centerY() + 15)
+        check(kotlin.math.abs(original.bounds().centerX() - bounds.centerX() - 20) < 2) {
+            "$width: move failed: before=$bounds, after=${original.bounds()}"
+        }
+        val scale = app.esenho.desktop.graphics.RectF(original.bounds())
+        documentPointer(PointerEventType.Press, scale.right, scale.bottom)
+        documentPointer(PointerEventType.Move, scale.right + 35, scale.bottom + 20)
+        documentPointer(PointerEventType.Release, scale.right + 35, scale.bottom + 20)
+        check(original.bounds().width() > scale.width() + 10)
+        capture("scaled")
+        selectionAction("Recolorir seleção")
+        click(" #%06X".format(original.appearance!!.color and 0xffffff))
+        val field = nodes().single { it.config.contains(SemanticsActions.SetText) }
+        check(field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("D13B50")))
+        settle()
+        click("Aplicar")
+        check(engine.selectedStroke()!!.appearance!!.color == 0xffd13b50.toInt())
+        capture("color")
+        click("Fechar Cores")
+        selectionAction("Duplicar seleção")
+        check(engine.recordedStrokes().size == 2)
+        selectionAction("Editar nós")
+        check(engine.strokeController.tool == StrokeTool.NODES)
+        control("Inserir nó no meio")
+        capture("nodes")
+        pointer(PointerEventType.Press, Offset(width - 2f, 45f))
+        pointer(PointerEventType.Release, Offset(width - 2f, 45f))
+        selectionAction("Aparência da seleção")
+        control("Dinâmica desta pincelada")
+        capture("appearance")
+        pointer(PointerEventType.Press, Offset(width - 2f, 45f))
+        pointer(PointerEventType.Release, Offset(width - 2f, 45f))
+        selectionAction("Apagar seleção")
+        check(engine.recordedStrokes().size == 1)
+        val afterDelete = pixels()
+        command("undo"); settle()
+        check(engine.recordedStrokes().size == 2)
+        command("redo"); settle()
+        check(engine.recordedStrokes().size == 1 && pixels().contentEquals(afterDelete))
+        val project = File(output, "workflow-$width.esenho")
+        val json = engine.editableStrokeObjects.map { it.toJson().toString() }
+        project.outputStream().use { EsenhoProjectIO.save(engine, it) }
+        engine.createDocument(64, 64)
+        project.inputStream().use { EsenhoProjectIO.load(engine, it) }
+        check(engine.width == 320 && engine.height == 240)
+        check(engine.editableStrokeObjects.map { it.toJson().toString() } == json && pixels().contentEquals(afterDelete))
+        command("brush"); command("compact"); command("resetView")
+        settle()
+        capture("reopened")
+        println("Headless Compose UI ($width): draw, pick without ink, move, scale, color, duplicate, nodes, appearance, delete, undo/redo and save/reopen passed")
+    }
+
+    override fun close() { scene.close(); surface.close() }
+}

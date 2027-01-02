@@ -79,6 +79,15 @@ private fun runCliScript(args: Array<String>) {
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    if (args.contains("--headless-ui-test")) {
+        System.setProperty("java.awt.headless", "true")
+        Thread.setDefaultUncaughtExceptionHandler { _, failure ->
+            failure.printStackTrace()
+            kotlin.system.exitProcess(1)
+        }
+        headlessUiTest()
+        kotlin.system.exitProcess(0)
+    }
     if (args.contains("--script") || args.contains("--eval")) {
         System.setProperty("java.awt.headless", "true")
         runCliScript(args)
