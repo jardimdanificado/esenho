@@ -5,6 +5,9 @@ import app.esenho.nativeengine.EsenhoEngine
 import app.esenho.nativeengine.StrokeTool
 import app.esenho.ui.EsenhoCanvasView
 import java.awt.event.MouseEvent
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 
 /** Reproduces the camera inherited by the unified-brush UI test, without a display. */
@@ -58,6 +61,19 @@ internal fun strokeViewportTest(context: Context) {
             pointer(MouseEvent.MOUSE_RELEASED, 224f, 130f)
             val stroke = engine.recordedStrokes().single()
             check(stroke.flags == 0) { "Viewport $width: ordinary brush did not record editable ink" }
+            // Render the real shared canvas after the corrected gesture. This
+            // works without X11; Compose bars and menus still need the UI test.
+            val image = BufferedImage(view.width, view.height, BufferedImage.TYPE_INT_ARGB)
+            val graphics = image.createGraphics()
+            try {
+                view.onDraw(app.esenho.desktop.graphics.Canvas(graphics, view.width, view.height))
+            } finally {
+                graphics.dispose()
+            }
+            val output = File("desktop/build/viewport-regression-$width.png")
+            output.parentFile.mkdirs()
+            check(ImageIO.write(image, "png", output)) { "Cannot write viewport capture: $output" }
+            println("Stroke viewport canvas capture (without Compose chrome): ${output.absolutePath}")
             println("Stroke viewport regression: width=$width, exactly one editable brush mark OK")
         }
     }

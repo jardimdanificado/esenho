@@ -1,11 +1,39 @@
-# Stroke objects — Phase 4 (0.22.2, uncommitted)
+# Stroke objects — current workflow (0.22.4)
+
+Version **0.22.4** is committed as `02bc2af` (`one brush, no stroke bar`).
+The signed arm64 APK has been delivered. See [ESTADO.md](../ESTADO.md) for
+current verification results, delivery paths and the next work item.
+
+Use the ordinary brush to paint. Select a painted stroke through
+**Seleção → Selecionar no canvas**, or hold contact over it with the brush
+active. Edit it on the canvas and through the existing **selection bar**:
+move/scale/rotate, edit nodes, recolor, duplicate, delete and change appearance.
+Selecting a stroke preserves the active brush. **Voltar a pintar** or
+**Deselecionar** returns to painting. There is one brush workflow, with no
+separate guide/stroke bar, panel or category.
+
+The detailed current interaction instructions and desktop verification commands
+are in [desktop/README.md](../desktop/README.md#desenhar-e-editar-0224).
+Timelapse/export is deferred while the unified workflow is consolidated;
+the old phase numbering does not authorize starting it automatically.
+
+**Historical reports follow.** Their UI entry points, version numbers,
+uncommitted status, source names and measurements describe earlier phases.
+In particular, **Pinceladas da camada**, separate stroke tools/panels and
+guide-based workflows below are not current interface instructions and must
+not be restored from this document. The retained model, replay and persistence
+details remain useful with that historical scope.
+
+---
+
+# Historical Phase 4 report (0.22.2)
 
 An editable stroke is an object in a layer's ordered stroke log.
 `EditableStroke` and `StrokeController` provide the editable projection of the
 metadata on that same log entry. New objects carry a painted operation, and
 visibility controls whether that operation contributes to the layer.
-The app version remains **0.22.2**; the current project ZIP format is **11**.
-Phases 2–3 below are historical reports, not the current Phase 4 design.
+At this phase the app version was **0.22.2** and the project ZIP format was
+**11**. Phases 2–3 below describe the preceding designs.
 
 ## Object editing and ink
 

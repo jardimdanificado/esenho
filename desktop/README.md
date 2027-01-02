@@ -68,7 +68,9 @@ Os testes usam uma pasta temporária para preservar os dados pessoais. Verificam
 
 As execuções de teste por `run.sh` aceitam uma instância por checkout, compilam sem daemon persistente do Gradle e usam o compilador Kotlin no mesmo processo. A JVM dos testes tem heap máximo de 1 GiB e limite de execução de 15 minutos; falhas encerram o processo com código diferente de zero. O limite de heap não inclui as alocações do motor nativo. Os comandos `flock` e `timeout` devem estar disponíveis. Execute as validações Desktop e Android em sequência para reduzir o pico de memória.
 
-`test.sh --strokes` executa o smoke test e os testes de interação das pinceladas no Kotlin Desktop com dados temporários. O smoke geral de UI também exercita as barras e o fluxo unificado nas larguras 1000 e 360. Os modos diretos de `run.sh` podem escrever preferências locais; use diretórios XDG temporários para isolar os testes. A gravação de capturas exige um servidor gráfico funcional; examine as imagens e confira o código de saída antes de considerar uma execução validada.
+`test.sh --strokes` executa o smoke test e os testes de interação das pinceladas no Kotlin Desktop com dados temporários. O smoke geral de UI também exercita as barras e o fluxo unificado nas larguras 1000 e 360. Os modos diretos de `run.sh` podem escrever preferências locais; use diretórios XDG temporários para isolar os testes. As capturas da interface Compose exigem um servidor gráfico funcional; examine as imagens e confira o código de saída antes de considerar uma execução validada.
+
+O smoke sem display também reproduz a câmera herdada de um documento maior e exige uma única pincelada editável após reenquadrar em 1000 e 360 px. Ele grava o canvas real em `desktop/build/viewport-regression-1000.png` e `viewport-regression-360.png`. Essas imagens não incluem barras, menus ou pop-ups Compose; a validação desses controles continua dependendo do smoke de UI com servidor gráfico.
 
 A paridade é obtida pelo reaproveitamento das fontes. Isso não substitui uma validação manual de cada opção dos painéis, de dispositivos físicos e de outras distribuições Linux.
 
